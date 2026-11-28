@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "FolderImport.h"
+#include "BackupBridge.h"
 #include "rancha/cover_store.h"
 #include "rancha/database.h"
 #include "rancha/item.h"
@@ -50,6 +51,7 @@ class LibraryModel : public QAbstractListModel {
   Q_PROPERTY(QString title READ title NOTIFY viewChanged)         // "Favorites", "Search results for “x”"...
   Q_PROPERTY(bool flat READ flat NOTIFY viewChanged)              // a list of matches from many folders
   Q_PROPERTY(FolderImport* folderImport READ folderImport CONSTANT)  // the "Add a folder" dialog
+  Q_PROPERTY(BackupBridge* backup READ backup CONSTANT)              // Settings > Backup (Q7)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)     // a short message after a change ("Added 3 items.")
   Q_PROPERTY(bool canAdd READ canAdd NOTIFY locationChanged)      // adding works while a folder (or Home) is open
   Q_PROPERTY(QString folderName READ folderName NOTIFY locationChanged)  // "Home" or the open folder's name
@@ -107,6 +109,7 @@ class LibraryModel : public QAbstractListModel {
   QString title() const { return title_; }
   bool flat() const { return flat_; }
   FolderImport* folderImport() const { return folderImport_; }
+  BackupBridge* backup() const { return backup_; }
   QString status() const { return status_; }
   bool canAdd() const { return viewType_ == rancha::ViewType::Folder; }
   QString folderName() const;
@@ -266,6 +269,7 @@ class LibraryModel : public QAbstractListModel {
   std::unique_ptr<rancha::CoverStore> covers_;
   QString libraryError_;
   FolderImport* folderImport_ = nullptr;
+  BackupBridge* backup_ = nullptr;
   QString status_;
   QStringList tempPictures_;  // pasted pictures, deleted when the app closes
   std::unordered_set<std::string> missingIds_;  // items whose file was not found when they were opened

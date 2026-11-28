@@ -383,8 +383,8 @@ Claude session can see where things stand. Details of each step (what was verifi
 | R1 | **Done (انجام شده)**, except `Backup` (moved to R5) | Data and storage: data folder path, SQLite schema v11 + all migrations v1–v11, backup before upgrade, refuse newer databases, `ItemRepository`, `settings.json` with the full `sanitizeSettings`, import of a real library | Q3 | 7, 8 | `db/database.ts`, `db/itemRepository.ts`, `settingsStore.ts`, `shared/settings.ts`, `validate.ts` |
 | R2 | **Done (انجام شده)**, waiting for a look on screen; sidebar / breadcrumb drop targets left for later | Add / edit / delete / move, folders and collections, covers + crop, folder import with tree preview, drag files in, multi-select, bulk tags, context menus with hints | Q4 | 9 (part), 11 | `ItemDialog.tsx`, `covers.ts`, `cropMath.ts`, `folderScan.ts`, `scanTree.ts`, `selection.ts`, `reorderDrag.ts`, `ContextMenu.tsx` |
 | R3 | **Done (انجام شده)** | Search, tag filter, sorting, All items / Favorites / Recent, forward history | Q5 | 11 | `libraryQuery.ts`, `App.tsx` |
-| R4 |  | Launching games/apps, `.desktop`/`.lnk`, missing files, protected main sections, game screen with wallpaper | Q6 | 9 (part), 14 | `launcher.ts`, `platformLaunch.ts` |
-| R5 |  | Settings page, backup and restore | Q7 | 8 (part), 16 | `SettingsPage.tsx`, `backup.ts` |
+| R4 | **Done (انجام شده)**, waiting for a look on screen | Launching games/apps, `.desktop`/`.lnk`, missing files, protected main sections, game screen with wallpaper | Q6 | 9 (part), 14 | `launcher.ts`, `platformLaunch.ts` |
+| R5 | **Done (انجام شده)** | Settings page, backup and restore | Q7 | 8 (part), 16 | `SettingsPage.tsx`, `backup.ts` |
 | R6 |  | Readers: CBZ/CBR/image folders, PDF (QtPdf), RTL, double page, flip, chapters, progress | Q8 | 9 (part), 14 | `reader/*`, `pdfBook.ts`, `chapterTarget.ts` |
 | R7 |  | Big Picture, then gamepad (SDL) | Q9 | 15 | `BigPicture.tsx`, `gamepad.ts`, `bigPicture.ts` |
 | R8 |  | Online artwork (SteamGridDB, TMDB, AniList, TVmaze), automatic covers | Q10 | 9 (part), 16 | `onlineArt.ts`, `steamGridDb.ts`, `autoCovers.ts` |

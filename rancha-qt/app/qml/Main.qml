@@ -60,11 +60,8 @@ ApplicationWindow {
     }
   }
 
-  LookPanel {
+  SettingsPanel {
     id: lookPanel
-    parent: Overlay.overlay
-    x: sidebar.width + 12
-    y: window.height - height - 20
   }
 
   ContentTypeDialog { id: contentDialog }  // "What are you adding?", then the folder picker

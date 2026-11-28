@@ -310,10 +310,13 @@ Item {
           text: root.item.name || ''
           color: 'white'
           wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+          // computed once here: reading font.pixelSize back from inside the same font group (for letterSpacing)
+          // is what caused the "Binding loop detected for property font.letterSpacing" warning.
+          readonly property real titleSize: Math.max(36, Math.min(72, root.width * 0.052))
           font.family: ThemeBridge.fontBold
           font.weight: Font.Bold
-          font.pixelSize: Math.max(36, Math.min(72, root.width * 0.052))
-          font.letterSpacing: -0.02 * font.pixelSize
+          font.pixelSize: titleSize
+          font.letterSpacing: -0.02 * titleSize
           lineHeight: 1.04
           opacity: root.shown ? 1 : 0
           Behavior on opacity {

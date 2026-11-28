@@ -156,3 +156,113 @@ Based on `origin/port` (89139af, includes Q3-Q5 by MrJavadGG's Claude). Checked 
   Shape icon rendering, `Window.window` bindings. The window position and size are not remembered yet (`window.json`, later).
 - What to check: the window opens without the system bar; drag it by the empty bar and by the "Rancha" row; double-click maximizes;
   minimize / maximize / close work; resize from every edge and corner; cards look like the Electron ones; open a game (game screen has buttons).
+
+## Q6 - launching, missing files, protected sections, game screen (2026-11-28) - DONE (core tested, app built and run offscreen)
+
+Based on `origin/port` (89139af, Aria's Claude) plus one fix made now. Checked against `src/main/launcher.ts` and
+`src/main/platformLaunch.ts` of the Electron app.
+- core (`launch.h`/`launch.cpp`, part of `rancha_core`): `planLaunch` ports `platformLaunch.ts` — on Linux, `.desktop`
+  launchers run their `Exec=` line (no terminal launchers, `%f`/`%u` placeholders stripped), `.url` shortcuts open their
+  `steam://`/`http(s)://` link only, `.sh`/`.AppImage`/`.run`/extensionless files run directly when executable (with a
+  clear "not marked as executable" message otherwise), everything else is handed to the system's default program. On
+  Windows (and everywhere else), every file is simply handed to the system. `openLibraryItem` checks the target exists,
+  starts it, and records when; `findMissing` lists items whose file/folder is gone. `opensGameScreen` / `isAppsSection` /
+  `topSectionOf` decide a game (own game screen) from an app in Applications (launches at once).
+- app: `LibraryModel::launch` builds the real `LauncherDeps` (Qt file checks, `QDesktopServices::openUrl` for Open/
+  External, `QProcess::startDetached` for Spawn) and reports Missing/NoTarget/Failed with the exact wording above; a
+  missing item gets the orange "Missing" badge (`MissingRole`) on cards and list rows (dimmed name) until `relocate()`
+  (right-click "Locate file…"/"Locate folder…", `FileDialog`/`FolderDialog`) or the file reappearing (`checkMissing()`,
+  called when the window regains focus) clears it. The five main sections (now incl. `music`) cannot be deleted or
+  moved (`isProtectedSection`, `app/LibraryActions.cpp`'s `deletable`/`deleteItems`/`ItemMenu.qml`'s `!item.protected`).
+  `qml/GameScreen.qml`: double-clicking a game (not an app) shows its wallpaper full-screen (own if set, else the
+  blurred cover, else a hue gradient) with the name, a Play button that waits 2 s on the wallpaper alone (Esc cancels)
+  before actually starting the item, a playtime box ("— h": not counted yet, as in Electron) and "Played N days ago";
+  Esc/Enter/Space/click bring the screen back once playing. Carries its own `WindowControls` (the window has no system
+  frame). `.lnk` is not a real concern on Linux (`planLaunch` only branches on Linux); the Windows path hands every
+  file, `.lnk` included, to the system, matching `platformLaunch.ts`'s `{ type: 'open', path }` for `platform !== 'linux'`.
+- Difference from Electron: readers (CBZ/CBR/PDF, `openReadable` in `launcher.ts`) and emulators (`runWithEmulator`)
+  are not wired into `launch` yet — on Linux a `.readable`/an emulator item still just hands the path to the system,
+  and an item with `emulator` set reports "Console games (emulators) cannot be started from the new app yet."; both
+  come with R6/R9.
+- Fixed now: `qml/GameScreen.qml`'s title `Text` had `font.pixelSize` and `font.letterSpacing` both reading the
+  element's own `font` group in the same binding, which Qt Quick reported as "Binding loop detected for property
+  font.letterSpacing" at every run. Moved the computed size into its own `titleSize` property so `letterSpacing` reads
+  that instead of the font group; the warning is gone and the two depend on nothing of each other.
+- VERIFIED on Arch (Qt 6.12.0, g++): `cmake --build build/linux` (core + app) finishes with no warnings or errors;
+  `tests/core_tests` passes all 911 checks; the app starts offscreen (`QT_QPA_PLATFORM=offscreen`) with no QML warnings
+  or errors (previously it printed the binding-loop warning above on every run).
+- NOT VERIFIED: the game screen, the "Missing" badge, "Locate file…/folder…", and protected-section menus by eye or by
+  clicking (no test drives the window); a build and run on Windows; a `.desktop`/`.url` launcher against a real
+  installed program (only the pure `planLaunch` logic is unit-tested with a fake file system).
+- What to check: double-click a game (its own game screen with wallpaper, Play waits 2 s then starts it, Esc/Enter
+  bring it back); double-click an app in Applications (starts at once, no game screen); move or rename a file an item
+  points at, then reopen the library or refocus the window ("Missing" badge appears); right-click a missing item →
+  "Locate file…" (or "Locate folder…" for a comic/book) and pick the real place (badge disappears); try Delete and
+  Move on Games/Reading/Video/Applications/Music (refused with the expected message) and on an ordinary item inside
+  them (works); a `.desktop` launcher that opens a real program.
+
+## Q7 - Settings page, backup and restore (2026-11-28) - DONE (core tested, app built and run offscreen)
+
+Port of `SettingsPage.tsx` (all eight tabs) and `backup.ts`. Checked against `src/main/backup.ts` and the renderer's
+`BackupPanel.tsx`/`SettingsPage.tsx`.
+- core (`backup.h`/`backup.cpp`, part of `rancha_core`): `createBackup`, `validateBackup`, `stageRestore`,
+  `applyPendingRestore`, `lastAutoBackupTime`, `runAutoBackup` (keeps the newest 5, at most one per day) — the same
+  folder layout (`library.db`, `covers/`, `settings.json`, `backup-info.json`) and restore-pending/before-restore
+  mechanics as `backup.ts`.
+- app: three new bridge classes.
+  - `SettingsAccess` (`sharedSettingsStoreOrNull()`): the one `SettingsStore` shared by `ThemeBridge`, `SettingsBridge`
+    and `BackupBridge`, so a change saved by one bridge is seen by the others at once instead of being overwritten by
+    a stale in-memory copy.
+  - `SettingsBridge` (QML singleton): every `SettingsPage.tsx` field that is not "Appearance" (`ThemeBridge` already
+    has that) — interface size and card size sliders, sounds, auto-backup toggle, reader layout/fit/direction, music
+    overlay mode/corner/autoplay-next, SteamGridDB/TMDB keys. Each setter saves to `settings.json` immediately.
+  - `BackupBridge` (owned by `LibraryModel`, like `FolderImport` — `LibraryModel.backup`): `available` (false while
+    showing the sample library — nothing real to back up), `createBackup(folder)`, `validateRestoreCandidate(folder)`,
+    `stageRestore(folder)`, `maybeRunAutoBackup()` (called once after every `loadLibrary()`, run only when
+    `SettingsBridge.autoBackup` is on), `backupsFolder`, `lastAutoBackupText`.
+  - `CoreInfo.dataFolder` (new): `rancha::dataPaths().root` as a string, for the About tab's "Your data" line.
+  - `qml/SettingsPanel.qml` (new, replaces the old `LookPanel` popup): a left-hand list of the eight tabs (Appearance,
+    Size and motion, Comic reader, Music, Online covers, Backup, About) and the matching content pane on the right,
+    reusing `Chip.qml` for every choice row. Backup tab: "Create backup…" (`FolderDialog` → `BackupBridge.createBackup`,
+    with a result/error line and a disabled state while the sample library is open or a backup is running), "Restore…"
+    (`FolderDialog` → `validateRestoreCandidate` → a confirm `Popup` showing item count/date/folder → `stageRestore` →
+    `Qt.quit()`, with an error `Popup` when the chosen folder is not a usable backup), the auto-backup on/off chip and
+    "Latest: …" text, and the backups folder path. About tab: version + `CoreInfo.dataFolder`.
+- Fixed while wiring: `BackupBridge.h` needed an explicit `#include <QVariantMap>` (its moc-generated code otherwise
+  fails with "Meta Types must be fully defined" / "invalid use of incomplete type" from a `QVariantMap`-returning
+  `Q_INVOKABLE` whose return type is only forward-declared through `<QString>`); `Qt::DefaultLocaleShortDate` does not
+  exist in Qt 6 (removed with the `QDateTime::toString(Qt::DateFormat)` overload for locale-aware formats) — replaced
+  with `QLocale().toString(dateTime, QLocale::ShortFormat)`; `SettingsPanel.qml`'s "Create backup…" button read
+  `parent.parent.working` (one level too many — `working` is a property of the Backup tab's own `ColumnLayout`, the
+  button's direct `parent`) and the backup dialog's `onAccepted` computed `createBackup()`'s result text but never
+  stored it anywhere, so the UI could never show whether a backup succeeded or why it failed; both fixed to read
+  `parent.working` and to set `parent.message`/`parent.messageIsError` from the result.
+- Fixed after the owner's first look: the tab list and left/right split showed correctly, but every tab's content
+  (colors, sliders, chips, API key fields, the backup/restore buttons) was invisible — no error was printed, the
+  pane was just empty. Cause: `pane` (the `ColumnLayout` holding all eight tabs' content) is a child of a
+  `Flickable`; a `Flickable`'s children are reparented into its internal `contentItem`, so `pane`'s own
+  `width: parent.width` read that internal item's width, which `Flickable` never sizes to anything (only
+  `contentWidth`/`contentHeight` are set, for scroll-range bookkeeping — not the content item's actual geometry) and
+  so defaults to 0. `pane` was rendering at zero width, taking every one of its children down with it.
+  Two attempts did not fix it: (1) removing `anchors.left/right/top` and keeping only `width: parent.width` — the
+  bug was the `parent` reference itself, not the duplicate sizing; (2) giving the `Flickable` an `id` and binding
+  `pane`'s width to that `id` directly (`width: settingsFlickable.width - 40`) instead of `parent` — build-clean and
+  test-clean, but the owner still saw a fully empty right side after rebuilding, so the `Flickable` itself (not just
+  the `parent` binding) was the problem. **Real fix:** replaced the `Flickable` + manual `ScrollBar.vertical` with a
+  `ScrollView` (the same pattern already working in `ItemEditorDialog.qml`'s `fieldsScroll`): `ScrollView { id:
+  settingsScroll; Layout.fillWidth: true; Layout.fillHeight: true; clip: true; contentWidth: availableWidth }`, with
+  `pane`'s width bound to `settingsScroll.availableWidth - 40`. Confirmed by the owner on a real build/run: all eight
+  tabs now show their content.
+- VERIFIED on Arch (Qt 6.12.0, g++): `cmake --build build/linux` (core + app) finishes with no warnings or errors;
+  `tests/core_tests` passes all 942 checks; the app starts offscreen (`QT_QPA_PLATFORM=offscreen`) and keeps running
+  cleanly for the full 5 s timeout with no QML warnings or errors printed. **Also now VERIFIED by eye on the owner's
+  PC**: the Settings window opens, all eight tabs show their content when clicked.
+- NOT VERIFIED: an actual backup/restore round-trip against a real library (only the pure `backup.cpp` logic is
+  unit-tested with a fake file system); a build and run on Windows.
+- What to check next: on Backup, create a backup with a real library open (message shows the folder/item/cover
+  counts), try it with only the sample library open (button disabled, explanatory text shown); Restore… on a real
+  backup folder (confirm dialog shows the right item count and date, "Restore and close" quits the app) and on a
+  folder that is not a backup (error popup); toggle "Automatic backups" and restart the app twice within a day
+  (second start should not make a new one, "Latest: …" updates after the first); on About, check the data folder
+  path is correct.
+

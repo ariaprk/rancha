@@ -10,9 +10,11 @@ class CoreInfo : public QObject {
   QML_SINGLETON
   Q_PROPERTY(QString version READ version CONSTANT)
   Q_PROPERTY(QString sortDemo READ sortDemo CONSTANT)
+  Q_PROPERTY(QString dataFolder READ dataFolder CONSTANT)  // Settings > About > "Your data" (Q7)
 
  public:
   explicit CoreInfo(QObject* parent = nullptr);
   QString version() const;
   QString sortDemo() const;
+  QString dataFolder() const;
 };

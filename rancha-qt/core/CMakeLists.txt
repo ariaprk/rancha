@@ -17,6 +17,7 @@ add_library(rancha_core STATIC
   src/database.cpp
   src/data_paths.cpp
   src/settings.cpp
+  src/backup.cpp
   src/item_repository.cpp
 )
 target_include_directories(rancha_core PUBLIC include)

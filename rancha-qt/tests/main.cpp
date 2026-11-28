@@ -18,6 +18,7 @@ void testDatabase();
 void testDataPaths();
 void testSettings();
 void testItemRepository();
+void testBackup();
 
 int main() {
   testNaturalCompare();
@@ -36,6 +37,7 @@ int main() {
   testDataPaths();
   testSettings();
   testItemRepository();
+  testBackup();
   std::printf("%d checks, %d failed\n", testing::checks(), testing::failures());
   return testing::failures() == 0 ? 0 : 1;
 }

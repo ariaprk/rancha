@@ -15,7 +15,7 @@ Claude sessions) can see where things stand. Details and what is still unverifie
 | Q3 | **Done (انجام شده)** | Data model and storage: SQLite, schema v11 and migrations, settings file, import of an existing Rancha library | M3 |
 | Q4 | Next | Add / edit / delete / organize, folders and collections, covers (+ cropper), "add a whole folder", multi-select | M4, 7b, 8b |
 | Q5 | **Done (انجام شده)** | Search, filters, sorting (natural), "All items" (+ Favorites and Recent pages) | M5 |
-| Q6 | | Launching, opening, missing files; main sections protected | M6, 9z20 |
+| Q6 | **Done (انجام شده)** | Launching, opening, missing files; main sections protected | M6, 9z20 |
 | Q7 | | Settings page, more customization, backup and restore | M7 |
 | Q8 | | Readers: comics (CBZ, CBR/RAR, image folders), PDF, manga right-to-left, chapters | M8, 9z9... |
 | Q9 | | Big Picture mode, then gamepad | 9z3 |

@@ -23,6 +23,15 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
   };
   folderImport_ = new FolderImport(std::move(hooks), this);
   connect(folderImport_, &FolderImport::imported, this, &LibraryModel::setStatus);
+
+  BackupBridge::Hooks backupHooks;
+  backupHooks.available = [this] { return repo_ != nullptr; };
+  backupHooks.source = [this] {
+    return rancha::BackupSource{[this](const std::string& file) { repo_->snapshotTo(file); },
+                                 [this] { return repo_->countItems(); }};
+  };
+  backup_ = new BackupBridge(std::move(backupHooks), this);
+
   loadLibrary();
 }
 
@@ -248,6 +257,7 @@ void LibraryModel::loadLibrary() {
     repo_ = std::make_unique<rancha::ItemRepository>(*db_);
     libraryError_.clear();
     showItems(repo_->listItems());
+    if (backup_) backup_->maybeRunAutoBackup();
   } catch (const std::exception& error) {
     closeLibrary();
     libraryError_ = QString::fromUtf8(error.what());

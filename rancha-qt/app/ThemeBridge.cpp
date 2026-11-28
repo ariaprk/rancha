@@ -2,38 +2,36 @@
 
 #include <QVariantMap>
 
-#include "rancha/data_paths.h"
+#include "SettingsAccess.h"
 
 ThemeBridge::ThemeBridge(QObject* parent) : QObject(parent) {
-  try {
-    store_ = std::make_unique<rancha::SettingsStore>(rancha::dataPaths().settings());
-    const auto& saved = store_->get();
+  if (auto* store = sharedSettingsStoreOrNull()) {
+    const auto& saved = store->get();
     settings_.mode = rancha::themeModeFromString(saved.theme);
     settings_.accent = rancha::sanitizeAccent(saved.accent);
     settings_.corners = rancha::cornerStyleFromString(saved.corners);
     settings_.glass = rancha::glassLevelFromString(saved.glass);
     settings_.motion = rancha::motionLevelFromString(saved.motion);
     settings_.ambientGlow = saved.ambientGlow;
-  } catch (const std::exception& error) {
-    store_.reset();
-    qWarning("Could not read the settings, using the defaults: %s", error.what());
   }
   palette_ = rancha::makePalette(settings_);
 }
 
 void ThemeBridge::save(const char* key, const std::string& value) {
-  if (!store_) return;
+  auto* store = sharedSettingsStoreOrNull();
+  if (!store) return;
   try {
-    store_->update(nlohmann::json{{key, value}});
+    store->update(nlohmann::json{{key, value}});
   } catch (const std::exception& error) {
     qWarning("Could not save the settings: %s", error.what());
   }
 }
 
 void ThemeBridge::save(const char* key, bool value) {
-  if (!store_) return;
+  auto* store = sharedSettingsStoreOrNull();
+  if (!store) return;
   try {
-    store_->update(nlohmann::json{{key, value}});
+    store->update(nlohmann::json{{key, value}});
   } catch (const std::exception& error) {
     qWarning("Could not save the settings: %s", error.what());
   }

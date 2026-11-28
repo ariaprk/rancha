@@ -8,6 +8,12 @@ qt_add_executable(rancha
   CoreInfo.cpp
   ThemeBridge.h
   ThemeBridge.cpp
+  SettingsAccess.h
+  SettingsAccess.cpp
+  SettingsBridge.h
+  SettingsBridge.cpp
+  BackupBridge.h
+  BackupBridge.cpp
   LibraryModel.h
   LibraryModel.cpp
   LibraryActions.cpp
@@ -29,7 +35,7 @@ qt_add_qml_module(rancha
     qml/SectionIcon.qml
     qml/Sidebar.qml
     qml/TopBar.qml
-    qml/LookPanel.qml
+    qml/SettingsPanel.qml
     qml/ContentTypeDialog.qml
     qml/FolderImportDialog.qml
     qml/CropDialog.qml

@@ -5,14 +5,14 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
-#include <memory>
-
 #include "rancha/settings.h"
 #include "rancha/theme.h"
 
 // Shows the core's theme (colors, radii, animation times) to QML. All numbers come from rancha::makePalette;
 // this class only converts them to Qt types and tells QML when they change.
 // Q3: the look is read from settings.json (shared with the Electron app) and every change is saved there.
+// Q7: settings.json is now shared with SettingsBridge/BackupBridge through sharedSettingsStoreOrNull(),
+// so a change made by one bridge is never overwritten by another's stale in-memory copy.
 class ThemeBridge : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -101,6 +101,5 @@ class ThemeBridge : public QObject {
   void save(const char* key, const std::string& value);
   void save(const char* key, bool value);
   rancha::ThemeSettings settings_;
-  std::unique_ptr<rancha::SettingsStore> store_;  // none when the data folder cannot be used
   rancha::Palette palette_;
 };

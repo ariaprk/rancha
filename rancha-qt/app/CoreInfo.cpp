@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "rancha/natural_compare.h"
+#include "rancha/data_paths.h"
 #include "rancha/version.h"
 
 CoreInfo::CoreInfo(QObject* parent) : QObject(parent) {}
@@ -17,4 +18,12 @@ QString CoreInfo::sortDemo() const {
   QStringList parts;
   for (const auto& name : names) parts << QString::fromStdString(name);
   return parts.join(QStringLiteral(" · "));
+}
+
+QString CoreInfo::dataFolder() const {
+  try {
+    return QString::fromStdString(rancha::dataPaths().root.string());
+  } catch (const std::exception&) {
+    return {};
+  }
 }

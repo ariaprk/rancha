@@ -1,0 +1,84 @@
+#pragma once
+#include <QObject>
+#include <QString>
+#include <QtQml/qqmlregistration.h>
+
+#include "rancha/settings.h"
+
+// Everything in Settings that is not ThemeBridge's job (look/theme): size, motion, sounds,
+// the comic reader, music playback, and the online-art API keys. One property per field,
+// each saved to settings.json the moment it changes (Q7, port of SettingsPage.tsx outside
+// the "Appearance" tab, which ThemeBridge already covers).
+// Shares one SettingsStore with ThemeBridge/BackupBridge (see SettingsAccess.h) so none of
+// the three bridges can overwrite another's change with a stale in-memory copy.
+class SettingsBridge : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_SINGLETON
+
+  Q_PROPERTY(int uiScale READ uiScale WRITE setUiScale NOTIFY changed)
+  Q_PROPERTY(int cardSize READ cardSize WRITE setCardSize NOTIFY changed)
+  Q_PROPERTY(bool sounds READ sounds WRITE setSounds NOTIFY changed)
+  Q_PROPERTY(bool autoBackup READ autoBackup WRITE setAutoBackup NOTIFY changed)
+
+  Q_PROPERTY(QString readerLayout READ readerLayout WRITE setReaderLayout NOTIFY changed)      // single | double | scroll
+  Q_PROPERTY(QString readerFit READ readerFit WRITE setReaderFit NOTIFY changed)                // page | width
+  Q_PROPERTY(QString readerDirection READ readerDirection WRITE setReaderDirection NOTIFY changed)  // ltr | rtl
+
+  Q_PROPERTY(QString musicOverlay READ musicOverlay WRITE setMusicOverlay NOTIFY changed)      // hidden | compact | expanded
+  Q_PROPERTY(QString musicCorner READ musicCorner WRITE setMusicCorner NOTIFY changed)          // top-left...
+  Q_PROPERTY(bool musicAutoplayNext READ musicAutoplayNext WRITE setMusicAutoplayNext NOTIFY changed)
+
+  Q_PROPERTY(QString steamGridDbKey READ steamGridDbKey WRITE setSteamGridDbKey NOTIFY changed)
+  Q_PROPERTY(QString tmdbKey READ tmdbKey WRITE setTmdbKey NOTIFY changed)
+
+  // ranges for the two sliders (interface size, card size), fixed limits from the core
+  Q_PROPERTY(int uiScaleMin READ uiScaleMin CONSTANT)
+  Q_PROPERTY(int uiScaleMax READ uiScaleMax CONSTANT)
+  Q_PROPERTY(int cardSizeMin READ cardSizeMin CONSTANT)
+  Q_PROPERTY(int cardSizeMax READ cardSizeMax CONSTANT)
+
+ public:
+  explicit SettingsBridge(QObject* parent = nullptr);
+
+  int uiScale() const { return settings_.uiScale; }
+  int cardSize() const { return settings_.cardSize; }
+  bool sounds() const { return settings_.sounds; }
+  bool autoBackup() const { return settings_.autoBackup; }
+  QString readerLayout() const { return QString::fromStdString(settings_.readerLayout); }
+  QString readerFit() const { return QString::fromStdString(settings_.readerFit); }
+  QString readerDirection() const { return QString::fromStdString(settings_.readerDirection); }
+  QString musicOverlay() const { return QString::fromStdString(settings_.musicOverlay); }
+  QString musicCorner() const { return QString::fromStdString(settings_.musicCorner); }
+  bool musicAutoplayNext() const { return settings_.musicAutoplayNext; }
+  QString steamGridDbKey() const { return QString::fromStdString(settings_.steamGridDbKey); }
+  QString tmdbKey() const { return QString::fromStdString(settings_.tmdbKey); }
+
+  void setUiScale(int value);
+  void setCardSize(int value);
+  void setSounds(bool value);
+  void setAutoBackup(bool value);
+  void setReaderLayout(const QString& value);
+  void setReaderFit(const QString& value);
+  void setReaderDirection(const QString& value);
+  void setMusicOverlay(const QString& value);
+  void setMusicCorner(const QString& value);
+  void setMusicAutoplayNext(bool value);
+  void setSteamGridDbKey(const QString& value);
+  void setTmdbKey(const QString& value);
+
+  int uiScaleMin() const { return rancha::kUiScaleRange.min; }
+  int uiScaleMax() const { return rancha::kUiScaleRange.max; }
+  int cardSizeMin() const { return rancha::kCardSizeRange.min; }
+  int cardSizeMax() const { return rancha::kCardSizeRange.max; }
+
+  Q_INVOKABLE void resetAppearance();  // SettingsStore::reset(); also used by LookPanel's "Reset" button
+
+ signals:
+  void changed();
+
+ private:
+  void save(const char* key, const nlohmann::json& value);
+  void reload();  // re-reads from the shared store (after a save by this or another bridge)
+  rancha::Settings settings_;
+};
