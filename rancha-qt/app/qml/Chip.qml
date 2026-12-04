@@ -1,10 +1,12 @@
 import QtQuick
+import QtQuick.Controls
 import Rancha
 
 // A small selectable button used in the top bar and the settings strip.
 Rectangle {
   id: root
   property string label
+  property string tip: ""
   property bool selected: false
   signal clicked
   implicitWidth: text.implicitWidth + 20
@@ -13,6 +15,9 @@ Rectangle {
   color: selected ? ThemeBridge.accentColor : (area.containsMouse ? ThemeBridge.surface2 : "transparent")
   border.color: selected ? "transparent" : ThemeBridge.border
   Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+  ToolTip.visible: root.tip !== "" && area.containsMouse
+  ToolTip.text: root.tip
+  ToolTip.delay: 600
   Text {
     id: text
     anchors.centerIn: parent

@@ -1,3 +1,30 @@
-add_executable(core_tests main.cpp test_natural_compare.cpp test_color_theme.cpp test_library_view.cpp test_library_query.cpp test_nav_history.cpp test_selection.cpp test_crop_math.cpp test_file_kinds.cpp test_launch.cpp test_folder_scan.cpp test_reorder_cover.cpp test_database.cpp test_data_paths.cpp test_settings.cpp test_item_repository.cpp test_backup.cpp)
+add_executable(core_tests main.cpp test_natural_compare.cpp test_color_theme.cpp test_library_view.cpp test_library_query.cpp test_nav_history.cpp test_selection.cpp test_crop_math.cpp test_file_kinds.cpp test_launch.cpp test_folder_scan.cpp test_reorder_cover.cpp test_database.cpp test_data_paths.cpp test_settings.cpp test_item_repository.cpp test_backup.cpp test_reader_math.cpp test_pdf_math.cpp test_zip_archive.cpp test_rar_archive.cpp test_page_source.cpp)
 target_link_libraries(core_tests PRIVATE rancha_core)
+# Archive/page-source tests read small fixture files (fixtures/*.zip, *.rar) instead of building
+# them at test time, so this directory's path is baked in as a macro.
+target_compile_definitions(core_tests PRIVATE RANCHA_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_test(NAME core_tests COMMAND core_tests)
+
+# ReaderBridge is the Qt layer between the library and the reader (QImage, QPdfDocument), so its
+# tests need Qt and are only built together with the app. They open real folders, archives and a
+# PDF written at test time, and check progress/direction/chapter conversion through fake hooks.
+if(RANCHA_BUILD_APP)
+  find_package(Qt6 6.8 QUIET COMPONENTS Gui Pdf Qml)
+  if(TARGET Qt6::Gui AND TARGET Qt6::Pdf AND TARGET Qt6::Qml)
+    add_executable(reader_bridge_tests
+      test_reader_bridge.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/../app/ReaderBridge.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/../app/ReaderBridge.h
+      ${CMAKE_CURRENT_SOURCE_DIR}/../app/ReaderAccess.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/../app/ReaderAccess.h
+      ${CMAKE_CURRENT_SOURCE_DIR}/../app/SettingsAccess.cpp
+      ${CMAKE_CURRENT_SOURCE_DIR}/../app/SettingsAccess.h
+    )
+    target_include_directories(reader_bridge_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../app)
+    target_link_libraries(reader_bridge_tests PRIVATE rancha_core Qt6::Gui Qt6::Pdf Qt6::Qml)
+    target_compile_definitions(reader_bridge_tests PRIVATE RANCHA_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    set_target_properties(reader_bridge_tests PROPERTIES AUTOMOC ON)
+    add_test(NAME reader_bridge_tests COMMAND reader_bridge_tests)
+    set_tests_properties(reader_bridge_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endif()
+endif()

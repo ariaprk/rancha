@@ -1,5 +1,5 @@
-# The Qt Quick application. Needs Qt 6.8 or newer (modules: Quick and Quick Controls).
-find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2)
+# The Qt Quick application. Needs Qt 6.8 or newer (modules: Quick, Quick Controls and Pdf).
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Pdf)
 qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(rancha
@@ -19,6 +19,12 @@ qt_add_executable(rancha
   LibraryActions.cpp
   FolderImport.h
   FolderImport.cpp
+  ReaderAccess.h
+  ReaderAccess.cpp
+  ReaderBridge.h
+  ReaderBridge.cpp
+  PageImageProvider.h
+  PageImageProvider.cpp
 )
 
 qt_add_qml_module(rancha
@@ -48,6 +54,7 @@ qt_add_qml_module(rancha
     qml/RMenuItem.qml
     qml/RMenuSeparator.qml
     qml/GameScreen.qml
+    qml/ReaderView.qml
   RESOURCES
     assets/fonts/poppins-400.woff
     assets/fonts/poppins-500.woff
@@ -60,7 +67,7 @@ qt_add_qml_module(rancha
     assets/icons/video-game.png
 )
 
-target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 rancha_core)
+target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf rancha_core)
 
 # On Windows this is a window program (no black console box); on macOS a plain program, not a bundle.
 set_target_properties(rancha PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE FALSE)

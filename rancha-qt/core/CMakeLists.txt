@@ -19,6 +19,11 @@ add_library(rancha_core STATIC
   src/settings.cpp
   src/backup.cpp
   src/item_repository.cpp
+  src/zip_archive.cpp
+  src/rar_archive.cpp
+  src/page_source.cpp
+  src/reader_math.cpp
+  src/pdf_math.cpp
 )
 target_include_directories(rancha_core PUBLIC include)
 target_compile_features(rancha_core PUBLIC cxx_std_20)
@@ -27,6 +32,15 @@ if(MSVC)
 else()
   target_compile_options(rancha_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+# zlib (for the hand-rolled ZIP/CBZ reader's "deflate" entries) and libarchive (for RAR/CBR,
+# which is far more complex than ZIP and not worth re-implementing). Both are system libraries
+# on Linux (Arch: packages "zlib" and "libarchive"); on Windows they are expected to be
+# available through vcpkg or a similarly configured toolchain.
+find_package(ZLIB REQUIRED)
+target_link_libraries(rancha_core PUBLIC ZLIB::ZLIB)
+find_package(LibArchive REQUIRED)
+target_link_libraries(rancha_core PUBLIC LibArchive::LibArchive)
 
 # SQLite (public domain). Linux uses the system library when it is installed (Arch: package "sqlite").
 # Otherwise (Windows, or RANCHA_BUNDLED_SQLITE=ON) the amalgamation in third_party/sqlite is compiled in.

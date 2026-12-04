@@ -1,11 +1,13 @@
 #include "LibraryModel.h"
 
+#include <QBuffer>
 #include <QDateTime>
 #include <QVariantMap>
 
 #include <algorithm>
 #include <functional>
 
+#include "ReaderAccess.h"
 #include "ThemeBridge.h"
 #include "rancha/cover.h"
 #include "rancha/data_paths.h"
@@ -31,6 +33,53 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
                                  [this] { return repo_->countItems(); }};
   };
   backup_ = new BackupBridge(std::move(backupHooks), this);
+
+  ReaderBridge::Hooks readerHooks;
+  readerHooks.item = [this](const std::string& id) -> std::optional<rancha::Item> {
+    const auto found = byId_.find(id);
+    if (found == byId_.end()) return std::nullopt;
+    return items_[found->second];
+  };
+  readerHooks.readingState = [this](const std::string& id) -> std::optional<rancha::ReadingState> {
+    if (!repo_) return std::nullopt;
+    try {
+      return repo_->getReadingState(id);
+    } catch (const std::exception&) {
+      return std::nullopt;
+    }
+  };
+  readerHooks.saveReadingState = [this](const std::string& id, const rancha::ReadingState& state) {
+    if (!repo_) return;
+    try {
+      repo_->saveReadingState(id, state);
+    } catch (const std::exception& error) {
+      qWarning("Could not save the reading position: %s", error.what());
+    }
+  };
+  readerHooks.convertToChapters = [this](const std::string& id, const std::vector<rancha::Chapter>& chapters, int resumePage,
+                                         const std::string& resumeDirection, const std::optional<std::string>& keepCover) {
+    if (!repo_) throw std::runtime_error("The library is not open, so this comic cannot be split into chapters.");
+    repo_->convertToChapters(id, chapters, resumePage, resumeDirection, keepCover);
+  };
+  readerHooks.saveCover = [this](const QImage& image) -> std::optional<std::string> {
+    if (!covers_ || image.isNull()) return std::nullopt;
+    QImage canvas = image;
+    if (canvas.width() > 600 || canvas.height() > 900)
+      canvas = canvas.scaled(600, 900, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    if (!canvas.save(&buffer, "JPG", 90)) return std::nullopt;
+    try {
+      return covers_->add(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
+    } catch (const std::exception&) {
+      return std::nullopt;
+    }
+  };
+  readerHooks.libraryChanged = [this] { refresh(); };
+  reader_ = new ReaderBridge(std::move(readerHooks), this);
+  setActiveReaderBridge(reader_);
+  connect(reader_, &ReaderBridge::closed, this, [this] { refresh(); });
 
   loadLibrary();
 }

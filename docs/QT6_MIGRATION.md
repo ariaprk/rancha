@@ -305,7 +305,7 @@ Legend: `[x]` done · `[~]` started · `[ ]` not started. Put the date and who d
 - [ ] 11. Library views (grid, compact, list), search, tags filter, sort, selection, drag to reorder and move, context menus (with hints), item dialog, crop, bulk tag, folder import, drop files.
 - [ ] 12. Video player (all of section 7).
 - [ ] 13. Music player: Music page (3 resizable panes, columns), queue, mini player, media keys (all of section 8).
-- [ ] 14. Reader (single/double, flip, RTL, zoom, chapters, progress) and game screen + launching.
+- [x] 14. Reader (single/double, flip, RTL, zoom, chapters, progress) done (R6); game screen + launching done (R4); emulators stay in R9.
 - [ ] 15. Big Picture + gamepad (SDL).
 - [ ] 16. Settings page, backup/restore panel, emulators panel, online-art dialog, About.
 
@@ -314,7 +314,7 @@ Legend: `[x]` done · `[~]` started · `[ ]` not started. Put the date and who d
 - [ ] 18. Replace the Electron app: merge `qt6` → `collab` → `main`, remove the Electron files (section 10), and add a 2.0.0 entry to `docs/STATUS.md`.
 - [ ] 19. Test on real data, on Arch/KDE and Windows: upgrade of a real library, performance (start time, RAM, a 10,000-item folder), every section. Then tag `v2.0.0`.
 
-Progress: **6 of 20** (1, 2, 3a, 4, 5, 7), step 8 mostly done. Steps 10 and 11 are partly done in `rancha-qt/` (theme, sidebar, top bar, grid/list with sample data); see section 14.
+Progress: **7 of 20** (1, 2, 3a, 4, 5, 7, 14), step 8 mostly done. Steps 10 and 11 are partly done in `rancha-qt/` (theme, sidebar, top bar, grid/list with sample data); see section 14.
 
 ---
 
@@ -385,7 +385,7 @@ Claude session can see where things stand. Details of each step (what was verifi
 | R3 | **Done (انجام شده)** | Search, tag filter, sorting, All items / Favorites / Recent, forward history | Q5 | 11 | `libraryQuery.ts`, `App.tsx` |
 | R4 | **Done (انجام شده)**, waiting for a look on screen | Launching games/apps, `.desktop`/`.lnk`, missing files, protected main sections, game screen with wallpaper | Q6 | 9 (part), 14 | `launcher.ts`, `platformLaunch.ts` |
 | R5 | **Done (انجام شده)** | Settings page, backup and restore | Q7 | 8 (part), 16 | `SettingsPage.tsx`, `backup.ts` |
-| R6 |  | Readers: CBZ/CBR/image folders, PDF (QtPdf), RTL, double page, flip, chapters, progress | Q8 | 9 (part), 14 | `reader/*`, `pdfBook.ts`, `chapterTarget.ts` |
+| R6 | **Done (انجام شده)**, waiting for a look on screen; only the flip/zoom by eye and Windows are unverified | Readers: CBZ/CBR/image folders, PDF (QtPdf), RTL, double page, flip, chapters, progress | Q8 | 9 (part), 14 | `reader/*`, `pdfBook.ts`, `chapterTarget.ts` |
 | R7 |  | Big Picture, then gamepad (SDL) | Q9 | 15 | `BigPicture.tsx`, `gamepad.ts`, `bigPicture.ts` |
 | R8 |  | Online artwork (SteamGridDB, TMDB, AniList, TVmaze), automatic covers | Q10 | 9 (part), 16 | `onlineArt.ts`, `steamGridDb.ts`, `autoCovers.ts` |
 | R9 |  | Emulators and ROM folders | Q11 | 9 (part) | `emulatorLaunch.ts`, `shared/emulators.ts` |

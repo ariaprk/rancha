@@ -4,6 +4,8 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 
+#include "PageImageProvider.h"
+
 int main(int argc, char* argv[]) {
   QGuiApplication app(argc, argv);
   QGuiApplication::setApplicationName(QStringLiteral("Rancha"));
@@ -25,6 +27,8 @@ int main(int argc, char* argv[]) {
   QQuickStyle::setStyle(QStringLiteral("Basic"));  // a plain, fully themeable style (our own look comes later)
 
   QQmlApplicationEngine engine;
+  // The reader's pages: QML asks for "image://rancha-pages/page/N" (never a file path).
+  engine.addImageProvider(QStringLiteral("rancha-pages"), new PageImageProvider);
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.loadFromModule("Rancha", "Main");

@@ -496,6 +496,47 @@ QString LibraryModel::launch(const QString& id) {
   if (!found || found->kind == rancha::ItemKind::Collection) return {};
   const rancha::Item item = *found;  // a copy: items_ may change below
   const QString name = QString::fromStdString(item.name);
+
+  // Comics, manga and PDFs open in the built-in reader (R6), not in the system's PDF viewer.
+  if (item.kind == rancha::ItemKind::Readable) {
+    const QVariantMap opened = reader_ ? reader_->open(QString::fromStdString(item.id)) : QVariantMap();
+    const QString status = opened.value(QStringLiteral("status")).toString();
+    if (status == QLatin1String("reader")) {
+      if (missingIds_.erase(item.id)) missingChanged(item.id);
+      std::int64_t at = QDateTime::currentMSecsSinceEpoch();
+      if (repo_) {
+        try {
+          at = repo_->markOpened(item.id);
+        } catch (const std::exception& error) {
+          qWarning("Could not remember when the item was opened: %s", error.what());
+        }
+      }
+      const auto row = byId_.find(item.id);
+      if (row != byId_.end()) items_[row->second].lastOpenedAt = at;
+      if (viewType_ == rancha::ViewType::Recent || sort_ == rancha::SortMode::Opened) rebuild();
+      setStatus(QStringLiteral("Opening “%1”…").arg(name));
+      return {};
+    }
+    if (status == QLatin1String("chapters")) {
+      setStatus(QStringLiteral("“%1” has several chapters. Each one is an item now; open the one you want.").arg(name));
+      open(QString::fromStdString(item.id));
+      return {};
+    }
+    if (status == QLatin1String("missing")) {
+      if (missingIds_.insert(item.id).second) missingChanged(item.id);
+      const QString where = opened.value(QStringLiteral("path")).toString();
+      setStatus(QStringLiteral("Cannot find “%1” at %2. Right-click it and choose “Locate…” to point to its new place.")
+                    .arg(name, where));
+      return QStringLiteral("Cannot find “%1” at %2. Close this screen, right-click it and choose “Locate…” to point to "
+                            "its new place.")
+          .arg(name, where);
+    }
+    const QString message = opened.value(QStringLiteral("message")).toString();
+    const QString text = QStringLiteral("Could not open “%1”: %2").arg(name, message);
+    setStatus(text);
+    return text;
+  }
+
   if (item.kind == rancha::ItemKind::Launchable && item.emulator) {
     const QString text = QStringLiteral("Console games (emulators) cannot be started from the new app yet.");
     setStatus(text);

@@ -13,11 +13,11 @@ Claude sessions) can see where things stand. Details and what is still unverifie
 | Q1 | **Done (انجام شده)** | Skeleton: CMake, core library + tests, Qt Quick window, CI on Windows and Linux | M1 |
 | Q2 | **Done (انجام شده)** | Theme system (dark/light/airy, accent colors, glass, corners, motion), sidebar with the five sections, sample library UI (virtual grid/list with covers) | M2, 9q, 9z5 |
 | Q3 | **Done (انجام شده)** | Data model and storage: SQLite, schema v11 and migrations, settings file, import of an existing Rancha library | M3 |
-| Q4 | Next | Add / edit / delete / organize, folders and collections, covers (+ cropper), "add a whole folder", multi-select | M4, 7b, 8b |
+| Q4 | **Done (انجام شده)** | Add / edit / delete / organize, folders and collections, covers (+ cropper), "add a whole folder", multi-select | M4, 7b, 8b |
 | Q5 | **Done (انجام شده)** | Search, filters, sorting (natural), "All items" (+ Favorites and Recent pages) | M5 |
 | Q6 | **Done (انجام شده)** | Launching, opening, missing files; main sections protected | M6, 9z20 |
-| Q7 | | Settings page, more customization, backup and restore | M7 |
-| Q8 | | Readers: comics (CBZ, CBR/RAR, image folders), PDF, manga right-to-left, chapters | M8, 9z9... |
+| Q7 | **Done (انجام شده)** | Settings page, more customization, backup and restore | M7 |
+| Q8 | **Done (انجام شده)**, waiting for a look on screen | Readers: comics (CBZ, CBR/RAR, image folders), PDF, manga right-to-left, chapters | M8, 9z9... |
 | Q9 | | Big Picture mode, then gamepad | 9z3 |
 | Q10 | | Online artwork search (SteamGridDB and the other databases), automatic covers | 9z4, 9z25, 9z22 |
 | Q11 | | Emulators and ROM folders | 9z6-9z11, 9z24 |

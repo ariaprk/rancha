@@ -266,3 +266,59 @@ Port of `SettingsPage.tsx` (all eight tabs) and `backup.ts`. Checked against `sr
   (second start should not make a new one, "Latest: …" updates after the first); on About, check the data folder
   path is correct.
 
+
+## R6 - readers: CBZ/CBR/image folders, PDF, RTL, double page, flip, chapters, progress (2026-12-04) - DONE (core + bridge tested, app built and run offscreen)
+
+Port of `src/main/reader/*`, `src/renderer/src/components/ReaderView.tsx`, `src/renderer/src/lib/{readerMath,pdfMath,pageFlip}.ts`
+and the chapter part of `ipc.ts`. The reader is now opened from the library instead of handing the file to the system.
+- core (part of `rancha_core`, no Qt): the R6 groundwork was already written (`zip_archive`, `rar_archive`, `page_source`,
+  `reader_math`); added `pdf_math` (`renderScale` for the sharpest page that fits a box under a pixel budget,
+  `scaleForLongSide` for thumbnails/covers). `openPageSource` sniffs ZIP/RAR by their first bytes (a `.cbr` that is really
+  a ZIP still opens), sorts pages naturally, skips junk/`__MACOSX`/`Thumbs.db`, and understands chapter targets
+  (`"<book>\x1f<folder>"`).
+- `app/ReaderBridge.{h,cpp}` (owned by `LibraryModel`, reachable from QML as `LibraryModel.reader`): `open(itemId)` returns
+  `reader` / `chapters` / `missing` / `failed`; `close()`, `saveState(page, pageCount)`, `pageUrl`/`thumbUrl`, and the
+  page arithmetic from `reader_math` so QML and C++ share the tested rules. The bridge talks to the library through
+  `Hooks` (item, saved state, save state, chapter conversion, cover, library refresh), never to SQLite directly.
+  PDFs go through `QPdfDocument` (password-protected PDFs get a clear message for now); pictures and archives go through
+  `PageSource`. All page reads are serialized with one mutex because the image provider may ask from loader threads.
+- `app/PageImageProvider.{h,cpp}`: the `image://rancha-pages/page/<n>?s=<serial>` and `.../thumb/<n>` provider, registered
+  in `main.cpp`. QML asks by page number only, never with a file path. PDF rendering is bounced to the bridge's own thread
+  (`QPdfDocument` is not thread-safe) with a blocking queued call.
+- `app/qml/ReaderView.qml`: full-window reader with the Electron look. Single / double / continuous strip layouts, fit page /
+  fit width, manga right-to-left (pages and click thirds swap sides), zoom (1-6x, Ctrl+wheel, buttons, Ctrl+=/-/0; the page is
+  decoded/rendered sharper after zooming settles), the two-page flip effect (old spread copied, one leaf swings around the
+  spine, respects RTL and motion settings), page slider, click left/right third to turn, keyboard shortcuts (Esc, arrows,
+  Space, PgUp/PgDn, Backspace, Home/End, F, F11, D, Ctrl+=/-/0), full screen, own window buttons, title/page counter.
+  In the strip the current page is tracked while scrolling and the position is restored on open.
+- Progress: the position and direction are saved shortly after a page/direction change and again on close through
+  `ItemRepository::saveReadingState` (which marks the item done on its last page); reopening starts at the saved page and
+  direction. A comic with two or more chapter folders is converted with `convertToChapters` into a collection of Readable
+  children (resume page/direction carried over); the picture it was showing becomes the collection cover through
+  `CoverStore` (600x900 JPEG) when it had no cover. The library is refreshed after conversion and after the reader closes.
+- `LibraryActions.cpp`: `Readable` items now open the reader (`open(itemId)`); `chapters` navigates into the converted
+  collection, `missing` sets the orange badge and the same "Locate…" hint as other missing files, `failed` shows the
+  bridge's message. `markOpened` and the Recent/Opened refresh still happen for a book. `Main.qml` adds the reader overlay,
+  keeps library shortcuts (Ctrl+A, F2, Delete, Alt+arrows) away while it is open, and ignores file drops over it.
+- Tests: `tests/test_pdf_math.cpp` (core) and a new Qt test `tests/test_reader_bridge.cpp` (only built with the app):
+  a real picture folder (page count, page/thumbnail sizes, progress, reopen position, cache serial), direction and the
+  bridge's page arithmetic, a chapter ZIP (`pages.zip`), a chapter folder (resume inside chapter 2, cover kept), a real
+  two-page PDF written with `QPdfWriter` (page count, rendered page and thumbnail), and the failure paths
+  (not a book, no target, missing file, unknown id).
+- VERIFIED on Arch (Qt 6.12.1, g++): `cmake --build build/linux` (core + app) finishes with no warnings or errors;
+  `tests/core_tests` passes all 1062 checks; `tests/reader_bridge_tests` passes all 94 checks; `ctest` passes both; the
+  core-only build (`build/core-only`, no Qt) still configures/builds and passes its tests; the app starts offscreen
+  (`QT_QPA_PLATFORM=offscreen`) with no QML warnings or errors.
+- NOT VERIFIED: the reader by eye or by clicking/keys (no test drives the window), a real library/DB chapter conversion
+  (the bridge test uses fake hooks), a build and run on Windows, memory/performance with large (e.g. 6000 px) scans in the
+  strip, and the flip animation on screen.
+- Known differences from Electron: click-the-third page turning is only active in "fit page" (in "fit width" the mouse is
+  needed for dragging the scrolled page; arrows/Space still work); zoom sharpens pictures up to 2x and PDFs up to 6x, then
+  scales the last rendered page; password-protected PDFs are refused with a message instead of asking for the password;
+  the flip effect needs the double-page layout, fit page, zoom 1 and motion not off (same as Electron); no PDF text
+  selection/links (QtPdf rendering only); cover creation on chapter conversion is a 600x900 JPEG (the Electron app's own
+  auto-cover step comes with R8); the reader has no "recently read" strip or page thumbnails yet.
+- What to check: open a picture folder, a CBZ and a CBR (single, double, strip; fit page/width; zoom; D for manga; F for
+  full screen; arrows/Space/Esc); close and reopen (same page and direction); open a comic with two chapter folders
+  (it becomes a collection, the chapter you were in keeps your page, a cover appears); open a PDF (pages render, zoom
+  re-renders after a moment, a password-protected PDF shows a clear message); finish a book and check it is marked done.

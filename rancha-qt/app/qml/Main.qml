@@ -22,11 +22,13 @@ ApplicationWindow {
   Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
   // Coming back to the window (maybe after plugging a drive in or moving a file) checks again which files exist.
   onActiveChanged: if (active) LibraryModel.checkMissing()
+  // Quitting while reading keeps the last page: the reader saves on close as well as after a pause.
+  onClosing: readerView.save()
 
   // Back / forward with Alt+Left / Alt+Right and the mouse's side buttons (as in the Electron app).
   // Inside the search box Alt+arrows stay with the text field.
-  Shortcut { sequence: "Alt+Left"; enabled: !gameScreen.visible && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.back() }
-  Shortcut { sequence: "Alt+Right"; enabled: !gameScreen.visible && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.forward() }
+  Shortcut { sequence: "Alt+Left"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.back() }
+  Shortcut { sequence: "Alt+Right"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.forward() }
   MouseArea {
     anchors.fill: parent
     z: 1000
@@ -117,7 +119,7 @@ ApplicationWindow {
   }
 
   // Keys of the library (not while typing in a text field or while a dialog is open).
-  readonly property bool libraryKeys: !gameScreen.visible && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
+  readonly property bool libraryKeys: !gameScreen.visible && !LibraryModel.reader.active && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
                                       && !deleteDialog.opened && !tagDialog.opened && !contentDialog.opened
   readonly property string singleId: LibraryModel.selectedCount === 1 ? LibraryModel.selectedIds[0] : ""
   Shortcut { sequence: "Ctrl+A"; enabled: window.libraryKeys; onActivated: LibraryModel.selectAllShown() }
@@ -158,6 +160,7 @@ ApplicationWindow {
   // while one is open. Folders go through "What are you adding?" and the preview, files are added at once.
   readonly property bool dialogOpen: editor.opened || moveDialog.opened || deleteDialog.opened || tagDialog.opened
                                      || contentDialog.opened || LibraryModel.folderImport.active || gameScreen.visible
+                                     || LibraryModel.reader.active
   DropArea {
     id: fileDrop
     anchors.fill: parent
@@ -639,4 +642,5 @@ ApplicationWindow {
 
   // The console-style screen of a game (double-click a game; apps in Applications start at once). Above everything.
   GameScreen { id: gameScreen }
+  ReaderView { id: readerView }  // the built-in comic / manga / PDF reader (R6); shows itself while a book is open
 }

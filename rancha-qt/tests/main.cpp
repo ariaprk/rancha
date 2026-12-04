@@ -19,6 +19,11 @@ void testDataPaths();
 void testSettings();
 void testItemRepository();
 void testBackup();
+void testReaderMath();
+void testPdfMath();
+void testZipArchive();
+void testRarArchive();
+void testPageSource();
 
 int main() {
   testNaturalCompare();
@@ -38,6 +43,11 @@ int main() {
   testSettings();
   testItemRepository();
   testBackup();
+  testReaderMath();
+  testPdfMath();
+  testZipArchive();
+  testRarArchive();
+  testPageSource();
   std::printf("%d checks, %d failed\n", testing::checks(), testing::failures());
   return testing::failures() == 0 ? 0 : 1;
 }
