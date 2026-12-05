@@ -280,22 +280,7 @@ void LibraryModel::up() {
 
 void LibraryModel::toggleFavorite(int row) {
   if (row < 0 || row >= static_cast<int>(view_.size())) return;
-  rancha::Item& item = items_[view_[static_cast<std::size_t>(row)]];
-  if (repo_) {
-    try {
-      repo_->setFavorite(item.id, !item.isFavorite);
-    } catch (const std::exception& error) {
-      qWarning("Could not change the favorite: %s", error.what());
-      return;
-    }
-  }
-  item.isFavorite = !item.isFavorite;
-  if (viewType_ == rancha::ViewType::Favorites) {
-    rebuild();  // an item taken out of the favorites leaves the Favorites page
-    return;
-  }
-  const QModelIndex idx = index(row);
-  emit dataChanged(idx, idx, {FavoriteRole});
+  toggleFavoriteById(QString::fromStdString(items_[view_[static_cast<std::size_t>(row)]].id));
 }
 
 void LibraryModel::loadLibrary() {

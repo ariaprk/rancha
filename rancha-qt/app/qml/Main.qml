@@ -27,8 +27,8 @@ ApplicationWindow {
 
   // Back / forward with Alt+Left / Alt+Right and the mouse's side buttons (as in the Electron app).
   // Inside the search box Alt+arrows stay with the text field.
-  Shortcut { sequence: "Alt+Left"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.back() }
-  Shortcut { sequence: "Alt+Right"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.forward() }
+  Shortcut { sequence: "Alt+Left"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.back() }
+  Shortcut { sequence: "Alt+Right"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.forward() }
   MouseArea {
     anchors.fill: parent
     z: 1000
@@ -119,7 +119,7 @@ ApplicationWindow {
   }
 
   // Keys of the library (not while typing in a text field or while a dialog is open).
-  readonly property bool libraryKeys: !gameScreen.visible && !LibraryModel.reader.active && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
+  readonly property bool libraryKeys: !gameScreen.visible && !LibraryModel.reader.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
                                       && !deleteDialog.opened && !tagDialog.opened && !contentDialog.opened
   readonly property string singleId: LibraryModel.selectedCount === 1 ? LibraryModel.selectedIds[0] : ""
   Shortcut { sequence: "Ctrl+A"; enabled: window.libraryKeys; onActivated: LibraryModel.selectAllShown() }
@@ -165,7 +165,7 @@ ApplicationWindow {
     id: fileDrop
     anchors.fill: parent
     z: 999
-    enabled: !window.dialogOpen
+    enabled: !window.dialogOpen && !bigPicture.opened
     keys: ["text/uri-list"]
     onEntered: (drag) => { if (!drag.hasUrls) drag.accepted = false }
     onDropped: (drop) => {
@@ -405,6 +405,7 @@ ApplicationWindow {
       Layout.fillHeight: true
       Layout.preferredWidth: implicitWidth
       onSettingsClicked: lookPanel.opened ? lookPanel.close() : lookPanel.open()
+      onBigPictureClicked: bigPicture.open()
     }
 
     ColumnLayout {
@@ -643,4 +644,12 @@ ApplicationWindow {
   // The console-style screen of a game (double-click a game; apps in Applications start at once). Above everything.
   GameScreen { id: gameScreen }
   ReaderView { id: readerView }  // the built-in comic / manga / PDF reader (R6); shows itself while a book is open
+
+  // Big Picture (R7): full-screen cross menu, opened from the sidebar. Games and the reader stay above it.
+  BigPicture {
+    id: bigPicture
+    // Only a game screen, the reader or a real dialog disables Big Picture's keys and pad. The
+    // screen itself is NOT part of `dialogOpen` (that would switch its own shortcuts off).
+    overlayOpen: gameScreen.visible || LibraryModel.reader.active || window.dialogOpen
+  }
 }

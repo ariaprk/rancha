@@ -3,11 +3,12 @@ import QtQuick.Layouts
 import Rancha
 
 // The left bar: brand, Home / All items / Favorites / Recent, the sections, and Big Picture / Settings / Collapse at the bottom.
-// Home, All items, Favorites, Recent and the sections work (Q5); Big Picture is only drawn (Q9).
+// Home, All items, Favorites, Recent and the sections work (Q5); Big Picture is the R7 full-screen menu.
 Rectangle {
   id: root
   property bool collapsed: false
   signal settingsClicked
+  signal bigPictureClicked
 
   implicitWidth: collapsed ? 72 : 250
   Behavior on implicitWidth { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
@@ -166,7 +167,7 @@ Rectangle {
       font.pixelSize: 11
     }
 
-    NavItem { label: "Big Picture"; pngName: "game" }
+    NavItem { label: "Big Picture"; pngName: "game"; onClicked: root.bigPictureClicked() }
     NavItem { label: "Settings"; iconName: "sliders"; onClicked: root.settingsClicked() }
     NavItem { label: "Collapse"; iconName: root.collapsed ? "expand" : "collapse"; onClicked: root.collapsed = !root.collapsed }
   }

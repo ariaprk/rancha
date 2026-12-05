@@ -18,7 +18,7 @@ Claude sessions) can see where things stand. Details and what is still unverifie
 | Q6 | **Done (انجام شده)** | Launching, opening, missing files; main sections protected | M6, 9z20 |
 | Q7 | **Done (انجام شده)** | Settings page, more customization, backup and restore | M7 |
 | Q8 | **Done (انجام شده)**, waiting for a look on screen | Readers: comics (CBZ, CBR/RAR, image folders), PDF, manga right-to-left, chapters | M8, 9z9... |
-| Q9 | | Big Picture mode, then gamepad | 9z3 |
+| Q9 | **Done (انجام شده)**, waiting for a look on screen and a real controller | Big Picture mode, then gamepad | 9z3 |
 | Q10 | | Online artwork search (SteamGridDB and the other databases), automatic covers | 9z4, 9z25, 9z22 |
 | Q11 | | Emulators and ROM folders | 9z6-9z11, 9z24 |
 | Q12 | | Music: library, tags, queue, mini player, overlay, scrolling names | 9z28-9z32 |

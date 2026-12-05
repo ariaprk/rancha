@@ -24,6 +24,7 @@
 
 #include "LibraryModel.h"
 #include "ThemeBridge.h"
+#include "rancha/big_picture.h"
 #include "rancha/cover.h"
 #include "rancha/crop_math.h"
 #include "rancha/data_paths.h"
@@ -173,6 +174,81 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   const auto at = byId_.find(item.id);
   if (at != byId_.end()) m[QStringLiteral("location")] = QString::fromStdString(rancha::locationOf(items_, byId_, at->second));
   return m;
+}
+
+QVariantMap LibraryModel::bigPictureItemMap(const rancha::Item& item) const {
+  QVariantMap m = itemMap(item);
+  const auto count = counts_.find(item.id);
+  const int children = count == counts_.end() ? 0 : count->second;
+  const auto colors = rancha::coverColors(item.hue);
+  m[QStringLiteral("childCount")] = children;
+  m[QStringLiteral("kindText")] = QString::fromStdString(rancha::bigPictureKindLabel(item, children));
+  m[QStringLiteral("progressText")] = QString::fromStdString(rancha::bigPictureProgressText(item));
+  m[QStringLiteral("lastPlayed")] =
+      item.lastOpenedAt ? lastPlayedText(QString::fromStdString(item.id)) : QString();
+  m[QStringLiteral("initials")] = QString::fromStdString(rancha::initials(item.name));
+  m[QStringLiteral("topColor")] = ThemeBridge::toQt(colors.top);
+  m[QStringLiteral("bottomColor")] = ThemeBridge::toQt(colors.bottom);
+  m[QStringLiteral("glowColor")] = ThemeBridge::toQt(colors.glow);
+  return m;
+}
+
+QVariantList LibraryModel::bigPictureCategories() const {
+  QVariantList list;
+  for (const auto& category : rancha::buildBigPictureCategories(items_)) {
+    QVariantMap m;
+    m[QStringLiteral("id")] = QString::fromStdString(category.id);
+    m[QStringLiteral("kind")] = QString::fromLatin1(rancha::toString(category.kind));
+    m[QStringLiteral("label")] = QString::fromStdString(category.label);
+    m[QStringLiteral("sectionId")] =
+        category.sectionId ? QVariant(QString::fromStdString(*category.sectionId)) : QVariant(QString());
+    list.append(m);
+  }
+  return list;
+}
+
+QVariantList LibraryModel::bigPictureList(const QString& categoryId, const QString& folderId) const {
+  const auto categories = rancha::buildBigPictureCategories(items_);
+  const auto category = rancha::findBigPictureCategory(categories, categoryId.toStdString());
+  if (!category) return {};
+  const std::optional<std::string> folder =
+      folderId.isEmpty() ? std::nullopt : std::optional(folderId.toStdString());
+  QVariantList list;
+  for (const std::size_t at : rancha::bigPictureList(items_, *category, folder))
+    list.append(bigPictureItemMap(items_[at]));
+  return list;
+}
+
+void LibraryModel::activateItem(const QString& id) {
+  const rancha::Item* found = find(id.toStdString());
+  if (!found || found->kind == rancha::ItemKind::Collection) return;
+  const std::string itemId = found->id;  // a copy: launch() may refresh the library
+  if (rancha::opensGameScreen(items_, byId_, *found)) emit gameScreenRequested(QString::fromStdString(itemId));
+  else launch(QString::fromStdString(itemId));
+}
+
+void LibraryModel::toggleFavoriteById(const QString& id) {
+  const rancha::Item* found = find(id.toStdString());
+  if (!found) return;
+  const std::string itemId = found->id;
+  const bool value = !found->isFavorite;
+  if (repo_) {
+    try {
+      repo_->setFavorite(itemId, value);
+    } catch (const std::exception& error) {
+      qWarning("Could not change the favorite: %s", error.what());
+      return;
+    }
+  }
+  const auto at = byId_.find(itemId);
+  if (at != byId_.end()) items_[at->second].isFavorite = value;
+  if (viewType_ == rancha::ViewType::Favorites && !value) {
+    rebuild();  // an item taken out of the favorites leaves the Favorites page
+  } else {
+    const int row = rowOf(QString::fromStdString(itemId));
+    if (row >= 0) emit dataChanged(index(row), index(row), {FavoriteRole});
+  }
+  emit bigPictureChanged();
 }
 
 QVariantMap LibraryModel::itemAt(int row) const {

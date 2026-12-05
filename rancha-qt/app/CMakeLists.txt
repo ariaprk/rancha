@@ -25,6 +25,8 @@ qt_add_executable(rancha
   ReaderBridge.cpp
   PageImageProvider.h
   PageImageProvider.cpp
+  GamepadWatcher.h
+  GamepadWatcher.cpp
 )
 
 qt_add_qml_module(rancha
@@ -55,6 +57,8 @@ qt_add_qml_module(rancha
     qml/RMenuSeparator.qml
     qml/GameScreen.qml
     qml/ReaderView.qml
+    qml/BigPicture.qml
+    qml/BpCover.qml
   RESOURCES
     assets/fonts/poppins-400.woff
     assets/fonts/poppins-500.woff
@@ -68,6 +72,34 @@ qt_add_qml_module(rancha
 )
 
 target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf rancha_core)
+
+# SDL2 for the game controller (zlib license). Optional: without it Big Picture still works with
+# the keyboard and the mouse, and GamepadWatcher reports `available: false`.
+option(RANCHA_WITH_GAMEPAD "Build the game controller support (needs SDL2)" ON)
+if(RANCHA_WITH_GAMEPAD)
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(SDL2 QUIET IMPORTED_TARGET sdl2)
+  endif()
+  if(TARGET PkgConfig::SDL2)
+    target_link_libraries(rancha PRIVATE PkgConfig::SDL2)
+    target_compile_definitions(rancha PRIVATE RANCHA_HAVE_SDL2=1)
+    message(STATUS "Rancha: game controller support with SDL2 (pkg-config)")
+  else()
+    find_package(SDL2 CONFIG QUIET)
+    if(TARGET SDL2::SDL2)
+      target_link_libraries(rancha PRIVATE SDL2::SDL2)
+      target_compile_definitions(rancha PRIVATE RANCHA_HAVE_SDL2=1)
+      message(STATUS "Rancha: game controller support with SDL2 (CMake package)")
+    elseif(TARGET SDL2::SDL2-static)
+      target_link_libraries(rancha PRIVATE SDL2::SDL2-static)
+      target_compile_definitions(rancha PRIVATE RANCHA_HAVE_SDL2=1)
+      message(STATUS "Rancha: game controller support with SDL2 (static CMake package)")
+    else()
+      message(STATUS "Rancha: SDL2 not found; the game controller is disabled (keyboard and mouse still work)")
+    endif()
+  endif()
+endif()
 
 # On Windows this is a window program (no black console box); on macOS a plain program, not a bundle.
 set_target_properties(rancha PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE FALSE)

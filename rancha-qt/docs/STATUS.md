@@ -322,3 +322,52 @@ and the chapter part of `ipc.ts`. The reader is now opened from the library inst
   full screen; arrows/Space/Esc); close and reopen (same page and direction); open a comic with two chapter folders
   (it becomes a collection, the chapter you were in keeps your page, a cover appears); open a PDF (pages render, zoom
   re-renders after a moment, a password-protected PDF shows a clear message); finish a book and check it is marked done.
+
+
+## R7 - Big Picture and the game controller (2026-12-05) - DONE (core + bridge tested, app built and run offscreen; on-screen check by the owner pending)
+
+Port of `src/renderer/src/lib/bigPicture.ts`, `src/renderer/src/lib/gamepadMath.ts`,
+`src/renderer/src/lib/gamepad.ts` and `src/renderer/src/components/BigPicture.tsx`.
+- core (part of `rancha_core`, no Qt): `big_picture.{h,cpp}` has `buildBigPictureCategories` (Favorites, Recent, every
+  top-level collection in the user's own order, Desktop), `listFor` for a category or a folder opened inside it
+  (favorites by name, recent by last-opened capped at 30, folders by sort order then age), `progressText`, `kindLabel`,
+  `wrapIndex`/`clampIndex`. `gamepad_math.{h,cpp}` has the browser-layout button map, `heldPadActions` (D-pad, A/B/X/Y,
+  LB/RB, LT/RT, Start/Select, left stick with a single strongest direction and a 0.55 threshold), `stepPadRepeat`
+  (once on press, then after 380 ms at most every 95 ms for directions and triggers) and the keyboard key each action
+  stands for. Both have tests (`tests/test_big_picture.cpp`, `tests/test_gamepad_math.cpp`).
+- `app/LibraryModel` (QML, no file paths): `bigPictureCategories()`, `bigPictureList(categoryId, folderId)`,
+  `activateItem(id)` (reuses the normal game-screen / reader / launch flow) and `toggleFavoriteById(id)` (an id-based
+  path next to the row-based one; it also keeps the Favorites page and the standalone screens in step). Big Picture rows
+  carry the normal item map plus `childCount`, `kindText`, `progressText`, `lastPlayed`, initials and the cover colours.
+- `app/GamepadWatcher.{h,cpp}`: one singleton that polls the first SDL2 controller every 16 ms while Big Picture is
+  open and only while the window is active, turns SDL buttons/axes into the tested `PadSnapshot`, and emits `action`
+  strings. **SDL2 is optional**: `RANCHA_WITH_GAMEPAD` (default ON) uses pkg-config or the CMake package; without SDL2
+  the app still builds, `available` is false, and keyboard/mouse work. README lists the package names.
+- `app/qml/BigPicture.qml` + `BpCover.qml`: the Electron look - the theme's Big Picture gradient, moving blurred accent
+  blobs, three slow waves, crumbs and the clock/date, a scaled category strip, a vertical focused list with memory per
+  folder, a preview cover/panel with kind, favorite, read-progress, done and last-played badges, and the hint row.
+  Input: Left/Right or Q/E change category, Up/Down move (wrapping past the ends), PgUp/PgDn jump 6, Enter/Space opens,
+  Esc/Backspace goes back and (at the top level) exits, F toggles the favorite, Start exits, mouse click opens, right-click
+  favorites, the wheel scrolls vertically and the wheel with Shift / a horizontal wheel changes category. Folders open
+  inside the category with a crumb; the Desktop row leaves. `Main.qml` opens it from the sidebar, enters full screen and
+  restores the previous window state (full screen / maximized / normal) on exit, keeps the library keys, Alt+arrows and
+  file drops out while it is open, and lets the game screen (1100) and reader (1200) stay above it (1050).
+- One bug found while checking the first build and fixed: `window.dialogOpen` contained `bigPicture.opened`, so opening
+  the screen switched **its own** shortcuts, wheel and gamepad off (a self-reference). Drops now check
+  `bigPicture.opened` directly, `dialogOpen` stays about real dialogs, and the screen's own `overlayOpen` is only true
+  for a game screen, the reader or a dialog. The temporary auto-open timer used for testing was removed before the final
+  build (the build the owner first opened still had it, which is why Big Picture opened by itself).
+- VERIFIED on Arch (Qt 6.12.1, g++): `cmake --build build/linux` (core + app) clean; `tests/core_tests` passes 1129
+  checks; `ctest` passes core_tests and reader_bridge_tests; the core-only build still configures/builds and passes
+  1129 checks; the app starts offscreen and stays running with **no QML warnings**; a temporary offscreen harness opened
+  Big Picture and reported `opened: true`, `overlayOpen: false`, 8 categories, 208 rows in Music, Down moving the focus
+  0 -> 1, Right changing the category to Desktop, and a clean close; the final build no longer opens it by itself.
+- NOT VERIFIED: the screen by eye (layout, blur cost, wave animation, full-screen on KDE/Wayland), real keyboard/mouse
+  input in a window, a real controller (none was connected; SDL mapping and repeat are only unit-tested), the game
+  screen/reader staying above Big Picture on screen, and a build/run on Windows.
+- Known differences from Electron: the music panel (now playing / queue) inside Big Picture waits for the music player
+  (R10) and the mini player is not shown over Big Picture yet; the gamepad mapper uses the first standard-layout
+  controller and only maps the buttons listed above; `X`/`F` does nothing on folders (as in Electron).
+- What to check: click **Big Picture** in the sidebar (it should not open by itself), move with arrows/Q/E and the
+  wheel, open a folder and come back with Esc, favorite with F, open a game/book and return, leave with Desktop or
+  Start; then plug a controller and repeat with A/B/X, D-pad/stick, LB/RB, LT/RT and Start.

@@ -6,6 +6,8 @@ void testNaturalCompare();
 void testColorTheme();
 void testLibraryView();
 void testLibraryQuery();
+void testBigPicture();
+void testGamepadMath();
 void testNavHistory();
 void testSelection();
 void testCropMath();
@@ -30,6 +32,8 @@ int main() {
   testColorTheme();
   testLibraryView();
   testLibraryQuery();
+  testBigPicture();
+  testGamepadMath();
   testNavHistory();
   testSelection();
   testCropMath();

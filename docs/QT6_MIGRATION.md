@@ -306,7 +306,7 @@ Legend: `[x]` done · `[~]` started · `[ ]` not started. Put the date and who d
 - [ ] 12. Video player (all of section 7).
 - [ ] 13. Music player: Music page (3 resizable panes, columns), queue, mini player, media keys (all of section 8).
 - [x] 14. Reader (single/double, flip, RTL, zoom, chapters, progress) done (R6); game screen + launching done (R4); emulators stay in R9.
-- [ ] 15. Big Picture + gamepad (SDL).
+- [x] 15. Big Picture + gamepad (SDL), done (R7).
 - [ ] 16. Settings page, backup/restore panel, emulators panel, online-art dialog, About.
 
 **Phase E: release**
@@ -314,7 +314,7 @@ Legend: `[x]` done · `[~]` started · `[ ]` not started. Put the date and who d
 - [ ] 18. Replace the Electron app: merge `qt6` → `collab` → `main`, remove the Electron files (section 10), and add a 2.0.0 entry to `docs/STATUS.md`.
 - [ ] 19. Test on real data, on Arch/KDE and Windows: upgrade of a real library, performance (start time, RAM, a 10,000-item folder), every section. Then tag `v2.0.0`.
 
-Progress: **7 of 20** (1, 2, 3a, 4, 5, 7, 14), step 8 mostly done. Steps 10 and 11 are partly done in `rancha-qt/` (theme, sidebar, top bar, grid/list with sample data); see section 14.
+Progress: **8 of 20** (1, 2, 3a, 4, 5, 7, 14, 15), step 8 mostly done. Steps 10 and 11 are partly done in `rancha-qt/` (theme, sidebar, top bar, grid/list with sample data); see section 14.
 
 ---
 
@@ -333,6 +333,7 @@ Progress: **7 of 20** (1, 2, 3a, 4, 5, 7, 14), step 8 mostly done. Steps 10 and 
 - 2026-11-27: R0 and R1 (Q3) done by Claude, except `Backup` (with R5) and the visual checks. See `rancha-qt/docs/STATUS.md`, Q3.
 - 2026-11-27: Aria's `rancha-qt/` copied into the repo folder (not in git yet). Analysed by Claude; results and roadmap in section 14. Step 3b (license check) still waits for a working internet connection.
 - 2026-11-28: Aria's Claude synced with `origin/port` (89139af) and added Q2.2: frameless window with own 48 px bar and buttons, no separator lines, calmer cover colors, card gaps and names as in Electron. New checklist of every Electron feature and owner decision: `rancha-qt/docs/ELECTRON_FEATURES.md`. App part not compiled (see `rancha-qt/docs/STATUS.md`, Q2.2).
+- 2026-12-05: R7 (Q9) done: Big Picture (tested core rules + QML screen, fullscreen with restore) and the optional SDL2 game controller, with keyboard/mouse fallback. See `rancha-qt/docs/STATUS.md`, R7. The music panel inside Big Picture waits for R10.
 
 ---
 
@@ -386,7 +387,7 @@ Claude session can see where things stand. Details of each step (what was verifi
 | R4 | **Done (انجام شده)**, waiting for a look on screen | Launching games/apps, `.desktop`/`.lnk`, missing files, protected main sections, game screen with wallpaper | Q6 | 9 (part), 14 | `launcher.ts`, `platformLaunch.ts` |
 | R5 | **Done (انجام شده)** | Settings page, backup and restore | Q7 | 8 (part), 16 | `SettingsPage.tsx`, `backup.ts` |
 | R6 | **Done (انجام شده)**, waiting for a look on screen; only the flip/zoom by eye and Windows are unverified | Readers: CBZ/CBR/image folders, PDF (QtPdf), RTL, double page, flip, chapters, progress | Q8 | 9 (part), 14 | `reader/*`, `pdfBook.ts`, `chapterTarget.ts` |
-| R7 |  | Big Picture, then gamepad (SDL) | Q9 | 15 | `BigPicture.tsx`, `gamepad.ts`, `bigPicture.ts` |
+| R7 | **Done (انجام شده)**, waiting for a look on screen and a real controller | Big Picture, then gamepad (SDL) | Q9 | 15 | `BigPicture.tsx`, `gamepad.ts`, `bigPicture.ts` |
 | R8 |  | Online artwork (SteamGridDB, TMDB, AniList, TVmaze), automatic covers | Q10 | 9 (part), 16 | `onlineArt.ts`, `steamGridDb.ts`, `autoCovers.ts` |
 | R9 |  | Emulators and ROM folders | Q11 | 9 (part) | `emulatorLaunch.ts`, `shared/emulators.ts` |
 | R10 |  | Music: libmpv audio handle (gapless), TagLib tags + covers, index-based queue with duplicates, middle-click to queue, three resizable panes, resizable/sortable columns, mini player, MPRIS/SMTC | Q12 | 13 | section 8; `usePlayer.ts`, `MusicPage.tsx`, `MusicList.tsx`, `musicColumns.ts`, `musicTags*.ts` |

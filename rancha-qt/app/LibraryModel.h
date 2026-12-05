@@ -201,6 +201,14 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QString changeTag(const QStringList& ids, const QString& tag, bool add);
   Q_INVOKABLE QVariantList tagsOf(const QStringList& ids) const;
 
+  // ---- Big Picture (R7): the full-screen cross menu. QML asks for the category strip and for
+  // the items of one category (or of a folder opened inside it); every map carries the same
+  // fields as itemById plus the labels the screen shows.
+  Q_INVOKABLE QVariantList bigPictureCategories() const;  // [{id, kind, label, sectionId}]
+  Q_INVOKABLE QVariantList bigPictureList(const QString& categoryId, const QString& folderId) const;
+  Q_INVOKABLE void activateItem(const QString& id);  // a game screen, a book, a video/app...
+  Q_INVOKABLE void toggleFavoriteById(const QString& id);
+
   // ---- pictures (covers and wallpapers): {ok, url, width, height} or {ok: false, error}
   Q_INVOKABLE QVariantMap openPicture(const QUrl& url);
   Q_INVOKABLE QVariantMap pastePicture();
@@ -221,6 +229,7 @@ class LibraryModel : public QAbstractListModel {
   void viewChanged();
   void statusChanged();
   void selectionChanged();
+  void bigPictureChanged();  // a favorite or another field Big Picture shows changed
   void foldersToScan(const QStringList& paths);  // dropped or picked folders: ask what they hold first
   void revealRow(int row);                       // scroll this row into view
   void gameScreenRequested(const QString& id);   // a game was opened: show its game screen
@@ -249,6 +258,7 @@ class LibraryModel : public QAbstractListModel {
   std::vector<std::string> shownIds() const;
   const rancha::Item* find(const std::string& id) const;
   QVariantMap itemMap(const rancha::Item& item) const;
+  QVariantMap bigPictureItemMap(const rancha::Item& item) const;
   QString nameOrHome(const std::optional<std::string>& id) const;
   QString notOpen() const;  // the error text when there is no real library
 
