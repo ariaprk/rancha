@@ -148,16 +148,6 @@ Rectangle {
 
     Item { Layout.fillHeight: true }
 
-    // speed-test libraries (temporary: a developer aid until the Settings page exists, Q7)
-    RowLayout {
-      visible: !root.collapsed
-      Layout.leftMargin: 4
-      spacing: 4
-      Chip { label: "Library"; onClicked: LibraryModel.loadLibrary() }
-      Chip { label: "Sample"; onClicked: LibraryModel.loadSample() }
-      Chip { label: "5 000"; onClicked: LibraryModel.loadStress(5000) }
-      Chip { label: "50 000"; onClicked: LibraryModel.loadStress(50000) }
-    }
     Text {
       visible: !root.collapsed
       Layout.leftMargin: 8

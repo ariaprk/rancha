@@ -6,6 +6,31 @@
 
 #include "PageImageProvider.h"
 
+// TEMPORARY input smoke test (RANCHA_INPUT_TEST=1); removed before a build goes out.
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTimer>
+#include <QVariantList>
+#include <QtGui/qpa/qwindowsysteminterface.h>
+namespace {
+void sendMouse(QQuickWindow* win, const QPointF& p, bool press) {
+  const QPointF global = win->mapToGlobal(p.toPoint());
+  QWindowSystemInterface::handleMouseEvent(
+      win, p, global, Qt::NoButton, Qt::NoButton, QEvent::MouseMove, Qt::NoModifier, Qt::MouseEventNotSynthesized);
+  QWindowSystemInterface::handleMouseEvent(win, p, global, press ? Qt::LeftButton : Qt::NoButton, Qt::LeftButton,
+                                           press ? QEvent::MouseButtonPress : QEvent::MouseButtonRelease,
+                                           Qt::NoModifier, Qt::MouseEventNotSynthesized);
+}
+void sendClick(QQuickWindow* win, const QPointF& p) {
+  sendMouse(win, p, true);
+  sendMouse(win, p, false);
+}
+void sendWheel(QQuickWindow* win, const QPointF& p, int dy, int dx = 0) {
+  QWindowSystemInterface::handleWheelEvent(win, p, win->mapToGlobal(p.toPoint()), QPoint(), QPoint(dx, dy),
+                                           Qt::NoModifier, Qt::ScrollUpdate, Qt::MouseEventNotSynthesized);
+}
+}  // namespace
+
 int main(int argc, char* argv[]) {
   QGuiApplication app(argc, argv);
   QGuiApplication::setApplicationName(QStringLiteral("Rancha"));

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Rancha
 
 // A cover in Big Picture: the item's own picture, or the same calm gradient + initials + faint
@@ -28,6 +29,7 @@ Item {
 
     Rectangle {  // light from the upper left, as on the library cards
       anchors.fill: parent
+      radius: root.radius
       gradient: Gradient {
         orientation: Gradient.Horizontal
         GradientStop { position: 0.0; color: Qt.rgba(root.glowColor.r, root.glowColor.g, root.glowColor.b, 0.30) }
@@ -37,6 +39,7 @@ Item {
 
     Icon {
       anchors.centerIn: parent
+      visible: image.status !== Image.Ready
       size: Math.min(parent.width, parent.height) * root.iconScale
       lineWidth: 1.5
       name: root.iconName
@@ -54,6 +57,14 @@ Item {
       font.letterSpacing: 1
     }
 
+    Rectangle {  // the rounded mask of the cover picture (the card itself clips rectangularly)
+      id: imageMask
+      anchors.fill: parent
+      radius: root.radius
+      visible: false
+      layer.enabled: true
+    }
+
     Image {
       id: image
       anchors.fill: parent
@@ -64,6 +75,8 @@ Item {
       smooth: true
       sourceSize.width: Math.max(1, Math.round(root.width * 2))
       sourceSize.height: Math.max(1, Math.round(root.height * 2))
+      layer.enabled: visible
+      layer.effect: MultiEffect { maskEnabled: true; maskSource: imageMask }
     }
   }
 }

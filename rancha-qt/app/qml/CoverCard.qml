@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 import Rancha
 
 // One item as a card (like the Electron app): a cover with a soft gradient, a faint kind icon and the initials,
@@ -11,6 +12,7 @@ Item {
   required property string kind
   required property string initials
   required property string subtitle
+  required property string coverUrl
   required property color topColor
   required property color bottomColor
   required property color glowColor
@@ -40,8 +42,31 @@ Item {
     anchors.rightMargin: root.insetX
     anchors.topMargin: root.insetY
     anchors.bottomMargin: root.insetY
-    scale: mouse.containsMouse ? ThemeBridge.hoverScale : 1.0
+    scale: hover.hovered ? ThemeBridge.hoverScale : 1.0
     Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs; easing.type: Easing.OutCubic } }
+
+    HoverHandler { id: hover }
+
+    // The pointer position, 0..1 over the cover (the Electron app's tilt and moving sheen).
+    readonly property bool live: hover.hovered && ThemeBridge.motion === "full" && !root.isMissing
+    readonly property real mx: card.width > 0 ? Math.max(0, Math.min(1, hover.point.position.x / card.width)) : 0.5
+    readonly property real my: cover.height > 0 ? Math.max(0, Math.min(1, hover.point.position.y / cover.height)) : 0.5
+    readonly property real tiltX: card.live ? (0.5 - card.my) * 12 : 0
+    readonly property real tiltY: card.live ? (card.mx - 0.5) * 12 : 0
+
+    // A soft accent glow behind the cover while the pointer is on the card.
+    Rectangle {
+      anchors.fill: cover
+      anchors.margins: -2
+      z: -1
+      radius: ThemeBridge.radius + 2
+      color: ThemeBridge.accentColor
+      opacity: hover.hovered ? 0.30 : 0
+      visible: opacity > 0
+      layer.enabled: visible
+      layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 40 }
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
+    }
 
     // the cover
     Rectangle {
@@ -57,17 +82,57 @@ Item {
         GradientStop { position: 0.0; color: root.topColor }
         GradientStop { position: 1.0; color: root.bottomColor }
       }
-      // light from the upper left (the glow of the Electron cover, simplified)
+      // 3D tilt toward the pointer (the Electron app's rotateX/rotateY pair).
+      transform: [
+        Rotation {
+          origin.x: cover.width / 2
+          origin.y: cover.height / 2
+          axis { x: 1; y: 0; z: 0 }
+          angle: card.tiltX
+          Behavior on angle { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
+        },
+        Rotation {
+          origin.x: cover.width / 2
+          origin.y: cover.height / 2
+          axis { x: 0; y: 1; z: 0 }
+          angle: card.tiltY
+          Behavior on angle { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
+        }
+      ]
+      // light from the upper left (the glow of the Electron cover, simplified). It repeats the
+      // corner radius, otherwise its square corners would show over the rounded card.
       Rectangle {
         anchors.fill: parent
+        radius: cover.radius
         gradient: Gradient {
           orientation: Gradient.Horizontal
           GradientStop { position: 0.0; color: Qt.rgba(root.glowColor.r, root.glowColor.g, root.glowColor.b, 0.30) }
           GradientStop { position: 0.7; color: "transparent" }
         }
       }
+      Rectangle {  // the mask that gives the cover picture the same rounded corners
+        id: coverMask
+        anchors.fill: parent
+        radius: cover.radius
+        visible: false
+        layer.enabled: true
+      }
+      Image {
+        id: coverImage
+        anchors.fill: parent
+        source: root.coverUrl
+        visible: status === Image.Ready
+        asynchronous: true
+        smooth: true
+        fillMode: Image.PreserveAspectCrop
+        sourceSize.width: Math.max(1, Math.round(width * 2))
+        sourceSize.height: Math.max(1, Math.round(height * 2))
+        layer.enabled: visible
+        layer.effect: MultiEffect { maskEnabled: true; maskSource: coverMask }
+      }
       Icon {
         anchors.centerIn: parent
+        visible: coverImage.status !== Image.Ready
         size: Math.min(parent.width, parent.height) * 0.46
         lineWidth: 1.5
         name: root.iconName
@@ -75,6 +140,7 @@ Item {
       }
       Text {
         anchors.centerIn: parent
+        visible: coverImage.status !== Image.Ready
         text: root.initials
         color: Qt.rgba(1, 1, 1, 0.92)
         font.family: ThemeBridge.fontBold
@@ -82,13 +148,34 @@ Item {
         font.pixelSize: Math.max(16, Math.min(30, cover.width * 0.17))
         font.letterSpacing: 1
       }
+      // The sheen follows the pointer (soft-light white, as the Electron .card-sheen).
+      Shape {
+        anchors.fill: parent
+        visible: card.live && hover.hovered
+        opacity: card.live ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
+        ShapePath {
+          strokeWidth: -1
+          fillGradient: RadialGradient {
+            centerX: card.mx * cover.width
+            centerY: card.my * cover.height
+            centerRadius: Math.max(cover.width, cover.height) * 0.62
+            focalX: card.mx * cover.width
+            focalY: card.my * cover.height
+            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.42) }
+            GradientStop { position: 0.30; color: Qt.rgba(1, 1, 1, 0.12) }
+            GradientStop { position: 0.62; color: "transparent" }
+          }
+          PathSvg { path: "M0 0 H" + cover.width + " V" + cover.height + " H0 Z" }
+        }
+      }
       Rectangle {  // ring under the pointer
         anchors.fill: parent
         radius: parent.radius
         color: "transparent"
         border.width: root.isSelected ? 3 : 2
         border.color: ThemeBridge.accentColor
-        opacity: mouse.containsMouse || root.isSelected ? 1 : 0
+        opacity: hover.hovered || root.isSelected ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
       }
       Rectangle {  // favorite badge
@@ -99,7 +186,7 @@ Item {
         anchors.top: parent.top
         anchors.margins: 8
         color: Qt.rgba(0, 0, 0, 0.45)
-        visible: root.isFavorite || mouse.containsMouse
+        visible: root.isFavorite || hover.hovered
         Icon {
           anchors.centerIn: parent
           size: 14

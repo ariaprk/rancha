@@ -14,6 +14,7 @@ import Rancha
 // folder lists, labels) come from the tested core (rancha::bigPicture*).
 Item {
   id: root
+  objectName: "bigPictureScreen"
   anchors.fill: parent
   z: 1050  // above the library (900/1000), below the game screen (1100) and the reader (1200)
   visible: opened
@@ -214,17 +215,42 @@ Item {
     })
   }
 
+  function restoreWindow() {
+    const w = root.win
+    if (!w) return
+    if (root.wasFullScreen) {
+      w.showFullScreen()
+      return
+    }
+    if (!root.wasMaximized) {
+      w.showNormal()
+      return
+    }
+    // Some window managers keep the old (smaller) geometry when a full-screen window is
+    // maximized directly. Leaving full screen first and maximizing on the next turn works.
+    w.showNormal()
+    Qt.callLater(function () {
+      if (root.win && !root.opened) root.win.showMaximized()
+    })
+  }
+
   function close() {
     if (!root.opened) return
     root.opened = false
     GamepadWatcher.enabled = false
     clockTimer.stop()
-    if (root.win) {
-      if (root.wasFullScreen) root.win.showFullScreen()
-      else if (root.wasMaximized) root.win.showMaximized()
-      else root.win.showNormal()
-    }
+    root.restoreWindow()
     root.exited()
+  }
+
+  // A game screen, the reader or a dialog may leave full screen when it closes (the reader does
+  // that itself). Big Picture is still open below, so it goes back to full screen.
+  onOverlayOpenChanged: {
+    if (root.opened && !root.overlayOpen) {
+      Qt.callLater(function () {
+        if (root.opened && !root.overlayOpen && root.win) root.win.showFullScreen()
+      })
+    }
   }
 
   function subtitleFor(item, focused) {
@@ -249,24 +275,29 @@ Item {
   Shortcut { sequence: "Q"; enabled: root.opened && !root.overlayOpen; autoRepeat: true; onActivated: { root.device = "key"; root.act("prev", true) } }
   Shortcut { sequence: "E"; enabled: root.opened && !root.overlayOpen; autoRepeat: true; onActivated: { root.device = "key"; root.act("next", true) } }
 
-  WheelHandler {
-    enabled: root.opened && !root.overlayOpen
-    onWheel: function (event) {
-      root.device = "key"
-      const sideways = (event.modifiers & Qt.ShiftModifier) || Math.abs(event.angleDelta.x) > Math.abs(event.angleDelta.y)
-      if (sideways) {
-        const delta = Math.abs(event.angleDelta.x) > Math.abs(event.angleDelta.y) ? event.angleDelta.x : event.angleDelta.y
-        root.wheelCarriedX += delta
-        const steps = Math.trunc(root.wheelCarriedX / 90)
-        root.wheelCarriedX -= steps * 90
-        if (steps !== 0) root.act(steps > 0 ? "right" : "left", false)
-      } else {
-        root.wheelCarriedY += event.angleDelta.y
-        let steps = Math.trunc(root.wheelCarriedY / 40)
-        root.wheelCarriedY -= steps * 40
-        steps = Math.max(-6, Math.min(6, steps))
-        for (let i = 0; i < Math.abs(steps); ++i) root.act(steps > 0 ? "down" : "up", false)
-      }
+  // One place for the wheel, shared by every part of the screen: a notch moves the list, and
+  // Shift / a sideways wheel / the wheel over the category strip changes the category.
+  // (Qt reports a positive vertical delta for scrolling up, the browser the other way round.)
+  function handleWheel(event) {
+    if (!root.opened || root.overlayOpen) return
+    root.device = "key"
+    const vertical = -event.angleDelta.y
+    const horizontal = event.angleDelta.x
+    const overCategories = event.y >= catStrip.y && event.y <= catStrip.y + catStrip.height
+    const sideways = (event.modifiers & Qt.ShiftModifier) !== 0
+        || Math.abs(horizontal) > Math.abs(vertical) || overCategories
+    if (sideways) {
+      const delta = Math.abs(horizontal) > Math.abs(vertical) ? horizontal : vertical
+      root.wheelCarriedX += delta
+      const steps = Math.trunc(root.wheelCarriedX / 90)
+      root.wheelCarriedX -= steps * 90
+      if (steps !== 0) root.act(steps > 0 ? "right" : "left", false)
+    } else {
+      root.wheelCarriedY += vertical
+      let steps = Math.trunc(root.wheelCarriedY / 40)
+      root.wheelCarriedY -= steps * 40
+      steps = Math.max(-6, Math.min(6, steps))
+      for (let i = 0; i < Math.abs(steps); ++i) root.act(steps > 0 ? "down" : "up", false)
     }
   }
 
@@ -389,7 +420,6 @@ Item {
   MouseArea {
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.BackButton
-    onWheel: (wheel) => { wheel.accepted = false }  // the WheelHandler above does the moving
     onClicked: (mouse) => {
       if (mouse.button === Qt.RightButton || mouse.button === Qt.BackButton) root.act("back", false)
       else root.forceActiveFocus()
@@ -907,6 +937,18 @@ Item {
           : iconRoot.category.kind === "desktop" ? "home" : "folder"
       size: iconRoot.iconSize * 0.86
       color: ThemeBridge.text
+    }
+  }
+
+  // Topmost (but invisible and click-through) layer for the wheel only: it sits above the
+  // ListView and the preview, so their flickable areas cannot swallow the wheel first.
+  Item {
+    anchors.fill: parent
+    z: 100
+    WheelHandler {
+      enabled: root.opened && !root.overlayOpen
+      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+      onWheel: (event) => { root.handleWheel(event); event.accepted = true }
     }
   }
 }
