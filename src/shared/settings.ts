@@ -160,7 +160,7 @@ function musicSortValue(value: unknown, fallback: MusicSort): MusicSort {
 export function sanitizeSettings(raw: unknown, base: Settings = DEFAULT_SETTINGS): Settings {
   const input = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
   return {
-    theme: pick(input.theme, ['dark', 'light', 'airy'], base.theme),
+    theme: pick(input.theme, ['dark', 'light', 'airy', 'win7like'], base.theme),
     accent:
       typeof input.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(input.accent)
         ? input.accent.toLowerCase()

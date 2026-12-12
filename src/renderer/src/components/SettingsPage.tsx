@@ -89,14 +89,15 @@ export default function SettingsPage({ settings, appInfo, onChange, onReset }: P
             <div className="setting-row">
               <div>
                 <div className="setting-name">Theme</div>
-                <div className="muted small">Dark is the default. Light is plain; Airy is a bright, frosted-glass look.</div>
+                <div className="muted small">Dark is the default. Light is plain; Airy is a bright, frosted-glass look; Windows 7 like recreates the Aero style.</div>
               </div>
               <Segmented<ThemeMode>
                 value={settings.theme}
                 options={[
                   { value: 'dark', label: 'Dark' },
                   { value: 'light', label: 'Light' },
-                  { value: 'airy', label: 'Airy' }
+                  { value: 'airy', label: 'Airy' },
+                  { value: 'win7like', label: 'Windows 7 like' }
                 ]}
                 onChange={(theme) => onChange({ theme })}
               />

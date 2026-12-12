@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/qt/qml/Rancha/">
+    <file alias="qml/qmldir">C:/Projects/library-app/rancha-qt/build/windows/app/Rancha/qml/qmldir</file>
+  </qresource>
+</RCC>
+

@@ -1,0 +1,27 @@
+module Rancha
+typeinfo rancha.qmltypes
+prefer :/qt/qml/Rancha/
+Main 1.0 qml/Main.qml
+CoverCard 1.0 qml/CoverCard.qml
+Chip 1.0 qml/Chip.qml
+DragArea 1.0 qml/DragArea.qml
+ResizeEdges 1.0 qml/ResizeEdges.qml
+WindowControls 1.0 qml/WindowControls.qml
+Icon 1.0 qml/Icon.qml
+SectionIcon 1.0 qml/SectionIcon.qml
+Sidebar 1.0 qml/Sidebar.qml
+TopBar 1.0 qml/TopBar.qml
+LookPanel 1.0 qml/LookPanel.qml
+ContentTypeDialog 1.0 qml/ContentTypeDialog.qml
+FolderImportDialog 1.0 qml/FolderImportDialog.qml
+CropDialog 1.0 qml/CropDialog.qml
+ItemEditorDialog 1.0 qml/ItemEditorDialog.qml
+MoveDialog 1.0 qml/MoveDialog.qml
+DeleteDialog 1.0 qml/DeleteDialog.qml
+BulkTagDialog 1.0 qml/BulkTagDialog.qml
+ItemMenu 1.0 qml/ItemMenu.qml
+RMenu 1.0 qml/RMenu.qml
+RMenuItem 1.0 qml/RMenuItem.qml
+RMenuSeparator 1.0 qml/RMenuSeparator.qml
+GameScreen 1.0 qml/GameScreen.qml
+

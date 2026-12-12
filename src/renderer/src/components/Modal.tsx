@@ -49,6 +49,7 @@ export default function Modal({ title, onClose, children, footer, width = 520 }:
     <div className="modal-backdrop">
       <div ref={box} className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width }}>
         <h2 className="modal-title">{title}</h2>
+        <button type="button" className="modal-x" aria-label="Close" title="Close" onClick={onClose} />
         <div className="modal-body">{children}</div>
         <div className="modal-footer">{footer}</div>
       </div>

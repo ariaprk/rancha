@@ -1,0 +1,1258 @@
+{
+    "classes": [
+        {
+            "classInfos": [
+                {
+                    "name": "QML.Element",
+                    "value": "auto"
+                },
+                {
+                    "name": "QML.Singleton",
+                    "value": "true"
+                }
+            ],
+            "className": "LibraryModel",
+            "lineNumber": 32,
+            "methods": [
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 10,
+                    "name": "open",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "row",
+                            "type": "int"
+                        }
+                    ],
+                    "index": 11,
+                    "name": "openRow",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 12,
+                    "name": "back",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 13,
+                    "name": "forward",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 14,
+                    "name": "up",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 15,
+                    "name": "showAll",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 16,
+                    "name": "showFavorites",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 17,
+                    "name": "showRecent",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "tag",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 18,
+                    "name": "toggleTag",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 19,
+                    "name": "clearTags",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "row",
+                            "type": "int"
+                        }
+                    ],
+                    "index": 20,
+                    "name": "toggleFavorite",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 21,
+                    "name": "loadLibrary",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 22,
+                    "name": "loadSample",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "count",
+                            "type": "int"
+                        }
+                    ],
+                    "index": 23,
+                    "name": "loadStress",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "folder",
+                            "type": "QUrl"
+                        },
+                        {
+                            "name": "content",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 24,
+                    "name": "addFolder",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "paths",
+                            "type": "QStringList"
+                        },
+                        {
+                            "name": "content",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 25,
+                    "name": "addFolders",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "files",
+                            "type": "QList<QUrl>"
+                        }
+                    ],
+                    "index": 26,
+                    "name": "addFiles",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 27,
+                    "name": "clearStatus",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "text",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 28,
+                    "name": "showStatus",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "row",
+                            "type": "int"
+                        },
+                        {
+                            "name": "ctrl",
+                            "type": "bool"
+                        },
+                        {
+                            "name": "shift",
+                            "type": "bool"
+                        }
+                    ],
+                    "index": 29,
+                    "name": "clickRow",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 30,
+                    "name": "selectAllShown",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 31,
+                    "name": "clearSelection",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "row",
+                            "type": "int"
+                        }
+                    ],
+                    "index": 32,
+                    "name": "isSelectedRow",
+                    "returnType": "bool"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 33,
+                    "name": "rowOf",
+                    "returnType": "int"
+                },
+                {
+                    "access": "public",
+                    "index": 34,
+                    "name": "selectionInfo",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "row",
+                            "type": "int"
+                        }
+                    ],
+                    "index": 35,
+                    "name": "itemAt",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 36,
+                    "name": "itemById",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "kind",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 37,
+                    "name": "newItemDefaults",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "kind",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "parentId",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 38,
+                    "name": "hasWallpaper",
+                    "returnType": "bool"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "data",
+                            "type": "QVariantMap"
+                        }
+                    ],
+                    "index": 39,
+                    "name": "saveItem",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "kind",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 40,
+                    "name": "kindLabel",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "kind",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "done",
+                            "type": "bool"
+                        }
+                    ],
+                    "index": 41,
+                    "name": "markLabel",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "index": 42,
+                    "name": "emulatorProfiles",
+                    "returnType": "QVariantList"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "hue",
+                            "type": "int"
+                        },
+                        {
+                            "name": "name",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 43,
+                    "name": "placeholder",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "url",
+                            "type": "QUrl"
+                        }
+                    ],
+                    "index": 44,
+                    "name": "localPath",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "path",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "folder",
+                            "type": "bool"
+                        },
+                        {
+                            "name": "rom",
+                            "type": "bool"
+                        }
+                    ],
+                    "index": 45,
+                    "name": "suggestName",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "kind",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "rom",
+                            "type": "bool"
+                        }
+                    ],
+                    "index": 46,
+                    "name": "fileFilters",
+                    "returnType": "QStringList"
+                },
+                {
+                    "access": "public",
+                    "index": 47,
+                    "name": "pictureFilters",
+                    "returnType": "QStringList"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 48,
+                    "name": "showInFolder",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 49,
+                    "name": "revealInFileManager",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "kind",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 50,
+                    "name": "openLabel",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 51,
+                    "name": "launch",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 52,
+                    "name": "opensGameScreen",
+                    "returnType": "bool"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 53,
+                    "name": "lastPlayedText",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "index": 54,
+                    "name": "checkMissing",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "url",
+                            "type": "QUrl"
+                        }
+                    ],
+                    "index": 55,
+                    "name": "relocate",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        }
+                    ],
+                    "index": 56,
+                    "name": "moveTargets",
+                    "returnType": "QVariantList"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        },
+                        {
+                            "name": "parentId",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 57,
+                    "name": "moveItems",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        }
+                    ],
+                    "index": 58,
+                    "name": "deletable",
+                    "returnType": "QStringList"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        }
+                    ],
+                    "index": 59,
+                    "name": "countHidden",
+                    "returnType": "int"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        }
+                    ],
+                    "index": 60,
+                    "name": "deleteItems",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "index": 61,
+                    "name": "canReorder",
+                    "returnType": "bool"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "later",
+                            "type": "bool"
+                        }
+                    ],
+                    "index": 62,
+                    "name": "reorder",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "pressedId",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 63,
+                    "name": "dragGroup",
+                    "returnType": "QStringList"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        },
+                        {
+                            "name": "row",
+                            "type": "int"
+                        },
+                        {
+                            "name": "after",
+                            "type": "bool"
+                        }
+                    ],
+                    "index": 64,
+                    "name": "placeItems",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        },
+                        {
+                            "name": "value",
+                            "type": "bool"
+                        }
+                    ],
+                    "index": 65,
+                    "name": "setDone",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        },
+                        {
+                            "name": "value",
+                            "type": "bool"
+                        }
+                    ],
+                    "index": 66,
+                    "name": "setFavorites",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        },
+                        {
+                            "name": "tag",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "add",
+                            "type": "bool"
+                        }
+                    ],
+                    "index": 67,
+                    "name": "changeTag",
+                    "returnType": "QString"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "ids",
+                            "type": "QStringList"
+                        }
+                    ],
+                    "index": 68,
+                    "name": "tagsOf",
+                    "returnType": "QVariantList"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "url",
+                            "type": "QUrl"
+                        }
+                    ],
+                    "index": 69,
+                    "name": "openPicture",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "index": 70,
+                    "name": "pastePicture",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "index": 71,
+                    "name": "clipboardHasPicture",
+                    "returnType": "bool"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "shape",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "imageWidth",
+                            "type": "double"
+                        },
+                        {
+                            "name": "imageHeight",
+                            "type": "double"
+                        },
+                        {
+                            "name": "view",
+                            "type": "QVariantMap"
+                        },
+                        {
+                            "name": "op",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "a",
+                            "type": "double"
+                        },
+                        {
+                            "name": "b",
+                            "type": "double"
+                        }
+                    ],
+                    "index": 72,
+                    "name": "cropStep",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "shape",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "imageWidth",
+                            "type": "double"
+                        },
+                        {
+                            "name": "imageHeight",
+                            "type": "double"
+                        },
+                        {
+                            "name": "view",
+                            "type": "QVariantMap"
+                        },
+                        {
+                            "name": "op",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "a",
+                            "type": "double"
+                        }
+                    ],
+                    "index": 73,
+                    "isCloned": true,
+                    "name": "cropStep",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "shape",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "imageWidth",
+                            "type": "double"
+                        },
+                        {
+                            "name": "imageHeight",
+                            "type": "double"
+                        },
+                        {
+                            "name": "view",
+                            "type": "QVariantMap"
+                        },
+                        {
+                            "name": "op",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 74,
+                    "isCloned": true,
+                    "name": "cropStep",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "source",
+                            "type": "QUrl"
+                        },
+                        {
+                            "name": "shape",
+                            "type": "QString"
+                        },
+                        {
+                            "name": "view",
+                            "type": "QVariantMap"
+                        }
+                    ],
+                    "index": 75,
+                    "name": "saveCrop",
+                    "returnType": "QVariantMap"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "file",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 76,
+                    "name": "coverUrl",
+                    "returnType": "QString"
+                }
+            ],
+            "object": true,
+            "properties": [
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 0,
+                    "name": "currentId",
+                    "notify": "locationChanged",
+                    "read": "currentId",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QString",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 1,
+                    "name": "viewType",
+                    "notify": "locationChanged",
+                    "read": "viewType",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QString",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 2,
+                    "name": "breadcrumb",
+                    "notify": "locationChanged",
+                    "read": "breadcrumb",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QVariantList",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 3,
+                    "name": "sections",
+                    "notify": "dataReset",
+                    "read": "sections",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QVariantList",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 4,
+                    "name": "sortMode",
+                    "notify": "sortModeChanged",
+                    "read": "sortMode",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QString",
+                    "user": false,
+                    "write": "setSortMode"
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 5,
+                    "name": "totalCount",
+                    "notify": "dataReset",
+                    "read": "totalCount",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "int",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 6,
+                    "name": "canGoBack",
+                    "notify": "locationChanged",
+                    "read": "canGoBack",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "bool",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 7,
+                    "name": "canGoForward",
+                    "notify": "locationChanged",
+                    "read": "canGoForward",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "bool",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 8,
+                    "name": "usingLibrary",
+                    "notify": "dataReset",
+                    "read": "usingLibrary",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "bool",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 9,
+                    "name": "libraryError",
+                    "notify": "dataReset",
+                    "read": "libraryError",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QString",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 10,
+                    "name": "query",
+                    "notify": "queryChanged",
+                    "read": "query",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QString",
+                    "user": false,
+                    "write": "setQuery"
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 11,
+                    "name": "searchHere",
+                    "notify": "queryChanged",
+                    "read": "searchHere",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "bool",
+                    "user": false,
+                    "write": "setSearchHere"
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 12,
+                    "name": "selectedTags",
+                    "notify": "queryChanged",
+                    "read": "selectedTags",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QStringList",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 13,
+                    "name": "allTags",
+                    "notify": "dataReset",
+                    "read": "allTags",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QVariantList",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 14,
+                    "name": "title",
+                    "notify": "viewChanged",
+                    "read": "title",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QString",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 15,
+                    "name": "flat",
+                    "notify": "viewChanged",
+                    "read": "flat",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "bool",
+                    "user": false
+                },
+                {
+                    "constant": true,
+                    "designable": true,
+                    "final": false,
+                    "index": 16,
+                    "name": "folderImport",
+                    "read": "folderImport",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "FolderImport*",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 17,
+                    "name": "status",
+                    "notify": "statusChanged",
+                    "read": "status",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QString",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 18,
+                    "name": "canAdd",
+                    "notify": "locationChanged",
+                    "read": "canAdd",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "bool",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 19,
+                    "name": "folderName",
+                    "notify": "locationChanged",
+                    "read": "folderName",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QString",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 20,
+                    "name": "selectedCount",
+                    "notify": "selectionChanged",
+                    "read": "selectedCount",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "int",
+                    "user": false
+                },
+                {
+                    "constant": false,
+                    "designable": true,
+                    "final": false,
+                    "index": 21,
+                    "name": "selectedIds",
+                    "notify": "selectionChanged",
+                    "read": "selectedIds",
+                    "required": false,
+                    "scriptable": true,
+                    "stored": true,
+                    "type": "QStringList",
+                    "user": false
+                }
+            ],
+            "qualifiedClassName": "LibraryModel",
+            "signals": [
+                {
+                    "access": "public",
+                    "index": 0,
+                    "name": "locationChanged",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 1,
+                    "name": "sortModeChanged",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 2,
+                    "name": "dataReset",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 3,
+                    "name": "queryChanged",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 4,
+                    "name": "viewChanged",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 5,
+                    "name": "statusChanged",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "index": 6,
+                    "name": "selectionChanged",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "paths",
+                            "type": "QStringList"
+                        }
+                    ],
+                    "index": 7,
+                    "name": "foldersToScan",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "row",
+                            "type": "int"
+                        }
+                    ],
+                    "index": 8,
+                    "name": "revealRow",
+                    "returnType": "void"
+                },
+                {
+                    "access": "public",
+                    "arguments": [
+                        {
+                            "name": "id",
+                            "type": "QString"
+                        }
+                    ],
+                    "index": 9,
+                    "name": "gameScreenRequested",
+                    "returnType": "void"
+                }
+            ],
+            "superClasses": [
+                {
+                    "access": "public",
+                    "name": "QAbstractListModel"
+                }
+            ]
+        }
+    ],
+    "inputFile": "LibraryModel.h",
+    "outputRevision": 68
+}

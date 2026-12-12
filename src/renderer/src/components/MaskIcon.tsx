@@ -9,6 +9,14 @@ import gameUrl from '../assets/icons/game.png'
 import musicUrl from '../assets/icons/music.png'
 import playUrl from '../assets/icons/play.png'
 import videoGameUrl from '../assets/icons/video-game.png'
+import w7Apps from '../assets/icons/win7/apps.png'
+import w7Games from '../assets/icons/win7/games.png'
+import w7Music from '../assets/icons/win7/music.png'
+import w7Reading from '../assets/icons/win7/reading.png'
+import w7Video from '../assets/icons/win7/video.png'
+
+/** Full-color icons of the "Windows 7 like" theme (the other themes use the masks below). */
+const WIN7_URLS: Record<string, string> = { games: w7Games, reading: w7Reading, video: w7Video, apps: w7Apps, music: w7Music }
 
 export type MaskName = 'apps' | 'book' | 'game' | 'music' | 'play' | 'video-game'
 
@@ -45,5 +53,11 @@ export default function MaskIcon({ name, size = 26, section }: Props) {
     '--mask': `url("${URLS[name]}")`,
     ...(tone ? { '--c1': tone.from, '--c2': tone.to } : {})
   } as CSSProperties
-  return <span className="mask-icon" style={style} aria-hidden="true" />
+  const w7 = section ? WIN7_URLS[section] : undefined
+  return (
+    <>
+      <span className="mask-icon" style={style} aria-hidden="true" />
+      {w7 && <img className="w7-section-icon" src={w7} width={size} height={size} alt="" draggable={false} />}
+    </>
+  )
 }

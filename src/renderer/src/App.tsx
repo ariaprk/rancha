@@ -1060,6 +1060,11 @@ export default function App() {
       onDrop={onAppDrop}
     >
       <div className="ambient" aria-hidden="true" />
+      {/* Only the "Windows 7 like" theme shows this title strip (everything else hides it in CSS). */}
+      <div className="w7-titlebar" aria-hidden="true">
+        <span className="w7-titlebar-icon" />
+        <span className="w7-titlebar-text">{appInfo?.name ?? ''}</span>
+      </div>
 
       <Sidebar
         appName={appInfo?.name ?? ''}

@@ -1,0 +1,3 @@
+core_tests 0 0
+---
+core_tests

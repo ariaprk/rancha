@@ -1,0 +1,28 @@
+[
+    {
+        "moduleFiles": [
+            {
+                "entries": [
+                    {
+                        "codegenSuccessfull": true,
+                        "column": 22,
+                        "durationMicroseconds": 582,
+                        "errorMessage": "",
+                        "functionName": "onActiveChanged",
+                        "line": 9
+                    },
+                    {
+                        "codegenSuccessfull": true,
+                        "column": 21,
+                        "durationMicroseconds": 542,
+                        "errorMessage": "",
+                        "functionName": "onDoubleTapped",
+                        "line": 12
+                    }
+                ],
+                "filepath": "C:/Projects/library-app/rancha-qt/app/qml/DragArea.qml"
+            }
+        ],
+        "moduleId": "Rancha(rancha)"
+    }
+]

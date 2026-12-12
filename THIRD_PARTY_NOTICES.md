@@ -10,9 +10,11 @@ Rancha is built on the following open-source software. Each keeps its own licens
 | pdfjs-dist (PDF.js) | PDF reading | Apache-2.0 |
 | node-unrar-js | reading .cbr (RAR) comics | see the package's own license |
 | Poppins font (Regular, Medium, Bold) | interface font | SIL Open Font License 1.1 |
+| 7.css v0.21.1 (khang-nd/7.css) | styles of the "Windows 7 like" theme (generated copy in src/renderer/src/themes) | MIT, Copyright (c) 2021 Khang Nguyen Duy (full text: src/renderer/src/themes/THIRD_PARTY.md) |
 
 Artwork:
 - The app icon (Rancha) was created with an AI image tool by the project owner.
+- The five full-color library icons of the "Windows 7 like" theme (src/renderer/src/assets/icons/win7) were supplied by the project owner; they look like Windows 7 artwork, so their rights stay with their original owner (owner's decision to use them; remove the folder and the theme falls back to the other icons).
 - The interface icons come from **Flaticon** (www.flaticon.com), used under Flaticon's free license, which requires attribution. Credits found so far (author names taken from the icon pages):
   - Game icon by [sonnycandra](https://www.flaticon.com/free-icon/game_10953366) (pack "Essential UI") from www.flaticon.com
   - Play/video icon: "UIcons" by [Flaticon](https://www.flaticon.com/free-icon-font/play-alt_3914307) (the page names Flaticon itself as author)

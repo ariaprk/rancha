@@ -517,3 +517,16 @@ Not done / unknown: real Linux desktop run, Steam Deck, Wine/Proton profiles, Fl
 - Kept: the `library-video` address and `previewTime`, which the automatic cover (a frame of the video) uses, and fileRange.ts (also used by music).
 - Verified: typecheck of main, preload and renderer (test environment). NOT verified: a run of the app.
 
+
+## Theme "Windows 7 like" (stage 1)
+- New fourth theme in Settings > Appearance > Theme: `theme: 'win7like'` (ThemeMode in shared/types.ts, sanitizer in shared/settings.ts; old settings files stay valid). Owner's decision: reproduce Windows 7 as exactly as possible, using ready-made code where it is faithful; more themes will follow.
+- Base: 7.css v0.21.1 (MIT). No npm access here, so its sources were flattened by a small own script (src/renderer/src/themes/tools/flatten-7css.mjs) into src/renderer/src/themes/win7like.7css.css: every rule scoped to :root[data-theme='win7like'] with :where() (lowest specificity), icons inlined as data: URIs. License kept in the file header, themes/THIRD_PARTY.md and THIRD_PARTY_NOTICES.md. No Microsoft icons, wallpapers or sounds are used.
+- Own mapping: src/renderer/src/themes/win7like.css (Aero glass frame + title strip with the app name, caption buttons minimize / maximize-restore / close with the red close at the top right, Explorer-style navigation pane and command bar, icon/details view selection colors, Win7 buttons, menus, dialogs with a red close button, scrollbars). Small code changes: App.tsx (title strip element, hidden in other themes), Modal.tsx (close button, hidden in other themes), SettingsPage.tsx (option).
+- Not done yet (next stages): Explorer-like layout (address bar with breadcrumbs, details panel, library/folder tree), settings pages and remaining dialogs in full Win7 style, animations, Aero Snap/shadows behavior of the real window.
+- Verified: braces/structure of the generated CSS. NOT verified: typecheck (no node_modules in the test environment) and the look in the running app (colors of the Explorer selection/hover and the command bar are from memory, to be compared with a real Windows 7 screenshot).
+
+### Win7 theme fixes (round 2)
+- Caption buttons did not react: the title strip (z-index 20) sat above `.main` and swallowed the mouse. Now z-index 0, and `.window-controls` is explicitly no-drag.
+- Frames around cards and Big Picture category icons: 7.css styled every bare `<button>`. The generator now scopes bare `button` rules under `.w7-native` (opt-in), so app buttons are plain again.
+- Sidebar section icons (Games, Reading, Video, Applications, Music) and the Big Picture category icons use the owner's five Windows 7 PNGs (assets/icons/win7) in this theme; MaskIcon renders an extra `<img>` that only this theme shows. Sidebar rows 24 px, icon 20 px, so text no longer overlaps.
+- NOT verified in the running app (no Electron here); typecheck not run.

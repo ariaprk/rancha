@@ -1,0 +1,403 @@
+/* =====================================================================
+   THEME "Windows 7 like"
+   Built on win7like.7css.css (7.css, MIT; see THIRD_PARTY.md), which brings the
+   --w7-* colors/gradients and the Windows 7 look of buttons, scrollbars, menus,
+   inputs, lists and the caption buttons. This file maps the app's own pieces onto it:
+   the Aero glass frame with a title bar, the caption buttons (minimize / maximize /
+   close, red close at the right), Explorer-style navigation pane and command bar,
+   Windows 7 dialogs and menus.
+   Everything is scoped to :root[data-theme='win7like'].
+   ===================================================================== */
+
+:root { --w7-titlebar: 30px; }
+.w7-titlebar { display: none; }
+.modal-x { display: none; }
+.w7-section-icon { display: none; }
+
+:root[data-theme='win7like'] {
+  color-scheme: light;
+  --bg: #f0f0f0;
+  --surface: #ffffff;
+  --surface-2: #f0f0f0;
+  --text: #000000;
+  --text-dim: #6d6d6d;
+  --border: #d9d9d9;
+  --glass: #f0f0f0;
+  --glass-border: #d5dfe5;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --line: #a0a0a0;
+  --ambient-strength: 0%;
+  --light-center: transparent;
+  --shade-bottom: transparent;
+  --radius: 3px;
+  --radius-sm: 3px;
+  --sidebar-w: 190px;
+  --titlebar-h: 34px;
+  --blur-k: 0;
+  /* Explorer selection / hover colors */
+  --w7-sel-bg: linear-gradient(#e6f4fd, #c5e5fa);
+  --w7-sel-bd: #7da2ce;
+  --w7-hot-bg: linear-gradient(#f6fbfe, #e3f2fc);
+  --w7-hot-bd: #b8d6fb;
+  --w7-cmd-bg: linear-gradient(#fcfdfe 0%, #f3f7fb 45%, #e4ecf6 100%);
+  --w7-link: #1e395b;
+
+  --reader-bg: #dfe3ec; --reader-bar: rgba(240, 240, 240, 0.97); --reader-text: #000; --reader-dim: #6d6d6d; --reader-paper: #f6f4ee;
+  --bp-bg: linear-gradient(160deg, #0c3a78 0%, #2a7bd0 48%, #8fd0f6 100%);
+  --bp-wave: 255 255 255; --bp-wave-a: 0.14; --bp-hl: rgba(255, 255, 255, 0.4); --bp-shadow: rgba(0, 24, 70, 0.5);
+  --bp-halo: drop-shadow(0 0 1.5px rgba(0, 20, 60, 0.9)) drop-shadow(0 0 5px rgba(0, 20, 60, 0.5));
+}
+
+/* ---------- The window: Aero glass frame, title strip, inner window body ---------- */
+:root[data-theme='win7like'],
+:root[data-theme='win7like'] body {
+  background: var(--w7-w-glass), var(--w7-w-grad);
+  font: var(--w7-font);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: #000;
+}
+:root[data-theme='win7like'] .app {
+  height: calc(100% - var(--w7-titlebar) - 6px);
+  margin: var(--w7-titlebar) 6px 6px;
+  background: var(--w7-surface);
+  border: 1px solid var(--w7-w-bd);
+  box-shadow: 0 0 0 1px #fff9;
+}
+:root[data-theme='win7like'] .app.overlay-open { margin: 0; height: 100%; border: 0; box-shadow: none; }
+:root[data-theme='win7like'] .ambient { display: none; }
+
+:root[data-theme='win7like'] .w7-titlebar {
+  position: fixed;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--w7-titlebar);
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 150px 0 8px;
+  /* below .main (z-index 1), so the caption buttons inside the toolbar stay clickable */
+  box-shadow: inset 0 1px 0 #fffd;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+:root[data-theme='win7like'] .app.overlay-open .w7-titlebar { display: none; }
+.w7-titlebar-icon { width: 16px; height: 16px; border-radius: 3px; background: linear-gradient(135deg, #8fd0f6, #2a7bd0); box-shadow: inset 0 0 0 1px #fffa, 0 0 0 1px #0006; }
+.w7-titlebar-text {
+  line-height: 16px;
+  color: #000;
+  text-shadow: 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff;
+}
+
+/* ---------- Caption buttons (minimize, maximize/restore, close) ---------- */
+:root[data-theme='win7like'] .window-controls {
+  display: flex;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  background: #fff3;
+  border: 1px solid var(--w7-w-bd);
+  border-top: 0;
+  border-radius: 0 0 var(--w7-wct-bdr) var(--w7-wct-bdr);
+  box-shadow: 0 1px 0 #fffa, 1px 0 0 #fffa, -1px 0 0 #fffa;
+}
+:root[data-theme='win7like'] .toolbar .window-controls { position: fixed; z-index: 400; top: 0; right: 6px; }
+:root[data-theme='win7like'] .wc-btn {
+  position: relative;
+  width: 29px;
+  height: 19px;
+  min-width: 29px;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid var(--w7-w-bd);
+  border-radius: 0;
+  box-shadow: var(--w7-wct-sd);
+  background: no-repeat center / auto, var(--w7-wct-bg);
+  color: transparent;
+  image-rendering: pixelated;
+  transition: none;
+}
+:root[data-theme='win7like'] .wc-btn svg { display: none; }
+:root[data-theme='win7like'] .wc-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  opacity: 0;
+  box-shadow: 0 0 7px 3px #5dc4f0, var(--w7-wct-sd);
+  transition: opacity 0.3s linear;
+}
+:root[data-theme='win7like'] .wc-btn:hover::before,
+:root[data-theme='win7like'] .wc-btn:focus-visible::before { opacity: 1; transition: opacity 0.1s linear; }
+:root[data-theme='win7like'] .wc-btn:hover { transform: none; background-color: transparent; box-shadow: var(--w7-wct-sd); }
+:root[data-theme='win7like'] .wc-btn:focus { outline: none; }
+
+:root[data-theme='win7like'] .wc-btn[aria-label='Minimize'] { background-image: var(--w7-icon-minimize), var(--w7-wct-bg); background-position: center 10px, 0 0; border-bottom-left-radius: var(--w7-wct-bdr); }
+:root[data-theme='win7like'] .wc-btn[aria-label='Minimize']::before { background: var(--w7-icon-minimize) no-repeat center 10px, var(--w7-wct-bg-h); border-bottom-left-radius: var(--w7-wct-bdr); }
+:root[data-theme='win7like'] .wc-btn[aria-label='Minimize']:active::before { background: var(--w7-icon-minimize) no-repeat center 10px, var(--w7-wct-bg-a); }
+:root[data-theme='win7like'] .wc-btn[aria-label='Maximize'] { background-image: var(--w7-icon-maximize), var(--w7-wct-bg); }
+:root[data-theme='win7like'] .wc-btn[aria-label='Maximize']::before { background: var(--w7-icon-maximize) no-repeat center, var(--w7-wct-bg-h); }
+:root[data-theme='win7like'] .wc-btn[aria-label='Maximize']:active::before { background: var(--w7-icon-maximize) no-repeat center, var(--w7-wct-bg-a); }
+:root[data-theme='win7like'] .wc-btn[aria-label='Restore'] { background-image: var(--w7-icon-restore), var(--w7-wct-bg); }
+:root[data-theme='win7like'] .wc-btn[aria-label='Restore']::before { background: var(--w7-icon-restore) no-repeat center, var(--w7-wct-bg-h); }
+:root[data-theme='win7like'] .wc-btn[aria-label='Restore']:active::before { background: var(--w7-icon-restore) no-repeat center, var(--w7-wct-bg-a); }
+:root[data-theme='win7like'] .wc-btn[aria-label='Close'] {
+  width: 48px;
+  min-width: 48px;
+  border-right: 0;
+  border-bottom-right-radius: var(--w7-wct-bdr);
+  background-image: var(--w7-icon-close), var(--w7-wct-bg), var(--w7-wct_close-bg);
+  background-position: center, 0 0, 0 0;
+}
+:root[data-theme='win7like'] .wc-btn[aria-label='Close']::before {
+  border-bottom-right-radius: var(--w7-wct-bdr);
+  box-shadow: 0 0 7px 3px #e68e75, var(--w7-wct-sd);
+  background: var(--w7-icon-close) no-repeat center, var(--w7-wct-bg), radial-gradient(circle at 50% 170%, #f4e676 10% 20%, #0000 60%),
+    radial-gradient(circle at -60% 50%, #000a 5% 10%, #0000 50%), radial-gradient(circle at 160% 50%, #000a 5% 10%, #0000 50%), linear-gradient(#fb9d8b, #ee6d56 25% 50%, #d42809 50%);
+}
+:root[data-theme='win7like'] .wc-btn[aria-label='Close']:active::before {
+  background: var(--w7-icon-close) no-repeat center, var(--w7-wct-bg), radial-gradient(circle at 50% 170%, #dcc03f 10% 20%, #0000 60%),
+    radial-gradient(circle at -60% 50%, #000 5% 10%, #0000 50%), radial-gradient(circle at 160% 50%, #000 5% 10%, #0000 50%), linear-gradient(#d1a894, #b67562 25% 50%, #7d0d01 50%);
+}
+/* in the reader and game screens the buttons keep their normal place */
+:root[data-theme='win7like'] .reader-bar .window-controls,
+:root[data-theme='win7like'] .gs-window-controls .window-controls { position: static; }
+
+/* ---------- Navigation pane (Explorer) ---------- */
+:root[data-theme='win7like'] .sidebar {
+  padding: 4px 4px 6px;
+  background: linear-gradient(to right, #fff, #fbfcfe);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-right: 1px solid #d5dfe5;
+}
+:root[data-theme='win7like'] .brand {
+  height: 28px;
+  margin: 0 0 4px;
+  padding: 0 6px;
+  border-bottom: 0;
+}
+:root[data-theme='win7like'] .brand-mark { width: 16px; height: 16px; border-radius: 3px; box-shadow: inset 0 0 0 1px #fffa, 0 0 0 1px #0004; }
+:root[data-theme='win7like'] .brand-name { font-size: 12px; font-weight: 400; color: var(--w7-link); }
+:root[data-theme='win7like'] .nav { gap: 1px; }
+:root[data-theme='win7like'] .nav-heading { margin: 10px 6px 3px; font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--w7-link); }
+:root[data-theme='win7like'] .nav-item {
+  height: 22px;
+  gap: 6px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #000;
+  background: none;
+  box-shadow: none;
+}
+:root[data-theme='win7like'] .nav-item::before { display: none; }
+:root[data-theme='win7like'] .nav-item:hover { background: var(--w7-hot-bg); border-color: var(--w7-hot-bd); }
+:root[data-theme='win7like'] .nav-item.active { background: var(--w7-sel-bg); border-color: var(--w7-sel-bd); box-shadow: inset 0 0 0 1px #fffa; color: #000; }
+:root[data-theme='win7like'] .nav-icon { width: 16px; height: 16px; background: none; box-shadow: none; color: #3b6ea5; }
+:root[data-theme='win7like'] .nav-icon svg { width: 16px; height: 16px; stroke-width: 2; }
+:root[data-theme='win7like'] .nav-item:hover .nav-icon { transform: none; color: #3b6ea5; }
+:root[data-theme='win7like'] .nav-item.active .nav-icon { color: #1e5aa0; }
+
+/* ---------- Command bar (toolbar) ---------- */
+:root[data-theme='win7like'] .toolbar {
+  height: 36px;
+  gap: 6px;
+  padding: 0 6px;
+  background: var(--w7-cmd-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 1px solid #d5dfe5;
+  box-shadow: inset 0 1px 0 #fffc;
+}
+:root[data-theme='win7like'] .toolbar .window-controls { height: auto; }
+:root[data-theme='win7like'] .search {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 2px;
+  background: #fff;
+  border: 1px solid #abadb3;
+  border-top-color: #e2e3ea;
+  box-shadow: none;
+  color: #6d6d6d;
+}
+:root[data-theme='win7like'] .search:focus-within { border-color: var(--w7-el-bd-h); box-shadow: 0 0 3px #5dc4f0; background: #fff; color: #000; }
+
+/* ---------- Buttons, selects, segmented controls ---------- */
+:root[data-theme='win7like'] .btn,
+:root[data-theme='win7like'] .add-btn,
+:root[data-theme='win7like'] .status-btn,
+:root[data-theme='win7like'] .select,
+:root[data-theme='win7like'] .seg-btn {
+  color: #000;
+  font-size: 12px;
+  font-weight: 400;
+  background: var(--w7-el-grad);
+  border: 1px solid var(--w7-el-bd);
+  border-radius: var(--w7-el-bdr);
+  box-shadow: var(--w7-el-sd);
+  transform: none;
+  filter: none;
+}
+:root[data-theme='win7like'] .btn { padding: 3px 14px; min-width: 70px; }
+:root[data-theme='win7like'] .add-btn { height: 23px; padding: 0 10px; border-radius: var(--w7-el-bdr); }
+:root[data-theme='win7like'] .toolbar .add-btn { height: 23px; }
+:root[data-theme='win7like'] .select { height: 23px; padding: 0 4px; }
+:root[data-theme='win7like'] .btn:hover:not(:disabled),
+:root[data-theme='win7like'] .add-btn:hover:not(:disabled),
+:root[data-theme='win7like'] .status-btn:hover,
+:root[data-theme='win7like'] .select:hover,
+:root[data-theme='win7like'] .seg-btn:hover { background: var(--w7-el-grad-h); border-color: var(--w7-el-bd-h); filter: none; transform: none; }
+:root[data-theme='win7like'] .btn:active:not(:disabled),
+:root[data-theme='win7like'] .add-btn:active:not(:disabled),
+:root[data-theme='win7like'] .seg-btn.active,
+:root[data-theme='win7like'] .seg-btn[aria-pressed='true'],
+:root[data-theme='win7like'] .seg-btn[aria-checked='true'] { background: var(--w7-el-grad-a); border-color: var(--w7-el-bd-a); box-shadow: var(--w7-el-sd-a); transform: none; }
+:root[data-theme='win7like'] .btn-primary,
+:root[data-theme='win7like'] .btn-danger { color: #000; background: var(--w7-el-grad); border-color: var(--w7-el-bd-h); box-shadow: var(--w7-el-sd), inset 0 0 3px 1px #34deffdd; }
+:root[data-theme='win7like'] .btn-primary:hover:not(:disabled),
+:root[data-theme='win7like'] .btn-danger:hover:not(:disabled) { background: var(--w7-el-grad-h); }
+:root[data-theme='win7like'] .btn:disabled,
+:root[data-theme='win7like'] .add-btn:disabled { color: var(--w7-el-c-d); background: var(--w7-el-bg-d); border-color: var(--w7-el-bd-d); box-shadow: none; opacity: 1; }
+:root[data-theme='win7like'] .segmented { padding: 0; gap: 0; border-radius: var(--w7-el-bdr); background: none; }
+:root[data-theme='win7like'] .seg-btn { height: 23px; border-radius: 0; margin-left: -1px; }
+:root[data-theme='win7like'] .seg-btn:first-child { margin-left: 0; border-radius: var(--w7-el-bdr) 0 0 var(--w7-el-bdr); }
+:root[data-theme='win7like'] .seg-btn:last-child { border-radius: 0 var(--w7-el-bdr) var(--w7-el-bdr) 0; }
+:root[data-theme='win7like'] .toolbar .seg-btn { height: 23px; }
+
+/* ---------- Content: icon view and details view (Explorer) ---------- */
+:root[data-theme='win7like'] .content { background: #fff; padding: 6px 8px 12px; }
+:root[data-theme='win7like'] .card { border: 1px solid transparent; border-radius: 3px; }
+:root[data-theme='win7like'] .card:hover { background: var(--w7-hot-bg); border-color: var(--w7-hot-bd); }
+:root[data-theme='win7like'] .card.selected { background: var(--w7-sel-bg); border-color: var(--w7-sel-bd); box-shadow: inset 0 0 0 1px #fffa; }
+:root[data-theme='win7like'] .card-cover,
+:root[data-theme='win7like'] .card:hover .card-cover,
+:root[data-theme='win7like'] .card.selected .card-cover { border-radius: 2px; box-shadow: 0 0 0 1px #0004, 1px 1px 3px #0006; }
+:root[data-theme='win7like'] .card-title,
+:root[data-theme='win7like'] .card.selected .card-title { font-size: 12px; font-weight: 400; color: #000; }
+:root[data-theme='win7like'] .row { border: 1px solid transparent; border-radius: 3px; }
+:root[data-theme='win7like'] .row:hover { background: var(--w7-hot-bg); border-color: var(--w7-hot-bd); }
+:root[data-theme='win7like'] .row.selected { background: var(--w7-sel-bg); border-color: var(--w7-sel-bd); }
+:root[data-theme='win7like'] .row-header { background: linear-gradient(#fff, #f3f6fa); border-bottom: 1px solid #d5d5d5; color: #4c607a; font-weight: 400; }
+:root[data-theme='win7like'] .statusbar { background: var(--w7-cmd-bg); border-top: 1px solid #d5dfe5; }
+
+/* ---------- Context menus ---------- */
+:root[data-theme='win7like'] .context-menu {
+  padding: 2px;
+  min-width: 150px;
+  border-radius: 0;
+  background: var(--w7-surface);
+  border: 1px solid #0006;
+  box-shadow: 4px 4px 3px -2px #00000080;
+  animation: none;
+}
+:root[data-theme='win7like'] .context-menu::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 28px;
+  width: 2px;
+  box-shadow: inset 1px 0 #00000026, inset -1px 0 #fff;
+  pointer-events: none;
+}
+:root[data-theme='win7like'] .menu-item { padding: 4px 10px 4px 32px; border: 1px solid transparent; border-radius: 3px; font-size: 12px; font-weight: 400; color: #000; }
+:root[data-theme='win7like'] .menu-item:hover:not(:disabled) { background: var(--w7-li-bg-hl); border-color: var(--w7-li-bd-hl); }
+:root[data-theme='win7like'] .menu-item.danger { color: #000; }
+:root[data-theme='win7like'] .menu-item:disabled { color: var(--w7-el-c-d); opacity: 1; }
+:root[data-theme='win7like'] .menu-separator { height: 2px; margin: 2px 2px 2px 30px; background: none; box-shadow: inset 0 1px #00000026, inset 0 -1px #fff; }
+
+/* ---------- Dialogs: glass window with a title and a red close button ---------- */
+:root[data-theme='win7like'] .modal-backdrop { background: rgba(0, 0, 0, 0.18); backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-theme='win7like'] .modal {
+  position: relative;
+  padding: 0 6px 6px;
+  border: 1px solid var(--w7-w-bd);
+  border-radius: var(--w7-w-bdr);
+  background: var(--w7-w-glass), var(--w7-w-grad);
+  box-shadow: 2px 2px 10px 1px var(--w7-w-bd), inset 0 0 0 1px #fffa;
+  animation: w7-dialog-open-simple 0.25s ease-out both;
+}
+@keyframes w7-dialog-open-simple { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
+:root[data-theme='win7like'] .modal-title {
+  padding: 6px 60px 0 2px;
+  height: 24px;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 16px;
+  color: #000;
+  text-shadow: 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff, 0 0 10px #fff;
+}
+:root[data-theme='win7like'] .modal-body { padding: 10px 12px; background: var(--w7-surface); border: 1px solid var(--w7-w-bd); border-bottom: 0; box-shadow: 0 0 0 1px #fff9; font-size: 12px; }
+:root[data-theme='win7like'] .modal-footer { padding: 10px 12px; background: var(--w7-surface); border: 1px solid var(--w7-w-bd); border-top: 0; box-shadow: 0 0 0 1px #fff9; }
+:root[data-theme='win7like'] .modal-x {
+  display: block;
+  position: absolute;
+  top: 0;
+  right: 6px;
+  width: 48px;
+  height: 19px;
+  padding: 0;
+  border: 1px solid var(--w7-w-bd);
+  border-top: 0;
+  border-radius: 0 0 var(--w7-wct-bdr) var(--w7-wct-bdr);
+  box-shadow: var(--w7-wct-sd);
+  background: var(--w7-icon-close) no-repeat center, var(--w7-wct-bg), var(--w7-wct_close-bg);
+  image-rendering: pixelated;
+}
+:root[data-theme='win7like'] .modal-x:hover { background: var(--w7-icon-close) no-repeat center, var(--w7-wct-bg), radial-gradient(circle at 50% 170%, #f4e676 10% 20%, #0000 60%), radial-gradient(circle at -60% 50%, #000a 5% 10%, #0000 50%), radial-gradient(circle at 160% 50%, #000a 5% 10%, #0000 50%), linear-gradient(#fb9d8b, #ee6d56 25% 50%, #d42809 50%); box-shadow: 0 0 7px 3px #e68e75, var(--w7-wct-sd); }
+:root[data-theme='win7like'] .modal-x:active { filter: brightness(0.75); }
+
+/* ---------- Settings, panels, inputs ---------- */
+:root[data-theme='win7like'] .panel { background: #fff; border: 1px solid #abadb3; border-radius: 0; box-shadow: none; }
+:root[data-theme='win7like'] .setting-row + .setting-row { border-top: 1px solid #e0e0e0; }
+:root[data-theme='win7like'] .setting-name { font-weight: 400; color: var(--w7-link); font-size: 13px; }
+:root[data-theme='win7like'] .muted { color: #6d6d6d; }
+:root[data-theme='win7like'] :focus-visible { outline: 1px dotted #000; outline-offset: -3px; }
+
+/* ---------- Caption buttons must not be part of the drag area ---------- */
+:root[data-theme='win7like'] .window-controls,
+:root[data-theme='win7like'] .window-controls * { -webkit-app-region: no-drag; }
+
+/* ---------- Plain app buttons (cards, tabs, icons) get no Windows button frame ---------- */
+:root[data-theme='win7like'] .nav-item,
+:root[data-theme='win7like'] .bp-cat,
+:root[data-theme='win7like'] .card { min-width: 0; min-height: 0; }
+
+/* ---------- The Windows 7 library icons (games, reading, video, apps, music) ---------- */
+:root[data-theme='win7like'] .mask-icon:has(+ .w7-section-icon) { display: none; }
+:root[data-theme='win7like'] .w7-section-icon { display: block; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3)); }
+:root[data-theme='win7like'] .nav-icon .w7-section-icon { width: 20px; height: 20px; }
+:root[data-theme='win7like'] .nav-icon { width: 20px; height: 20px; flex: none; overflow: visible; }
+:root[data-theme='win7like'] .nav-item { height: 24px; }
+:root[data-theme='win7like'] .nav-label { line-height: 1; padding-top: 1px; }
+:root[data-theme='win7like'] .bp-cat-icon .w7-section-icon { width: clamp(52px, 8vh, 78px); height: clamp(52px, 8vh, 78px); filter: drop-shadow(0 6px 14px var(--bp-shadow)); }
+
+/* ---------- Big Picture: no frames around the category icons ---------- */
+:root[data-theme='win7like'] .bp-cat,
+:root[data-theme='win7like'] .bp-cat:hover,
+:root[data-theme='win7like'] .bp-cat.selected,
+:root[data-theme='win7like'] .bp-cat-icon {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+:root[data-theme='win7like'] .bp-cat::before,
+:root[data-theme='win7like'] .bp-cat::after { content: none; }
+
+/* ---------- Round 3: a bit larger sidebar; no icon on the Big Picture button ---------- */
+:root[data-theme='win7like'] { --sidebar-w: 215px; }
+:root[data-theme='win7like'] .nav-item { height: 32px; gap: 8px; font-size: 14px; }
+:root[data-theme='win7like'] .nav-heading { font-size: 14px; margin-top: 14px; }
+:root[data-theme='win7like'] .brand-name { font-size: 14px; }
+:root[data-theme='win7like'] .nav-icon { width: 26px; height: 26px; }
+:root[data-theme='win7like'] .nav-icon .w7-section-icon { width: 26px; height: 26px; }
+:root[data-theme='win7like'] .nav-icon svg { width: 20px; height: 20px; }
+:root[data-theme='win7like'] .nav-bottom .nav-item:first-child .nav-icon { display: none; }

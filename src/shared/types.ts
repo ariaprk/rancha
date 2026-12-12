@@ -233,5 +233,5 @@ export interface AppInfo {
 
 export type ViewMode = 'covers' | 'compact' | 'list'
 export type SortMode = 'custom' | 'name' | 'nameDesc' | 'added' | 'addedOld' | 'opened' | 'type'
-export type ThemeMode = 'dark' | 'light' | 'airy'
+export type ThemeMode = 'dark' | 'light' | 'airy' | 'win7like'
 export type MotionLevel = 'full' | 'subtle' | 'off'

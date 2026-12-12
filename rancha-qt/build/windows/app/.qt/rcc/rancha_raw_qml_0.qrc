@@ -1,0 +1,37 @@
+<RCC>
+  <qresource prefix="/qt/qml/Rancha/">
+    <file alias="qml/Main.qml">C:/Projects/library-app/rancha-qt/app/qml/Main.qml</file>
+    <file alias="qml/CoverCard.qml">C:/Projects/library-app/rancha-qt/app/qml/CoverCard.qml</file>
+    <file alias="qml/Chip.qml">C:/Projects/library-app/rancha-qt/app/qml/Chip.qml</file>
+    <file alias="qml/DragArea.qml">C:/Projects/library-app/rancha-qt/app/qml/DragArea.qml</file>
+    <file alias="qml/ResizeEdges.qml">C:/Projects/library-app/rancha-qt/app/qml/ResizeEdges.qml</file>
+    <file alias="qml/WindowControls.qml">C:/Projects/library-app/rancha-qt/app/qml/WindowControls.qml</file>
+    <file alias="qml/Icon.qml">C:/Projects/library-app/rancha-qt/app/qml/Icon.qml</file>
+    <file alias="qml/SectionIcon.qml">C:/Projects/library-app/rancha-qt/app/qml/SectionIcon.qml</file>
+    <file alias="qml/Sidebar.qml">C:/Projects/library-app/rancha-qt/app/qml/Sidebar.qml</file>
+    <file alias="qml/TopBar.qml">C:/Projects/library-app/rancha-qt/app/qml/TopBar.qml</file>
+    <file alias="qml/LookPanel.qml">C:/Projects/library-app/rancha-qt/app/qml/LookPanel.qml</file>
+    <file alias="qml/ContentTypeDialog.qml">C:/Projects/library-app/rancha-qt/app/qml/ContentTypeDialog.qml</file>
+    <file alias="qml/FolderImportDialog.qml">C:/Projects/library-app/rancha-qt/app/qml/FolderImportDialog.qml</file>
+    <file alias="qml/CropDialog.qml">C:/Projects/library-app/rancha-qt/app/qml/CropDialog.qml</file>
+    <file alias="qml/ItemEditorDialog.qml">C:/Projects/library-app/rancha-qt/app/qml/ItemEditorDialog.qml</file>
+    <file alias="qml/MoveDialog.qml">C:/Projects/library-app/rancha-qt/app/qml/MoveDialog.qml</file>
+    <file alias="qml/DeleteDialog.qml">C:/Projects/library-app/rancha-qt/app/qml/DeleteDialog.qml</file>
+    <file alias="qml/BulkTagDialog.qml">C:/Projects/library-app/rancha-qt/app/qml/BulkTagDialog.qml</file>
+    <file alias="qml/ItemMenu.qml">C:/Projects/library-app/rancha-qt/app/qml/ItemMenu.qml</file>
+    <file alias="qml/RMenu.qml">C:/Projects/library-app/rancha-qt/app/qml/RMenu.qml</file>
+    <file alias="qml/RMenuItem.qml">C:/Projects/library-app/rancha-qt/app/qml/RMenuItem.qml</file>
+    <file alias="qml/RMenuSeparator.qml">C:/Projects/library-app/rancha-qt/app/qml/RMenuSeparator.qml</file>
+    <file alias="qml/GameScreen.qml">C:/Projects/library-app/rancha-qt/app/qml/GameScreen.qml</file>
+    <file alias="assets/fonts/poppins-400.woff">C:/Projects/library-app/rancha-qt/app/assets/fonts/poppins-400.woff</file>
+    <file alias="assets/fonts/poppins-500.woff">C:/Projects/library-app/rancha-qt/app/assets/fonts/poppins-500.woff</file>
+    <file alias="assets/fonts/poppins-700.woff">C:/Projects/library-app/rancha-qt/app/assets/fonts/poppins-700.woff</file>
+    <file alias="assets/icons/apps.png">C:/Projects/library-app/rancha-qt/app/assets/icons/apps.png</file>
+    <file alias="assets/icons/book.png">C:/Projects/library-app/rancha-qt/app/assets/icons/book.png</file>
+    <file alias="assets/icons/game.png">C:/Projects/library-app/rancha-qt/app/assets/icons/game.png</file>
+    <file alias="assets/icons/music.png">C:/Projects/library-app/rancha-qt/app/assets/icons/music.png</file>
+    <file alias="assets/icons/play.png">C:/Projects/library-app/rancha-qt/app/assets/icons/play.png</file>
+    <file alias="assets/icons/video-game.png">C:/Projects/library-app/rancha-qt/app/assets/icons/video-game.png</file>
+  </qresource>
+</RCC>
+
