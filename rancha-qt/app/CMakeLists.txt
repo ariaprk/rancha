@@ -1,5 +1,10 @@
 # The Qt Quick application. Needs Qt 6.8 or newer (modules: Quick, Quick Controls and Pdf).
-find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Pdf Network GuiPrivate)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickControls2 Pdf Network)
+# Qt6::GuiPrivate (main.cpp's input smoke test uses qpa headers): up to Qt 6.9 the Qt6Gui package
+# defines it itself; newer Qt versions ship it as a separate "GuiPrivate" package.
+if(NOT TARGET Qt6::GuiPrivate)
+  find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+endif()
 qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(rancha
