@@ -13,7 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        # windows-latest now ships Visual Studio 2026 only; the "windows" preset uses the
+        # "Visual Studio 17 2022" generator and Qt 6.8 is built with MSVC 2022, so pin the 2022 image.
+        os: [windows-2022, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -25,15 +27,23 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.*'
+          # Qt Pdf (the reader's PDF pages) is an add-on module, not part of the base install.
+          modules: 'qtpdf'
           cache: true
 
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1 zlib1g-dev libarchive-dev
+
+      # zlib and libarchive (ZIP/CBZ deflate and RAR/CBR) come from the runner's vcpkg on Windows.
+      # "[core]" skips libarchive's default extras (OpenSSL, lzma, zstd, ...) that Rancha does not use.
+      - name: Install Windows build libraries
+        if: runner.os == 'Windows'
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows"'
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
-        run: cmake --preset windows
+        run: cmake --preset windows "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
