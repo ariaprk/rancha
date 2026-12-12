@@ -24,7 +24,7 @@ constexpr const char* kPending = "restore-pending";
 constexpr int kLatestDbVersion = 11;  // rancha::db::kLatestVersion, duplicated to avoid a core<->db coupling cycle
 
 std::string pad2(int n) {
-  char buf[4];
+  char buf[12];  // room for any int, so GCC's -Wformat-truncation stays quiet
   std::snprintf(buf, sizeof(buf), "%02d", n);
   return buf;
 }

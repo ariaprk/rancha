@@ -66,7 +66,8 @@ std::vector<std::uint8_t> RarArchive::read(std::size_t index) {
     std::vector<std::uint8_t> data(size > 0 ? static_cast<std::size_t>(size) : 0);
     std::size_t at = 0;
     while (at < data.size()) {
-      const ssize_t got = archive_read_data(reader.a, data.data() + at, data.size() - at);
+      // la_ssize_t (libarchive's signed size): MSVC has no POSIX ssize_t.
+      const la_ssize_t got = archive_read_data(reader.a, data.data() + at, data.size() - at);
       if (got < 0) throw std::runtime_error("A page could not be extracted from this RAR archive (it may be damaged or encrypted).");
       if (got == 0) break;
       at += static_cast<std::size_t>(got);

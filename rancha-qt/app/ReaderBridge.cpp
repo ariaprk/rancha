@@ -3,6 +3,7 @@
 #include <QBuffer>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QPainter>
 #include <QPdfDocument>
 #include <algorithm>
 #include <stdexcept>
@@ -334,7 +335,15 @@ QImage ReaderBridge::pageImage(int index, const QSize& requested, bool thumb) {
       const double scale = rancha::renderScale(points.width(), points.height(), boxWidth, boxHeight, 16000000.0, 6.0);
       target = QSize(std::max(1, qRound(points.width() * scale)), std::max(1, qRound(points.height() * scale)));
     }
-    return pdf_->render(index, target, {}, QImage::Format_RGB32, Qt::white);
+    // render(page, size, options, format, background) only exists in newer Qt; Qt 6.8 has the
+    // three-argument form, whose pages without a background come out transparent. Flatten onto
+    // white like a printed page.
+    const QImage page = pdf_->render(index, target);
+    if (page.isNull()) return {};
+    QImage flat(page.size(), QImage::Format_RGB32);
+    flat.fill(Qt::white);
+    QPainter(&flat).drawImage(0, 0, page);
+    return flat;
   }
   return {};
 }
