@@ -4,6 +4,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 
+#include "AutoCoverProvider.h"
 #include "PageImageProvider.h"
 
 // TEMPORARY input smoke test (RANCHA_INPUT_TEST=1); removed before a build goes out.
@@ -54,8 +55,87 @@ int main(int argc, char* argv[]) {
   QQmlApplicationEngine engine;
   // The reader's pages: QML asks for "image://rancha-pages/page/N" (never a file path).
   engine.addImageProvider(QStringLiteral("rancha-pages"), new PageImageProvider);
+  // Automatic covers (R8): "image://rancha-autocover/<name>/<target>", the first page of a book without a cover.
+  engine.addImageProvider(QStringLiteral("rancha-autocover"), new AutoCoverProvider);
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.loadFromModule("Rancha", "Main");
+
+  // TEMPORARY input smoke test (RANCHA_INPUT_TEST=1); removed before a build goes out.
+  if (qEnvironmentVariableIsSet("RANCHA_INPUT_TEST")) {
+    QTimer::singleShot(1200, &app, [&engine] {
+      auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+      if (!win) {
+        qWarning("INPUT: no window");
+        QCoreApplication::exit(1);
+        return;
+      }
+      auto* bp = win->findChild<QObject*>(QStringLiteral("bigPictureScreen"));
+      if (!bp) {
+        qWarning("INPUT: no Big Picture item");
+        QCoreApplication::exit(1);
+        return;
+      }
+      auto logState = [bp](const char* where) {
+        const QVariantList rows = bp->property("list").toList();
+        qInfo("INPUT %s opened=%d cat=%d rows=%d focus=%d", where, bp->property("opened").toBool(),
+              bp->property("catIndex").toInt(), int(rows.size()), bp->property("focusIndex").toInt());
+      };
+      auto grab = [win](const char* file) {
+        const bool ok = win->grabWindow().save(QString::fromLatin1(file));
+        qInfo("INPUT grab %s ok=%d %dx%d vis=%d", file, ok, win->width(), win->height(), int(win->visibility()));
+      };
+
+      win->showMaximized();
+      qInfo("INPUT maximized vis=%d %dx%d", int(win->visibility()), win->width(), win->height());
+      QTimer::singleShot(300, [=] {
+        sendClick(win, QPointF(100, 676));  // Sidebar > Big Picture
+        QTimer::singleShot(500, [=] {
+          logState("after sidebar click");
+          grab("/tmp/smoke_bp.png");
+          if (!bp->property("opened").toBool()) {
+            qWarning("INPUT: sidebar click did not open Big Picture; opening directly");
+            QMetaObject::invokeMethod(bp, "open");
+          }
+          // click the Music category in the carousel
+          const qreal catW = bp->property("catWidth").toReal();
+          const int cat = bp->property("catIndex").toInt();
+          const qreal x = win->width() * 0.15 + (6 - cat) * catW + 30;
+          sendClick(win, QPointF(x, win->height() * 0.27));
+          QTimer::singleShot(400, [=] {
+            logState("after category click");
+            grab("/tmp/smoke_bp_music.png");
+            // the wheel over the list moves the focused row
+            for (int i = 0; i < 5; ++i) sendWheel(win, QPointF(300, 430), -120);
+            QTimer::singleShot(400, [=] {
+              logState("after list wheel");
+              grab("/tmp/smoke_bp_wheel.png");
+              // click the category just before the current one
+              const qreal catW2 = bp->property("catWidth").toReal();
+              const int cat2 = bp->property("catIndex").toInt();
+              const qreal x2 = win->width() * 0.15 + (5 - cat2) * catW2 - 30;
+              sendClick(win, QPointF(x2, win->height() * 0.27));
+              QTimer::singleShot(400, [=] {
+                logState("after second category click");
+                // a wheel over the category strip changes category (the new rule)
+                sendWheel(win, QPointF(win->width() * 0.5, win->height() * 0.27), -120);
+                QTimer::singleShot(400, [=] {
+                  logState("after category wheel");
+                  grab("/tmp/smoke_bp_catwheel.png");
+                  QMetaObject::invokeMethod(bp, "close");
+                  QTimer::singleShot(700, [=] {
+                    logState("after close");
+                    grab("/tmp/smoke_after.png");
+                    QCoreApplication::quit();
+                  });
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+  }
+
   return app.exec();
 }

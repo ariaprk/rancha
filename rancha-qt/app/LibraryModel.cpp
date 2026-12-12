@@ -1,4 +1,5 @@
 #include "LibraryModel.h"
+#include "AutoCoverProvider.h"
 
 #include <QBuffer>
 #include <QDateTime>
@@ -122,7 +123,7 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
       return it == counts_.end() ? 0 : it->second;
     }
     case LocationRole: return QString::fromStdString(rancha::locationOf(items_, byId_, at));
-    case CoverUrlRole: return item.coverFile ? coverUrl(QString::fromStdString(*item.coverFile)) : QString();
+    case CoverUrlRole: return item.coverFile ? coverUrl(QString::fromStdString(*item.coverFile)) : AutoCoverProvider::urlFor(item);  // R8: a book without a chosen cover shows its first page
     case TargetRole: return item.target ? QString::fromStdString(*item.target) : QString();
     case ParentIdRole: return item.parentId ? QString::fromStdString(*item.parentId) : QString();
     case ProtectedRole: return rancha::isProtectedSection(item.id, item.parentId);
@@ -289,8 +290,16 @@ void LibraryModel::loadLibrary() {
     const auto paths = rancha::dataPaths();
     db_ = std::make_unique<rancha::db::Database>(paths.library());
     repo_ = std::make_unique<rancha::ItemRepository>(*db_);
+    // The covers folder (pictures the user chose). It was never opened before, so saving a cover always failed.
+    covers_ = std::make_unique<rancha::CoverStore>(paths.covers());
     libraryError_.clear();
-    showItems(repo_->listItems());
+    auto items = repo_->listItems();
+    // R8: drop automatic covers of items that no longer exist (autoCovers.ts sweeps when the library opens).
+    std::vector<std::string> ids;
+    ids.reserve(items.size());
+    for (const auto& item : items) ids.push_back(item.id);
+    AutoCoverProvider::sweep(ids);
+    showItems(std::move(items));
     if (backup_) backup_->maybeRunAutoBackup();
   } catch (const std::exception& error) {
     closeLibrary();
@@ -333,6 +342,7 @@ void LibraryModel::refresh() {
 }
 
 void LibraryModel::closeLibrary() {
+  covers_.reset();
   repo_.reset();
   db_.reset();
 }

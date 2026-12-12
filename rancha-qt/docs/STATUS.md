@@ -371,3 +371,38 @@ Port of `src/renderer/src/lib/bigPicture.ts`, `src/renderer/src/lib/gamepadMath.
 - What to check: click **Big Picture** in the sidebar (it should not open by itself), move with arrows/Q/E and the
   wheel, open a folder and come back with Esc, favorite with F, open a game/book and return, leave with Desktop or
   Start; then plug a controller and repeat with A/B/X, D-pad/stick, LB/RB, LT/RT and Start.
+
+
+## R8 - Online artwork and automatic covers (2026-12-12) - DONE (core tested, app built and run offscreen; on-screen and live-key check by the owner pending)
+
+Port of `src/main/onlineArt.ts`, `src/main/steamGridDb.ts`, `src/main/autoCovers.ts`, the online IPC handlers and
+`src/renderer/src/components/OnlineArtDialog.tsx`.
+- core (part of `rancha_core`, no Qt): `online_art.{h,cpp}` builds every request of the four databases (SteamGridDB,
+  TMDB, AniList, TVmaze), reads their answers, recommends providers per item kind, checks the API-key patterns
+  (TMDB `[A-Za-z0-9._-]{0,600}`, SteamGridDB `[A-Za-z0-9]{0,80}`), cleans the search term (120 UTF-16 units) and only
+  allows picture downloads from each provider's own hosts. `sha1.{h,cpp}` is a small SHA-1 (`sha1Hex`).
+  `auto_covers.{h,cpp}` names a cached cover `<sha1(itemId)>-<floor(mtimeMs)>-<size>.jpg` like Electron, and
+  `AutoCoverStore` keeps them in the data folder's `cover-cache`, with `sweep` removing covers of items that no longer
+  exist. Tests: `tests/test_online_art.cpp` (requests, answers, hosts, SHA-1, cover names and the sweep).
+- `app/OnlineArtBridge.{h,cpp}` (QML singleton): moves bytes with QNetworkAccessManager; every call returns a ticket and
+  answers with a signal carrying it, so stale answers are ignored. Keys are read from Settings at request time (the
+  SteamGridDB and TMDB fields were already in the Settings page).
+- `app/qml/OnlineArtDialog.qml`: pick a provider, search, first click selects a result, a second click or double click
+  uses the picture, errors on one line. The item editor has **Find online...** next to the cover and the wallpaper
+  pickers; the picked picture goes to the normal crop step, like a chosen file.
+- `app/AutoCoverProvider.{h,cpp}` (`image://rancha-autocover/<name>/<base64url target>`): a comic, manga or PDF without
+  a chosen cover shows its first page, scaled to at most 600x900, saved once as JPEG (quality 85) in `cover-cache` and
+  made again only when the book file changes; a book whose first page cannot be read is not tried again until restart.
+  Pictures load on Qt's image threads. The `coverUrl` role and the Big Picture map fall back to it; the item editor
+  still shows "no image" (the map carries it apart as `autoCoverUrl`). Stale covers are swept when the library opens.
+- Also fixed: the user-cover folder (`covers_`) was never opened in `loadLibrary`, so saving a chosen cover always
+  failed; it is now opened there and closed in `closeLibrary`.
+- VERIFIED on Arch (Qt 6.12.1, g++): `cmake --build build/linux` (core + app) clean; `tests/core_tests` passes 1254
+  checks; `ctest` passes core_tests and reader_bridge_tests; the app starts offscreen and stays running with no QML
+  warnings. TVmaze and AniList answer shapes were checked against the live servers.
+- NOT VERIFIED: the dialog and the automatic covers by eye, real SteamGridDB/TMDB searches (they need the owner's
+  keys), and a build/run on Windows.
+- What to check: put the SteamGridDB and TMDB keys in Settings; edit a game, click **Find online...**, search, pick a
+  cover and a wallpaper and crop them; try a movie (TMDB/TVmaze) and an anime/manga (AniList); add a CBZ, a picture
+  folder and a PDF without a cover and check their first page shows on the card and in Big Picture; remove the item and
+  restart, its file in `cover-cache` should be gone.

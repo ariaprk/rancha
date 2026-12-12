@@ -23,6 +23,7 @@
 #include <nlohmann/json.hpp>
 
 #include "LibraryModel.h"
+#include "AutoCoverProvider.h"
 #include "ThemeBridge.h"
 #include "rancha/big_picture.h"
 #include "rancha/cover.h"
@@ -163,6 +164,8 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   m[QStringLiteral("hue")] = item.hue;
   m[QStringLiteral("coverFile")] = optionalText(item.coverFile);
   m[QStringLiteral("coverUrl")] = item.coverFile ? coverUrl(QString::fromStdString(*item.coverFile)) : QString();
+  // R8: the automatic cover (first page of a comic, manga or PDF), kept apart so the editor still shows "no image".
+  m[QStringLiteral("autoCoverUrl")] = item.coverFile ? QString() : AutoCoverProvider::urlFor(item);
   m[QStringLiteral("wallpaperFile")] = optionalText(item.wallpaperFile);
   m[QStringLiteral("wallpaperUrl")] = item.wallpaperFile ? coverUrl(QString::fromStdString(*item.wallpaperFile)) : QString();
   m[QStringLiteral("emulator")] = optionalText(item.emulator);
@@ -178,6 +181,7 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
 
 QVariantMap LibraryModel::bigPictureItemMap(const rancha::Item& item) const {
   QVariantMap m = itemMap(item);
+  if (m.value(QStringLiteral("coverUrl")).toString().isEmpty()) m[QStringLiteral("coverUrl")] = m.value(QStringLiteral("autoCoverUrl"));
   const auto count = counts_.find(item.id);
   const int children = count == counts_.end() ? 0 : count->second;
   const auto colors = rancha::coverColors(item.hue);

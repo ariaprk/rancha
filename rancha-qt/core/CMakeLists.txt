@@ -26,6 +26,9 @@ add_library(rancha_core STATIC
   src/page_source.cpp
   src/reader_math.cpp
   src/pdf_math.cpp
+  src/online_art.cpp
+  src/sha1.cpp
+  src/auto_covers.cpp
 )
 target_include_directories(rancha_core PUBLIC include)
 target_compile_features(rancha_core PUBLIC cxx_std_20)

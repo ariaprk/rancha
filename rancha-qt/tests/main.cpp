@@ -26,6 +26,7 @@ void testPdfMath();
 void testZipArchive();
 void testRarArchive();
 void testPageSource();
+void testOnlineArt();
 
 int main() {
   testNaturalCompare();
@@ -52,6 +53,7 @@ int main() {
   testZipArchive();
   testRarArchive();
   testPageSource();
+  testOnlineArt();
   std::printf("%d checks, %d failed\n", testing::checks(), testing::failures());
   return testing::failures() == 0 ? 0 : 1;
 }

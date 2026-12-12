@@ -1,5 +1,5 @@
 # The Qt Quick application. Needs Qt 6.8 or newer (modules: Quick, Quick Controls and Pdf).
-find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Pdf)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 Pdf Network GuiPrivate)
 qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(rancha
@@ -27,6 +27,10 @@ qt_add_executable(rancha
   PageImageProvider.cpp
   GamepadWatcher.h
   GamepadWatcher.cpp
+  OnlineArtBridge.h
+  OnlineArtBridge.cpp
+  AutoCoverProvider.h
+  AutoCoverProvider.cpp
 )
 
 qt_add_qml_module(rancha
@@ -59,6 +63,7 @@ qt_add_qml_module(rancha
     qml/ReaderView.qml
     qml/BigPicture.qml
     qml/BpCover.qml
+    qml/OnlineArtDialog.qml
   RESOURCES
     assets/fonts/poppins-400.woff
     assets/fonts/poppins-500.woff
@@ -71,7 +76,7 @@ qt_add_qml_module(rancha
     assets/icons/video-game.png
 )
 
-target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf rancha_core)
+target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate rancha_core)
 
 # SDL2 for the game controller (zlib license). Optional: without it Big Picture still works with
 # the keyboard and the mouse, and GamepadWatcher reports `available: false`.

@@ -334,6 +334,7 @@ Progress: **8 of 20** (1, 2, 3a, 4, 5, 7, 14, 15), step 8 mostly done. Steps 10 
 - 2026-11-27: Aria's `rancha-qt/` copied into the repo folder (not in git yet). Analysed by Claude; results and roadmap in section 14. Step 3b (license check) still waits for a working internet connection.
 - 2026-11-28: Aria's Claude synced with `origin/port` (89139af) and added Q2.2: frameless window with own 48 px bar and buttons, no separator lines, calmer cover colors, card gaps and names as in Electron. New checklist of every Electron feature and owner decision: `rancha-qt/docs/ELECTRON_FEATURES.md`. App part not compiled (see `rancha-qt/docs/STATUS.md`, Q2.2).
 - 2026-12-05: R7 (Q9) done: Big Picture (tested core rules + QML screen, fullscreen with restore) and the optional SDL2 game controller, with keyboard/mouse fallback. See `rancha-qt/docs/STATUS.md`, R7. The music panel inside Big Picture waits for R10.
+- 2026-12-12: R8 (Q10) done: online artwork (SteamGridDB, TMDB, AniList, TVmaze) with the Find online... dialog in the item editor, and automatic covers (first page of comics, manga and PDFs, cached in `cover-cache`, swept on open). See `rancha-qt/docs/STATUS.md`, R8.
 
 ---
 
@@ -388,7 +389,7 @@ Claude session can see where things stand. Details of each step (what was verifi
 | R5 | **Done (انجام شده)** | Settings page, backup and restore | Q7 | 8 (part), 16 | `SettingsPage.tsx`, `backup.ts` |
 | R6 | **Done (انجام شده)**, waiting for a look on screen; only the flip/zoom by eye and Windows are unverified | Readers: CBZ/CBR/image folders, PDF (QtPdf), RTL, double page, flip, chapters, progress | Q8 | 9 (part), 14 | `reader/*`, `pdfBook.ts`, `chapterTarget.ts` |
 | R7 | **Done (انجام شده)**, waiting for a look on screen and a real controller | Big Picture, then gamepad (SDL) | Q9 | 15 | `BigPicture.tsx`, `gamepad.ts`, `bigPicture.ts` |
-| R8 |  | Online artwork (SteamGridDB, TMDB, AniList, TVmaze), automatic covers | Q10 | 9 (part), 16 | `onlineArt.ts`, `steamGridDb.ts`, `autoCovers.ts` |
+| R8 | **Done (انجام شده)**, waiting for a look on screen and the owner's API keys | Online artwork (SteamGridDB, TMDB, AniList, TVmaze), automatic covers | Q10 | 9 (part), 16 | `onlineArt.ts`, `steamGridDb.ts`, `autoCovers.ts` |
 | R9 |  | Emulators and ROM folders | Q11 | 9 (part) | `emulatorLaunch.ts`, `shared/emulators.ts` |
 | R10 |  | Music: libmpv audio handle (gapless), TagLib tags + covers, index-based queue with duplicates, middle-click to queue, three resizable panes, resizable/sortable columns, mini player, MPRIS/SMTC | Q12 | 13 | section 8; `usePlayer.ts`, `MusicPage.tsx`, `MusicList.tsx`, `musicColumns.ts`, `musicTags*.ts` |
 | R11 |  | Video: libmpv inside the window, tracks, ASS, subtitles finder, shortcuts, next/previous, auto-next, 90 % = watched, new resume storage | Q13 | 6, 12 | section 7; deleted files: `git show aa012f7:<path>` |

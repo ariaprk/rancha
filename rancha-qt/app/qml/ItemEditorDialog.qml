@@ -130,6 +130,11 @@ Popup {
       else { root.coverFile = file; root.coverUrl = url }
     }
   }
+  // "Find online…": the picked picture goes to the crop step like a chosen file (ItemDialog.tsx).
+  OnlineArtDialog {
+    id: onlineArt
+    onPicked: (picture) => root.takePicture(picture, onlineArt.kind === "wallpaper" ? "wallpaper" : "cover")
+  }
   property string pictureShape: "cover"
   FileDialog {
     id: picturePicker
@@ -245,6 +250,7 @@ Popup {
           }
         }
         Button { Layout.fillWidth: true; text: "Choose image…"; onClicked: { root.pictureShape = "cover"; picturePicker.open() } }
+        Button { Layout.fillWidth: true; text: "Find online…"; onClicked: onlineArt.start("cover", root.kind, root.itemName.trim()) }
         Hint { text: "or paste (Ctrl+V) / drop a picture on the cover" }
         Button { Layout.fillWidth: true; visible: root.coverFile !== ""; text: "Remove image"; onClicked: { root.coverFile = ""; root.coverUrl = "" } }
         RowLayout {
@@ -375,6 +381,7 @@ Popup {
           RowLayout {
             visible: root.hasWallpaper
             Button { text: "Choose image…"; onClicked: { root.pictureShape = "wallpaper"; picturePicker.open() } }
+            Button { text: "Find online…"; onClicked: onlineArt.start("wallpaper", root.kind, root.itemName.trim()) }
             Button { visible: root.wallpaperFile !== ""; text: "Remove wallpaper"; onClicked: { root.wallpaperFile = ""; root.wallpaperUrl = "" } }
           }
           Hint {
