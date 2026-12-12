@@ -26,8 +26,10 @@ struct TempDir {
     std::error_code error;
     fs::remove_all(root, error);
   }
+  /// A path as the scanner builds it for Platform::Linux: always joined with "/" (on Windows,
+  /// root / relative would use "\" and no longer match).
   std::string path(const std::string& relative = "") const {
-    return relative.empty() ? root.string() : (root / relative).string();
+    return relative.empty() ? root.string() : root.string() + "/" + relative;
   }
   void file(const std::string& relative, std::size_t bytes = 1) const {
     const fs::path at = root / relative;
@@ -118,14 +120,21 @@ void testGamesScan() {
   dir.file("Collection/Alpha/Alpha.exe");
   dir.file("Collection/Beta/Beta.exe");
   dir.file("OnlyHelpers/setup.exe");
+#ifndef _WIN32
+  // Windows file systems have no "execute" bit, so these two can only be told apart elsewhere.
   dir.executable("Native/start");
   dir.file("NotNative/start");  // no execute bit
+#endif
   dir.file("setup.exe");        // a loose installer is left out
   dir.file("Tool.lnk");
   dir.file("notes.txt");
 
   const FolderScan scan = scanFolder(dir.path(), optionsFor(ScanContent::Games), Platform::Linux);
+#ifdef _WIN32
+  CHECK(namesOf(scan.nodes) == (std::vector<std::string>{"Collection", "My Game", "OnlyHelpers", "Other", "Tool"}));
+#else
   CHECK(namesOf(scan.nodes) == (std::vector<std::string>{"Collection", "My Game", "Native", "OnlyHelpers", "Other", "Tool"}));
+#endif
   const auto byName = [&](const std::string& name) -> const ScanNode& {
     for (const ScanNode& node : scan.nodes)
       if (node.name == name) return node;
@@ -138,7 +147,9 @@ void testGamesScan() {
   CHECK(other.kind == ItemKind::Launchable && other.target == dir.path("Other/Binaries/Win64/Other.exe"));
   const ScanNode& group = byName("Collection");  // a folder of games
   CHECK(group.kind == ItemKind::Collection && namesOf(group.children) == (std::vector<std::string>{"Alpha", "Beta"}));
+#ifndef _WIN32
   CHECK(byName("Native").target == dir.path("Native/start"));
+#endif
   CHECK(!byName("OnlyHelpers").suggested && byName("OnlyHelpers").target == dir.path("OnlyHelpers/setup.exe"));
   CHECK(byName("Tool").target == dir.path("Tool.lnk"));
   CHECK(scan.ignoredFiles >= 1);

@@ -122,9 +122,12 @@ void testRenamedSectionIsKept() {
     db.exec("DELETE FROM items WHERE id = 'video'");
     db.exec("INSERT INTO items (id, kind, name, created_at, updated_at) VALUES ('mine', 'collection', ' VIDEO ', 1, 1)");
   }
-  Database db(file);
-  CHECK(number(db, "SELECT COUNT(*) FROM items WHERE id = 'video'") == 0);
-  CHECK(number(db, "SELECT COUNT(*) FROM items WHERE parent_id IS NULL") == 5);
+  {
+    // Closed before the folder is removed: Windows cannot delete a file that is still open.
+    Database db(file);
+    CHECK(number(db, "SELECT COUNT(*) FROM items WHERE id = 'video'") == 0);
+    CHECK(number(db, "SELECT COUNT(*) FROM items WHERE parent_id IS NULL") == 5);
+  }
   fs::remove_all(folder);
 }
 
