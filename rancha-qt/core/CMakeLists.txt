@@ -10,6 +10,7 @@ add_library(rancha_core STATIC
   src/gamepad_math.cpp
   src/file_kinds.cpp
   src/launch.cpp
+  src/emulators.cpp
   src/folder_scan.cpp
   src/scan_tree.cpp
   src/reorder_math.cpp

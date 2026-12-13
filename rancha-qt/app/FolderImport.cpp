@@ -1,5 +1,6 @@
 #include "FolderImport.h"
 
+#include <QDir>
 #include <QMetaObject>
 #include <QVariantMap>
 
@@ -9,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "rancha/data_paths.h"
+#include "rancha/emulators.h"
 #include "rancha/file_kinds.h"
 #include "rancha/settings.h"
 
@@ -49,12 +51,38 @@ QVariantList readEmulators() {
   return list;
 }
 
-// ROM imports: every game gets the emulator. (The Electron app also picks the most likely installed RetroArch core;
-// that comes with the emulators, Q11.)
-void applyEmulator(std::vector<rancha::ImportNode>& nodes, const std::string& emulator) {
+// The installed RetroArch cores of this emulator profile (ipc.ts emulatorCoresFor). Empty for other emulators, when
+// the program is not set yet or when nothing can be read.
+std::vector<std::string> installedCoreNames(const std::string& emulator) {
+  std::vector<std::string> names;
+  try {
+    std::ifstream file(rancha::dataPaths().settings(), std::ios::binary);
+    if (!file) return names;
+    const auto raw = nlohmann::json::parse(file, nullptr, false);
+    if (raw.is_discarded()) return names;
+    for (const auto& profile : rancha::sanitizeSettings(raw).emulators) {
+      if (profile.id != emulator || !profile.retroarch || QString::fromStdString(profile.exe).trimmed().isEmpty()) continue;
+      const auto folders = rancha::coresFolders(profile, rancha::kPlatform, QDir::homePath().toStdString());
+      for (const auto& entry : rancha::installedCores(folders, rancha::listFolderNames)) names.push_back(entry.first);
+    }
+  } catch (const std::exception& error) {
+    qWarning("Could not list the RetroArch cores: %s", error.what());
+    names.clear();
+  }
+  return names;
+}
+
+// ROM imports: every game gets the emulator and, for RetroArch, the most likely installed core
+// (never guessed for files that fit several consoles: .iso, .chd, .cue...).
+void applyEmulator(std::vector<rancha::ImportNode>& nodes, const std::string& emulator,
+                   const std::vector<std::string>& cores) {
   for (auto& node : nodes) {
-    if (node.kind == rancha::ItemKind::Collection) applyEmulator(node.children, emulator);
-    else node.emulator = emulator;
+    if (node.kind == rancha::ItemKind::Collection) {
+      applyEmulator(node.children, emulator, cores);
+      continue;
+    }
+    node.emulator = emulator;
+    if (node.target && !cores.empty()) node.core = rancha::likelyCore(*node.target, cores);
   }
 }
 
@@ -392,7 +420,10 @@ void FolderImport::add() {
 
 void FolderImport::doAdd() {
   auto nodes = rancha::scan::buildImport(scan_->nodes, checked_, layout_, wrap_ ? wrapName_.toStdString() : std::string());
-  if (content_ == rancha::ScanContent::Roms) applyEmulator(nodes, emulator_.toStdString());
+  if (content_ == rancha::ScanContent::Roms) {
+    const std::string emulator = emulator_.toStdString();
+    applyEmulator(nodes, emulator, installedCoreNames(emulator));
+  }
   rancha::TreeImportResult result;
   try {
     if (!hooks_.importTree) throw std::runtime_error("Adding is not available.");

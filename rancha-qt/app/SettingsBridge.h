@@ -1,7 +1,10 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
+
+#include <vector>
 
 #include "rancha/settings.h"
 
@@ -31,6 +34,12 @@ class SettingsBridge : public QObject {
 
   Q_PROPERTY(QString steamGridDbKey READ steamGridDbKey WRITE setSteamGridDbKey NOTIFY changed)
   Q_PROPERTY(QString tmdbKey READ tmdbKey WRITE setTmdbKey NOTIFY changed)
+
+  // Settings > Emulators (EmulatorsPanel.tsx): the profiles [{id, name, preset, exe, args, retroarch, entry}],
+  // the presets to add from [{id, name, systems}] and how many profiles there may be.
+  Q_PROPERTY(QVariantList emulators READ emulators NOTIFY changed)
+  Q_PROPERTY(QVariantList emulatorPresets READ emulatorPresets CONSTANT)
+  Q_PROPERTY(int maxEmulators READ maxEmulators CONSTANT)
 
   // ranges for the two sliders (interface size, card size), fixed limits from the core
   Q_PROPERTY(int uiScaleMin READ uiScaleMin CONSTANT)
@@ -72,6 +81,14 @@ class SettingsBridge : public QObject {
   int cardSizeMin() const { return rancha::kCardSizeRange.min; }
   int cardSizeMax() const { return rancha::kCardSizeRange.max; }
 
+  QVariantList emulators() const;
+  QVariantList emulatorPresets() const;
+  int maxEmulators() const { return static_cast<int>(rancha::kMaxEmulators); }
+  // Each returns "" or the problem to show; a refused change leaves the profile as it was.
+  Q_INVOKABLE QString addEmulator(const QString& presetId, const QString& exe);  // exe "" = choose it later
+  Q_INVOKABLE QString changeEmulator(const QString& id, const QString& field, const QString& value);  // name|exe|args|entry
+  Q_INVOKABLE void removeEmulator(const QString& id);
+
   Q_INVOKABLE void resetAppearance();  // SettingsStore::reset(); also used by LookPanel's "Reset" button
 
  signals:
@@ -80,5 +97,6 @@ class SettingsBridge : public QObject {
  private:
   void save(const char* key, const nlohmann::json& value);
   void reload();  // re-reads from the shared store (after a save by this or another bridge)
+  QString saveEmulators(const std::vector<rancha::EmulatorProfile>& profiles);
   rancha::Settings settings_;
 };

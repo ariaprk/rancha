@@ -163,6 +163,9 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QString kindLabel(const QString& kind) const;            // "App / Game"...
   Q_INVOKABLE QString markLabel(const QString& kind, bool done) const;  // "Mark as watched"...
   Q_INVOKABLE QVariantList emulatorProfiles() const;                    // [{id, name, retroarch}] from settings.json
+  // The installed RetroArch cores of a profile, the likely ones for this ROM first (ipc.ts emulatorCores):
+  // {cores: [{core, label, likely}], likely: the core to fill in by itself, "" = none (never for .iso, .chd...)}.
+  Q_INVOKABLE QVariantMap emulatorCores(const QString& profileId, const QString& romPath) const;
   Q_INVOKABLE QVariantMap placeholder(int hue, const QString& name) const;  // {top, bottom, glow, initials}
   Q_INVOKABLE QString localPath(const QUrl& url) const;
   Q_INVOKABLE QString suggestName(const QString& path, bool folder, bool rom) const;
@@ -174,8 +177,8 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE void revealInFileManager(const QString& id);  // the folder that holds the file
   Q_INVOKABLE QString openLabel(const QString& kind) const; // Open, Launch, Play, Read (the context menu)
   // Starts an item that is not a collection (core openLibraryItem + planLaunch). The outcome is in `status`; the
-  // result is "" when it started, otherwise the text the game screen shows. Not yet: the built-in reader (R6),
-  // the music player and emulators (R9).
+  // result is "" when it started, otherwise the text the game screen shows. Comics and PDFs open in the built-in
+  // reader (R6), console games with their emulator profile (R9). Not yet: the music player.
   Q_INVOKABLE QString launch(const QString& id);
   // ---- the game screen and missing files
   Q_INVOKABLE bool opensGameScreen(const QString& id) const;    // a game (not an app in the Applications section)

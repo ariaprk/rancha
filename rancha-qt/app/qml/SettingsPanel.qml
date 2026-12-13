@@ -21,7 +21,7 @@ Popup {
   Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
 
   property int tab: 0
-  readonly property var tabs: ["Appearance", "Size and motion", "Comic reader", "Music", "Online covers", "Backup", "About"]
+  readonly property var tabs: ["Appearance", "Size and motion", "Comic reader", "Music", "Emulators", "Online covers", "Backup", "About"]
 
   component Caption: Text { color: ThemeBridge.textDim; font.pixelSize: 12; Layout.topMargin: 10 }
   component SectionTitle: Text { color: ThemeBridge.text; font.family: ThemeBridge.fontBold; font.weight: Font.Bold; font.pixelSize: 16; Layout.topMargin: 4 }
@@ -257,9 +257,171 @@ Popup {
           CheckBox { checked: SettingsBridge.musicAutoplayNext; onToggled: SettingsBridge.musicAutoplayNext = checked }
         }
 
+        // ===== Emulators (EmulatorsPanel.tsx): pick an emulator, point to its program, done =====
+        ColumnLayout {
+          id: emulatorsTab
+          visible: root.tab === 4
+          Layout.fillWidth: true
+          spacing: 10
+
+          property string error: ""
+          property string pickFor: ""    // the profile whose program is chosen, "" = a new one
+          property string addPreset: ""
+          property var openIds: ({})     // profiles with "Advanced" open (kept when the list is read again)
+
+          SectionTitle { text: "Emulators" }
+          Text {
+            Layout.fillWidth: true
+            text: "To play console games: add the emulator, choose its program, then pick it when adding a game (Add > Console game)."
+            color: ThemeBridge.textDim
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+          }
+
+          Repeater {
+            model: SettingsBridge.emulators
+            delegate: Rectangle {
+              id: card
+              required property var modelData
+              readonly property bool advanced: emulatorsTab.openIds[modelData.id] === true
+              Layout.fillWidth: true
+              implicitHeight: cardColumn.implicitHeight + 20
+              radius: ThemeBridge.radiusSmall
+              color: ThemeBridge.surface2
+              border.color: ThemeBridge.border
+
+              ColumnLayout {
+                id: cardColumn
+                x: 10
+                y: 10
+                width: parent.width - 20
+                spacing: 6
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
+                  ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text { Layout.fillWidth: true; text: card.modelData.name; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                    Text {
+                      Layout.fillWidth: true
+                      text: card.modelData.exe === "" ? "Program not chosen yet" : card.modelData.exe
+                      color: card.modelData.exe === "" ? "#ffb454" : ThemeBridge.textDim
+                      font.pixelSize: 12
+                      elide: Text.ElideMiddle
+                    }
+                  }
+                  Button {
+                    text: card.modelData.exe === "" ? "Choose program…" : "Change…"
+                    highlighted: card.modelData.exe === ""
+                    onClicked: { emulatorsTab.error = ""; emulatorsTab.pickFor = card.modelData.id; programDialog.open() }
+                  }
+                  Button {
+                    text: "✕"
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Remove this emulator"
+                    onClicked: { emulatorsTab.error = ""; SettingsBridge.removeEmulator(card.modelData.id) }
+                  }
+                }
+                Text {
+                  text: (card.advanced ? "▾ " : "▸ ") + "Advanced"
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 12
+                  MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                      const open = Object.assign({}, emulatorsTab.openIds)
+                      open[card.modelData.id] = !card.advanced
+                      emulatorsTab.openIds = open
+                    }
+                  }
+                }
+                ColumnLayout {
+                  visible: card.advanced
+                  Layout.fillWidth: true
+                  spacing: 4
+                  Text { text: "Name"; color: ThemeBridge.text; font.pixelSize: 12 }
+                  TextField {
+                    Layout.fillWidth: true
+                    maximumLength: 80
+                    text: card.modelData.name
+                    onEditingFinished: emulatorsTab.error = SettingsBridge.changeEmulator(card.modelData.id, "name", text)
+                  }
+                  Text { text: "Command-line arguments"; color: ThemeBridge.text; font.pixelSize: 12 }
+                  TextField {
+                    Layout.fillWidth: true
+                    maximumLength: 1000
+                    text: card.modelData.args
+                    placeholderText: '-f "{rom}"'
+                    onEditingFinished: emulatorsTab.error = SettingsBridge.changeEmulator(card.modelData.id, "args", text)
+                  }
+                  Text { text: "Main file inside a game folder (only for games kept as folders)"; color: ThemeBridge.text; font.pixelSize: 12 }
+                  TextField {
+                    Layout.fillWidth: true
+                    maximumLength: 200
+                    text: card.modelData.entry
+                    placeholderText: "for example code\\*.rpx   (empty = give the folder itself)"
+                    onEditingFinished: emulatorsTab.error = SettingsBridge.changeEmulator(card.modelData.id, "entry", text)
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    text: "{rom} = the game file or folder, {entry} = the main file found inside the folder"
+                          + (card.modelData.retroarch ? ", {core} = the RetroArch core (read from the \"cores\" folder next to the program)" : "") + "."
+                          + (card.modelData.preset === "custom" ? "" : " These arguments are a starting point and not verified: check the emulator’s documentation if a game does not start.")
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                  }
+                }
+              }
+            }
+          }
+
+          Text {
+            Layout.fillWidth: true
+            visible: emulatorsTab.error !== ""
+            text: emulatorsTab.error
+            color: "#ff6b6b"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+          }
+
+          RowLayout {
+            visible: SettingsBridge.emulators.length < SettingsBridge.maxEmulators
+            Layout.fillWidth: true
+            spacing: 8
+            ComboBox {
+              id: presetBox
+              Layout.fillWidth: true
+              textRole: "label"
+              valueRole: "id"
+              model: SettingsBridge.emulatorPresets.map(p => ({ id: p.id, label: p.name + " · " + p.systems }))
+            }
+            Button {
+              text: "+ Add"
+              highlighted: true
+              // Asks for the program right away; when that is cancelled the emulator is added without one.
+              onClicked: { emulatorsTab.error = ""; emulatorsTab.pickFor = ""; emulatorsTab.addPreset = presetBox.currentValue; programDialog.open() }
+            }
+          }
+
+          FileDialog {
+            id: programDialog
+            title: "Choose the emulator program"
+            nameFilters: LibraryModel.fileFilters("launchable", false)
+            onAccepted: {
+              const path = LibraryModel.localPath(selectedFile)
+              emulatorsTab.error = emulatorsTab.pickFor === "" ? SettingsBridge.addEmulator(emulatorsTab.addPreset, path)
+                                                              : SettingsBridge.changeEmulator(emulatorsTab.pickFor, "exe", path)
+            }
+            onRejected: if (emulatorsTab.pickFor === "") emulatorsTab.error = SettingsBridge.addEmulator(emulatorsTab.addPreset, "")
+          }
+        }
+
         // ===== Online covers =====
         ColumnLayout {
-          visible: root.tab === 4
+          visible: root.tab === 5
           Layout.fillWidth: true
           spacing: 10
           SectionTitle { text: "Online covers and wallpapers" }
@@ -279,7 +441,7 @@ Popup {
 
         // ===== Backup =====
         ColumnLayout {
-          visible: root.tab === 5
+          visible: root.tab === 6
           Layout.fillWidth: true
           spacing: 10
 
@@ -338,7 +500,7 @@ Popup {
 
         // ===== About =====
         ColumnLayout {
-          visible: root.tab === 6
+          visible: root.tab === 7
           Layout.fillWidth: true
           spacing: 10
           SectionTitle { text: "About" }

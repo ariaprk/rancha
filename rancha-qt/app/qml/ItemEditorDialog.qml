@@ -37,15 +37,35 @@ Popup {
   property bool busy: false
   property string error: ""
   property string missing: ""      // "emulator" | "core" | ""
+  property var cores: []           // installed RetroArch cores [{core, label, likely}], likely ones first
+  property bool loading: false
 
   readonly property bool isCollection: kind === "collection"
   readonly property bool hasWallpaper: LibraryModel.hasWallpaper(kind, parentId)
   readonly property bool canEmulate: hasWallpaper || rom
   readonly property var selectedProfile: profiles.find(p => p.id === emulator) || null
   readonly property bool isRetroArch: selectedProfile !== null && selectedProfile.retroarch === true
+  // The core list: "Choose a core…", the installed cores (★ = usually plays this kind of file), and the item's own
+  // core when it is not installed (so it is not lost by opening the dialog).
+  readonly property var coreChoices: [{ core: "", label: cores.length === 0 ? "No cores found" : "Choose a core…" }]
+      .concat(cores.map(c => ({ core: c.core, label: (c.likely ? "★ " : "") + c.label })))
+      .concat(core !== "" && !cores.some(c => c.core === core) ? [{ core: core, label: core + " (not found)" }] : [])
+
+  // ItemDialog.tsx: the cores follow the emulator and the file; with no core chosen yet the most likely one is
+  // taken, but never for files that fit several consoles (.iso, .chd...).
+  function refreshCores() {
+    if (!isRetroArch) { cores = []; return }
+    const found = LibraryModel.emulatorCores(emulator, target.trim())
+    cores = found.cores
+    if (core === "" && found.likely !== "") core = found.likely
+  }
+  onTargetChanged: if (!loading) refreshCores()
+  onSelectedProfileChanged: if (!loading) refreshCores()
+
   readonly property var face: LibraryModel.placeholder(hue, itemName.trim() === "" ? "Untitled" : itemName.trim())
 
   function loadFrom(map) {
+    loading = true
     kind = map.kind
     parentId = map.parentId || ""
     itemName = map.name || ""
@@ -63,6 +83,8 @@ Popup {
     error = ""
     missing = ""
     busy = false
+    loading = false
+    refreshCores()
   }
   // A new item of this kind in the open folder (Home on the flat pages).
   function create(newKind, asRom) {
@@ -318,14 +340,17 @@ Popup {
                      .concat(root.profiles)
                      .concat(root.emulator !== "" && root.selectedProfile === null ? [{ id: root.emulator, name: "(removed emulator)" }] : [])
               currentIndex: Math.max(0, indexOfValue(root.emulator))
-              onActivated: { root.emulator = currentValue; root.core = ""; root.missing = "" }
+              // the core first: the new emulator then fills in its likely core
+              onActivated: { root.core = ""; root.missing = ""; root.emulator = currentValue }
             }
-            Field {
+            ComboBox {
               visible: root.isRetroArch
-              Layout.preferredWidth: 180
-              placeholderText: "core, e.g. snes9x_libretro"
-              text: root.core
-              onTextEdited: { root.core = text; root.missing = "" }
+              Layout.preferredWidth: 200
+              textRole: "label"
+              valueRole: "core"
+              model: root.coreChoices
+              currentIndex: Math.max(0, root.coreChoices.findIndex(c => c.core === root.core))
+              onActivated: { root.core = currentValue; root.missing = "" }
             }
           }
           Text {
@@ -337,7 +362,8 @@ Popup {
           Hint {
             visible: root.canEmulate && !root.isCollection
             text: root.profiles.length === 0 ? "For ROMs (Nintendo, PlayStation…): add an emulator first in Settings > Emulators."
-                                             : "Choose the emulator for a ROM file."
+                  : root.isRetroArch && root.cores.length === 0 ? "No cores found next to RetroArch. Download one in RetroArch: Online Updater > Core Downloader."
+                  : "Choose the emulator for a ROM file. ★ marks cores that usually play this kind of file."
           }
 
           FieldLabel { text: "Description"; Layout.topMargin: 6 }

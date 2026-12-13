@@ -29,6 +29,7 @@
 #include "rancha/cover.h"
 #include "rancha/crop_math.h"
 #include "rancha/data_paths.h"
+#include "rancha/emulators.h"
 #include "rancha/file_kinds.h"
 #include "rancha/launch.h"
 #include "rancha/settings.h"
@@ -287,24 +288,81 @@ QString LibraryModel::markLabel(const QString& kind, bool done) const {
   return QString::fromStdString(rancha::markLabel(rancha::itemKindFromString(kind.toStdString()), done));
 }
 
-QVariantList LibraryModel::emulatorProfiles() const {
-  QVariantList list;
+namespace {
+
+// The emulator profiles of settings.json, read only (the file is not changed here). Empty when it cannot be read.
+std::vector<rancha::EmulatorProfile> settingsEmulators() {
   try {
     std::ifstream file(rancha::dataPaths().settings(), std::ios::binary);
-    if (!file) return list;
+    if (!file) return {};
     const auto raw = nlohmann::json::parse(file, nullptr, false);
-    if (raw.is_discarded()) return list;
-    for (const auto& profile : rancha::sanitizeSettings(raw).emulators) {
-      QVariantMap m;
-      m[QStringLiteral("id")] = QString::fromStdString(profile.id);
-      m[QStringLiteral("name")] = QString::fromStdString(profile.name);
-      m[QStringLiteral("retroarch")] = profile.retroarch;
-      list.append(m);
-    }
+    if (raw.is_discarded()) return {};
+    return rancha::sanitizeSettings(raw).emulators;
   } catch (const std::exception& error) {
     qWarning("Could not read the emulators from the settings: %s", error.what());
   }
+  return {};
+}
+
+// A console game: its emulator profile turns it into a command (ipc.ts runWithEmulator). "" = started.
+// The program is started without a shell, with the arguments as a list.
+std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha::EmulatorProfile>& profiles) {
+  rancha::EmulatorDeps deps;
+  deps.list = rancha::listFolderNames;
+  deps.exists = [](const std::string& path) { return QFileInfo::exists(QString::fromStdString(path)); };
+  deps.isFolder = [](const std::string& path) { return QFileInfo(QString::fromStdString(path)).isDir(); };
+  deps.start = [](const rancha::LaunchCommand& command) -> std::string {
+    QStringList args;
+    for (const auto& a : command.args) args << QString::fromStdString(a);
+    return QProcess::startDetached(QString::fromStdString(command.command), args, QString::fromStdString(command.cwd))
+               ? std::string()
+               : "The emulator could not be started: " + command.command;
+  };
+  deps.home = QDir::homePath().toStdString();
+  return rancha::runWithEmulator(item, profiles, deps);
+}
+
+}  // namespace
+
+QVariantList LibraryModel::emulatorProfiles() const {
+  QVariantList list;
+  for (const auto& profile : settingsEmulators()) {
+    QVariantMap m;
+    m[QStringLiteral("id")] = QString::fromStdString(profile.id);
+    m[QStringLiteral("name")] = QString::fromStdString(profile.name);
+    m[QStringLiteral("retroarch")] = profile.retroarch;
+    list.append(m);
+  }
   return list;
+}
+
+QVariantMap LibraryModel::emulatorCores(const QString& profileId, const QString& romPath) const {
+  QVariantList cores;
+  QString likely;
+  const auto profiles = settingsEmulators();
+  const auto found = std::find_if(profiles.begin(), profiles.end(),
+                                  [&](const rancha::EmulatorProfile& p) { return p.id == profileId.toStdString(); });
+  if (found != profiles.end() && found->retroarch && !QString::fromStdString(found->exe).trimmed().isEmpty()) {
+    try {
+      std::vector<std::string> names;
+      const auto folders = rancha::coresFolders(*found, rancha::kPlatform, QDir::homePath().toStdString());
+      for (const auto& entry : rancha::installedCores(folders, rancha::listFolderNames)) names.push_back(entry.first);
+      const std::string rom = romPath.trimmed().toStdString();
+      for (const auto& choice : rancha::suggestCores(rom, names)) {
+        QVariantMap m;
+        m[QStringLiteral("core")] = QString::fromStdString(choice.core);
+        m[QStringLiteral("label")] = QString::fromStdString(rancha::coreLabel(choice.core));
+        m[QStringLiteral("likely")] = choice.likely;
+        cores.append(m);
+      }
+      likely = QString::fromStdString(rancha::likelyCore(rom, names).value_or(std::string()));
+    } catch (const std::exception& error) {
+      qWarning("Could not list the RetroArch cores: %s", error.what());
+      cores.clear();
+      likely.clear();
+    }
+  }
+  return {{QStringLiteral("cores"), cores}, {QStringLiteral("likely"), likely}};
 }
 
 QVariantMap LibraryModel::placeholder(int hue, const QString& name) const {
@@ -617,15 +675,14 @@ QString LibraryModel::launch(const QString& id) {
     return text;
   }
 
-  if (item.kind == rancha::ItemKind::Launchable && item.emulator) {
-    const QString text = QStringLiteral("Console games (emulators) cannot be started from the new app yet.");
-    setStatus(text);
-    return text;
-  }
+  // Console games run with their emulator profile (launcher.ts / ipc.ts runWithEmulator), read once here.
+  const bool emulated = item.kind == rancha::ItemKind::Launchable && item.emulator.has_value();
+  const std::vector<rancha::EmulatorProfile> profiles = emulated ? settingsEmulators() : std::vector<rancha::EmulatorProfile>();
 
   rancha::LauncherDeps deps;
   deps.exists = [](const std::string& path) { return QFileInfo::exists(QString::fromStdString(path)); };
-  deps.start = [](const rancha::Item& it) -> std::string {
+  deps.start = [&profiles](const rancha::Item& it) -> std::string {
+    if (it.kind == rancha::ItemKind::Launchable && it.emulator) return startWithEmulator(it, profiles);
     const std::string path = rancha::splitChapterTarget(*it.target).path;
     rancha::PlatformFs fs;
     fs.isExecutable = [](const std::string& p) {

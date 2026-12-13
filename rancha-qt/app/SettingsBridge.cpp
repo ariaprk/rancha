@@ -1,6 +1,20 @@
 #include "SettingsBridge.h"
 
+#include <QVariantMap>
+
+#include <algorithm>
+
 #include "SettingsAccess.h"
+#include "rancha/emulators.h"
+
+namespace {
+
+nlohmann::json profileJson(const rancha::EmulatorProfile& p) {
+  return nlohmann::json{{"id", p.id},     {"name", p.name},           {"preset", p.preset}, {"exe", p.exe},
+                        {"args", p.args}, {"retroarch", p.retroarch}, {"entry", p.entry}};
+}
+
+}  // namespace
 
 SettingsBridge::SettingsBridge(QObject* parent) : QObject(parent) { reload(); }
 
@@ -37,4 +51,84 @@ void SettingsBridge::resetAppearance() {
   if (!store) return;
   settings_ = store->reset();
   emit changed();
+}
+
+// ---- Settings > Emulators (EmulatorsPanel.tsx)
+
+QVariantList SettingsBridge::emulators() const {
+  QVariantList list;
+  for (const auto& p : settings_.emulators) {
+    QVariantMap m;
+    m[QStringLiteral("id")] = QString::fromStdString(p.id);
+    m[QStringLiteral("name")] = QString::fromStdString(p.name);
+    m[QStringLiteral("preset")] = QString::fromStdString(p.preset);
+    m[QStringLiteral("exe")] = QString::fromStdString(p.exe);
+    m[QStringLiteral("args")] = QString::fromStdString(p.args);
+    m[QStringLiteral("retroarch")] = p.retroarch;
+    m[QStringLiteral("entry")] = QString::fromStdString(p.entry);
+    list.append(m);
+  }
+  return list;
+}
+
+QVariantList SettingsBridge::emulatorPresets() const {
+  QVariantList list;
+  for (const auto& preset : rancha::emulatorPresets()) {
+    QVariantMap m;
+    m[QStringLiteral("id")] = QString::fromStdString(preset.id);
+    m[QStringLiteral("name")] = QString::fromStdString(preset.name);
+    m[QStringLiteral("systems")] = QString::fromStdString(preset.systems);
+    list.append(m);
+  }
+  return list;
+}
+
+QString SettingsBridge::saveEmulators(const std::vector<rancha::EmulatorProfile>& profiles) {
+  nlohmann::json array = nlohmann::json::array();
+  for (const auto& p : profiles) array.push_back(profileJson(p));
+  // The store silently drops a profile it cannot keep (an empty name, a line break, a ".." in the main file...):
+  // checked first, so a typo never removes an emulator.
+  if (rancha::sanitizeEmulators(array, {}).size() != profiles.size()) {
+    emit changed();  // the fields show the saved values again
+    return QStringLiteral(
+        "This value cannot be used: the name may not be empty, nothing may contain a line break, and the main file "
+        "must be a plain path inside the game folder (no drive letter, no leading slash, no \"..\").");
+  }
+  save("emulators", array);
+  return {};
+}
+
+QString SettingsBridge::addEmulator(const QString& presetId, const QString& exe) {
+  if (settings_.emulators.size() >= rancha::kMaxEmulators)
+    return QStringLiteral("There can be at most %1 emulators.").arg(static_cast<int>(rancha::kMaxEmulators));
+  const rancha::EmulatorPreset* preset = rancha::findPreset(presetId.toStdString());
+  if (!preset) preset = &rancha::emulatorPresets().front();
+  rancha::EmulatorProfile profile = rancha::newProfile(*preset, settings_.emulators);
+  profile.exe = exe.toStdString();
+  auto profiles = settings_.emulators;
+  profiles.push_back(profile);
+  return saveEmulators(profiles);
+}
+
+QString SettingsBridge::changeEmulator(const QString& id, const QString& field, const QString& value) {
+  auto profiles = settings_.emulators;
+  const auto found = std::find_if(profiles.begin(), profiles.end(),
+                                  [&](const rancha::EmulatorProfile& p) { return p.id == id.toStdString(); });
+  if (found == profiles.end()) return {};
+  const std::string text = value.toStdString();
+  if (field == QLatin1String("name")) found->name = text;
+  else if (field == QLatin1String("exe")) found->exe = text;
+  else if (field == QLatin1String("args")) found->args = text;
+  else if (field == QLatin1String("entry")) found->entry = text;
+  else return {};
+  if (profiles == settings_.emulators) return {};
+  return saveEmulators(profiles);
+}
+
+void SettingsBridge::removeEmulator(const QString& id) {
+  auto profiles = settings_.emulators;
+  profiles.erase(std::remove_if(profiles.begin(), profiles.end(),
+                                [&](const rancha::EmulatorProfile& p) { return p.id == id.toStdString(); }),
+                 profiles.end());
+  if (profiles.size() != settings_.emulators.size()) saveEmulators(profiles);
 }

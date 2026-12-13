@@ -406,3 +406,45 @@ Port of `src/main/onlineArt.ts`, `src/main/steamGridDb.ts`, `src/main/autoCovers
   cover and a wallpaper and crop them; try a movie (TMDB/TVmaze) and an anime/manga (AniList); add a CBZ, a picture
   folder and a PDF without a cover and check their first page shows on the card and in Big Picture; remove the item and
   restart, its file in `cover-cache` should be gone.
+
+## R9 - Emulators and ROM folders (2026-12-13) - DONE (core tested on Linux and under Wine, app built and run offscreen; on-screen check with real emulators by the owner pending)
+
+Port of `src/shared/emulators.ts`, `src/main/emulatorLaunch.ts`, `runWithEmulator` and the cores handlers of
+`src/main/ipc.ts`, `src/renderer/src/components/EmulatorsPanel.tsx` and the core picker of `ItemDialog.tsx`.
+Windows first; Linux gaming (Wine/Proton, Steam, Epic) is its own milestone, R14 in `docs/QT6_MIGRATION.md`.
+- core (part of `rancha_core`, no Qt): `emulators.{h,cpp}` has the presets of `EMULATOR_PRESETS` (RetroArch, Dolphin,
+  PCSX2, DuckStation, PPSSPP, RPCS3, Cemu, Ryujinx, melonDS...; their arguments are from memory, as in Electron),
+  `newProfile` (free ids `retroarch`, `retroarch-2`...), `buildLaunch` with the tokens `{rom}` `{core}` `{romdir}`
+  `{romname}` `{entry}`, `resolveEntry` (relative pattern with `*`, case-insensitive, `..` refused), the RetroArch
+  core folders (the `cores` folder next to the program; on Linux also the places from Electron, not verified), the
+  likely-core hints (a star; filled in by itself only for unambiguous types, never for .iso .cue .chd .m3u .pbp .ciso)
+  and `runWithEmulator` with Electron's messages (emulator removed, program not set or not found, core not chosen or
+  not found, main file not found in the game folder). The program is started WITHOUT a shell, with the arguments as a
+  list and the emulator's folder as working folder; a program given by name only (`retroarch`, `flatpak`) is looked
+  up through PATH. Tests: `tests/test_emulators.cpp`.
+- `app/SettingsBridge`: `emulators`, `emulatorPresets`, `maxEmulators`, `addEmulator`, `changeEmulator`,
+  `removeEmulator`. A change is checked with `sanitizeEmulators` before it is saved, so a typo (empty name, line break,
+  `..` in the main file) shows an error instead of silently dropping the profile.
+- `app/qml/SettingsPanel.qml`, new **Emulators** tab: a preset list + **+ Add** (opens the program dialog), one card per
+  emulator (name, program, Choose program... / Change..., remove), and under **Advanced** the name, the command-line
+  arguments and the main file inside a game folder.
+- `LibraryModel::emulatorCores` + `ItemEditorDialog.qml`: the core is now a list of the installed cores (likely ones
+  first with a star); the game's own core stays in the list as "(not found)" when it is not installed; changing the
+  emulator or the file fills in the likely core when none is chosen; with no cores the dialog says where to download
+  them (RetroArch: Online Updater > Core Downloader). Emulator and core stay required, as before.
+- `LibraryModel::launch`: a console game now starts with its emulator profile (`QProcess::startDetached`) instead of
+  "Console games (emulators) cannot be started from the new app yet."
+- `FolderImport`: a ROM import with RetroArch also gets the likely installed core per game (Electron did this too).
+- VERIFIED on Arch: Qt 6.12.1 build (`build/linux`, core + app) clean apart from the known GuiPrivate CMake note;
+  `tests/core_tests` passes 1335 checks; `ctest` passes core_tests and reader_bridge_tests; the app starts offscreen and
+  stays running with no QML warnings. Qt 6.8.3 build (the CI version, in `.devtools/`) and its `ctest` pass too.
+  Windows: the core tests were cross-built with MinGW and run under Wine, 1256 checks, 0 failed (without the
+  ZIP/RAR/page-source parts, which need zlib/libarchive).
+- NOT VERIFIED: real emulators and the preset command lines, the Linux core folders and Flatpak, the panel and the
+  editor by eye, and the app itself on Windows (only the CI builds it).
+- Not ported (Electron's own "not yet" list): RetroArch playlist import, hash matching, ScreenScraper, going back to the
+  library when the emulator closes, Wine/Proton profiles (these go to R14).
+- What to check: Settings > Emulators, add RetroArch and choose its program; download a core in RetroArch; add a game
+  with Add > Console game (.sfc or .gba: the core should fill in by itself with a star; .iso or .chd: you choose);
+  start it; then remove the core file and start again (message "core not found"); add Dolphin or PCSX2 the same way;
+  try Advanced (arguments, a Cemu/RPCS3 folder game); import a ROM folder with RetroArch and check the cores.

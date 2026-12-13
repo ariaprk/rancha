@@ -8,3 +8,6 @@ CMakeLists.txt.user*
 compile_commands.json
 # Logs (for example aqtinstall.log from installing Qt)
 *.log
+
+# local dev tools and check builds (never /tmp)
+.devtools/

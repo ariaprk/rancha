@@ -305,7 +305,7 @@ Legend: `[x]` done · `[~]` started · `[ ]` not started. Put the date and who d
 - [ ] 11. Library views (grid, compact, list), search, tags filter, sort, selection, drag to reorder and move, context menus (with hints), item dialog, crop, bulk tag, folder import, drop files.
 - [ ] 12. Video player (all of section 7).
 - [ ] 13. Music player: Music page (3 resizable panes, columns), queue, mini player, media keys (all of section 8).
-- [x] 14. Reader (single/double, flip, RTL, zoom, chapters, progress) done (R6); game screen + launching done (R4); emulators stay in R9.
+- [x] 14. Reader (single/double, flip, RTL, zoom, chapters, progress) done (R6); game screen + launching done (R4); emulators done (R9).
 - [x] 15. Big Picture + gamepad (SDL), done (R7).
 - [ ] 16. Settings page, backup/restore panel, emulators panel, online-art dialog, About.
 
@@ -335,6 +335,7 @@ Progress: **8 of 20** (1, 2, 3a, 4, 5, 7, 14, 15), step 8 mostly done. Steps 10 
 - 2026-11-28: Aria's Claude synced with `origin/port` (89139af) and added Q2.2: frameless window with own 48 px bar and buttons, no separator lines, calmer cover colors, card gaps and names as in Electron. New checklist of every Electron feature and owner decision: `rancha-qt/docs/ELECTRON_FEATURES.md`. App part not compiled (see `rancha-qt/docs/STATUS.md`, Q2.2).
 - 2026-12-05: R7 (Q9) done: Big Picture (tested core rules + QML screen, fullscreen with restore) and the optional SDL2 game controller, with keyboard/mouse fallback. See `rancha-qt/docs/STATUS.md`, R7. The music panel inside Big Picture waits for R10.
 - 2026-12-12: R8 (Q10) done: online artwork (SteamGridDB, TMDB, AniList, TVmaze) with the Find online... dialog in the item editor, and automatic covers (first page of comics, manga and PDFs, cached in `cover-cache`, swept on open). See `rancha-qt/docs/STATUS.md`, R8.
+- 2026-12-13: R9 (Q11) done: emulators (Settings > Emulators with presets, launching without a shell, RetroArch cores with the likely one starred and filled in, ROM imports get the core). See `rancha-qt/docs/STATUS.md`, R9. At the owner's request, Linux gaming (Irori-style Wine/Proton, Steam, Epic) is a separate milestone, R14.
 
 ---
 
@@ -390,11 +391,12 @@ Claude session can see where things stand. Details of each step (what was verifi
 | R6 | **Done (انجام شده)**, waiting for a look on screen; only the flip/zoom by eye and Windows are unverified | Readers: CBZ/CBR/image folders, PDF (QtPdf), RTL, double page, flip, chapters, progress | Q8 | 9 (part), 14 | `reader/*`, `pdfBook.ts`, `chapterTarget.ts` |
 | R7 | **Done (انجام شده)**, waiting for a look on screen and a real controller | Big Picture, then gamepad (SDL) | Q9 | 15 | `BigPicture.tsx`, `gamepad.ts`, `bigPicture.ts` |
 | R8 | **Done (انجام شده)**, waiting for a look on screen and the owner's API keys | Online artwork (SteamGridDB, TMDB, AniList, TVmaze), automatic covers | Q10 | 9 (part), 16 | `onlineArt.ts`, `steamGridDb.ts`, `autoCovers.ts` |
-| R9 |  | Emulators and ROM folders | Q11 | 9 (part) | `emulatorLaunch.ts`, `shared/emulators.ts` |
+| R9 | **Done (انجام شده)**, waiting for a look on screen and real emulators; the app is not built on Windows locally (only CI) | Emulators and ROM folders (Windows first; Linux gaming is R14) | Q11 | 9 (part), 16 (part) | `emulatorLaunch.ts`, `shared/emulators.ts`, `EmulatorsPanel.tsx` |
 | R10 |  | Music: libmpv audio handle (gapless), TagLib tags + covers, index-based queue with duplicates, middle-click to queue, three resizable panes, resizable/sortable columns, mini player, MPRIS/SMTC | Q12 | 13 | section 8; `usePlayer.ts`, `MusicPage.tsx`, `MusicList.tsx`, `musicColumns.ts`, `musicTags*.ts` |
 | R11 |  | Video: libmpv inside the window, tracks, ASS, subtitles finder, shortcuts, next/previous, auto-next, 90 % = watched, new resume storage | Q13 | 6, 12 | section 7; deleted files: `git show aa012f7:<path>` |
 | R12 |  | Packaging: Windows installer + portable (Windows 10+), AppImage, Arch PKGBUILD with our LGPL libmpv, new `release.yml`, README, notices, release notes 2.0.0 | Q14 | 17 | section 10 |
 | R13 |  | Replace Electron: merge `qt6` → `collab` → `main`, remove Electron files, test on real data on both systems, tag `v2.0.0` | — | 18, 19 | section 10 |
+| R14 |  | Linux gaming, with ideas from the Irori launcher (not its look): Wine/Proton versions (download, choose per game), Steam and Epic libraries with launching their games, a download manager, settings for all of it. No Big Picture work. Order (before or after R13) is the owner's choice | — | — | none (new; Electron only had "Wine/Proton profiles" as not yet) |
 
 Still open from Phase A: **3b** (check the license facts of section 9 against official sources; needs internet).
 

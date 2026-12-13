@@ -13,6 +13,7 @@ void testSelection();
 void testCropMath();
 void testFileKinds();
 void testLaunch();
+void testEmulators();
 void testFolderScan();
 void testReorderMath();
 void testCoverStore();
@@ -40,6 +41,7 @@ int main() {
   testCropMath();
   testFileKinds();
   testLaunch();
+  testEmulators();
   testFolderScan();
   testReorderMath();
   testCoverStore();
