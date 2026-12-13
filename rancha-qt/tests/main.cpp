@@ -17,6 +17,7 @@ void testEmulators();
 void testWine();
 void testGamingSettings();
 void testWineDownloads();
+void testSteamLibrary();
 void testToolUnpack();
 void testFolderScan();
 void testReorderMath();
@@ -49,6 +50,7 @@ int main() {
   testWine();
   testGamingSettings();
   testWineDownloads();
+  testSteamLibrary();
   testToolUnpack();
   testFolderScan();
   testReorderMath();

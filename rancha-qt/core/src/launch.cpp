@@ -172,6 +172,12 @@ std::optional<std::string> urlFromShortcut(std::string_view text) {
 }
 
 LaunchPlan planLaunch(const std::string& path, Platform platform, const PlatformFs& fs) {
+  if (isAllowedLink(path)) {  // an added Steam game (steam://rungameid/<id>) or a web link: the desktop opens it
+    LaunchPlan plan;
+    plan.type = LaunchPlan::Type::External;
+    plan.url = path;
+    return plan;
+  }
   if (platform != Platform::Linux) return openWithSystem(path);
   const std::string extension = extensionOf(path);
 
@@ -230,7 +236,7 @@ OpenResult openLibraryItem(const Item& item, const LauncherDeps& deps) {
     return result;
   }
   const std::string location = splitChapterTarget(*item.target).path;
-  if (!deps.exists(location)) {
+  if (!isAllowedLink(location) && !deps.exists(location)) {
     result.status = OpenResult::Status::Missing;
     result.path = location;
     return result;
@@ -253,7 +259,7 @@ OpenResult openLibraryItem(const Item& item, const LauncherDeps& deps) {
 std::vector<std::string> findMissing(const std::vector<Item>& items, const std::function<bool(const std::string&)>& exists) {
   std::vector<std::string> out;
   for (const Item& item : items) {
-    if (hasLocation(item) && !exists(splitChapterTarget(*item.target).path)) out.push_back(item.id);
+    if (hasLocation(item) && !isAllowedLink(*item.target) && !exists(splitChapterTarget(*item.target).path)) out.push_back(item.id);
   }
   return out;
 }

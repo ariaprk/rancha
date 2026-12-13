@@ -68,6 +68,7 @@ ApplicationWindow {
 
   ContentTypeDialog { id: contentDialog }  // "What are you adding?", then the folder picker
   FolderImportDialog {}                    // opens by itself while LibraryModel.folderImport is active
+  SteamImportDialog {}                     // opens by itself while LibraryModel.steamImport is active (R10c)
   ItemEditorDialog { id: editor }
   MoveDialog { id: moveDialog }
   DeleteDialog { id: deleteDialog }

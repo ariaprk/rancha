@@ -538,3 +538,34 @@ Irori is GPL-3.0 and Rancha is not, so no code was copied, everything is new (an
   remove) and how the section looks on screen (owner to check).
 - What to check: Settings > Linux gaming > Downloads: install the newest GE-Proton, cut the internet half way and
   press Install again (it should continue), then see it under Versions and start a game with it; remove it again.
+
+## R10c - Steam library on Linux and Windows (2026-12-13) - DONE (core tested on Linux and under Wine, app built and run offscreen; on-screen check with a real Steam by the owner pending)
+
+Ideas from the Irori launcher (which Steam files hold the libraries and games, which apps are tools, where the covers
+are, which steam:// link starts a game). Irori is GPL-3.0: no code was copied, everything is written from scratch.
+
+- Core `rancha/steam_library.h` / `core/src/steam_library.cpp` (pure logic, the file system is passed in):
+  - a reader for Valve's text VDF files (libraryfolders.vdf, appmanifest_<id>.acf, config.vdf);
+  - where Steam is: Linux reuses `linuxSteamDirs` (wine.h); Windows reads the registry (HKCU SteamPath, HKLM
+    InstallPath) and falls back to Program Files; links (~/.steam/steam) count once;
+  - every library (new and old libraryfolders.vdf, BaseInstallFolder_<n>), only folders with steamapps;
+  - installed games from the app manifests: only fully installed ones, Proton / Steam Linux Runtime /
+    redistributables / SteamVR left out, installdir may not leave steamapps/common, a game in two libraries once;
+  - the cover Steam keeps (appcache/librarycache/<id>, also one folder down), best size first;
+  - `gameLink(id)` = steam://rungameid/<id>, `appIdOfLink`.
+  - Tests: `tests/test_steam_library.cpp`.
+- Launch (`core/src/launch.cpp`, changed): a steam:// or http(s) target is opened by the desktop on every platform
+  (`planLaunch`), and such targets are never reported missing (`findMissing`, `openLibraryItem`).
+- App: `SteamImport` (C++, scan in the background like FolderImport) and `SteamImportDialog.qml`: Add menu >
+  "Steam games…". Games already in the library are shown greyed out and not ticked; search, select all / none,
+  "Look again". Added games are top-level launchables pointing at steam://rungameid/<id>; the cached cover is copied
+  into the library's covers (at most 600x900). Steam starts the game (Proton included on Linux).
+- VERIFIED on Arch: `build/linux` builds; `core_tests` passes 1758 checks; `ctest` passes; the app starts offscreen
+  with no QML warnings; qmllint shows no warnings for SteamImportDialog.qml. Windows: core tests cross-built with
+  MinGW and run under Wine, 1643 checks, 0 failed.
+- NOT VERIFIED: a real Steam install (Linux native, Flatpak, Windows registry), real covers, starting a game through
+  Steam, and how the dialog looks (owner to check).
+- What to check: Add > Steam games…: the installed games are listed with covers, Proton and runtimes are not; add a
+  few, start one from the library (Steam opens and runs it); open the dialog again: they show "Already in the library".
+
+---

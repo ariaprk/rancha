@@ -27,6 +27,45 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
   folderImport_ = new FolderImport(std::move(hooks), this);
   connect(folderImport_, &FolderImport::imported, this, &LibraryModel::setStatus);
 
+  // "Add Steam games" (R10c): each game points at steam://rungameid/<id>; the cover Steam keeps is copied in.
+  SteamImport::Hooks steamHooks;
+  steamHooks.existingKeys = [this] { return repo_ ? repo_->existingTargets() : std::unordered_set<std::string>{}; };
+  steamHooks.addGames = [this](const std::vector<SteamImport::Pick>& picks) {
+    if (!repo_) throw std::runtime_error("The library is not open, so nothing can be added (this is the sample library).");
+    auto known = repo_->existingTargets();
+    int added = 0;
+    for (const SteamImport::Pick& pick : picks) {
+      if (!known.insert(rancha::pathKey(pick.link)).second) continue;  // already in the library
+      rancha::NewItem item;
+      item.kind = rancha::ItemKind::Launchable;
+      item.name = pick.name;
+      item.target = pick.link;
+      if (pick.coverPath && covers_) {
+        QImage image(QString::fromStdString(*pick.coverPath));
+        if (!image.isNull()) {
+          if (image.width() > 600 || image.height() > 900)
+            image = image.scaled(600, 900, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+          QByteArray bytes;
+          QBuffer buffer(&bytes);
+          buffer.open(QIODevice::WriteOnly);
+          if (image.save(&buffer, "JPG", 90)) {
+            try {
+              item.coverFile = covers_->add(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
+            } catch (const std::exception&) {
+              // no cover: the game is still added
+            }
+          }
+        }
+      }
+      repo_->createItem(item);
+      ++added;
+    }
+    refresh();
+    return added;
+  };
+  steamImport_ = new SteamImport(std::move(steamHooks), this);
+  connect(steamImport_, &SteamImport::imported, this, &LibraryModel::setStatus);
+
   BackupBridge::Hooks backupHooks;
   backupHooks.available = [this] { return repo_ != nullptr; };
   backupHooks.source = [this] {

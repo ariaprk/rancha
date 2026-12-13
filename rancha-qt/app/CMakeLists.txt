@@ -30,6 +30,8 @@ qt_add_executable(rancha
   LibraryActions.cpp
   FolderImport.h
   FolderImport.cpp
+  SteamImport.h
+  SteamImport.cpp
   ReaderAccess.h
   ReaderAccess.cpp
   ReaderBridge.h
@@ -61,6 +63,7 @@ qt_add_qml_module(rancha
     qml/SettingsPanel.qml
     qml/ContentTypeDialog.qml
     qml/FolderImportDialog.qml
+    qml/SteamImportDialog.qml
     qml/CropDialog.qml
     qml/ItemEditorDialog.qml
     qml/MoveDialog.qml

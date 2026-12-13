@@ -69,6 +69,8 @@ Rectangle {
         RMenuSeparator {}
         RMenuItem { text: "Add several files at once…"; enabled: LibraryModel.canAdd; onTriggered: root.addFilesClicked() }
         RMenuItem { text: "Add a whole folder…"; enabled: LibraryModel.canAdd; onTriggered: root.addFolderClicked() }
+        RMenuSeparator {}
+        RMenuItem { text: "Steam games…"; enabled: LibraryModel.canAdd; onTriggered: LibraryModel.steamImport.start() }
       }
     }
 
