@@ -15,6 +15,7 @@
 #include <QPainter>
 #include <QProcess>
 #include <QRandomGenerator>
+#include <QStandardPaths>
 #include <QUuid>
 
 #include <algorithm>
@@ -31,8 +32,10 @@
 #include "rancha/data_paths.h"
 #include "rancha/emulators.h"
 #include "rancha/file_kinds.h"
+#include "rancha/gaming_settings.h"
 #include "rancha/launch.h"
 #include "rancha/settings.h"
+#include "rancha/wine.h"
 
 namespace {
 
@@ -320,6 +323,98 @@ std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha
   };
   deps.home = QDir::homePath().toStdString();
   return rancha::runWithEmulator(item, profiles, deps);
+}
+
+// The Wine/Proton builds on this PC (R10a): the folders of Rancha, Heroic, Steam, Lutris and Bottles, plus the
+// distribution's own `wine` (named by `wine --version`).
+std::vector<rancha::WineBuild> installedWineBuilds(const rancha::WineHost& host, const rancha::GamingSettings& gaming,
+                                                   const rancha::WineFs& fs) {
+  std::vector<rancha::WineBuild> found =
+      rancha::scanWineBuilds(rancha::linuxScanRoots(host, gaming.showValveProton, gaming.customBuilds), fs);
+  const QString wine = QStandardPaths::findExecutable(QStringLiteral("wine"));
+  if (!wine.isEmpty()) {
+    QProcess version;
+    version.start(wine, {QStringLiteral("--version")});
+    if (version.waitForFinished(5000)) {
+      const std::string server = QStandardPaths::findExecutable(QStringLiteral("wineserver")).toStdString();
+      if (auto system = rancha::systemWineBuild(wine.toStdString(), version.readAllStandardOutput().toStdString(),
+                                                server, fs)) {
+        found.push_back(*system);
+      }
+    } else {
+      version.kill();
+      version.waitForFinished(1000);
+    }
+  }
+  return rancha::finalizeWineBuilds(std::move(found), fs);
+}
+
+// A Windows game on Linux (R10a): started through Wine or Proton, in the game's own prefix. "" = started.
+// umu-run is used only when it is installed AND both the global and the game's switch allow it; otherwise Proton
+// runs directly. The program is started without a shell, with the arguments as a list.
+std::string startWithWine(const rancha::Item& item, const std::string& exe) {
+  const auto env = [](const char* name) { return qEnvironmentVariable(name).toStdString(); };
+  const rancha::WineHost host = rancha::wineHost(QDir::homePath().toStdString(), env("XDG_DATA_HOME"),
+                                                 env("XDG_CONFIG_HOME"), env("STEAM_EXTRA_COMPAT_TOOLS_PATHS"));
+  rancha::GamingStore store(rancha::dataPaths().gaming());
+  const rancha::GamingSettings gaming = store.get();
+  const rancha::WineFs fs = rancha::realWineFs();
+  const std::vector<rancha::WineBuild> builds = installedWineBuilds(host, gaming, fs);
+
+  rancha::GameGaming game = rancha::gameGaming(gaming, item.id);
+  const rancha::WineBuild* build = rancha::pickBuild(builds, game.build, gaming.defaultBuild);
+  if (!build) {
+    if (!game.build.empty()) {
+      return "The Wine/Proton version chosen for this game is no longer installed (" + game.build +
+             "). Choose another one in Settings > Linux gaming.";
+    }
+    return "No Wine or Proton was found. Install Wine from your distribution, or a Proton build (for example "
+           "GE-Proton) for Steam.";
+  }
+
+  // The prefix is made once and remembered, so renaming the game later does not move it.
+  if (game.prefix.empty()) {
+    const std::string folder =
+        gaming.prefixesFolder.empty() ? rancha::defaultPrefixesFolder(host) : gaming.prefixesFolder;
+    game.prefix = rancha::defaultPrefix(folder, item.name, item.id);
+    try {
+      store.setGame(item.id, game);
+    } catch (const std::exception& error) {
+      // Not fatal: the same name and id give the same folder next time.
+      qWarning("Could not remember the Wine prefix of the game: %s", error.what());
+    }
+  }
+
+  const std::string umuRun = gaming.useUmu && game.options.useUmu
+                                 ? rancha::findUmuRun(QStandardPaths::findExecutable(QStringLiteral("umu-run")).toStdString(), host, fs)
+                                 : std::string();
+  const std::vector<std::string> steamDirs = rancha::linuxSteamDirs(host.home);
+  std::string steamClient = steamDirs.empty() ? std::string() : steamDirs.front();
+  for (const std::string& dir : steamDirs) {
+    if (QFileInfo(QString::fromStdString(dir)).isDir()) {
+      steamClient = dir;
+      break;
+    }
+  }
+
+  const rancha::WineLaunch launch = rancha::buildWineLaunch(exe, *build, game.options, game.prefix, steamClient, umuRun);
+  // umu-run makes the prefix itself; Wine and Proton want the folder to be there.
+  if (!rancha::usesUmu(*build, game.options, umuRun)) {
+    std::error_code error;
+    std::filesystem::create_directories(rancha::pathFromUtf8(game.prefix), error);
+    if (error) return "Could not make the Wine prefix folder " + game.prefix + ": " + error.message();
+  }
+
+  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+  for (const auto& [key, value] : launch.env) environment.insert(QString::fromStdString(key), QString::fromStdString(value));
+  QStringList args;
+  for (const auto& a : launch.args) args << QString::fromStdString(a);
+  QProcess process;
+  process.setProgram(QString::fromStdString(launch.command));
+  process.setArguments(args);
+  process.setWorkingDirectory(QString::fromStdString(launch.cwd));
+  process.setProcessEnvironment(environment);
+  return process.startDetached() ? std::string() : "Could not start " + build->name + ": " + launch.command;
 }
 
 }  // namespace
@@ -684,6 +779,8 @@ QString LibraryModel::launch(const QString& id) {
   deps.start = [&profiles](const rancha::Item& it) -> std::string {
     if (it.kind == rancha::ItemKind::Launchable && it.emulator) return startWithEmulator(it, profiles);
     const std::string path = rancha::splitChapterTarget(*it.target).path;
+    // Windows games on Linux run through Wine/Proton (R10a) instead of being handed to the system.
+    if (rancha::kPlatform == rancha::Platform::Linux && rancha::runsWithWine(path)) return startWithWine(it, path);
     rancha::PlatformFs fs;
     fs.isExecutable = [](const std::string& p) {
       const QFileInfo info(QString::fromStdString(p));

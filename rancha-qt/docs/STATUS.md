@@ -366,7 +366,7 @@ Port of `src/renderer/src/lib/bigPicture.ts`, `src/renderer/src/lib/gamepadMath.
   input in a window, a real controller (none was connected; SDL mapping and repeat are only unit-tested), the game
   screen/reader staying above Big Picture on screen, and a build/run on Windows.
 - Known differences from Electron: the music panel (now playing / queue) inside Big Picture waits for the music player
-  (R10) and the mini player is not shown over Big Picture yet; the gamepad mapper uses the first standard-layout
+  (R11) and the mini player is not shown over Big Picture yet; the gamepad mapper uses the first standard-layout
   controller and only maps the buttons listed above; `X`/`F` does nothing on folders (as in Electron).
 - What to check: click **Big Picture** in the sidebar (it should not open by itself), move with arrows/Q/E and the
   wheel, open a folder and come back with Esc, favorite with F, open a game/book and return, leave with Desktop or
@@ -411,7 +411,7 @@ Port of `src/main/onlineArt.ts`, `src/main/steamGridDb.ts`, `src/main/autoCovers
 
 Port of `src/shared/emulators.ts`, `src/main/emulatorLaunch.ts`, `runWithEmulator` and the cores handlers of
 `src/main/ipc.ts`, `src/renderer/src/components/EmulatorsPanel.tsx` and the core picker of `ItemDialog.tsx`.
-Windows first; Linux gaming (Wine/Proton, Steam, Epic) is its own milestone, R14 in `docs/QT6_MIGRATION.md`.
+Windows first; Linux gaming (Wine/Proton, Steam, Epic) is its own milestone, R10 in `docs/QT6_MIGRATION.md`.
 - core (part of `rancha_core`, no Qt): `emulators.{h,cpp}` has the presets of `EMULATOR_PRESETS` (RetroArch, Dolphin,
   PCSX2, DuckStation, PPSSPP, RPCS3, Cemu, Ryujinx, melonDS...; their arguments are from memory, as in Electron),
   `newProfile` (free ids `retroarch`, `retroarch-2`...), `buildLaunch` with the tokens `{rom}` `{core}` `{romdir}`
@@ -443,8 +443,46 @@ Windows first; Linux gaming (Wine/Proton, Steam, Epic) is its own milestone, R14
 - NOT VERIFIED: real emulators and the preset command lines, the Linux core folders and Flatpak, the panel and the
   editor by eye, and the app itself on Windows (only the CI builds it).
 - Not ported (Electron's own "not yet" list): RetroArch playlist import, hash matching, ScreenScraper, going back to the
-  library when the emulator closes, Wine/Proton profiles (these go to R14).
+  library when the emulator closes, Wine/Proton profiles (these go to R10).
 - What to check: Settings > Emulators, add RetroArch and choose its program; download a core in RetroArch; add a game
   with Add > Console game (.sfc or .gba: the core should fill in by itself with a star; .iso or .chd: you choose);
   start it; then remove the core file and start again (message "core not found"); add Dolphin or PCSX2 the same way;
   try Advanced (arguments, a Cemu/RPCS3 folder game); import a ROM folder with RetroArch and check the cores.
+
+## R10a - Linux gaming: Wine/Proton core and launch (2026-12-13) - IN PROGRESS (core tested on Linux and under Wine, app built and run offscreen; settings screen still to do)
+
+First step of R10 in `docs/QT6_MIGRATION.md`. The ideas come from the Irori launcher (`runtime/src/discovery.rs`,
+`env.rs`, `prefix.rs`, `runtimes.rs`); Irori is GPL-3.0 and Rancha is not, so no code was copied, everything is new.
+- core `wine.{h,cpp}` (no Qt, file system passed in): finds Wine/Proton builds in Rancha's own folder
+  (`<XDG_DATA_HOME or ~/.local/share>/rancha/tools/{proton,wine}`), Heroic (native + Flatpak), every Steam
+  `compatibilitytools.d` (native, Flatpak, Snap, `STEAM_EXTRA_COMPAT_TOOLS_PATHS`, the system folders), Valve's own
+  Proton only when turned on, Lutris, Bottles, programs added by hand, and the distribution's `wine`
+  (`wine --version`). Broken builds (no program, Wine without wineserver) and `UMU-Latest*` are skipped, one build
+  reached twice is listed once; sorted Proton first, then by source, newest first (version-aware: GE-Proton10-2 >
+  GE-Proton9-27). Recommended build: GE/CachyOS Proton, else any Proton, else Wine. A game whose chosen build is gone
+  gets a message instead of silently switching.
+- umu-run: used for Proton when it is installed (PATH, Rancha's `tools/umu`, Heroic's copy), and NEVER required:
+  `gaming.useUmu` (all games) and each game's `options.useUmu` turn it off; then Proton runs directly
+  (`proton waitforexitandrun`, prefix in `<prefix>/pfx`).
+- Launch variables: `WINEPREFIX`, Proton's `STEAM_COMPAT_*`/`PROTONPATH`/`PROTON_VERB`, `GAMEID=umu-0` with umu,
+  esync/fsync/ntsync (on by default), FSR + strength, FPS HUD (`DXVK_HUD=fps`), plain Wine always keeps
+  `winemenubuilder.exe=d`; the user's own variables come last and win. Extra game arguments are split like a command
+  line. Started WITHOUT a shell.
+- Prefixes: one per game, `<data home>/rancha/prefixes/<safe name>-<first 8 of the item id>`, remembered once made
+  (renaming the game does not move it).
+- core `gaming_settings.{h,cpp}`: the choices live in their own `gaming.json` in the data folder (Qt app only, so
+  `settings.json` stays as Electron knows it). Checked on read like settings.json (clamped numbers, valid variable
+  names only, limits), saved safely (`.tmp` then rename), a damaged file is moved to `gaming.json.damaged`.
+  Tests: `tests/test_wine.cpp`, `tests/test_gaming_settings.cpp`.
+- `LibraryModel::launch` (Linux only): a `.exe` game now starts through Wine/Proton (`QProcess` with the launch
+  variables) instead of being handed to the system. Windows is unchanged.
+- VERIFIED on Arch: `build/linux` (core + app) builds with no warnings; `core_tests` passes 1515 checks; `ctest`
+  passes; the app starts offscreen and stays running with no QML warnings. Windows: core tests cross-built with MinGW
+  and run under Wine, 1436 checks, 0 failed.
+- NOT VERIFIED: starting a real game with Wine, GE-Proton and umu-run (owner to check), Flatpak/Snap Steam paths.
+- TO DO in R10a: the **Linux gaming** settings screen (build list, default build, umu switch, prefixes folder, custom
+  builds, per-game options in the game editor). Until then the defaults are used. Later: R10b download manager,
+  R10c Steam library (Linux and Windows), R10e settings and the missing Windows options; Epic is postponed.
+- What to check: on Linux add a Windows game (.exe) and start it with only the distribution's Wine installed; then
+  with GE-Proton in `~/.steam/steam/compatibilitytools.d`; with umu-run installed and again after setting
+  `"useUmu": false` in `gaming.json`; check the prefix appears under `~/.local/share/rancha/prefixes`.

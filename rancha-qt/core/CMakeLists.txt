@@ -11,6 +11,8 @@ add_library(rancha_core STATIC
   src/file_kinds.cpp
   src/launch.cpp
   src/emulators.cpp
+  src/wine.cpp
+  src/gaming_settings.cpp
   src/folder_scan.cpp
   src/scan_tree.cpp
   src/reorder_math.cpp

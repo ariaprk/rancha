@@ -14,6 +14,8 @@ void testCropMath();
 void testFileKinds();
 void testLaunch();
 void testEmulators();
+void testWine();
+void testGamingSettings();
 void testFolderScan();
 void testReorderMath();
 void testCoverStore();
@@ -42,6 +44,8 @@ int main() {
   testFileKinds();
   testLaunch();
   testEmulators();
+  testWine();
+  testGamingSettings();
   testFolderScan();
   testReorderMath();
   testCoverStore();
