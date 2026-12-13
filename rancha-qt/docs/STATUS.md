@@ -595,8 +595,10 @@ part. (There is no R10d.) Epic stays postponed.
   with no QML warnings; qmllint shows nothing new for the new and changed files. Windows: core tests cross-built
   with MinGW and run under Wine, 1731 checks, 0 failed.
 - NOT VERIFIED: starting real games with these options, minimize / close and coming back, the before / after
-  commands, and on Windows "run as administrator" (the UAC prompt) and the priority (the app part has not been built
-  for Windows). How the pages look (owner to check).
+  commands, and on Windows "run as administrator" (the UAC prompt) and the priority. All 20 `app/*.cpp` files
+  (including the Windows parts of `GameRunner.cpp` and the registry part of `SteamImport.cpp`) compile with MinGW
+  against Qt 6.8.3 for Windows (no errors; the only warnings come from Qt's own headers). Not done: moc output, the
+  link (no MinGW libarchive / zlib / SDL2 here) and running the app on Windows. How the pages look (owner to check).
 - What to check: Settings > Games: change the defaults; open a game in the item editor > "Starting the game": add an
   argument, a variable and a command before/after, choose "Minimize Rancha"; start the game and see that all of it
   happens and Rancha comes back afterwards.
