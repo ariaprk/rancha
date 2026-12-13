@@ -17,6 +17,10 @@ qt_add_executable(rancha
   SettingsAccess.cpp
   SettingsBridge.h
   SettingsBridge.cpp
+  GamingAccess.h
+  GamingAccess.cpp
+  GamingBridge.h
+  GamingBridge.cpp
   BackupBridge.h
   BackupBridge.cpp
   LibraryModel.h
@@ -69,6 +73,15 @@ qt_add_qml_module(rancha
     qml/BigPicture.qml
     qml/BpCover.qml
     qml/OnlineArtDialog.qml
+    qml/RButton.qml
+    qml/RComboBox.qml
+    qml/RSlider.qml
+    qml/RSwitch.qml
+    qml/RTextField.qml
+    qml/SettingsCard.qml
+    qml/ToggleRow.qml
+    qml/WineOptionsEditor.qml
+    qml/LinuxGamingSettings.qml
   RESOURCES
     assets/fonts/poppins-400.woff
     assets/fonts/poppins-500.woff

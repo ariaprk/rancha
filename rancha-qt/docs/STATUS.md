@@ -449,7 +449,7 @@ Windows first; Linux gaming (Wine/Proton, Steam, Epic) is its own milestone, R10
   start it; then remove the core file and start again (message "core not found"); add Dolphin or PCSX2 the same way;
   try Advanced (arguments, a Cemu/RPCS3 folder game); import a ROM folder with RetroArch and check the cores.
 
-## R10a - Linux gaming: Wine/Proton core and launch (2026-12-13) - IN PROGRESS (core tested on Linux and under Wine, app built and run offscreen; settings screen still to do)
+## R10a - Linux gaming: Wine/Proton core, launch and settings (2026-12-13) - DONE (core tested on Linux and under Wine, app built and run offscreen; on-screen check and real games by the owner pending)
 
 First step of R10 in `docs/QT6_MIGRATION.md`. The ideas come from the Irori launcher (`runtime/src/discovery.rs`,
 `env.rs`, `prefix.rs`, `runtimes.rs`); Irori is GPL-3.0 and Rancha is not, so no code was copied, everything is new.
@@ -476,13 +476,29 @@ First step of R10 in `docs/QT6_MIGRATION.md`. The ideas come from the Irori laun
   Tests: `tests/test_wine.cpp`, `tests/test_gaming_settings.cpp`.
 - `LibraryModel::launch` (Linux only): a `.exe` game now starts through Wine/Proton (`QProcess` with the launch
   variables) instead of being handed to the system. Windows is unchanged.
-- VERIFIED on Arch: `build/linux` (core + app) builds with no warnings; `core_tests` passes 1515 checks; `ctest`
+- VERIFIED on Arch: `build/linux` (core + app) builds with no warnings; `core_tests` passes 1523 checks; `ctest`
   passes; the app starts offscreen and stays running with no QML warnings. Windows: core tests cross-built with MinGW
-  and run under Wine, 1436 checks, 0 failed.
-- NOT VERIFIED: starting a real game with Wine, GE-Proton and umu-run (owner to check), Flatpak/Snap Steam paths.
-- TO DO in R10a: the **Linux gaming** settings screen (build list, default build, umu switch, prefixes folder, custom
-  builds, per-game options in the game editor). Until then the defaults are used. Later: R10b download manager,
-  R10c Steam library (Linux and Windows), R10e settings and the missing Windows options; Epic is postponed.
+  and run under Wine, 1444 checks, 0 failed.
+- NOT VERIFIED: how the new Settings screen and the editor's Wine section look and behave on screen (owner to check);
+  starting a real game with Wine, GE-Proton and umu-run; Flatpak/Snap Steam paths.
+- One app-wide `GamingStore` (`app/GamingAccess.{h,cpp}`) is shared by the settings screen and the launch, so a
+  prefix remembered at a game's first start is never overwritten by an open screen.
+- `GamingBridge` (QML singleton): the builds found (scanned once, "Look again" rescans), recommended and default
+  build, umu on/off, Valve's Proton on/off, prefixes folder, builds added by hand, the options for new games, and one
+  game's own choices (`game` / `saveGame`; an empty prefix never clears a remembered one).
+- Settings is now a full-window screen (title bar to drag the window, Back / Esc, window buttons, resize edges),
+  tabs on the left with icons, the open tab's cards on the right. New themed controls used everywhere in it:
+  `RButton`, `RComboBox`, `RSlider`, `RSwitch`, `RTextField`, `SettingsCard`, `ToggleRow`.
+- New **Linux gaming** tab (Linux only, `LinuxGamingSettings.qml`): the build list with badges (recommended, Proton /
+  Wine, source), add / remove builds by hand, the default build ("Automatic" first), Valve's Proton switch, umu
+  status + switch (never forced), prefixes folder (change, open, back to the default) and `WineOptionsEditor` for the
+  options of new games (esync, fsync, ntsync, FSR + strength, FPS, umu, own variables, extra arguments).
+- Game editor (`ItemEditorDialog.qml`): a **Wine / Proton** section for a `.exe` PC game on Linux (version or
+  "Default", prefix change/open, the same options editor, "Reset to the defaults"). Saved only when something was
+  changed there, so an untouched game keeps following Settings; a new item's id comes from
+  `LibraryModel.lastSavedId()`. The editor's buttons, text boxes, lists and slider now use the themed controls too.
+- Later: R10b download manager, R10c Steam library (Linux and Windows), R10e settings and the missing Windows
+  options; Epic is postponed.
 - What to check: on Linux add a Windows game (.exe) and start it with only the distribution's Wine installed; then
   with GE-Proton in `~/.steam/steam/compatibilitytools.d`; with umu-run installed and again after setting
   `"useUmu": false` in `gaming.json`; check the prefix appears under `~/.local/share/rancha/prefixes`.

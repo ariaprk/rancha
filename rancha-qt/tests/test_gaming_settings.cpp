@@ -87,6 +87,16 @@ void testSanitize() {
   CHECK(sanitizeGaming(json{{"defaults", {{"fsrStrength", -3}}}}).defaults.fsrStrength == 0);
   CHECK(sanitizeGaming(json{{"defaults", {{"fsrStrength", 2.6}}}}).defaults.fsrStrength == 3);
 
+  // The names the settings screen accepts are the ones the file keeps.
+  CHECK(rancha::isEnvVarName("DXVK_HUD"));
+  CHECK(rancha::isEnvVarName("_x1"));
+  CHECK(rancha::isEnvVarName(std::string(128, 'A')));
+  CHECK(!rancha::isEnvVarName(std::string(129, 'A')));
+  CHECK(!rancha::isEnvVarName(""));
+  CHECK(!rancha::isEnvVarName("1BAD"));
+  CHECK(!rancha::isEnvVarName("A=B"));
+  CHECK(!rancha::isEnvVarName("A B"));
+
   // What is written reads back the same, and the version comes first.
   CHECK(sanitizeGaming(json::parse(rancha::toJson(s).dump())) == s);
   CHECK(rancha::toJson(s).begin().key() == "version");

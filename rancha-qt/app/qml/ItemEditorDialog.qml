@@ -13,9 +13,9 @@ Popup {
   focus: true
   closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
   anchors.centerIn: Overlay.overlay
-  width: Math.min(700, Overlay.overlay ? Overlay.overlay.width - 40 : 700)
-  height: Math.min(760, Overlay.overlay ? Overlay.overlay.height - 40 : 760)
-  padding: 20
+  width: Math.min(780, Overlay.overlay ? Overlay.overlay.width - 40 : 780)
+  height: Math.min(820, Overlay.overlay ? Overlay.overlay.height - 40 : 820)
+  padding: 22
 
   // ---- the item being edited (a copy of LibraryModel.itemById / newItemDefaults)
   property var original: null       // null = a new item
@@ -39,6 +39,43 @@ Popup {
   property string missing: ""      // "emulator" | "core" | ""
   property var cores: []           // installed RetroArch cores [{core, label, likely}], likely ones first
   property bool loading: false
+
+  // ---- Wine / Proton (R10, Linux): the game's own choices, saved through GamingBridge after the item itself.
+  // Only saved when changed here, so an untouched game keeps following Settings > Linux gaming.
+  property string wineBuild: ""      // "" = the default build
+  property string winePrefix: ""     // "" = made at the first start
+  property var wineOptions: ({})
+  property bool wineOwn: false       // the game already has its own choices
+  property bool wineTouched: false
+  readonly property bool wineShown: GamingBridge.available && kind === "launchable" && !rom && emulator === ""
+                                    && GamingBridge.runsWithWine(target)
+  onWineShownChanged: if (wineShown) GamingBridge.ensureScanned()
+  // "Default (…)" first, then every build found, then this game's build when it is not installed any more.
+  readonly property var wineBuildChoices: [{
+      bin: "",
+      label: "Default · " + (GamingBridge.defaultBuild === ""
+                             ? "automatic" + (GamingBridge.recommended !== "" ? ", now " + GamingBridge.buildLabel(GamingBridge.recommended) : "")
+                             : (GamingBridge.buildLabel(GamingBridge.defaultBuild) || "not found"))
+    }]
+    .concat(GamingBridge.builds.map(b => ({ bin: b.bin, label: b.label + " · " + b.source })))
+    .concat(wineBuild !== "" && !GamingBridge.builds.some(b => b.bin === wineBuild) ? [{ bin: wineBuild, label: wineBuild + " (not found)" }] : [])
+
+  function loadWine() {
+    const wine = original && GamingBridge.available ? GamingBridge.game(original.id) : null
+    wineBuild = wine ? (wine.build || "") : ""
+    winePrefix = wine ? (wine.prefix || "") : ""
+    wineOwn = wine ? wine.own === true : false
+    wineOptions = wine ? wine.options : GamingBridge.defaults
+    wineTouched = false
+    wineEditor.loadRows()
+    if (wineShown) GamingBridge.ensureScanned()
+  }
+  function wineToDefaults() {
+    wineBuild = ""
+    wineOptions = GamingBridge.defaults
+    wineTouched = true
+    wineEditor.loadRows()
+  }
 
   readonly property bool isCollection: kind === "collection"
   readonly property bool hasWallpaper: LibraryModel.hasWallpaper(kind, parentId)
@@ -85,6 +122,7 @@ Popup {
     busy = false
     loading = false
     refreshCores()
+    loadWine()
   }
   // A new item of this kind in the open folder (Home on the flat pages).
   function create(newKind, asRom) {
@@ -134,8 +172,20 @@ Popup {
     busy = true
     error = ""
     const problem = LibraryModel.saveItem(data)
+    if (problem !== "") { busy = false; error = problem; return }
+    if (wineShown && wineTouched) {
+      // a new item's id is only known now
+      const id = original ? original.id : LibraryModel.lastSavedId()
+      const wineProblem = GamingBridge.saveGame(id, { build: wineBuild, prefix: winePrefix, options: wineOptions })
+      if (wineProblem !== "") {
+        // The item is saved: from now on this window edits it (so Save again does not add it twice).
+        original = LibraryModel.itemById(id)
+        busy = false
+        error = "The item is saved, but not its Wine / Proton choices: " + wineProblem
+        return
+      }
+    }
     busy = false
-    if (problem !== "") { error = problem; return }
     close()
   }
 
@@ -193,11 +243,8 @@ Popup {
 
   component FieldLabel: Text { color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold }
   component Hint: Text { color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-  component Field: TextField {
+  component Field: RTextField {
     signal picturePasted(var picture)
-    color: ThemeBridge.text
-    font.pixelSize: 13
-    placeholderTextColor: ThemeBridge.textDim
     Layout.fillWidth: true
     // Ctrl+V with a picture on the clipboard: the picture becomes the cover; ordinary text pasting is left alone.
     Keys.onPressed: (event) => {
@@ -271,15 +318,17 @@ Popup {
             }
           }
         }
-        Button { Layout.fillWidth: true; text: "Choose image…"; onClicked: { root.pictureShape = "cover"; picturePicker.open() } }
-        Button { Layout.fillWidth: true; text: "Find online…"; onClicked: onlineArt.start("cover", root.kind, root.itemName.trim()) }
-        Hint { text: "or paste (Ctrl+V) / drop a picture on the cover" }
-        Button { Layout.fillWidth: true; visible: root.coverFile !== ""; text: "Remove image"; onClicked: { root.coverFile = ""; root.coverUrl = "" } }
-        RowLayout {
+        RButton { Layout.fillWidth: true; Layout.topMargin: 4; icon: "image"; text: "Choose image…"; onClicked: { root.pictureShape = "cover"; picturePicker.open() } }
+        RButton { Layout.fillWidth: true; icon: "search"; text: "Find online…"; onClicked: onlineArt.start("cover", root.kind, root.itemName.trim()) }
+        Hint { text: "or paste (Ctrl+V) / drop a picture on the cover"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter }
+        RButton { Layout.fillWidth: true; visible: root.coverFile !== ""; icon: "close"; text: "Remove image"; onClicked: { root.coverFile = ""; root.coverUrl = "" } }
+        ColumnLayout {
           visible: root.coverFile === ""
           Layout.fillWidth: true
-          Hint { text: "Color"; Layout.fillWidth: false }
-          Slider { Layout.fillWidth: true; from: 0; to: 359; stepSize: 1; value: root.hue; onMoved: root.hue = Math.round(value) }
+          Layout.topMargin: 4
+          spacing: 0
+          Hint { text: "Color" }
+          RSlider { Layout.fillWidth: true; from: 0; to: 359; stepSize: 1; value: root.hue; onMoved: root.hue = Math.round(value) }
         }
       }
 
@@ -319,9 +368,10 @@ Popup {
                                : root.kind === "readable" ? "/home/you/Comics/volume1.cbz  (or a folder of images)"
                                : "/home/you/Music/song.mp3"
             }
-            Button { text: "Browse…"; onClicked: targetPicker.open() }
-            Button {
+            RButton { icon: "folder"; text: "Browse…"; onClicked: targetPicker.open() }
+            RButton {
               visible: root.rom || root.emulator !== "" || root.kind === "readable"
+              icon: "folder"
               text: root.kind === "readable" ? "Folder…" : "Choose folder…"
               onClicked: targetFolderPicker.open()
             }
@@ -332,7 +382,7 @@ Popup {
           RowLayout {
             visible: root.canEmulate && !root.isCollection
             Layout.fillWidth: true
-            ComboBox {
+            RComboBox {
               Layout.fillWidth: true
               textRole: "name"
               valueRole: "id"
@@ -343,7 +393,7 @@ Popup {
               // the core first: the new emulator then fills in its likely core
               onActivated: { root.core = ""; root.missing = ""; root.emulator = currentValue }
             }
-            ComboBox {
+            RComboBox {
               visible: root.isRetroArch
               Layout.preferredWidth: 200
               textRole: "label"
@@ -366,15 +416,99 @@ Popup {
                   : "Choose the emulator for a ROM file. ★ marks cores that usually play this kind of file."
           }
 
+          // ---- Wine / Proton: a Windows program run directly on Linux (R10)
+          ColumnLayout {
+            visible: root.wineShown
+            Layout.fillWidth: true
+            Layout.topMargin: 12
+            spacing: 6
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: ThemeBridge.border }
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 6
+              spacing: 8
+              Icon { name: "wine"; size: 18; color: ThemeBridge.accentColor }
+              FieldLabel { text: "Wine / Proton"; font.pixelSize: 15; Layout.fillWidth: true }
+              RButton {
+                small: true
+                visible: root.wineTouched || root.wineOwn
+                icon: "refresh"
+                text: "Reset to the defaults"
+                tip: "Take the version and options of Settings > Linux gaming again (the prefix stays)"
+                onClicked: root.wineToDefaults()
+              }
+            }
+            Hint { text: "This Windows program starts through Wine or Proton. Until you change something here, it follows Settings > Linux gaming." }
+
+            FieldLabel { text: "Version"; Layout.topMargin: 4 }
+            RComboBox {
+              Layout.fillWidth: true
+              textRole: "label"
+              valueRole: "bin"
+              model: root.wineBuildChoices
+              currentIndex: Math.max(0, root.wineBuildChoices.findIndex(c => c.bin === root.wineBuild))
+              onActivated: { root.wineBuild = currentValue; root.wineTouched = true }
+            }
+            Hint {
+              visible: GamingBridge.scanned && GamingBridge.builds.length === 0
+              text: "No Wine or Proton found yet. Install one (for example Proton-GE), or add it in Settings > Linux gaming."
+            }
+
+            FieldLabel { text: "Prefix (the game's own Windows folder)"; Layout.topMargin: 4 }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text {
+                Layout.fillWidth: true
+                text: root.winePrefix !== "" ? root.winePrefix
+                      : root.original ? GamingBridge.plannedPrefix(root.original.id, root.itemName)
+                      : (GamingBridge.prefixesFolder !== "" ? GamingBridge.prefixesFolder : GamingBridge.defaultPrefixesFolder)
+                color: root.winePrefix !== "" ? ThemeBridge.text : ThemeBridge.textDim
+                font.pixelSize: 12
+                elide: Text.ElideMiddle
+              }
+              RButton { small: true; icon: "folder"; text: "Change…"; onClicked: winePrefixPicker.open() }
+              RButton {
+                small: true
+                visible: root.winePrefix !== "" && GamingBridge.folderExists(root.winePrefix)
+                text: "Open"
+                onClicked: GamingBridge.openFolder(root.winePrefix)
+              }
+            }
+            Hint {
+              visible: root.winePrefix === ""
+              text: root.original ? "Made here when the game starts for the first time."
+                                  : "A new folder is made in here when the game starts for the first time."
+            }
+
+            WineOptionsEditor {
+              id: wineEditor
+              Layout.topMargin: 6
+              options: root.wineOptions
+              umuAllowed: GamingBridge.useUmu && GamingBridge.umuRun !== ""
+              onEdited: (next) => { root.wineOptions = next; root.wineTouched = true }
+            }
+          }
+
           FieldLabel { text: "Description"; Layout.topMargin: 6 }
           TextArea {
+            id: descriptionArea
             Layout.fillWidth: true
-            Layout.preferredHeight: 80
+            Layout.preferredHeight: 90
             wrapMode: TextEdit.Wrap
+            padding: 10
             color: ThemeBridge.text
+            selectionColor: ThemeBridge.accentColor
+            selectedTextColor: "white"
             font.pixelSize: 13
             text: root.description
             onTextChanged: root.description = text
+            background: Rectangle {
+              radius: ThemeBridge.radiusSmall
+              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, descriptionArea.activeFocus ? 0.08 : 0.05)
+              border.width: descriptionArea.activeFocus ? 1.5 : 1
+              border.color: descriptionArea.activeFocus ? ThemeBridge.accentColor : ThemeBridge.border
+            }
           }
 
           FieldLabel { visible: root.hasWallpaper; text: "Wallpaper"; Layout.topMargin: 6 }
@@ -406,9 +540,10 @@ Popup {
           }
           RowLayout {
             visible: root.hasWallpaper
-            Button { text: "Choose image…"; onClicked: { root.pictureShape = "wallpaper"; picturePicker.open() } }
-            Button { text: "Find online…"; onClicked: onlineArt.start("wallpaper", root.kind, root.itemName.trim()) }
-            Button { visible: root.wallpaperFile !== ""; text: "Remove wallpaper"; onClicked: { root.wallpaperFile = ""; root.wallpaperUrl = "" } }
+            spacing: 8
+            RButton { icon: "image"; text: "Choose image…"; onClicked: { root.pictureShape = "wallpaper"; picturePicker.open() } }
+            RButton { icon: "search"; text: "Find online…"; onClicked: onlineArt.start("wallpaper", root.kind, root.itemName.trim()) }
+            RButton { visible: root.wallpaperFile !== ""; icon: "close"; text: "Remove wallpaper"; onClicked: { root.wallpaperFile = ""; root.wallpaperUrl = "" } }
           }
           Hint {
             visible: root.hasWallpaper
@@ -425,9 +560,28 @@ Popup {
     Text { visible: root.error !== ""; text: root.error; color: "#ff6b6b"; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     RowLayout {
       Layout.fillWidth: true
+      Layout.topMargin: 4
+      spacing: 8
       Item { Layout.fillWidth: true }
-      Button { text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
-      Button { text: root.busy ? "Saving…" : root.original ? "Save" : "Add"; enabled: !root.busy; highlighted: true; onClicked: root.save() }
+      RButton { text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
+      RButton {
+        primary: true
+        icon: root.original ? "save" : "plus"
+        text: root.busy ? "Saving…" : root.original ? "Save" : "Add"
+        enabled: !root.busy
+        onClicked: root.save()
+      }
+    }
+  }
+
+  FolderDialog {
+    id: winePrefixPicker
+    title: "Choose the folder for this game's Wine prefix"
+    onAccepted: {
+      const path = LibraryModel.localPath(selectedFolder)
+      if (path === "") return
+      root.winePrefix = path
+      root.wineTouched = true
     }
   }
 }

@@ -27,6 +27,8 @@ struct GamingSettings {
   std::map<std::string, GameGaming> games;  // item id -> its own choices
   bool operator==(const GamingSettings&) const = default;
 };
+/// A variable name a game may set: a letter or "_" first, then letters, digits and "_" (at most 128 characters).
+bool isEnvVarName(std::string_view key);
 GamingSettings sanitizeGaming(const nlohmann::json& raw);
 nlohmann::ordered_json toJson(const GamingSettings& settings);
 GameGaming gameGaming(const GamingSettings& settings, const std::string& itemId);

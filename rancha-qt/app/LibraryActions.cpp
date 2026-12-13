@@ -25,6 +25,7 @@
 
 #include "LibraryModel.h"
 #include "AutoCoverProvider.h"
+#include "GamingAccess.h"
 #include "ThemeBridge.h"
 #include "rancha/big_picture.h"
 #include "rancha/cover.h"
@@ -325,39 +326,14 @@ std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha
   return rancha::runWithEmulator(item, profiles, deps);
 }
 
-// The Wine/Proton builds on this PC (R10a): the folders of Rancha, Heroic, Steam, Lutris and Bottles, plus the
-// distribution's own `wine` (named by `wine --version`).
-std::vector<rancha::WineBuild> installedWineBuilds(const rancha::WineHost& host, const rancha::GamingSettings& gaming,
-                                                   const rancha::WineFs& fs) {
-  std::vector<rancha::WineBuild> found =
-      rancha::scanWineBuilds(rancha::linuxScanRoots(host, gaming.showValveProton, gaming.customBuilds), fs);
-  const QString wine = QStandardPaths::findExecutable(QStringLiteral("wine"));
-  if (!wine.isEmpty()) {
-    QProcess version;
-    version.start(wine, {QStringLiteral("--version")});
-    if (version.waitForFinished(5000)) {
-      const std::string server = QStandardPaths::findExecutable(QStringLiteral("wineserver")).toStdString();
-      if (auto system = rancha::systemWineBuild(wine.toStdString(), version.readAllStandardOutput().toStdString(),
-                                                server, fs)) {
-        found.push_back(*system);
-      }
-    } else {
-      version.kill();
-      version.waitForFinished(1000);
-    }
-  }
-  return rancha::finalizeWineBuilds(std::move(found), fs);
-}
-
 // A Windows game on Linux (R10a): started through Wine or Proton, in the game's own prefix. "" = started.
 // umu-run is used only when it is installed AND both the global and the game's switch allow it; otherwise Proton
 // runs directly. The program is started without a shell, with the arguments as a list.
+// The app's one GamingStore is used (GamingAccess.h), so the settings screen never undoes the remembered prefix.
 std::string startWithWine(const rancha::Item& item, const std::string& exe) {
-  const auto env = [](const char* name) { return qEnvironmentVariable(name).toStdString(); };
-  const rancha::WineHost host = rancha::wineHost(QDir::homePath().toStdString(), env("XDG_DATA_HOME"),
-                                                 env("XDG_CONFIG_HOME"), env("STEAM_EXTRA_COMPAT_TOOLS_PATHS"));
-  rancha::GamingStore store(rancha::dataPaths().gaming());
-  const rancha::GamingSettings gaming = store.get();
+  const rancha::WineHost host = currentWineHost();
+  rancha::GamingStore* store = sharedGamingStoreOrNull();
+  const rancha::GamingSettings gaming = store ? store->get() : rancha::GamingSettings{};
   const rancha::WineFs fs = rancha::realWineFs();
   const std::vector<rancha::WineBuild> builds = installedWineBuilds(host, gaming, fs);
 
@@ -378,16 +354,14 @@ std::string startWithWine(const rancha::Item& item, const std::string& exe) {
         gaming.prefixesFolder.empty() ? rancha::defaultPrefixesFolder(host) : gaming.prefixesFolder;
     game.prefix = rancha::defaultPrefix(folder, item.name, item.id);
     try {
-      store.setGame(item.id, game);
+      if (store) store->setGame(item.id, game);
     } catch (const std::exception& error) {
       // Not fatal: the same name and id give the same folder next time.
       qWarning("Could not remember the Wine prefix of the game: %s", error.what());
     }
   }
 
-  const std::string umuRun = gaming.useUmu && game.options.useUmu
-                                 ? rancha::findUmuRun(QStandardPaths::findExecutable(QStringLiteral("umu-run")).toStdString(), host, fs)
-                                 : std::string();
+  const std::string umuRun = gaming.useUmu && game.options.useUmu ? installedUmuRun(host, fs) : std::string();
   const std::vector<std::string> steamDirs = rancha::linuxSteamDirs(host.home);
   std::string steamClient = steamDirs.empty() ? std::string() : steamDirs.front();
   for (const std::string& dir : steamDirs) {
@@ -558,8 +532,9 @@ QString LibraryModel::saveItem(const QVariantMap& data) {
       covers_->remove(removedCover);
       covers_->remove(removedWallpaper);
     }
+    lastSavedId_ = QString::fromStdString(savedId);
     refresh();
-    const int row = rowOf(QString::fromStdString(savedId));
+    const int row = rowOf(lastSavedId_);
     if (row >= 0) emit revealRow(row);
     return {};
   } catch (const std::exception& error) {

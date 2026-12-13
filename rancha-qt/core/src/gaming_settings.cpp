@@ -123,6 +123,8 @@ ordered_json optionsJson(const WineOptions& options) {
 
 }  // namespace
 
+bool isEnvVarName(std::string_view key) { return isEnvKey(key); }
+
 GamingSettings sanitizeGaming(const nlohmann::json& raw) {
   GamingSettings s;
   if (!raw.is_object()) return s;

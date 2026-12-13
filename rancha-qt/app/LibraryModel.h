@@ -160,6 +160,8 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE bool hasWallpaper(const QString& kind, const QString& parentId) const;
   // Creates (no "id") or updates an item from the editor's fields. Returns "" or the error text.
   Q_INVOKABLE QString saveItem(const QVariantMap& data);
+  // The id of the item saved last by saveItem (a new item's id is only known after it is added).
+  Q_INVOKABLE QString lastSavedId() const { return lastSavedId_; }
   Q_INVOKABLE QString kindLabel(const QString& kind) const;            // "App / Game"...
   Q_INVOKABLE QString markLabel(const QString& kind, bool done) const;  // "Mark as watched"...
   Q_INVOKABLE QVariantList emulatorProfiles() const;                    // [{id, name, retroarch}] from settings.json
@@ -290,4 +292,5 @@ class LibraryModel : public QAbstractListModel {
   QString status_;
   QStringList tempPictures_;  // pasted pictures, deleted when the app closes
   std::unordered_set<std::string> missingIds_;  // items whose file was not found when they were opened
+  QString lastSavedId_;  // saveItem's last item (lastSavedId)
 };
