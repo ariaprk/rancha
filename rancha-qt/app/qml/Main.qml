@@ -6,6 +6,21 @@ import Rancha
 
 ApplicationWindow {
   id: window
+
+  // "Add several files at once…": the file types of the open section (TopBar.addSection); Home and the user's own
+  // top folders get every type. Games offers PC games and ROMs; "All files (*)" is kept once, at the end.
+  function sectionFileFilters(section) {
+    const kinds = ({
+      "games": [["launchable", false], ["launchable", true]], "apps": [["launchable", false]],
+      "video": [["video", false]], "music": [["audio", false]], "reading": [["readable", false]]
+    })[section] ?? [["", false]]
+    const out = []
+    for (const k of kinds)
+      for (const f of LibraryModel.fileFilters(k[0], k[1]))
+        if (out.indexOf(f) < 0 && !f.startsWith("All files")) out.push(f)
+    out.push("All files (*)")
+    return out
+  }
   width: 1280
   height: 800
   minimumWidth: 900
@@ -415,13 +430,18 @@ ApplicationWindow {
       spacing: 0
 
       TopBar {
+        id: topBar
         Layout.fillWidth: true
         viewMode: window.viewMode
         cardWidth: window.cardWidth
         onViewModeSelected: (mode) => window.viewMode = mode
         onCardWidthSelected: (value) => window.cardWidth = value
-        onAddFolderClicked: contentDialog.ask()
-        onAddFilesClicked: filesPicker.open()
+        // Both bulk adds fit the open section: the folder question only offers its kinds, the file picker its files.
+        onAddFolderClicked: contentDialog.ask(topBar.addSection)
+        onAddFilesClicked: {
+          filesPicker.nameFilters = window.sectionFileFilters(topBar.addSection)
+          filesPicker.open()
+        }
         onCreateClicked: (kind, rom) => editor.create(kind, rom)
       }
 
