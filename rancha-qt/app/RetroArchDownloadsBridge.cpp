@@ -7,6 +7,7 @@
 #include <QNetworkRequest>
 #include <QStandardPaths>
 #include <QThread>
+#include <QTimer>
 #include <QUrl>
 
 #include <atomic>
@@ -90,32 +91,24 @@ rancha::UnpackResult unpack(WorkState& work, const fs::path& archive, const fs::
       limits);
 }
 
-/// Checks the core's zip against the buildbot's CRC-32, unpacks it and puts the core in `coresDir`.
-void installCoreFiles(WorkState& work, const fs::path& part, std::uint32_t crc, const fs::path& root,
-                      const std::string& coreFile, const fs::path& coresDir) {
-  std::ifstream in(part, std::ios::binary);
-  if (!in) {
-    work.error = QStringLiteral("Could not read the download.");
-    return;
-  }
+/// The CRC-32 of a file; false = it could not be read.
+bool fileCrc32(const fs::path& path, std::uint32_t& sum) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) return false;
   std::vector<char> buffer(1 << 16);
-  std::uint32_t sum = 0;
+  sum = 0;
   while (in) {
     in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
     const std::streamsize n = in.gcount();
     if (n <= 0) break;
     sum = rancha::crc32Update(sum, buffer.data(), static_cast<std::size_t>(n));
-    work.done += static_cast<std::uint64_t>(n);
-    if (work.cancel) {
-      work.cancelled = true;
-      return;
-    }
   }
-  in.close();
-  if (sum != crc) {
-    work.error = QStringLiteral("The core does not match the checksum the buildbot lists.");
-    return;
-  }
+  return !in.bad();
+}
+
+/// Unpacks the core's zip, checks the core against the buildbot's CRC-32 and puts it in `coresDir`.
+void installCoreFiles(WorkState& work, const fs::path& part, std::uint32_t crc, const fs::path& root,
+                      const std::string& coreFile, const fs::path& coresDir) {
   const fs::path tmp = root / ".core-unpack";
   const auto result = unpack(work, part, tmp);
   if (result.cancelled) {
@@ -131,6 +124,13 @@ void installCoreFiles(WorkState& work, const fs::path& part, std::uint32_t crc, 
   if (!fs::is_regular_file(fs::symlink_status(file, ec))) {
     fs::remove_all(tmp, ec);
     work.error = QStringLiteral("The download has no %1 in it.").arg(qt(coreFile));
+    return;
+  }
+  // The buildbot's CRC-32 is that of the core file inside the zip, not of the zip itself.
+  std::uint32_t sum = 0;
+  if (!fileCrc32(file, sum) || sum != crc) {
+    fs::remove_all(tmp, ec);
+    work.error = QStringLiteral("The core does not match the checksum the buildbot lists.");
     return;
   }
   ec.clear();
@@ -305,6 +305,11 @@ QString RetroArchDownloadsBridge::installSystem(const QString& id) {
   if (!system) return QStringLiteral("Rancha does not know this console.");
   const QString core = coreForSystem(*system, index_);
   if (core.isEmpty()) return QStringLiteral("No core is known for this console.");
+  if (program_.isEmpty()) {  // no RetroArch yet: RetroArch first, then this console's core right after it
+    const QString error = installRetroArch();
+    if (error.isEmpty()) pendingSystem_ = id;
+    return error;
+  }
   return installCore(core);
 }
 
@@ -502,6 +507,7 @@ void RetroArchDownloadsBridge::startWork() {
     worker_ = nullptr;
     work_.reset();
     tick_.stop();
+    if (work->cancelled || cancelRequested_ || !work->error.isEmpty()) pendingSystem_.clear();
     if (work->cancelled || cancelRequested_) return endJob(Stage::Cancelled);
     if (!work->error.isEmpty()) return endJob(Stage::Failed, work->error);
     const bool retroArch = job_.kind == QLatin1String("retroarch");
@@ -517,6 +523,15 @@ void RetroArchDownloadsBridge::startWork() {
     rescan();
     endJob(Stage::Done);
     if (retroArch && !program_.isEmpty()) emit retroArchReady(program_);
+    const QString next = pendingSystem_;
+    pendingSystem_.clear();
+    if (retroArch && !next.isEmpty()) {
+      // After this job is fully over, so the core download is not "another download is running".
+      QTimer::singleShot(0, this, [this, next] {
+        const QString error = installSystem(next);
+        if (!error.isEmpty()) qWarning("Could not start the core download: %s", qPrintable(error));
+      });
+    }
   });
   tick_.start();
   worker_->start();

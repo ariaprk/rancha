@@ -643,3 +643,12 @@ part. (There is no R10d.) Epic stays postponed.
 - Checks: Linux build clean, core_tests 2022 checks / 0 failed, ctest 2/2, offscreen run OK, qmllint no new warnings,
   MinGW core_tests.exe 1907 checks / 0 failed, app-check OK for both download bridges.
 - Licence of shipping RetroArch downloads: to be settled later (on purpose, per the user).
+
+## R10f fix: RetroArch cores found in Rancha's folders first (2026-12-14) - DONE (core tests pass on Linux and Windows, app checks pass)
+
+- Cores in Rancha's own `tools/retroarch/retroarch-<v>/.../cores` folders (the one "open folder" opens) are always searched first, newest version first, even when the RetroArch profile points to a system RetroArch. Then the folder next to the program, then `~/.config/retroarch/cores` and the other usual places. No folder is listed twice.
+- `ranchaCoresFolders(root, list)` in `core/src/emulators.cpp`; `coresFolders` takes the list as a 4th argument. `app/RanchaCores.h` gives the app's list; used by the game editor (LibraryActions) and folder import.
+- Not confirmed yet why the game editor showed no core: with the current settings the core in Rancha's folder is found (checked with a small test program against the real folder). Needs a test in the app.
+- Lists refresh by themselves: Settings > Emulators and the game editor read the folders again when the user comes back to Rancha (the window becomes active).
+- Consoles that are ready to play are green in Settings > Emulators (green border and tint, plus the "Ready" badge).
+- Tests: `ranchaCoresFolders` (both layouts, newest first, missing folder) and the order in `coresFolders`.

@@ -1,4 +1,5 @@
 #include "FolderImport.h"
+#include "RanchaCores.h"
 
 #include <QDir>
 #include <QMetaObject>
@@ -62,7 +63,8 @@ std::vector<std::string> installedCoreNames(const std::string& emulator) {
     if (raw.is_discarded()) return names;
     for (const auto& profile : rancha::sanitizeSettings(raw).emulators) {
       if (profile.id != emulator || !profile.retroarch || QString::fromStdString(profile.exe).trimmed().isEmpty()) continue;
-      const auto folders = rancha::coresFolders(profile, rancha::kPlatform, QDir::homePath().toStdString());
+      const auto folders =
+          rancha::coresFolders(profile, rancha::kPlatform, QDir::homePath().toStdString(), ranchaRetroArchCores());
       for (const auto& entry : rancha::installedCores(folders, rancha::listFolderNames)) names.push_back(entry.first);
     }
   } catch (const std::exception& error) {

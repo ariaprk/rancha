@@ -146,6 +146,15 @@ ColumnLayout {
   onVisibleChanged: if (visible) { EmulatorDownloadsBridge.rescanInstalled(); RetroArchDownloadsBridge.rescan(); ensureListed() }
   onSelectedChanged: { error = ""; confirmRemove = ""; coreFilter = ""; ensureListed() }
   Component.onCompleted: ensureListed()
+  // files put in by hand (cores, programs) show up as soon as the user comes back to Rancha
+  Connections {
+    target: Qt.application
+    function onStateChanged() {
+      if (Qt.application.state !== Qt.ApplicationActive || !downloads.visible) return // qmllint disable missing-property
+      EmulatorDownloadsBridge.rescanInstalled()
+      RetroArchDownloadsBridge.rescan()
+    }
+  }
 
   // A finished download fills in an emulator of the same kind that has no program yet, or adds a new one.
   Connections {
@@ -200,7 +209,16 @@ ColumnLayout {
     color: choice.current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.16)
                           : choiceArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
                                                      : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
-    border.color: choice.current ? ThemeBridge.accentColor : ThemeBridge.border
+    border.color: choice.current ? ThemeBridge.accentColor : choice.marked ? choice.readyColor : ThemeBridge.border
+    border.width: choice.marked && !choice.current ? 2 : 1
+    readonly property color readyColor: "#3fb950"  // green: this console is ready to play
+    Rectangle {
+      anchors.fill: parent
+      radius: parent.radius
+      color: choice.readyColor
+      opacity: 0.12
+      visible: choice.marked
+    }
     ColumnLayout {
       anchors.fill: parent
       anchors.margins: 10
@@ -342,16 +360,16 @@ ColumnLayout {
       Layout.fillWidth: true
       spacing: 8
       Note {
-        text: RetroArchDownloadsBridge.coresFolder === ""
-              ? "Download RetroArch below first; then Rancha gets the core for " + (downloads.picked.name || "") + "."
-              : downloads.picked.installed ? "The core for " + (downloads.picked.name || "") + " is downloaded."
+        text: downloads.picked.installed ? "The core for " + (downloads.picked.name || "") + " is downloaded."
+              : RetroArchDownloadsBridge.program === ""
+              ? "Rancha downloads RetroArch and then the " + (downloads.picked.core || "") + " core, which plays " + (downloads.picked.name || "") + "."
               : "Rancha downloads the " + (downloads.picked.core || "") + " core, which plays " + (downloads.picked.name || "") + "."
       }
       RButton {
         visible: !downloads.picked.installed
         icon: "plus"
-        text: "Download core"
-        enabled: RetroArchDownloadsBridge.coresFolder !== "" && !downloads.raRunning
+        text: RetroArchDownloadsBridge.program === "" ? "Download RetroArch + core" : "Download core"
+        enabled: !downloads.raRunning
         onClicked: downloads.error = RetroArchDownloadsBridge.installSystem(downloads.picked.id)
       }
     }

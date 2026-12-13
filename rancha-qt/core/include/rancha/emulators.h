@@ -71,8 +71,13 @@ std::vector<std::string> coreFiles(const std::vector<std::string>& names);
 std::string coresFolder(const EmulatorProfile& profile, Platform platform = kPlatform);
 /// A program given by name only ("retroarch", "flatpak"), found through PATH instead of a full path.
 bool isBareCommand(std::string_view exe);
-/// Every folder where RetroArch cores may be, best first. The Linux places are from memory and not verified.
-std::vector<std::string> coresFolders(const EmulatorProfile& profile, Platform platform, const std::string& home);
+/// The "cores" folders of the RetroArch versions Rancha downloaded into `root` (tools/retroarch), newest first:
+/// root/retroarch-<v>/cores and root/retroarch-<v>/<one folder>/cores, only those that exist.
+std::vector<std::string> ranchaCoresFolders(const std::string& root, const ListFolder& list, Platform platform = kPlatform);
+/// Every folder where RetroArch cores may be, best first: Rancha's own folders (`ranchaCores`) always come first,
+/// then the one next to the program, then the usual places. The Linux places are from memory and not verified.
+std::vector<std::string> coresFolders(const EmulatorProfile& profile, Platform platform, const std::string& home,
+                                      const std::vector<std::string>& ranchaCores = {});
 /// Installed core file name -> full path, in the order found (the first folder wins).
 std::vector<std::pair<std::string, std::string>> installedCores(const std::vector<std::string>& folders,
                                                                 const ListFolder& list, Platform platform = kPlatform);

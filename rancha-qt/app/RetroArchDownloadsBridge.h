@@ -107,6 +107,7 @@ class RetroArchDownloadsBridge : public QObject {
   QString program_;
   QString coresFolder_;
   std::set<QString> installedCores_;
+  QString pendingSystem_;  // console whose core is downloaded once RetroArch is in
   Job job_;
   bool cancelRequested_ = false;
   QPointer<QNetworkReply> reply_;

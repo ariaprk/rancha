@@ -106,6 +106,13 @@ Popup {
   }
   onTargetChanged: if (!loading) refreshCores()
   onSelectedProfileChanged: if (!loading) refreshCores()
+  // cores put in by hand show up as soon as the user comes back to Rancha
+  Connections {
+    target: Qt.application
+    function onStateChanged() {
+      if (Qt.application.state === Qt.ApplicationActive && root.visible && !root.loading) root.refreshCores() // qmllint disable missing-property
+    }
+  }
 
   readonly property var face: LibraryModel.placeholder(hue, itemName.trim() === "" ? "Untitled" : itemName.trim())
 

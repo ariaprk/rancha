@@ -26,6 +26,7 @@ qt_add_executable(rancha
   EmulatorDownloadsBridge.h
   EmulatorDownloadsBridge.cpp
   RetroArchDownloadsBridge.h
+  RanchaCores.h
   RetroArchDownloadsBridge.cpp
   BackupBridge.h
   BackupBridge.cpp

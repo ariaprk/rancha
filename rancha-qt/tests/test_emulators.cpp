@@ -148,6 +148,29 @@ void testCores() {
   CHECK(onLinux.size() == 6);
   CHECK(!onLinux.empty() && onLinux.front() == "/home/me/.config/retroarch/cores");
   CHECK(coresFolders(profile("ra", "/opt/ra/retroarch", "", true), kLinux, "/home/me").front() == "/opt/ra/cores");
+  const auto appImage = coresFolders(profile("ra", "/opt/ra/RA.AppImage", "", true), kLinux, "/home/me");
+  CHECK(appImage.size() == 8);
+  CHECK(appImage.size() > 1 && appImage[0] == "/opt/ra/cores" && appImage[1] == "/opt/ra/RA.AppImage.home/.config/retroarch/cores");
+  CHECK(coresFolders(profile("ra", "C:\\RA\\RA.AppImage", "", true), kWin, "C:\\Users\\me").size() == 1);
+
+  // Rancha's own RetroArch folders: newest version first, both layouts, always searched first
+  const std::string root = "/d/tools/retroarch";
+  const auto ownList = fakeList({{root, {"retroarch-1.9.0", "retroarch-1.22.2", "other"}},
+                              {root + "/retroarch-1.22.2", {"RetroArch-Linux-x86_64"}},
+                              {root + "/retroarch-1.22.2/RetroArch-Linux-x86_64", {"cores", "RA.AppImage"}},
+                              {root + "/retroarch-1.9.0", {"cores"}}});
+  const auto own = ranchaCoresFolders(root, ownList, kLinux);
+  CHECK(own.size() == 2);
+  CHECK(own.size() == 2 && own[0] == root + "/retroarch-1.22.2/RetroArch-Linux-x86_64/cores" &&
+        own[1] == root + "/retroarch-1.9.0/cores");
+  CHECK(ranchaCoresFolders("", ownList, kLinux).empty());
+  CHECK(ranchaCoresFolders("/missing", ownList, kLinux).empty());
+  const auto mixed = coresFolders(
+      profile("ra", root + "/retroarch-1.22.2/RetroArch-Linux-x86_64/RA.AppImage", "", true), kLinux, "/home/me", own);
+  CHECK(mixed.size() == 9);  // the folder next to the program is the same as own[0] and is not repeated
+  CHECK(mixed.size() > 2 && mixed[0] == own[0] && mixed[1] == own[1]);
+  const auto bare = coresFolders(profile("ra", "retroarch", "", true), kLinux, "/home/me", own);
+  CHECK(!bare.empty() && bare[0] == own[0]);
 
   const auto list = fakeList({{"C:\\A", {"x_libretro.dll", "notes.txt"}}, {"C:\\B", {"y_libretro.dll", "x_libretro.dll"}}});
   const auto cores = installedCores({"C:\\A", "C:\\Missing", "C:\\B"}, list, kWin);

@@ -8,6 +8,7 @@
 #include <system_error>
 
 #include "rancha/launch.h"
+#include "rancha/wine.h"
 
 namespace rancha {
 namespace {
@@ -269,16 +270,55 @@ bool isBareCommand(std::string_view exe) {
   return !trim(exe).empty() && exe.find('/') == npos && exe.find('\\') == npos;
 }
 
-std::vector<std::string> coresFolders(const EmulatorProfile& profile, Platform platform, const std::string& home) {
+std::vector<std::string> ranchaCoresFolders(const std::string& root, const ListFolder& list, Platform platform) {
   std::vector<std::string> folders;
-  if (!isBareCommand(profile.exe)) folders.push_back(coresFolder(profile, platform));
+  if (root.empty() || !list) return folders;
+  const auto versions = list(root);
+  if (!versions) return folders;
+  std::vector<std::string> names;
+  for (const auto& name : *versions)
+    if (startsWith(name, "retroarch-")) names.push_back(name);
+  // newest first ("retroarch-1.22.2" before "retroarch-1.9.0")
+  std::sort(names.begin(), names.end(),
+            [](const std::string& a, const std::string& b) { return versionCompare(a, b) > 0; });
+  for (const auto& name : names) {
+    const std::string version = join(root, name, platform);
+    const auto inside = list(version);
+    if (!inside) continue;
+    for (const auto& sub : *inside) {
+      if (sub == "cores") {
+        folders.push_back(join(version, "cores", platform));
+        continue;
+      }
+      const std::string nested = join(version, sub, platform);
+      const auto deeper = list(nested);
+      if (deeper && std::find(deeper->begin(), deeper->end(), "cores") != deeper->end())
+        folders.push_back(join(nested, "cores", platform));
+    }
+  }
+  return folders;
+}
+
+std::vector<std::string> coresFolders(const EmulatorProfile& profile, Platform platform, const std::string& home,
+                                      const std::vector<std::string>& ranchaCores) {
+  std::vector<std::string> folders = ranchaCores;  // Rancha's own folders always come first
+  const auto add = [&folders](std::string folder) {
+    if (std::find(folders.begin(), folders.end(), folder) == folders.end()) folders.push_back(std::move(folder));
+  };
+  if (!isBareCommand(profile.exe)) add(coresFolder(profile, platform));
+  // A portable RetroArch AppImage (its ".home" folder next to it) keeps its cores in there.
+  constexpr std::string_view kAppImage = ".AppImage";
+  const std::string_view exe = profile.exe;
+  if (platform == Platform::Linux && !isBareCommand(exe) && exe.size() > kAppImage.size()
+      && exe.substr(exe.size() - kAppImage.size()) == kAppImage)
+    add(profile.exe + ".home/.config/retroarch/cores");
   if (platform == Platform::Linux) {
-    folders.push_back(home + "/.config/retroarch/cores");
-    folders.push_back(home + "/.var/app/org.libretro.RetroArch/config/retroarch/cores");
-    folders.push_back("/usr/lib/libretro");
-    folders.push_back("/usr/lib64/libretro");
-    folders.push_back("/usr/lib/x86_64-linux-gnu/libretro");
-    folders.push_back("/usr/local/lib/libretro");
+    add(home + "/.config/retroarch/cores");
+    add(home + "/.var/app/org.libretro.RetroArch/config/retroarch/cores");
+    add("/usr/lib/libretro");
+    add("/usr/lib64/libretro");
+    add("/usr/lib/x86_64-linux-gnu/libretro");
+    add("/usr/local/lib/libretro");
   }
   return folders;
 }
