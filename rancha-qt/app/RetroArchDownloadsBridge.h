@@ -1,0 +1,115 @@
+#pragma once
+// LINUX GAMING (R10f): RetroArch and its libretro cores from the libretro buildbot, the way Irori gets them
+// (the idea only; the code is Rancha's own). RetroArch comes from the newest stable folder, cores from the nightly
+// "latest" folder of this computer, each core checked against the CRC-32 the buildbot lists. One download at a time.
+#include <QElapsedTimer>
+#include <QFile>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <set>
+#include <vector>
+
+#include "rancha/retroarch_downloads.h"
+
+class QNetworkReply;
+class QThread;
+
+class RetroArchDownloadsBridge : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_SINGLETON
+  Q_PROPERTY(bool loading READ loading NOTIFY changed)          // asking the buildbot
+  Q_PROPERTY(bool fetched READ fetched NOTIFY changed)          // it answered at least once
+  Q_PROPERTY(QString listError READ listError NOTIFY changed)   // "" = fine
+  Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY changed)        // "" = not known yet
+  Q_PROPERTY(QString installedVersion READ installedVersion NOTIFY changed)  // "" = none downloaded
+  Q_PROPERTY(QString program READ program NOTIFY changed)       // the downloaded RetroArch, "" = none
+  Q_PROPERTY(QString coresFolder READ coresFolder NOTIFY changed)  // where cores go, "" = download RetroArch first
+  Q_PROPERTY(QVariantList cores READ cores NOTIFY changed)      // [{id, date, installed}]
+  Q_PROPERTY(QVariantMap job READ job NOTIFY jobChanged)        // {} or {kind, name, stage, received, total, error}
+
+ public:
+  explicit RetroArchDownloadsBridge(QObject* parent = nullptr);
+  ~RetroArchDownloadsBridge() override;
+
+  bool loading() const { return pending_ > 0; }
+  bool fetched() const { return fetched_; }
+  QString listError() const { return listError_; }
+  QString latestVersion() const { return latest_; }
+  QString installedVersion() const { return installedVersion_; }
+  QString program() const { return program_; }
+  QString coresFolder() const { return coresFolder_; }
+  QVariantList cores() const;
+  QVariantMap job() const;
+
+  Q_INVOKABLE void refresh();                         // asks the buildbot (again)
+  Q_INVOKABLE QString installRetroArch();             // the newest stable version; "" = started
+  Q_INVOKABLE QString installCore(const QString& id); // "" = started
+  Q_INVOKABLE QString removeCore(const QString& id);
+  Q_INVOKABLE QString removeRetroArch();              // its cores go with it
+  Q_INVOKABLE void cancel();
+  Q_INVOKABLE void dismiss();                         // forgets a finished download
+  Q_INVOKABLE void rescan();
+  Q_INVOKABLE void openFolder() const;
+
+ signals:
+  void changed();
+  void jobChanged();
+  /// A RetroArch download finished: fill in or add the RetroArch emulator.
+  void retroArchReady(const QString& program);
+
+ private:
+  enum class Stage { None, Downloading, Checking, Unpacking, Done, Failed, Cancelled };
+  struct Job {
+    QString kind;  // "retroarch" / "core"
+    QString id;    // the core id, or the RetroArch version
+    QString name;  // shown to the user
+    Stage stage = Stage::None;
+    qint64 received = 0;
+    qint64 total = 0;
+    QString error;
+    std::uint32_t crc = 0;
+    QString part;  // the file being downloaded
+  };
+  struct Work;
+
+  static const char* stageId(Stage stage);
+  bool busy() const;
+  QNetworkReply* get(const QUrl& url);
+  void fetchText(const QUrl& url, qint64 maxBytes, std::function<void(const QByteArray&, const QString&)> done);
+  QString startDownload(Job job, const QUrl& url, qint64 maxBytes);
+  void startWork();
+  void endJob(Stage stage, const QString& error = {});
+
+  QNetworkAccessManager network_;
+  rancha::EmuHost host_;
+  QString folder_;
+  int pending_ = 0;
+  bool fetched_ = false;
+  QString listError_;
+  QString latest_;
+  std::vector<rancha::LibretroCore> index_;
+  QString installedVersion_;
+  QString installFolder_;  // its folder's name inside folder_
+  QString program_;
+  QString coresFolder_;
+  std::set<QString> installedCores_;
+  Job job_;
+  bool cancelRequested_ = false;
+  QPointer<QNetworkReply> reply_;
+  std::unique_ptr<QFile> file_;
+  QThread* worker_ = nullptr;
+  std::shared_ptr<Work> work_;
+  QTimer tick_;
+  QElapsedTimer lastEmit_;
+};

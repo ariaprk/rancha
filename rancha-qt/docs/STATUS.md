@@ -631,3 +631,13 @@ part. (There is no R10d.) Epic stays postponed.
 - What to check: download one emulator per system (an AppImage, a .zip and a .7z), see it added and start a game.
 
 ---
+
+## R10f follow-up: RetroArch, cores, latest stable only (2026-12-14) - DONE (core tests pass on Linux and Windows)
+- Settings > Emulators: the manual "Add an emulator" card is gone; the list of every emulator Rancha knows is at the top.
+  The picked emulator offers both "Download" and "Add manually" (asks for its program); a full list shows a note.
+- Only the newest stable release is offered (no drafts, no pre-releases, no version list): `latestStableEmulatorRelease`.
+- RetroArch and its libretro cores download from buildbot.libretro.com stable (idea from Irori, code written from scratch):
+  `core/retroarch_downloads.*`, `app/RetroArchDownloadsBridge.*`, tests in `tests/test_retroarch_downloads.cpp`.
+- Checks: Linux build clean, core_tests 2001 checks / 0 failed, ctest 2/2, offscreen run OK,
+  MinGW core_tests.exe 1886 checks / 0 failed, app-check OK for both download bridges.
+- Licence of shipping RetroArch downloads: to be settled later (on purpose, per the user).

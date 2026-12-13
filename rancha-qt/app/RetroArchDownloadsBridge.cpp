@@ -1,0 +1,564 @@
+#include "RetroArchDownloadsBridge.h"
+
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QStandardPaths>
+#include <QThread>
+#include <QUrl>
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+#include "rancha/tool_unpack.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+QString qt(const std::string& text) { return QString::fromStdString(text); }
+fs::path fsPath(const QString& path) { return fs::path(path.toStdU16String()); }
+fs::path fromU8(const std::string& text) { return fs::path(std::u8string(text.begin(), text.end())); }
+QString nativePath(const fs::path& path) {
+  return QDir::toNativeSeparators(QString::fromStdU16String(path.generic_u16string()));
+}
+
+constexpr int kTimeoutMs = 30000;                  // a request with no data for this long gives up
+constexpr qint64 kMaxPageBytes = 2ll << 20;        // the stable index page
+constexpr qint64 kMaxIndexBytes = 4ll << 20;       // the cores list
+constexpr qint64 kMaxRetroArchBytes = 2ll << 30;   // RetroArch.7z is a few hundred MB
+constexpr qint64 kMaxCoreBytes = 512ll << 20;      // the biggest cores are well under this
+
+bool allowedUrl(const QUrl& url) { return rancha::isLibretroUrl(url.toString(QUrl::FullyEncoded).toStdString()); }
+
+/// The real files in a folder and up to kMaxProgramDepth folders below it, relative, '/' between parts (UTF-8).
+std::vector<std::string> programCandidates(const fs::path& folder) {
+  std::vector<std::string> files;
+  std::error_code ec;
+  fs::recursive_directory_iterator it(folder, ec), end;
+  for (; !ec && it != end; it.increment(ec)) {
+    if (it.depth() >= rancha::kMaxProgramDepth) it.disable_recursion_pending();
+    std::error_code sec;
+    if (!fs::is_regular_file(it->symlink_status(sec))) continue;
+    const std::u8string rel = fs::relative(it->path(), folder, sec).generic_u8string();
+    if (!sec) files.emplace_back(rel.begin(), rel.end());
+  }
+  return files;
+}
+
+void makeRunnable(const fs::path& program) {
+#ifndef _WIN32
+  std::error_code ec;
+  fs::permissions(program, fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec,
+                  fs::perm_options::add, ec);
+#else
+  (void)program;
+#endif
+}
+
+struct WorkState {
+  std::atomic<bool> cancel{false};
+  std::atomic<bool> unpacking{false};
+  std::atomic<std::uint64_t> done{0};  // bytes checked, then bytes unpacked
+  std::uint64_t fileSize = 0;
+  QString error;    // read only after the thread finished
+  QString program;  // the same
+  bool cancelled = false;
+};
+
+rancha::UnpackResult unpack(WorkState& work, const fs::path& archive, const fs::path& dest) {
+  rancha::UnpackLimits limits;
+  limits.zipAnd7z = true;
+  limits.maxBytes = 4ull << 30;
+  std::error_code ec;
+  fs::remove_all(dest, ec);  // a left-over from an earlier try; never follows links
+  work.unpacking = true;
+  work.done = 0;
+  return rancha::unpackToolArchive(
+      archive, dest, 0,
+      [&work](std::uint64_t written) {
+        work.done = written;
+        return !work.cancel.load();
+      },
+      limits);
+}
+
+/// Checks the core's zip against the buildbot's CRC-32, unpacks it and puts the core in `coresDir`.
+void installCoreFiles(WorkState& work, const fs::path& part, std::uint32_t crc, const fs::path& root,
+                      const std::string& coreFile, const fs::path& coresDir) {
+  std::ifstream in(part, std::ios::binary);
+  if (!in) {
+    work.error = QStringLiteral("Could not read the download.");
+    return;
+  }
+  std::vector<char> buffer(1 << 16);
+  std::uint32_t sum = 0;
+  while (in) {
+    in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    const std::streamsize n = in.gcount();
+    if (n <= 0) break;
+    sum = rancha::crc32Update(sum, buffer.data(), static_cast<std::size_t>(n));
+    work.done += static_cast<std::uint64_t>(n);
+    if (work.cancel) {
+      work.cancelled = true;
+      return;
+    }
+  }
+  in.close();
+  if (sum != crc) {
+    work.error = QStringLiteral("The core does not match the checksum the buildbot lists.");
+    return;
+  }
+  const fs::path tmp = root / ".core-unpack";
+  const auto result = unpack(work, part, tmp);
+  if (result.cancelled) {
+    work.cancelled = true;
+    return;
+  }
+  if (!result.ok) {
+    work.error = qt(result.error);
+    return;
+  }
+  std::error_code ec;
+  const fs::path file = tmp / fromU8(coreFile);
+  if (!fs::is_regular_file(fs::symlink_status(file, ec))) {
+    fs::remove_all(tmp, ec);
+    work.error = QStringLiteral("The download has no %1 in it.").arg(qt(coreFile));
+    return;
+  }
+  ec.clear();
+  fs::create_directories(coresDir, ec);
+  const fs::path target = coresDir / fromU8(coreFile);
+  ec.clear();
+  fs::remove(target, ec);
+  ec.clear();
+  fs::rename(file, target, ec);
+  if (ec) {  // another drive
+    ec.clear();
+    fs::copy_file(file, target, fs::copy_options::overwrite_existing, ec);
+  }
+  std::error_code ignore;
+  fs::remove_all(tmp, ignore);
+  if (ec) work.error = QStringLiteral("Could not put the core in its folder.");
+}
+
+/// Unpacks RetroArch into root/retroarch-<version> and moves the cores of the one it replaces over.
+void installRetroArchFiles(WorkState& work, const fs::path& part, const fs::path& root, const std::string& version,
+                           rancha::EmuHost host, const fs::path& oldCores) {
+  const std::string folderName = rancha::retroArchFolderName(version);
+  if (folderName.empty()) {
+    work.error = QStringLiteral("This is not a RetroArch version.");
+    return;
+  }
+  const fs::path tmp = root / fromU8(".unpack-" + folderName);
+  const fs::path dest = root / fromU8(folderName);
+  const auto result = unpack(work, part, tmp);
+  if (result.cancelled) {
+    work.cancelled = true;
+    return;
+  }
+  if (!result.ok) {
+    work.error = qt(result.error);
+    return;
+  }
+  std::error_code ec;
+  const std::string program = rancha::pickRetroArchProgram(host, programCandidates(tmp));
+  if (program.empty()) {
+    fs::remove_all(tmp, ec);
+    work.error = QStringLiteral("No RetroArch program was found in the download.");
+    return;
+  }
+  fs::remove_all(dest, ec);
+  ec.clear();
+  fs::rename(tmp, dest, ec);
+  if (ec) {
+    std::error_code ignore;
+    fs::remove_all(tmp, ignore);
+    work.error = QStringLiteral("Could not put RetroArch in its folder.");
+    return;
+  }
+  const fs::path programPath = dest / fromU8(program);
+  makeRunnable(programPath);
+  work.program = nativePath(programPath);
+  // Keep the cores that were downloaded for the version this one replaces.
+  const fs::path newCores = programPath.parent_path() / "cores";
+  if (!oldCores.empty() && fs::is_directory(fs::symlink_status(oldCores, ec))) {
+    fs::create_directories(newCores, ec);
+    for (fs::directory_iterator it(oldCores, ec), end; !ec && it != end; it.increment(ec)) {
+      std::error_code sec;
+      if (!fs::is_regular_file(it->symlink_status(sec))) continue;
+      const fs::path target = newCores / it->path().filename();
+      if (!fs::exists(fs::symlink_status(target, sec))) fs::rename(it->path(), target, sec);
+    }
+  }
+}
+
+}  // namespace
+
+struct RetroArchDownloadsBridge::Work : WorkState {};
+
+RetroArchDownloadsBridge::RetroArchDownloadsBridge(QObject* parent)
+    : QObject(parent), host_(rancha::currentEmuHost()) {
+  folder_ = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
+            QStringLiteral("/rancha/tools/retroarch");
+  tick_.setInterval(250);
+  connect(&tick_, &QTimer::timeout, this, [this] {
+    if (!work_) return;
+    job_.stage = work_->unpacking ? Stage::Unpacking : Stage::Checking;
+    job_.received = static_cast<qint64>(work_->done.load());
+    job_.total = job_.stage == Stage::Checking ? static_cast<qint64>(work_->fileSize) : 0;
+    emit jobChanged();
+  });
+  rescan();
+}
+
+RetroArchDownloadsBridge::~RetroArchDownloadsBridge() {
+  if (reply_) {
+    reply_->disconnect(this);
+    reply_->abort();
+  }
+  if (worker_) {
+    worker_->disconnect(this);
+    if (work_) work_->cancel = true;
+    worker_->wait();
+    delete worker_;
+  }
+}
+
+const char* RetroArchDownloadsBridge::stageId(Stage stage) {
+  switch (stage) {
+    case Stage::None: return "";
+    case Stage::Downloading: return "downloading";
+    case Stage::Checking: return "checking";
+    case Stage::Unpacking: return "unpacking";
+    case Stage::Done: return "done";
+    case Stage::Failed: return "failed";
+    case Stage::Cancelled: return "cancelled";
+  }
+  return "";
+}
+
+bool RetroArchDownloadsBridge::busy() const {
+  return job_.stage == Stage::Downloading || job_.stage == Stage::Checking || job_.stage == Stage::Unpacking;
+}
+
+QVariantList RetroArchDownloadsBridge::cores() const {
+  QVariantList list;
+  std::set<QString> listed;
+  for (const auto& core : index_) {
+    const QString id = qt(core.id);
+    listed.insert(id);
+    list.push_back(QVariantMap{{QStringLiteral("id"), id},
+                               {QStringLiteral("date"), qt(core.date)},
+                               {QStringLiteral("installed"), installedCores_.count(id) > 0}});
+  }
+  for (const QString& id : installedCores_) {
+    if (listed.count(id)) continue;
+    list.push_back(QVariantMap{{QStringLiteral("id"), id},
+                               {QStringLiteral("date"), QString()},
+                               {QStringLiteral("installed"), true}});
+  }
+  return list;
+}
+
+QVariantMap RetroArchDownloadsBridge::job() const {
+  if (job_.stage == Stage::None) return {};
+  return {{QStringLiteral("kind"), job_.kind},
+          {QStringLiteral("id"), job_.id},
+          {QStringLiteral("name"), job_.name},
+          {QStringLiteral("stage"), QString::fromUtf8(stageId(job_.stage))},
+          {QStringLiteral("received"), static_cast<double>(job_.received)},
+          {QStringLiteral("total"), static_cast<double>(job_.total)},
+          {QStringLiteral("error"), job_.error}};
+}
+
+QNetworkReply* RetroArchDownloadsBridge::get(const QUrl& url) {
+  QNetworkRequest net{url};
+  net.setTransferTimeout(kTimeoutMs);
+  net.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));  // generic: nothing about the user
+  net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+  QNetworkReply* reply = network_.get(net);
+  connect(reply, &QNetworkReply::redirected, this, [reply](const QUrl& next) {
+    if (allowedUrl(next)) {
+      emit reply->redirectAllowed();
+    } else {
+      reply->setProperty("blocked", true);
+      reply->abort();
+    }
+  });
+  return reply;
+}
+
+void RetroArchDownloadsBridge::fetchText(const QUrl& url, qint64 maxBytes,
+                                         std::function<void(const QByteArray&, const QString&)> done) {
+  QNetworkReply* reply = get(url);
+  auto data = std::make_shared<QByteArray>();
+  connect(reply, &QIODevice::readyRead, this, [reply, data, maxBytes] {
+    data->append(reply->readAll());
+    if (data->size() > maxBytes) {
+      reply->setProperty("tooBig", true);
+      reply->abort();
+    }
+  });
+  connect(reply, &QNetworkReply::finished, this, [reply, data, done] {
+    reply->deleteLater();
+    if (reply->property("tooBig").toBool()) return done({}, QStringLiteral("The libretro buildbot sent too much."));
+    if (reply->property("blocked").toBool())
+      return done({}, QStringLiteral("The libretro buildbot sent Rancha somewhere else."));
+    if (reply->error() != QNetworkReply::NoError)
+      return done({}, QStringLiteral("Could not reach the libretro buildbot."));
+    data->append(reply->readAll());
+    done(*data, {});
+  });
+}
+
+void RetroArchDownloadsBridge::refresh() {
+  if (pending_ > 0) return;
+  pending_ = 2;
+  listError_.clear();
+  emit changed();
+  auto finish = [this] {
+    if (--pending_ == 0) fetched_ = true;
+    emit changed();
+  };
+  fetchText(QUrl(QString::fromUtf8(rancha::kRetroArchStableIndex)), kMaxPageBytes,
+            [this, finish](const QByteArray& data, const QString& error) {
+              if (error.isEmpty()) {
+                const auto version = rancha::latestRetroArchVersion(std::string_view(data.constData(), data.size()));
+                if (version)
+                  latest_ = qt(*version);
+                else
+                  listError_ = QStringLiteral("The libretro buildbot lists no RetroArch version.");
+              } else {
+                listError_ = error;
+              }
+              finish();
+            });
+  fetchText(QUrl(qt(rancha::libretroCoresIndexUrl(host_))), kMaxIndexBytes,
+            [this, finish](const QByteArray& data, const QString& error) {
+              if (error.isEmpty())
+                index_ = rancha::parseLibretroIndex(std::string_view(data.constData(), data.size()), host_);
+              else if (listError_.isEmpty())
+                listError_ = error;
+              finish();
+            });
+}
+
+QString RetroArchDownloadsBridge::installRetroArch() {
+  if (busy()) return QStringLiteral("Another download is running.");
+  if (latest_.isEmpty()) return QStringLiteral("The newest RetroArch version is not known yet.");
+  const std::string url = rancha::retroArchDownloadUrl(latest_.toStdString(), host_);
+  if (url.empty()) return QStringLiteral("This is not a RetroArch version.");
+  Job job;
+  job.kind = QStringLiteral("retroarch");
+  job.id = latest_;
+  job.name = QStringLiteral("RetroArch ") + latest_;
+  return startDownload(std::move(job), QUrl(qt(url)), kMaxRetroArchBytes);
+}
+
+QString RetroArchDownloadsBridge::installCore(const QString& id) {
+  if (busy()) return QStringLiteral("Another download is running.");
+  if (coresFolder_.isEmpty()) return QStringLiteral("Download RetroArch first.");
+  const std::string want = id.toStdString();
+  for (const auto& core : index_) {
+    if (core.id != want) continue;
+    Job job;
+    job.kind = QStringLiteral("core");
+    job.id = id;
+    job.name = id;
+    job.crc = core.crc32;
+    return startDownload(std::move(job), QUrl(qt(rancha::libretroCoresBase(host_) + core.zipName)), kMaxCoreBytes);
+  }
+  return QStringLiteral("The libretro buildbot has no such core for this computer.");
+}
+
+QString RetroArchDownloadsBridge::startDownload(Job job, const QUrl& url, qint64 maxBytes) {
+  if (!allowedUrl(url)) return QStringLiteral("Rancha only downloads from the libretro buildbot.");
+  const QString downloads = folder_ + QStringLiteral("/.downloads");
+  QDir().mkpath(downloads);
+  job.part = downloads + QLatin1Char('/') +
+             (job.kind == QLatin1String("core") ? job.id + QStringLiteral(".zip")
+                                                : QStringLiteral("RetroArch-") + job.id + QStringLiteral(".7z"));
+  QFile::remove(job.part);
+  file_ = std::make_unique<QFile>(job.part);
+  if (!file_->open(QIODevice::WriteOnly)) {
+    file_.reset();
+    return QStringLiteral("Could not write the download.");
+  }
+  job.stage = Stage::Downloading;
+  job_ = std::move(job);
+  cancelRequested_ = false;
+  lastEmit_.start();
+  QNetworkReply* reply = get(url);
+  reply_ = reply;
+  connect(reply, &QIODevice::readyRead, this, [this, reply, maxBytes] {
+    if (!file_) return;
+    file_->write(reply->readAll());
+    if (file_->size() > maxBytes) {
+      reply->setProperty("tooBig", true);
+      reply->abort();
+    }
+  });
+  connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
+    job_.received = received;
+    job_.total = total > 0 ? total : 0;
+    if (lastEmit_.elapsed() >= 200) {
+      lastEmit_.restart();
+      emit jobChanged();
+    }
+  });
+  connect(reply, &QNetworkReply::finished, this, [this, reply] {
+    reply->deleteLater();
+    reply_ = nullptr;
+    if (file_) {
+      if (reply->error() == QNetworkReply::NoError) file_->write(reply->readAll());
+      file_->close();
+    }
+    const bool written = file_ && file_->error() == QFileDevice::NoError;
+    file_.reset();
+    if (cancelRequested_) return endJob(Stage::Cancelled);
+    if (reply->property("tooBig").toBool()) return endJob(Stage::Failed, QStringLiteral("The download is too big."));
+    if (reply->property("blocked").toBool())
+      return endJob(Stage::Failed, QStringLiteral("The libretro buildbot sent Rancha somewhere else."));
+    if (reply->error() != QNetworkReply::NoError)
+      return endJob(Stage::Failed, QStringLiteral("The download failed: ") + reply->errorString());
+    if (!written) return endJob(Stage::Failed, QStringLiteral("Could not write the download."));
+    startWork();
+  });
+  emit jobChanged();
+  return {};
+}
+
+void RetroArchDownloadsBridge::startWork() {
+  auto work = std::make_shared<Work>();
+  work_ = work;
+  work->fileSize = static_cast<std::uint64_t>(QFileInfo(job_.part).size());
+  const bool core = job_.kind == QLatin1String("core");
+  job_.stage = core ? Stage::Checking : Stage::Unpacking;
+  const fs::path part = fsPath(job_.part);
+  const fs::path root = fsPath(folder_);
+  const std::uint32_t crc = job_.crc;
+  const std::string coreFile = rancha::libretroCoreFile(job_.id.toStdString(), host_);
+  const fs::path coresDir = fsPath(coresFolder_);
+  const std::string version = job_.id.toStdString();
+  // Only cores in Rancha's own RetroArch move over; a system RetroArch's are left alone.
+  const fs::path oldCores = installFolder_.isEmpty() ? fs::path() : fsPath(coresFolder_);
+  const rancha::EmuHost host = host_;
+  worker_ = QThread::create([work, core, part, root, crc, coreFile, coresDir, version, host, oldCores] {
+    if (core)
+      installCoreFiles(*work, part, crc, root, coreFile, coresDir);
+    else
+      installRetroArchFiles(*work, part, root, version, host, oldCores);
+  });
+  connect(worker_, &QThread::finished, this, [this, work] {
+    worker_->deleteLater();
+    worker_ = nullptr;
+    work_.reset();
+    tick_.stop();
+    if (work->cancelled || cancelRequested_) return endJob(Stage::Cancelled);
+    if (!work->error.isEmpty()) return endJob(Stage::Failed, work->error);
+    const bool retroArch = job_.kind == QLatin1String("retroarch");
+    if (retroArch) {  // only the newest version is kept
+      const QString keep = qt(rancha::retroArchFolderName(job_.id.toStdString()));
+      const QStringList names = QDir(folder_).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+      for (const QString& name : names) {
+        if (name == keep || !name.startsWith(QLatin1String("retroarch-"))) continue;
+        std::error_code ec;
+        fs::remove_all(fsPath(folder_) / fsPath(name), ec);
+      }
+    }
+    rescan();
+    endJob(Stage::Done);
+    if (retroArch && !program_.isEmpty()) emit retroArchReady(program_);
+  });
+  tick_.start();
+  worker_->start();
+  emit jobChanged();
+}
+
+void RetroArchDownloadsBridge::endJob(Stage stage, const QString& error) {
+  if (!job_.part.isEmpty()) QFile::remove(job_.part);
+  job_.stage = stage;
+  job_.error = error;
+  emit jobChanged();
+}
+
+void RetroArchDownloadsBridge::cancel() {
+  if (!busy()) return;
+  cancelRequested_ = true;
+  if (reply_) reply_->abort();
+  if (work_) work_->cancel = true;
+}
+
+void RetroArchDownloadsBridge::dismiss() {
+  if (busy()) return;
+  job_ = Job{};
+  emit jobChanged();
+}
+
+QString RetroArchDownloadsBridge::removeCore(const QString& id) {
+  const std::string file = rancha::libretroCoreFile(id.toStdString(), host_);
+  if (file.empty() || coresFolder_.isEmpty()) return QStringLiteral("This is not a downloaded core.");
+  if (busy() && job_.kind == QLatin1String("core") && job_.id == id) return QStringLiteral("This core is being installed.");
+  std::error_code ec;
+  fs::remove(fsPath(coresFolder_) / fromU8(file), ec);
+  rescan();
+  return ec ? QStringLiteral("Could not remove it (is RetroArch still running?).") : QString();
+}
+
+QString RetroArchDownloadsBridge::removeRetroArch() {
+  if (installFolder_.isEmpty()) return QStringLiteral("RetroArch was not downloaded by Rancha.");
+  if (busy()) return QStringLiteral("A download is running.");
+  std::error_code ec;
+  fs::remove_all(fsPath(folder_) / fsPath(installFolder_), ec);  // never follows links
+  rescan();
+  return ec ? QStringLiteral("Could not remove it all (is RetroArch still running?).") : QString();
+}
+
+void RetroArchDownloadsBridge::rescan() {
+  installedVersion_.clear();
+  installFolder_.clear();
+  program_.clear();
+  coresFolder_.clear();
+  installedCores_.clear();
+  const QStringList names = QDir(folder_).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+  for (const QString& name : names) {
+    if (!name.startsWith(QLatin1String("retroarch-"))) continue;
+    const std::string version = name.mid(10).toStdString();
+    if (qt(rancha::retroArchFolderName(version)) != name) continue;
+    if (!installedVersion_.isEmpty() && rancha::compareDottedVersions(version, installedVersion_.toStdString()) <= 0)
+      continue;
+    const fs::path folder = fsPath(folder_) / fsPath(name);
+    const std::string program = rancha::pickRetroArchProgram(host_, programCandidates(folder));
+    if (program.empty()) continue;
+    const fs::path programPath = folder / fromU8(program);
+    installedVersion_ = qt(version);
+    installFolder_ = name;
+    program_ = nativePath(programPath);
+    coresFolder_ = nativePath(programPath.parent_path() / "cores");
+  }
+  // Without Rancha's own RetroArch, cores go where a system RetroArch keeps them (Rancha looks there too).
+  if (coresFolder_.isEmpty() && host_ == rancha::EmuHost::Linux)
+    coresFolder_ = QDir::homePath() + QStringLiteral("/.config/retroarch/cores");
+  const QString suffix = host_ == rancha::EmuHost::Windows ? QStringLiteral("_libretro.dll")
+                                                           : QStringLiteral("_libretro.so");
+  const QStringList files = QDir(coresFolder_).entryList(QDir::Files);
+  for (const QString& file : files) {
+    if (!file.endsWith(suffix)) continue;
+    const QString id = file.chopped(suffix.size());
+    if (rancha::isSafeCoreId(id.toStdString())) installedCores_.insert(id);
+  }
+  emit changed();
+}
+
+void RetroArchDownloadsBridge::openFolder() const {
+  const QString folder = installFolder_.isEmpty() ? folder_ : coresFolder_;
+  QDir().mkpath(folder);
+  QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+}

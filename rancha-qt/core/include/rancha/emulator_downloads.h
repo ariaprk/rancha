@@ -69,6 +69,8 @@ std::string emulatorFolderName(const EmulatorDownload& emu, std::string_view tag
 /// somewhere else are left out. nullopt when the text is not a list.
 std::optional<std::vector<EmulatorRelease>> parseEmulatorReleases(const EmulatorDownload& emu, EmuHost host,
                                                                   std::string_view json);
+/// The release to install: the newest one that is not a pre-release (the list is newest first). nullopt = none.
+std::optional<EmulatorRelease> latestStableEmulatorRelease(const std::vector<EmulatorRelease>& releases);
 
 inline constexpr int kMaxProgramDepth = 2;  // the program may sit in the folder or up to this many folders below
 /// The program to start among the installed folder's files ("a/b.exe", relative, '/' between parts): the first whose

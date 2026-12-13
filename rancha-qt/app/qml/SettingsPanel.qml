@@ -425,29 +425,16 @@ Popup {
               property string addPreset: ""
               property var openIds: ({})     // profiles with "Advanced" open (kept when the list is read again)
 
-              SettingsCard {
-                title: "Add an emulator"
-                note: "To play console games: add the emulator, choose its program, then pick it when adding a game (Add > Console game)."
-                RowLayout {
-                  visible: SettingsBridge.emulators.length < SettingsBridge.maxEmulators
-                  Layout.fillWidth: true
-                  spacing: 8
-                  RComboBox {
-                    id: presetBox
-                    Layout.fillWidth: true
-                    textRole: "label"
-                    valueRole: "id"
-                    model: SettingsBridge.emulatorPresets.map(p => ({ id: p.id, label: p.name + " · " + p.systems }))
-                  }
-                  RButton {
-                    primary: true
-                    icon: "plus"
-                    text: "Add"
-                    // Asks for the program right away; when that is cancelled the emulator is added without one.
-                    onClicked: { emulatorsTab.error = ""; emulatorsTab.pickFor = ""; emulatorsTab.addPreset = presetBox.currentValue; programDialog.open() }
-                  }
+              // ===== Every emulator Rancha knows (R10f): pick one, then download it or point to its program =====
+              EmulatorDownloads {
+                Layout.fillWidth: true
+                // Asks for the program right away; when that is cancelled the emulator is added without one.
+                onAddManually: preset => {
+                  emulatorsTab.error = ""
+                  emulatorsTab.pickFor = ""
+                  emulatorsTab.addPreset = preset
+                  programDialog.open()
                 }
-                Note { visible: SettingsBridge.emulators.length >= SettingsBridge.maxEmulators; text: "The list is full. Remove an emulator to add another one." }
               }
 
               Text {
@@ -571,8 +558,6 @@ Popup {
               }
             }
 
-            // ===== Emulators > Download (R10f): get an emulator from its own GitHub releases =====
-            EmulatorDownloads { visible: root.tab === "emulators" }
 
             // ===== Linux gaming (R10a, Linux only) =====
             LinuxGamingSettings { visible: root.tab === "gaming" }

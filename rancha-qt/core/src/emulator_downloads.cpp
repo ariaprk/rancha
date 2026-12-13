@@ -188,6 +188,13 @@ std::optional<std::vector<EmulatorRelease>> parseEmulatorReleases(const Emulator
   return out;
 }
 
+std::optional<EmulatorRelease> latestStableEmulatorRelease(const std::vector<EmulatorRelease>& releases) {
+  for (const EmulatorRelease& release : releases) {
+    if (!release.prerelease) return release;
+  }
+  return std::nullopt;
+}
+
 std::string pickEmulatorProgram(const EmulatorDownload& emu, EmuHost host, const std::vector<std::string>& files) {
   std::string_view pattern = host == EmuHost::Linux ? emu.linuxProgram : emu.windowsProgram;
   if (host == EmuHost::Linux && pattern.empty()) pattern = emu.linuxAsset;  // the AppImage itself

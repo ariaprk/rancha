@@ -342,6 +342,7 @@ Progress: **8 of 20** (1, 2, 3a, 4, 5, 7, 14, 15), step 8 mostly done. Steps 10 
 - 2026-12-13: R10c done: the Steam library on Linux and Windows (finds Steam and all its libraries, lists the installed games with their covers, adds the ticked ones; Steam starts them via steam://rungameid/<id>), in Add > Steam games…. See `rancha-qt/docs/STATUS.md`, R10c. Next: R10e Windows gaming options; Epic later.
 - 2026-12-13: R10e done: game start options on every platform (while playing: stay / minimize / close Rancha; arguments, working folder, environment variables, a command before and after the game; on Windows: run as administrator and process priority), defaults in Settings > Games and per game in the item editor > "Starting the game". (There is no R10d.) See `rancha-qt/docs/STATUS.md`, R10e. Next: real games checked by the owner; Epic later.
 - 2026-12-13: R10f done: emulator downloads (DuckStation, PCSX2, PPSSPP, RPCS3, Cemu, melonDS, mGBA, Azahar, xemu, Flycast, Vita3K) from their own GitHub releases, with checksum, safe unpacking (.zip, .7z, AppImage) and the emulator added for you, in Settings > Emulators. See `rancha-qt/docs/STATUS.md`, R10f. Next: real games and downloads checked by the owner; Epic later.
+- 2026-12-14: R10f follow-up: RetroArch + cores from the libretro buildbot, newest stable release only, emulator list first with Download and Add manually.
 
 ---
 

@@ -188,9 +188,22 @@ QVariantMap EmulatorDownloadsBridge::releases(const QString& id) const {
     }
   }
   const bool known = it != listings_.end();
+  // Only the newest stable release is offered (no version list): {} = none found yet.
+  QVariantMap latest;
+  if (known) {
+    if (const auto r = rancha::latestStableEmulatorRelease(it->second.releases)) {
+      latest = QVariantMap{{QStringLiteral("tag"), qt(r->tag)},
+                           {QStringLiteral("fileName"), qt(r->fileName)},
+                           {QStringLiteral("size"), static_cast<double>(r->size)},
+                           {QStringLiteral("date"), qt(r->date)},
+                           {QStringLiteral("checked"), !r->checksum.empty()},
+                           {QStringLiteral("installed"), isInstalled(r->folder)}};
+    }
+  }
   return {{QStringLiteral("fetched"), known && it->second.fetched},
           {QStringLiteral("loading"), known && it->second.loading},
           {QStringLiteral("error"), known ? it->second.error : QString()},
+          {QStringLiteral("latest"), latest},
           {QStringLiteral("list"), list}};
 }
 

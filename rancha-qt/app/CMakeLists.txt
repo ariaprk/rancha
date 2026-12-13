@@ -25,6 +25,8 @@ qt_add_executable(rancha
   ToolDownloadsBridge.cpp
   EmulatorDownloadsBridge.h
   EmulatorDownloadsBridge.cpp
+  RetroArchDownloadsBridge.h
+  RetroArchDownloadsBridge.cpp
   BackupBridge.h
   BackupBridge.cpp
   LibraryModel.h
