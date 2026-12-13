@@ -489,10 +489,14 @@ First step of R10 in `docs/QT6_MIGRATION.md`. The ideas come from the Irori laun
 - Settings is now a full-window screen (title bar to drag the window, Back / Esc, window buttons, resize edges),
   tabs on the left with icons, the open tab's cards on the right. New themed controls used everywhere in it:
   `RButton`, `RComboBox`, `RSlider`, `RSwitch`, `RTextField`, `SettingsCard`, `ToggleRow`.
-- New **Linux gaming** tab (Linux only, `LinuxGamingSettings.qml`): the build list with badges (recommended, Proton /
-  Wine, source), add / remove builds by hand, the default build ("Automatic" first), Valve's Proton switch, umu
-  status + switch (never forced), prefixes folder (change, open, back to the default) and `WineOptionsEditor` for the
-  options of new games (esync, fsync, ntsync, FSR + strength, FPS, umu, own variables, extra arguments).
+- New **Linux gaming** tab (Linux only, `LinuxGamingSettings.qml`), split into sections picked from a themed tab bar
+  at the top so only one shows at a time (the error box stays above them):
+  - **Versions**: the default build ("Automatic" first), the build list with badges (default, recommended, Proton /
+    Wine, source), look again, add / remove builds by hand, Valve's Proton switch. The tab shows the number found.
+  - **umu-launcher**: status + switch (never forced). The tab has a dot: green on, grey off, orange not installed.
+  - **Prefixes**: the prefixes folder (change, open, back to the default).
+  - **Game options**: `WineOptionsEditor` for the options of new games (esync, fsync, ntsync, FSR + strength, FPS,
+    umu, own variables, extra arguments).
 - Game editor (`ItemEditorDialog.qml`): a **Wine / Proton** section for a `.exe` PC game on Linux (version or
   "Default", prefix change/open, the same options editor, "Reset to the defaults"). Saved only when something was
   changed there, so an untouched game keeps following Settings; a new item's id comes from
