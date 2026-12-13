@@ -28,13 +28,36 @@ Rectangle {
     "addedOld": "Oldest added", "opened": "Recently opened", "type": "Type"
   })
 
+  // The Add menu fits where you are: Home gets collections and the bulk adds, each built-in section only its own
+  // kind of item (and the bulk adds), Favorites / Recent / All items / search get no Add button at all.
+  // addSection = the top-level folder the open folder is in ("" = Home); a folder the user made at the top shows
+  // the full menu, as before.
+  readonly property bool addVisible: LibraryModel.viewType === "folder" && !LibraryModel.flat
+  readonly property string addSection: {
+    const crumbs = LibraryModel.breadcrumb
+    return LibraryModel.viewType === "folder" && crumbs.length > 0 ? String(crumbs[0].id) : ""
+  }
+  readonly property var addMenus: ({
+    "": ["collection", "files", "folder"],
+    "games": ["pc", "rom", "files", "folder", "steam"],
+    "apps": ["pc", "files", "folder"],
+    "video": ["video", "files", "folder"],
+    "music": ["audio", "files", "folder"],
+    "reading": ["readable", "files", "folder"]
+  })
+  readonly property var addShown: addMenus[addSection]
+                                  ?? ["collection", "pc", "rom", "video", "readable", "audio", "files", "folder", "steam"]
+  function adds(what) { return addShown.indexOf(what) >= 0 }
+  readonly property bool addsOne: ["collection", "pc", "rom", "video", "readable", "audio"].some(k => adds(k))
+
   RowLayout {
     anchors.fill: parent
     anchors.leftMargin: 20
     anchors.rightMargin: 8
     spacing: 10
 
-    Rectangle {  // Add
+    Rectangle {  // Add (hidden where nothing can be added)
+      visible: root.addVisible
       implicitWidth: addRow.implicitWidth + 30
       implicitHeight: 38
       radius: 19
@@ -59,18 +82,21 @@ Rectangle {
       MouseArea { id: addArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: addMenu.popup(0, parent.height + 4) }
       RMenu {
         id: addMenu
-        // as in the Electron app's Toolbar.tsx; adding works while a folder (or Home) is open
-        RMenuItem { text: "New collection…"; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("collection", false) }
-        RMenuItem { text: "PC game or app…"; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("launchable", false) }
-        RMenuItem { text: "Console game (ROM)…"; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("launchable", true) }
-        RMenuItem { text: "Video…"; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("video", false) }
-        RMenuItem { text: "Comic, manga or PDF…"; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("readable", false) }
-        RMenuItem { text: "Music file…"; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("audio", false) }
-        RMenuSeparator {}
-        RMenuItem { text: "Add several files at once…"; enabled: LibraryModel.canAdd; onTriggered: root.addFilesClicked() }
-        RMenuItem { text: "Add a whole folder…"; enabled: LibraryModel.canAdd; onTriggered: root.addFolderClicked() }
-        RMenuSeparator {}
-        RMenuItem { text: "Steam games…"; enabled: LibraryModel.canAdd; onTriggered: LibraryModel.steamImport.start() }
+        // Only what fits the open section (see addShown); a hidden row takes no room in the menu.
+        RMenuItem { text: "New collection…"; visible: root.adds("collection"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("collection", false) }
+        RMenuItem {
+          text: root.addSection === "games" ? "PC game…" : root.addSection === "apps" ? "App…" : "PC game or app…"
+          visible: root.adds("pc"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("launchable", false)
+        }
+        RMenuItem { text: "Console game (ROM)…"; visible: root.adds("rom"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("launchable", true) }
+        RMenuItem { text: "Video…"; visible: root.adds("video"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("video", false) }
+        RMenuItem { text: "Comic, manga or PDF…"; visible: root.adds("readable"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("readable", false) }
+        RMenuItem { text: "Music file…"; visible: root.adds("audio"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("audio", false) }
+        RMenuSeparator { visible: root.addsOne && root.adds("files"); height: visible ? implicitHeight : 0 }
+        RMenuItem { text: "Add several files at once…"; visible: root.adds("files"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.addFilesClicked() }
+        RMenuItem { text: "Add a whole folder…"; visible: root.adds("folder"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.addFolderClicked() }
+        RMenuSeparator { visible: root.adds("steam"); height: visible ? implicitHeight : 0 }
+        RMenuItem { text: "Steam games…"; visible: root.adds("steam"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: LibraryModel.steamImport.start() }
       }
     }
 
