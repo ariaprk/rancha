@@ -94,4 +94,5 @@ class GamingBridge : public QObject {
   std::vector<rancha::WineBuild> builds_;
   QString umuRun_;
   bool scanned_ = false;
+  int scannedGeneration_ = 0;  // toolsGeneration() at the last scan
 };

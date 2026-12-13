@@ -13,6 +13,8 @@ add_library(rancha_core STATIC
   src/emulators.cpp
   src/wine.cpp
   src/gaming_settings.cpp
+  src/wine_downloads.cpp
+  src/tool_unpack.cpp
   src/folder_scan.cpp
   src/scan_tree.cpp
   src/reorder_math.cpp

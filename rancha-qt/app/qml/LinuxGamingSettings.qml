@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import Rancha
 
 // Settings > Linux gaming (R10a). Split into sections picked from a tab bar at the top, so the page stays short:
-// Versions (the Wine / Proton builds found and the default one), umu-launcher (never required), Prefixes (where the
+// Versions (the Wine / Proton builds found and the default one), Downloads (R10b: get GE-Proton and others), umu-launcher (never required), Prefixes (where the
 // games' Windows folders go) and Game options (what new games start with). Everything goes through GamingBridge,
 // which has the core check it before gaming.json is saved.
 ColumnLayout {
@@ -17,6 +17,7 @@ ColumnLayout {
   property string section: "versions"  // the open section (kept while the app runs)
   readonly property var sections: [
     { id: "versions", label: "Versions", icon: "wine" },
+    { id: "downloads", label: "Downloads", icon: "save" },
     { id: "umu", label: "umu-launcher", icon: "play" },
     { id: "prefixes", label: "Prefixes", icon: "folder" },
     { id: "options", label: "Game options", icon: "sliders" }
@@ -171,7 +172,7 @@ ColumnLayout {
 
     SettingsCard {
       title: "Found on this PC"
-      note: "Rancha looks in its own folder and in the folders of Steam, Heroic, Lutris and Bottles, and uses your distribution's Wine too. Nothing is downloaded or changed."
+      note: "Rancha looks in its own folder and in the folders of Steam, Heroic, Lutris and Bottles, and uses your distribution's Wine too. Nothing is changed there; new versions come from the Downloads tab."
 
       RowLayout {
         Layout.fillWidth: true
@@ -231,7 +232,7 @@ ColumnLayout {
 
       Note {
         visible: GamingBridge.scanned && GamingBridge.builds.length === 0
-        text: "Install Wine from your distribution, or put a Proton build (for example GE-Proton) into ~/.steam/root/compatibilitytools.d, then press Look again."
+        text: "Get one in the Downloads tab, install Wine from your distribution, or put a Proton build (for example GE-Proton) into ~/.steam/root/compatibilitytools.d, then press Look again."
       }
 
       ToggleRow {
@@ -242,6 +243,12 @@ ColumnLayout {
         onToggled: (value) => GamingBridge.showValveProton = value
       }
     }
+  }
+
+  // ===== Downloads =====
+  ToolDownloads {
+    visible: gaming.section === "downloads"
+    Layout.fillWidth: true
   }
 
   // ===== umu-launcher =====

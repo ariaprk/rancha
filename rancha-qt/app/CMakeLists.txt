@@ -21,6 +21,8 @@ qt_add_executable(rancha
   GamingAccess.cpp
   GamingBridge.h
   GamingBridge.cpp
+  ToolDownloadsBridge.h
+  ToolDownloadsBridge.cpp
   BackupBridge.h
   BackupBridge.cpp
   LibraryModel.h
@@ -82,6 +84,7 @@ qt_add_qml_module(rancha
     qml/ToggleRow.qml
     qml/WineOptionsEditor.qml
     qml/LinuxGamingSettings.qml
+    qml/ToolDownloads.qml
   RESOURCES
     assets/fonts/poppins-400.woff
     assets/fonts/poppins-500.woff

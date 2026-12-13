@@ -506,3 +506,35 @@ First step of R10 in `docs/QT6_MIGRATION.md`. The ideas come from the Irori laun
 - What to check: on Linux add a Windows game (.exe) and start it with only the distribution's Wine installed; then
   with GE-Proton in `~/.steam/steam/compatibilitytools.d`; with umu-run installed and again after setting
   `"useUmu": false` in `gaming.json`; check the prefix appears under `~/.local/share/rancha/prefixes`.
+
+## R10b - Linux gaming: Wine/Proton download manager (2026-12-13) - DONE (core tested on Linux and under Wine, app built and run offscreen; on-screen check and a real download by the owner pending)
+
+Second step of R10. The ideas come from Irori (`runtime/src/manager.rs`, `download.rs`, `core/src/archive_guard.rs`);
+Irori is GPL-3.0 and Rancha is not, so no code was copied, everything is new (and some rules are stricter).
+- core `wine_downloads.{h,cpp}` (no Qt, no network, no disk): the sources GE-Proton
+  (`GloriousEggroll/proton-ge-custom`), Proton-CachyOS and Kron4ek's Wine (staging first, never tkg / wow64); GitHub's
+  release list read into releases (drafts, ARM builds and files from anywhere but the project's own
+  `github.com/<repo>/releases/download/` left out); the x86-64 tarball picked; the strongest published checksum
+  (SHA-512 before SHA-256), and a checksum file only counts when it names this exact file with a digest of the right
+  length; safe folder names; archive entry paths (absolute, `..`, backslash refused) and links resolved inside the
+  folder, following links already unpacked.
+- core `tool_unpack.{h,cpp}` (libarchive, Linux only): unpacks the tarball into a folder that must not exist yet,
+  first folder stripped; nothing may be written or linked outside it; device files skipped; size / entry limits;
+  progress and cancel; the folder is removed again when it fails. Tests: `tests/test_wine_downloads.cpp`,
+  `tests/test_tool_unpack.cpp` (the MinGW check leaves the unpack test out, like the other libarchive tests).
+- `ToolDownloadsBridge` (QML singleton, Linux only): asks GitHub for the list (generic User-Agent `Rancha`, nothing
+  about the user; redirects followed to GitHub's own hosts only; size limits on every answer), a queue that
+  downloads one build at a time into `<tools>/.downloads/*.part` (a stopped download continues with a Range request
+  when Install is pressed again), checks the checksum and unpacks on a worker thread, unpacks into `<tools>/.staging`,
+  checks it really is a Proton / Wine build, then moves it into `<tools>/proton` or `<tools>/wine`, where the version
+  list finds it. Cancel at any stage; remove an installed build (a link is removed, never followed).
+- New **Downloads** section in Settings > Linux gaming (`ToolDownloads.qml`): pick the project, its newest versions
+  (date, size, pre-release / no-checksum badges, release notes, Install), pre-releases hidden unless turned on, the
+  queue with progress and Cancel, and "Installed by Rancha" with Remove (pressed twice) and Open the folder. After an
+  install or removal the Versions list looks again (`noteToolsChanged()` in `GamingAccess`).
+- VERIFIED on Arch: `build/linux` builds; `core_tests` passes 1703 checks; `ctest` passes; the app starts offscreen
+  with no QML warnings. Windows: core tests cross-built with MinGW and run under Wine, 1588 checks, 0 failed.
+- NOT VERIFIED: a real download from GitHub (list, progress, resume after cutting the connection, checksum, install,
+  remove) and how the section looks on screen (owner to check).
+- What to check: Settings > Linux gaming > Downloads: install the newest GE-Proton, cut the internet half way and
+  press Install again (it should continue), then see it under Versions and start a game with it; remove it again.

@@ -52,3 +52,10 @@ std::vector<rancha::WineBuild> installedWineBuilds(const rancha::WineHost& host,
 std::string installedUmuRun(const rancha::WineHost& host, const rancha::WineFs& fs) {
   return rancha::findUmuRun(QStandardPaths::findExecutable(QStringLiteral("umu-run")).toStdString(), host, fs);
 }
+
+namespace {
+int toolsGenerationValue = 0;  // the UI thread only
+}  // namespace
+
+void noteToolsChanged() { ++toolsGenerationValue; }
+int toolsGeneration() { return toolsGenerationValue; }

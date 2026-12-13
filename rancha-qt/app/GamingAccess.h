@@ -16,5 +16,8 @@ rancha::WineHost currentWineHost();
 /// hand, plus the distribution's own `wine` (named by `wine --version`). Usable ones only, sorted.
 std::vector<rancha::WineBuild> installedWineBuilds(const rancha::WineHost& host, const rancha::GamingSettings& gaming,
                                                    const rancha::WineFs& fs);
+/// Rancha's own tools folder changed (a download was installed or removed, R10b): the next ensureScanned looks again.
+void noteToolsChanged();
+int toolsGeneration();
 /// umu-run when it is installed (PATH, Rancha's download, Heroic's copy), "" = not installed.
 std::string installedUmuRun(const rancha::WineHost& host, const rancha::WineFs& fs);

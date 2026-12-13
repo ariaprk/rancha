@@ -16,6 +16,8 @@ void testLaunch();
 void testEmulators();
 void testWine();
 void testGamingSettings();
+void testWineDownloads();
+void testToolUnpack();
 void testFolderScan();
 void testReorderMath();
 void testCoverStore();
@@ -46,6 +48,8 @@ int main() {
   testEmulators();
   testWine();
   testGamingSettings();
+  testWineDownloads();
+  testToolUnpack();
   testFolderScan();
   testReorderMath();
   testCoverStore();

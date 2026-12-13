@@ -79,11 +79,12 @@ void GamingBridge::rescan() {
   builds_ = installedWineBuilds(host, current(), fs);
   umuRun_ = qt(installedUmuRun(host, fs));
   scanned_ = true;
+  scannedGeneration_ = toolsGeneration();
   emit buildsChanged();
 }
 
 void GamingBridge::ensureScanned() {
-  if (!scanned_) rescan();
+  if (!scanned_ || scannedGeneration_ != toolsGeneration()) rescan();
 }
 
 QVariantList GamingBridge::builds() const {
