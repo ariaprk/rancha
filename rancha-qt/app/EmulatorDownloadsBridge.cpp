@@ -174,19 +174,6 @@ QVariantMap EmulatorDownloadsBridge::job() const {
 
 QVariantMap EmulatorDownloadsBridge::releases(const QString& id) const {
   const auto it = listings_.find(id);
-  QVariantList list;
-  if (it != listings_.end()) {
-    for (const auto& r : it->second.releases) {
-      list.push_back(QVariantMap{{QStringLiteral("tag"), qt(r.tag)},
-                                 {QStringLiteral("fileName"), qt(r.fileName)},
-                                 {QStringLiteral("size"), static_cast<double>(r.size)},
-                                 {QStringLiteral("date"), qt(r.date)},
-                                 {QStringLiteral("notes"), qt(r.notes)},
-                                 {QStringLiteral("prerelease"), r.prerelease},
-                                 {QStringLiteral("checked"), !r.checksum.empty()},
-                                 {QStringLiteral("installed"), isInstalled(r.folder)}});
-    }
-  }
   const bool known = it != listings_.end();
   // Only the newest stable release is offered (no version list): {} = none found yet.
   QVariantMap latest;
@@ -203,8 +190,7 @@ QVariantMap EmulatorDownloadsBridge::releases(const QString& id) const {
   return {{QStringLiteral("fetched"), known && it->second.fetched},
           {QStringLiteral("loading"), known && it->second.loading},
           {QStringLiteral("error"), known ? it->second.error : QString()},
-          {QStringLiteral("latest"), latest},
-          {QStringLiteral("list"), list}};
+          {QStringLiteral("latest"), latest}};
 }
 
 QNetworkReply* EmulatorDownloadsBridge::get(const QUrl& url, std::shared_ptr<bool> blocked) {

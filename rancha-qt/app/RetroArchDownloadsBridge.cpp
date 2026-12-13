@@ -16,6 +16,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "rancha/retroarch_systems.h"
 #include "rancha/tool_unpack.h"
 
 namespace fs = std::filesystem;
@@ -265,6 +266,46 @@ QVariantList RetroArchDownloadsBridge::cores() const {
                                {QStringLiteral("installed"), true}});
   }
   return list;
+}
+
+// The core Rancha downloads for a console: its first core the buildbot has for this platform (the
+// recommended one when the list is not known yet).
+static QString coreForSystem(const rancha::RetroArchSystem& system, const std::vector<rancha::LibretroCore>& index) {
+  for (const std::string& core : system.cores) {
+    for (const auto& offered : index) {
+      if (offered.id == core) return QString::fromStdString(core);
+    }
+  }
+  return system.cores.empty() ? QString() : QString::fromStdString(system.cores.front());
+}
+
+QVariantList RetroArchDownloadsBridge::systems() const {
+  QVariantList list;
+  for (const rancha::RetroArchSystem& s : rancha::retroArchSystems()) {
+    bool installed = false;
+    for (const std::string& core : s.cores) {
+      if (installedCores_.count(qt(core)) > 0) installed = true;
+    }
+    list.push_back(QVariantMap{{QStringLiteral("id"), qt(s.id)},
+                               {QStringLiteral("name"), qt(s.name)},
+                               {QStringLiteral("maker"), qt(s.maker)},
+                               {QStringLiteral("core"), coreForSystem(s, index_)},
+                               {QStringLiteral("emulators"), [&s] {
+                                  QStringList presets;
+                                  for (const std::string& e : s.emulators) presets.push_back(QString::fromStdString(e));
+                                  return presets;
+                                }()},
+                               {QStringLiteral("installed"), installed}});
+  }
+  return list;
+}
+
+QString RetroArchDownloadsBridge::installSystem(const QString& id) {
+  const rancha::RetroArchSystem* system = rancha::findRetroArchSystem(id.toStdString());
+  if (!system) return QStringLiteral("Rancha does not know this console.");
+  const QString core = coreForSystem(*system, index_);
+  if (core.isEmpty()) return QStringLiteral("No core is known for this console.");
+  return installCore(core);
 }
 
 QVariantMap RetroArchDownloadsBridge::job() const {

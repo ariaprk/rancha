@@ -36,6 +36,7 @@ class RetroArchDownloadsBridge : public QObject {
   Q_PROPERTY(QString program READ program NOTIFY changed)       // the downloaded RetroArch, "" = none
   Q_PROPERTY(QString coresFolder READ coresFolder NOTIFY changed)  // where cores go, "" = download RetroArch first
   Q_PROPERTY(QVariantList cores READ cores NOTIFY changed)      // [{id, date, installed}]
+  Q_PROPERTY(QVariantList systems READ systems NOTIFY changed)  // [{id, name, maker, core, installed}]: consoles, not cores
   Q_PROPERTY(QVariantMap job READ job NOTIFY jobChanged)        // {} or {kind, name, stage, received, total, error}
 
  public:
@@ -50,11 +51,13 @@ class RetroArchDownloadsBridge : public QObject {
   QString program() const { return program_; }
   QString coresFolder() const { return coresFolder_; }
   QVariantList cores() const;
+  QVariantList systems() const;
   QVariantMap job() const;
 
   Q_INVOKABLE void refresh();                         // asks the buildbot (again)
   Q_INVOKABLE QString installRetroArch();             // the newest stable version; "" = started
   Q_INVOKABLE QString installCore(const QString& id); // "" = started
+  Q_INVOKABLE QString installSystem(const QString& id);  // downloads the core that plays this console; "" = started
   Q_INVOKABLE QString removeCore(const QString& id);
   Q_INVOKABLE QString removeRetroArch();              // its cores go with it
   Q_INVOKABLE void cancel();

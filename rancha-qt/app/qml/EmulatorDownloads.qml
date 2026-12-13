@@ -13,10 +13,54 @@ ColumnLayout {
   /// "Add manually" was pressed: the panel asks for the program and adds the emulator.
   signal addManually(string preset)
 
-  property string selected: items.length > 0 ? items[0].key : ""
+  property string consoleId: consoles.length > 0 ? consoles[0].id : ""
+  property string selected: ways.length > 0 ? ways[0].key : ""
   property string error: ""
   property string confirmRemove: ""  // the installed folder (or "retroarch") whose Remove waits for a second press
   property string coreFilter: ""
+
+  // Every console Rancha knows (the idea of a console list comes from Irori), grouped by maker.
+  readonly property var consoles: RetroArchDownloadsBridge.systems
+  readonly property var makers: {
+    const out = []
+    for (const c of consoles) {
+      if (out.indexOf(c.maker) < 0) out.push(c.maker)
+    }
+    return out
+  }
+  readonly property var picked: consoles.find(c => c.id === consoleId) || ({})
+  // The ways to play the picked console: its own emulators first, then RetroArch (Rancha picks the core),
+  // then any other emulator by hand.
+  readonly property var ways: {
+    const out = []
+    for (const p of (picked.emulators || [])) {
+      const own = items.find(i => i.preset === p)
+      if (own) out.push(own)
+    }
+    if ((picked.core || "") !== "") {
+      const ra = items.find(i => i.preset === "retroarch")
+      if (ra) out.push(ra)
+    }
+    const other = items.find(i => i.key === "custom")
+    if (other) out.push(other)
+    return out
+  }
+  onConsoleIdChanged: selected = ways.length > 0 ? ways[0].key : ""
+
+  function waysText(c) {
+    const names = []
+    for (const p of (c.emulators || [])) {
+      const own = items.find(i => i.preset === p)
+      if (own) names.push(own.name)
+    }
+    if ((c.core || "") !== "") names.push("RetroArch")
+    return names.join(" · ")
+  }
+  // Something in Rancha's list can already play this console.
+  function consoleReady(c) {
+    return (c.emulators || []).some(p => SettingsBridge.emulators.some(e => e.preset === p && e.exe !== ""))
+        || (c.installed && SettingsBridge.emulators.some(e => e.preset === "retroarch" && e.exe !== ""))
+  }
 
   // One entry per preset, plus downloads whose preset is the generic "custom" one (Azahar), each on its own.
   readonly property var items: {
@@ -82,6 +126,14 @@ ColumnLayout {
   }
   function isAdded(program) { return program !== "" && SettingsBridge.emulators.some(e => e.exe === program) }
   function hasPreset(preset) { return preset !== "custom" && SettingsBridge.emulators.some(e => e.preset === preset) }
+  // Puts a program in Rancha's list without making a second entry: an emulator of the same kind that has
+  // no program yet gets it; only when there is none is a new emulator added. "" = fine.
+  function useProgram(preset, program) {
+    if (isAdded(program)) return ""
+    const waiting = SettingsBridge.emulators.find(e => e.preset === preset && !e.exe)
+    return waiting ? SettingsBridge.changeEmulator(waiting.id, "exe", program)
+                   : SettingsBridge.addEmulator(preset, program)
+  }
   function ensureListed() {
     if (!visible) return
     if (download && !listing.fetched && !listing.loading && (listing.error || "") === "")
@@ -99,10 +151,7 @@ ColumnLayout {
   Connections {
     target: EmulatorDownloadsBridge
     function onProgramReady(id: string, name: string, preset: string, program: string) {
-      if (downloads.isAdded(program)) return
-      const waiting = SettingsBridge.emulators.find(e => e.preset === preset && !e.exe)
-      downloads.error = waiting ? SettingsBridge.changeEmulator(waiting.id, "exe", program)
-                                : SettingsBridge.addEmulator(preset, program)
+      downloads.error = downloads.useProgram(preset, program)
     }
   }
   // The same for RetroArch; a newer RetroArch replaces the one Rancha downloaded before, so that entry follows it.
@@ -136,6 +185,59 @@ ColumnLayout {
     }
   }
   component Note: Text { Layout.fillWidth: true; color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap }
+  // A pickable tile (a console, or an emulator for it).
+  component ChoiceTile: Rectangle {
+    id: choice
+    property string title: ""
+    property string subtitle: ""
+    property bool current: false
+    property bool marked: false
+    property string mark: "Added"
+    signal chosen()
+    implicitWidth: 196
+    implicitHeight: 62
+    radius: ThemeBridge.radiusSmall
+    color: choice.current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.16)
+                          : choiceArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
+                                                     : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+    border.color: choice.current ? ThemeBridge.accentColor : ThemeBridge.border
+    ColumnLayout {
+      anchors.fill: parent
+      anchors.margins: 10
+      spacing: 2
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 6
+        Text {
+          Layout.fillWidth: true
+          text: choice.title
+          color: ThemeBridge.text
+          font.pixelSize: 13
+          font.weight: Font.DemiBold
+          elide: Text.ElideRight
+        }
+        Badge {
+          visible: choice.marked
+          label: choice.mark
+          strong: true
+        }
+      }
+      Text {
+        Layout.fillWidth: true
+        text: choice.subtitle
+        color: ThemeBridge.textDim
+        font.pixelSize: 11
+        elide: Text.ElideRight
+      }
+    }
+    MouseArea {
+      id: choiceArea
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: choice.chosen()
+    }
+  }
   component Progress: ColumnLayout {
     id: progress
     property var info: ({})
@@ -172,65 +274,85 @@ ColumnLayout {
     }
   }
 
-  // ===== All emulators =====
+  // ===== Every console: pick what you want to play; Rancha knows what plays it =====
   SettingsCard {
-    title: "Emulators"
-    note: "Pick an emulator to download it or add it by hand. Then pick it when adding a game (Add > Console game)."
+    title: "Consoles"
+    note: "Pick a console, then how to play it. For RetroArch, Rancha downloads the right core by itself."
+
+    Repeater {
+      model: downloads.makers
+      delegate: ColumnLayout {
+        id: group
+        required property string modelData
+        Layout.fillWidth: true
+        spacing: 6
+        Text {
+          text: group.modelData
+          color: ThemeBridge.textDim
+          font.pixelSize: 11
+          font.weight: Font.DemiBold
+        }
+        Flow {
+          Layout.fillWidth: true
+          spacing: 8
+          Repeater {
+            model: downloads.consoles.filter(c => c.maker === group.modelData)
+            delegate: ChoiceTile {
+              id: consoleTile
+              required property var modelData
+              title: consoleTile.modelData.name
+              subtitle: downloads.waysText(consoleTile.modelData)
+              current: downloads.consoleId === consoleTile.modelData.id
+              marked: downloads.consoleReady(consoleTile.modelData)
+              mark: "Ready"
+              onChosen: downloads.consoleId = consoleTile.modelData.id
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ===== How to play the picked console =====
+  SettingsCard {
+    visible: downloads.consoleId !== ""
+    title: "Play " + (downloads.picked.name || "")
+    note: "Pick an emulator: download it, or add one you already have."
 
     Flow {
       Layout.fillWidth: true
       spacing: 8
       Repeater {
-        model: downloads.items
-        delegate: Rectangle {
-          id: tile
+        model: downloads.ways
+        delegate: ChoiceTile {
+          id: wayTile
           required property var modelData
-          readonly property bool current: downloads.selected === tile.modelData.key
-          width: 196
-          height: 62
-          radius: ThemeBridge.radiusSmall
-          color: tile.current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.16)
-                              : tileArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
-                                                       : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
-          border.color: tile.current ? ThemeBridge.accentColor : ThemeBridge.border
-          ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 10
-            spacing: 2
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: 6
-              Text {
-                Layout.fillWidth: true
-                text: tile.modelData.name
-                color: ThemeBridge.text
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-                elide: Text.ElideRight
-              }
-              Badge {
-                visible: downloads.hasPreset(tile.modelData.preset)
-                label: "Added"
-                strong: true
-              }
-            }
-            Text {
-              Layout.fillWidth: true
-              text: tile.modelData.systems !== "" ? tile.modelData.systems
-                  : tile.modelData.download ? "Downloadable" : ""
-              color: ThemeBridge.textDim
-              font.pixelSize: 11
-              elide: Text.ElideRight
-            }
-          }
-          MouseArea {
-            id: tileArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: downloads.selected = tile.modelData.key
-          }
+          title: wayTile.modelData.name
+          subtitle: wayTile.modelData.preset === "retroarch" ? "Core: " + (downloads.picked.core || "")
+                  : wayTile.modelData.download ? "Downloadable" : wayTile.modelData.systems
+          current: downloads.selected === wayTile.modelData.key
+          marked: downloads.hasPreset(wayTile.modelData.preset)
+          onChosen: downloads.selected = wayTile.modelData.key
         }
+      }
+    }
+    // RetroArch: the user never picks a core; Rancha downloads the one for this console.
+    RowLayout {
+      visible: downloads.isRetroArch && (downloads.picked.core || "") !== ""
+      Layout.fillWidth: true
+      spacing: 8
+      Note {
+        text: RetroArchDownloadsBridge.coresFolder === ""
+              ? "Download RetroArch below first; then Rancha gets the core for " + (downloads.picked.name || "") + "."
+              : downloads.picked.installed ? "The core for " + (downloads.picked.name || "") + " is downloaded."
+              : "Rancha downloads the " + (downloads.picked.core || "") + " core, which plays " + (downloads.picked.name || "") + "."
+      }
+      RButton {
+        visible: !downloads.picked.installed
+        icon: "plus"
+        text: "Download core"
+        enabled: RetroArchDownloadsBridge.coresFolder !== "" && !downloads.raRunning
+        onClicked: downloads.error = RetroArchDownloadsBridge.installSystem(downloads.picked.id)
       }
     }
   }
@@ -350,7 +472,7 @@ ColumnLayout {
             text: "Add"
             visible: installedRow.modelData.program !== "" && !downloads.isAdded(installedRow.modelData.program)
             enabled: !downloads.listFull
-            onClicked: downloads.error = SettingsBridge.addEmulator(installedRow.modelData.preset, installedRow.modelData.program)
+            onClicked: downloads.error = downloads.useProgram(installedRow.modelData.preset, installedRow.modelData.program)
           }
           RButton {
             small: true
@@ -419,7 +541,7 @@ ColumnLayout {
           text: "Add"
           visible: RetroArchDownloadsBridge.program !== "" && !downloads.isAdded(RetroArchDownloadsBridge.program)
           enabled: !downloads.listFull
-          onClicked: downloads.error = SettingsBridge.addEmulator("retroarch", RetroArchDownloadsBridge.program)
+          onClicked: downloads.error = downloads.useProgram("retroarch", RetroArchDownloadsBridge.program)
         }
         RButton {
           small: true
