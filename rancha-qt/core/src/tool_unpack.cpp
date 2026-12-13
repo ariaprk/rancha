@@ -93,6 +93,10 @@ class Unpacker {
     if (!reader.a) return fail("The archive could not be read.");
     archive_read_support_filter_all(reader.a);
     archive_read_support_format_tar(reader.a);
+    if (limits_.zipAnd7z) {
+      archive_read_support_format_zip(reader.a);
+      archive_read_support_format_7zip(reader.a);
+    }
     if (archive_read_open_filename(reader.a, archive.string().c_str(), 65536) != ARCHIVE_OK) {
       return fail("The archive could not be opened (" + errorOf(reader.a) + ").");
     }

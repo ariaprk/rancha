@@ -1,0 +1,543 @@
+#include "EmulatorDownloadsBridge.h"
+
+#include <QCryptographicHash>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QStandardPaths>
+#include <QStringList>
+#include <QThread>
+#include <QUrl>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <string_view>
+#include <system_error>
+
+#include "rancha/tool_unpack.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+QString qt(const std::string& text) { return QString::fromStdString(text); }
+QString s(const char* text) { return QString::fromUtf8(text); }
+fs::path fsPath(const QString& path) { return fs::path(path.toStdU16String()); }
+fs::path fromU8(const std::string& text) { return fs::path(std::u8string(text.begin(), text.end())); }
+QString nativePath(const fs::path& path) {
+  return QDir::toNativeSeparators(QString::fromStdU16String(path.generic_u16string()));
+}
+
+constexpr int kTimeoutMs = 30000;                 // a request with no data for this long gives up
+constexpr qint64 kMaxListBytes = 8ll << 20;       // GitHub's list of releases
+constexpr qint64 kMaxChecksumBytes = 64ll << 10;  // a checksum file is a few lines
+constexpr qint64 kMaxUnknownSize = 4ll << 30;     // a download whose size GitHub did not say
+
+/// GitHub's own hosts: the API, the release pages and where release files are really served from.
+bool allowedUrl(const QUrl& url) {
+  static const QStringList hosts{QStringLiteral("api.github.com"), QStringLiteral("github.com"),
+                                 QStringLiteral("objects.githubusercontent.com"),
+                                 QStringLiteral("release-assets.githubusercontent.com")};
+  return url.scheme() == QLatin1String("https") && hosts.contains(url.host().toLower());
+}
+
+/// The real files in a folder and up to kMaxProgramDepth folders below it, relative, '/' between parts (UTF-8).
+/// Links are never followed.
+std::vector<std::string> programCandidates(const fs::path& folder) {
+  std::vector<std::string> files;
+  std::error_code ec;
+  fs::recursive_directory_iterator it(folder, ec), end;
+  for (; !ec && it != end; it.increment(ec)) {
+    if (it.depth() >= rancha::kMaxProgramDepth) it.disable_recursion_pending();
+    std::error_code sec;
+    if (!fs::is_regular_file(it->symlink_status(sec))) continue;
+    const std::u8string rel = fs::relative(it->path(), folder, sec).generic_u8string();
+    if (!sec) files.emplace_back(rel.begin(), rel.end());
+  }
+  return files;
+}
+
+void makeRunnable(const fs::path& program) {
+#ifndef _WIN32
+  std::error_code ec;
+  fs::permissions(program, fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec,
+                  fs::perm_options::add, ec);
+#else
+  (void)program;
+#endif
+}
+
+}  // namespace
+
+struct EmulatorDownloadsBridge::Work {
+  std::atomic<bool> cancel{false};
+  std::atomic<bool> unpacking{false};
+  std::atomic<std::uint64_t> done{0};  // bytes checked, then bytes unpacked
+  std::uint64_t fileSize = 0;
+  QString error;    // read only after the thread finished
+  QString program;  // the same
+  bool cancelled = false;
+};
+
+EmulatorDownloadsBridge::EmulatorDownloadsBridge(QObject* parent)
+    : QObject(parent), host_(rancha::currentEmuHost()) {
+  folder_ = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
+            QStringLiteral("/rancha/tools/emulators");
+  tick_.setInterval(250);
+  connect(&tick_, &QTimer::timeout, this, [this] {
+    if (!work_) return;
+    job_.stage = work_->unpacking ? Stage::Unpacking : Stage::Checking;
+    job_.received = static_cast<qint64>(work_->done.load());
+    job_.total = job_.stage == Stage::Checking ? static_cast<qint64>(work_->fileSize) : 0;
+    emit jobChanged();
+  });
+  rescanInstalled();
+}
+
+EmulatorDownloadsBridge::~EmulatorDownloadsBridge() {
+  if (reply_) {
+    reply_->disconnect(this);
+    reply_->abort();
+  }
+  if (worker_) {
+    worker_->disconnect(this);
+    if (work_) work_->cancel = true;
+    worker_->wait();
+    delete worker_;
+  }
+}
+
+const char* EmulatorDownloadsBridge::stageId(Stage stage) {
+  switch (stage) {
+    case Stage::Downloading: return "downloading";
+    case Stage::Checking: return "checking";
+    case Stage::Unpacking: return "unpacking";
+    case Stage::Done: return "done";
+    case Stage::Failed: return "failed";
+    case Stage::Cancelled: return "cancelled";
+    case Stage::None: break;
+  }
+  return "";
+}
+
+bool EmulatorDownloadsBridge::busy() const {
+  return job_.stage == Stage::Downloading || job_.stage == Stage::Checking || job_.stage == Stage::Unpacking;
+}
+
+bool EmulatorDownloadsBridge::isInstalled(const std::string& folder) const {
+  return !folder.empty() && QFileInfo::exists(folder_ + QLatin1Char('/') + qt(folder));
+}
+
+QString EmulatorDownloadsBridge::partPath() const {
+  // The name is made from the safe folder name only, never from what GitHub calls the file.
+  const auto package = rancha::emulatorPackageOf(job_.release.fileName);
+  const char* ext = !package                                        ? ".part"
+                    : *package == rancha::EmulatorPackage::AppImage ? ".AppImage.part"
+                    : *package == rancha::EmulatorPackage::Zip      ? ".zip.part"
+                                                                    : ".7z.part";
+  return folder_ + QStringLiteral("/.downloads/") + qt(job_.release.folder) + QLatin1String(ext);
+}
+
+void EmulatorDownloadsBridge::bump() {
+  ++revision_;
+  emit revisionChanged();
+}
+
+QVariantList EmulatorDownloadsBridge::emulators() const {
+  QVariantList out;
+  for (const auto& emu : rancha::emulatorDownloads()) {
+    if (!rancha::emulatorOffered(emu, host_)) continue;
+    out.push_back(QVariantMap{{QStringLiteral("id"), s(emu.id)},
+                              {QStringLiteral("name"), s(emu.name)},
+                              {QStringLiteral("preset"), s(emu.preset)},
+                              {QStringLiteral("license"), s(emu.license)},
+                              {QStringLiteral("repo"), qt(rancha::emulatorRepo(emu, host_))}});
+  }
+  return out;
+}
+
+QVariantMap EmulatorDownloadsBridge::job() const {
+  if (job_.stage == Stage::None || !job_.emu) return {};
+  return {{QStringLiteral("id"), job_.id},
+          {QStringLiteral("name"), s(job_.emu->name)},
+          {QStringLiteral("tag"), qt(job_.release.tag)},
+          {QStringLiteral("stage"), QString::fromLatin1(stageId(job_.stage))},
+          {QStringLiteral("received"), static_cast<double>(job_.received)},
+          {QStringLiteral("total"), static_cast<double>(job_.total)},
+          {QStringLiteral("error"), job_.error}};
+}
+
+QVariantMap EmulatorDownloadsBridge::releases(const QString& id) const {
+  const auto it = listings_.find(id);
+  QVariantList list;
+  if (it != listings_.end()) {
+    for (const auto& r : it->second.releases) {
+      list.push_back(QVariantMap{{QStringLiteral("tag"), qt(r.tag)},
+                                 {QStringLiteral("fileName"), qt(r.fileName)},
+                                 {QStringLiteral("size"), static_cast<double>(r.size)},
+                                 {QStringLiteral("date"), qt(r.date)},
+                                 {QStringLiteral("notes"), qt(r.notes)},
+                                 {QStringLiteral("prerelease"), r.prerelease},
+                                 {QStringLiteral("checked"), !r.checksum.empty()},
+                                 {QStringLiteral("installed"), isInstalled(r.folder)}});
+    }
+  }
+  const bool known = it != listings_.end();
+  return {{QStringLiteral("fetched"), known && it->second.fetched},
+          {QStringLiteral("loading"), known && it->second.loading},
+          {QStringLiteral("error"), known ? it->second.error : QString()},
+          {QStringLiteral("list"), list}};
+}
+
+QNetworkReply* EmulatorDownloadsBridge::get(const QUrl& url, std::shared_ptr<bool> blocked) {
+  QNetworkRequest net{url};
+  net.setTransferTimeout(kTimeoutMs);
+  net.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));  // generic: nothing about the user
+  net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+  if (url.host() == QLatin1String("api.github.com")) net.setRawHeader("Accept", "application/vnd.github+json");
+  QNetworkReply* reply = network_.get(net);
+  connect(reply, &QNetworkReply::redirected, this, [reply, blocked](const QUrl& next) {
+    if (allowedUrl(next)) {
+      emit reply->redirectAllowed();
+    } else {
+      *blocked = true;
+      reply->abort();
+    }
+  });
+  return reply;
+}
+
+void EmulatorDownloadsBridge::refresh(const QString& id) {
+  const rancha::EmulatorDownload* emu = rancha::findEmulatorDownload(id.toStdString());
+  if (!emu || !rancha::emulatorOffered(*emu, host_)) return;
+  Listing& listing = listings_[id];
+  if (listing.loading) return;
+  listing.loading = true;
+  listing.error.clear();
+  bump();
+  auto blocked = std::make_shared<bool>(false);
+  QNetworkReply* reply = get(QUrl(qt(rancha::emulatorReleasesUrl(*emu, host_))), blocked);
+  connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received, qint64) {
+    if (received > kMaxListBytes) reply->abort();
+  });
+  connect(reply, &QNetworkReply::finished, this, [this, reply, id, emu, blocked] {
+    reply->deleteLater();
+    Listing& listing = listings_[id];
+    listing.loading = false;
+    listing.fetched = true;
+    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    const int code = status.toInt();
+    if (*blocked || reply->error() != QNetworkReply::NoError || code < 200 || code > 299) {
+      listing.error = code == 403 || code == 429
+                          ? QStringLiteral("GitHub is limiting requests right now. Try again in a while.")
+                          : QStringLiteral("Could not reach GitHub. Check the connection and try again.");
+      return bump();
+    }
+    const QByteArray body = reply->readAll();
+    const auto parsed = rancha::parseEmulatorReleases(
+        *emu, host_, std::string_view(body.constData(), static_cast<std::size_t>(body.size())));
+    if (!parsed) listing.error = QStringLiteral("GitHub's answer could not be read.");
+    else listing.releases = *parsed;
+    bump();
+  });
+}
+
+QString EmulatorDownloadsBridge::install(const QString& id, const QString& tag) {
+  if (busy()) return QStringLiteral("Another emulator is being downloaded. Wait for it or cancel it.");
+  const rancha::EmulatorDownload* emu = rancha::findEmulatorDownload(id.toStdString());
+  const auto it = listings_.find(id);
+  if (!emu || it == listings_.end()) return QStringLiteral("Look for the versions first.");
+  const auto& list = it->second.releases;
+  const std::string wanted = tag.toStdString();
+  const auto found = std::find_if(list.begin(), list.end(), [&](const rancha::EmulatorRelease& r) { return r.tag == wanted; });
+  if (found == list.end()) return QStringLiteral("This version is not in the list any more. Look again.");
+  if (isInstalled(found->folder)) return QStringLiteral("This version is already downloaded.");
+  job_ = Job{};
+  job_.id = id;
+  job_.emu = emu;
+  job_.release = *found;
+  job_.stage = Stage::Downloading;
+  job_.total = static_cast<qint64>(found->size);
+  emit jobChanged();
+  startDownload();
+  return {};
+}
+
+void EmulatorDownloadsBridge::startDownload() {
+  QDir().mkpath(folder_ + QStringLiteral("/.downloads"));
+  const QString part = partPath();
+  file_ = std::make_unique<QFile>(part);
+  if (!file_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    file_.reset();
+    return endJob(Stage::Failed, QStringLiteral("Could not write the download."));
+  }
+  struct State {
+    bool tooBig = false;
+    bool writeFailed = false;
+  };
+  auto state = std::make_shared<State>();
+  auto blocked = std::make_shared<bool>(false);
+  const qint64 limit = job_.release.size > 0 ? static_cast<qint64>(job_.release.size) : kMaxUnknownSize;
+  QNetworkReply* reply = get(QUrl(qt(job_.release.download)), blocked);
+  reply_ = reply;
+  lastEmit_.start();
+  const auto drain = [this, reply, state, limit] {
+    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    if (status.isValid() && (status.toInt() < 200 || status.toInt() > 299)) {
+      reply->readAll();  // an error page, not the file
+      return;
+    }
+    if (!file_) return;
+    const QByteArray chunk = reply->readAll();
+    if (chunk.isEmpty()) return;
+    if (file_->pos() + chunk.size() > limit) {
+      state->tooBig = true;
+      reply->abort();
+      return;
+    }
+    if (file_->write(chunk) != chunk.size()) {
+      state->writeFailed = true;
+      reply->abort();
+      return;
+    }
+    job_.received = file_->pos();
+    if (lastEmit_.elapsed() > 200) {
+      lastEmit_.restart();
+      emit jobChanged();
+    }
+  };
+  connect(reply, &QNetworkReply::readyRead, this, drain);
+  connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64, qint64 total) {
+    if (total > 0 && job_.release.size == 0) job_.total = total;
+  });
+  connect(reply, &QNetworkReply::finished, this, [this, reply, state, blocked, drain, part] {
+    if (!state->tooBig && !state->writeFailed && reply->error() == QNetworkReply::NoError) drain();
+    reply->deleteLater();
+    reply_ = nullptr;
+    if (file_) {
+      file_->close();
+      file_.reset();
+    }
+    if (job_.cancelRequested) return endJob(Stage::Cancelled);
+    if (state->tooBig) return endJob(Stage::Failed, QStringLiteral("The download is bigger than GitHub said, so it was stopped."));
+    if (state->writeFailed) return endJob(Stage::Failed, QStringLiteral("Could not write the download (is the disk full?)."));
+    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    const int code = status.toInt();
+    if (*blocked || reply->error() != QNetworkReply::NoError || code < 200 || code > 299)
+      return endJob(Stage::Failed, QStringLiteral("The download failed. Press Download to try again."));
+    if (job_.release.size > 0 && QFileInfo(part).size() != static_cast<qint64>(job_.release.size))
+      return endJob(Stage::Failed, QStringLiteral("The download is not complete. Try again."));
+    if (job_.release.checksum.empty()) return startWork(std::nullopt);
+    fetchChecksum();
+  });
+}
+
+void EmulatorDownloadsBridge::fetchChecksum() {
+  const std::optional<rancha::DigestKind> kind = rancha::digestKindOf(job_.release.checksum);
+  if (!kind) return endJob(Stage::Failed, QStringLiteral("The checksum file of this version cannot be read."));
+  job_.stage = Stage::Checking;
+  emit jobChanged();
+  auto blocked = std::make_shared<bool>(false);
+  QNetworkReply* reply = get(QUrl(qt(job_.release.checksum)), blocked);
+  reply_ = reply;
+  connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received, qint64) {
+    if (received > kMaxChecksumBytes) reply->abort();
+  });
+  connect(reply, &QNetworkReply::finished, this, [this, reply, blocked, kind] {
+    reply->deleteLater();
+    reply_ = nullptr;
+    if (job_.cancelRequested) return endJob(Stage::Cancelled);
+    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    const int code = status.toInt();
+    if (*blocked || reply->error() != QNetworkReply::NoError || code < 200 || code > 299)
+      return endJob(Stage::Failed, QStringLiteral("Could not get the checksum to check the download. Try again."));
+    const QByteArray text = reply->readAll();
+    const std::optional<std::string> digest = rancha::parseChecksumFile(
+        std::string_view(text.constData(), static_cast<std::size_t>(text.size())), job_.release.fileName, *kind);
+    if (!digest) return endJob(Stage::Failed, QStringLiteral("The checksum file does not list this download."));
+    startWork(std::make_pair(*kind, *digest));
+  });
+}
+
+void EmulatorDownloadsBridge::startWork(std::optional<std::pair<rancha::DigestKind, std::string>> digest) {
+  const QString partQ = partPath();
+  const fs::path part = fsPath(partQ);
+  const fs::path staging = fsPath(folder_) / ".staging" / job_.release.folder;
+  const fs::path target = fsPath(folder_) / job_.release.folder;
+  const std::string fileName = job_.release.fileName;
+  const rancha::EmulatorDownload emu = *job_.emu;  // only pointers to fixed text
+  const rancha::EmuHost host = host_;
+  const std::optional<rancha::EmulatorPackage> package = rancha::emulatorPackageOf(fileName);
+
+  job_.stage = Stage::Checking;
+  emit jobChanged();
+  work_ = std::make_shared<Work>();
+  work_->fileSize = static_cast<std::uint64_t>(QFileInfo(partQ).size());
+  const std::shared_ptr<Work> work = work_;
+  worker_ = QThread::create([work, digest, partQ, part, staging, target, fileName, emu, host, package] {
+    std::error_code ec;
+    if (digest) {
+      QFile file(partQ);
+      if (!file.open(QIODevice::ReadOnly)) {
+        work->error = QStringLiteral("Could not read the download to check it.");
+        return;
+      }
+      QCryptographicHash hash(digest->first == rancha::DigestKind::Sha512 ? QCryptographicHash::Sha512
+                                                                          : QCryptographicHash::Sha256);
+      while (!file.atEnd()) {
+        if (work->cancel) {
+          work->cancelled = true;
+          return;
+        }
+        const QByteArray chunk = file.read(4 << 20);
+        if (chunk.isEmpty()) {
+          work->error = QStringLiteral("Could not read the download to check it.");
+          return;
+        }
+        hash.addData(chunk);
+        work->done += static_cast<std::uint64_t>(chunk.size());
+      }
+      if (!rancha::checksumMatches(digest->second, hash.result().toHex().toStdString())) {
+        work->error = QStringLiteral("The download does not match its published checksum, so it was thrown away. Try again.");
+        return;
+      }
+    }
+
+    work->done = 0;
+    work->unpacking = true;
+    fs::remove_all(staging, ec);  // a try that stopped half way
+    fs::create_directories(staging.parent_path(), ec);
+    if (!package) {
+      work->error = QStringLiteral("Rancha cannot install this kind of file.");
+      return;
+    }
+    if (*package == rancha::EmulatorPackage::AppImage) {
+      if (!rancha::isSafeToolFolder(fileName)) {
+        work->error = QStringLiteral("The download has a name Rancha does not trust.");
+        return;
+      }
+      fs::create_directories(staging, ec);
+      fs::rename(part, staging / fileName, ec);
+      if (ec) {
+        fs::remove_all(staging, ec);
+        work->error = QStringLiteral("Could not move the download into place.");
+        return;
+      }
+    } else {
+      rancha::UnpackLimits limits;
+      limits.zipAnd7z = true;
+      limits.maxBytes = 8ull << 30;
+      const rancha::UnpackResult result = rancha::unpackToolArchive(part, staging, 0, [work](std::uint64_t written) {
+        work->done = written;
+        return !work->cancel;
+      }, limits);
+      if (result.cancelled) {
+        work->cancelled = true;
+        return;
+      }
+      if (!result.ok) {
+        work->error = QString::fromStdString(result.error);
+        return;
+      }
+    }
+    const std::string program = rancha::pickEmulatorProgram(emu, host, programCandidates(staging));
+    if (program.empty()) {
+      fs::remove_all(staging, ec);
+      work->error = QStringLiteral("The download does not hold the emulator's program.");
+      return;
+    }
+    makeRunnable(staging / fromU8(program));
+    fs::create_directories(target.parent_path(), ec);
+    if (fs::exists(fs::symlink_status(target, ec))) {
+      fs::remove_all(staging, ec);
+      work->error = QStringLiteral("This version is already downloaded.");
+      return;
+    }
+    fs::rename(staging, target, ec);
+    if (ec) {
+      fs::remove_all(staging, ec);
+      work->error = QStringLiteral("Could not move the emulator into place.");
+      return;
+    }
+    work->program = nativePath(target / fromU8(program));
+  });
+  QThread* thread = worker_;
+  connect(thread, &QThread::finished, this, [this, thread, work] {
+    thread->deleteLater();
+    if (worker_ == thread) worker_ = nullptr;
+    if (work_ == work) work_.reset();
+    tick_.stop();
+    if (work->cancelled || job_.cancelRequested) return endJob(Stage::Cancelled);
+    if (!work->error.isEmpty()) return endJob(Stage::Failed, work->error);
+    endJob(Stage::Done);
+    rescanInstalled();
+    if (job_.emu) emit programReady(job_.id, s(job_.emu->name), s(job_.emu->preset), work->program);
+  });
+  tick_.start();
+  thread->start();
+}
+
+void EmulatorDownloadsBridge::endJob(Stage stage, const QString& error) {
+  job_.stage = stage;
+  job_.error = error;
+  if (stage == Stage::Done) job_.received = job_.total;
+  QFile::remove(partPath());  // nothing resumes, so a part file is never kept
+  emit jobChanged();
+}
+
+void EmulatorDownloadsBridge::cancel() {
+  if (!busy()) return;
+  job_.cancelRequested = true;
+  if (reply_) reply_->abort();
+  if (work_) work_->cancel = true;
+}
+
+void EmulatorDownloadsBridge::dismiss() {
+  if (busy()) return;
+  job_ = Job{};
+  emit jobChanged();
+}
+
+void EmulatorDownloadsBridge::rescanInstalled() {
+  QVariantList list;
+  const QStringList names = QDir(folder_).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+  for (const QString& name : names) {
+    if (name.startsWith(QLatin1Char('.'))) continue;
+    const rancha::EmulatorDownload* match = nullptr;
+    for (const auto& emu : rancha::emulatorDownloads()) {
+      if (name.startsWith(s(emu.id) + QLatin1Char('-')) && (!match || std::strlen(emu.id) > std::strlen(match->id)))
+        match = &emu;
+    }
+    if (!match) continue;
+    const fs::path folder = fsPath(folder_ + QLatin1Char('/') + name);
+    const std::string program = rancha::pickEmulatorProgram(*match, host_, programCandidates(folder));
+    list.push_back(QVariantMap{
+        {QStringLiteral("id"), s(match->id)},
+        {QStringLiteral("name"), s(match->name)},
+        {QStringLiteral("preset"), s(match->preset)},
+        {QStringLiteral("folder"), name},
+        {QStringLiteral("tag"), name.mid(static_cast<int>(std::strlen(match->id)) + 1)},
+        {QStringLiteral("program"), program.empty() ? QString() : nativePath(folder / fromU8(program))}});
+  }
+  installed_ = list;
+  bump();
+}
+
+QString EmulatorDownloadsBridge::remove(const QString& folder) {
+  if (!rancha::isSafeToolFolder(folder.toStdString())) return QStringLiteral("This is not a downloaded emulator.");
+  if (busy() && qt(job_.release.folder) == folder) return QStringLiteral("This version is being installed.");
+  std::error_code ec;
+  fs::remove_all(fsPath(folder_) / fsPath(folder), ec);  // never follows links
+  rescanInstalled();
+  return ec ? QStringLiteral("Could not remove it all (is the emulator still running?).") : QString();
+}
+
+void EmulatorDownloadsBridge::openFolder() const {
+  QDir().mkpath(folder_);
+  QDesktopServices::openUrl(QUrl::fromLocalFile(folder_));
+}

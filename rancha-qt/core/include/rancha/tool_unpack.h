@@ -18,6 +18,7 @@ namespace rancha {
 struct UnpackLimits {
   std::uint64_t maxBytes = 16ull << 30;  // all the files together (a Proton build is about 1-2 GB unpacked)
   std::size_t maxEntries = 500000;
+  bool zipAnd7z = false;  // also .zip and .7z archives (the emulator downloads), not only tarballs
 };
 
 struct UnpackResult {

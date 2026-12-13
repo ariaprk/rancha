@@ -571,6 +571,9 @@ Popup {
               }
             }
 
+            // ===== Emulators > Download (R10f): get an emulator from its own GitHub releases =====
+            EmulatorDownloads { visible: root.tab === "emulators" }
+
             // ===== Linux gaming (R10a, Linux only) =====
             LinuxGamingSettings { visible: root.tab === "gaming" }
 

@@ -604,3 +604,30 @@ part. (There is no R10d.) Epic stays postponed.
   happens and Rancha comes back afterwards.
 
 ---
+
+## Add menu fits the open section (2026-12-13) - DONE (app built, qmllint clean, run offscreen; on-screen check by the owner pending)
+- `TopBar.qml`: the Add button shows only in folder views (not in flat views), and its menu holds only what fits the
+  open top-level section (Home: collection, files, folder; Games: PC game, console game, files, folder, Steam;
+  Applications: app, files, folder; Video / Music / Reading: their own kind, files, folder; other sections: everything).
+- `ContentTypeDialog.qml`: "Add a whole folder" asks only for the section's kinds (Games: PC games or ROMs;
+  Applications: apps; Video, Music, Reading: their own kind) and skips the question when one kind is left.
+- `Main.qml`: "Add several files at once" shows only the section's file types, with "All files (*)" last.
+- What to check: open each section and the Add menu, add a folder and several files in each; at Home everything is offered.
+
+---
+
+## R10f: emulator downloads (2026-12-13) - DONE (core tests pass on Linux and Windows, app built, qmllint clean for the new file, run offscreen; on-screen check and real downloads by the owner pending)
+- `core/emulator_downloads.{h,cpp}`: the emulators Rancha can download (DuckStation, PCSX2, PPSSPP, RPCS3, Cemu, melonDS,
+  mGBA, Azahar, xemu, Flycast, Vita3K), each with its preset, license, GitHub repo per system, the asset to pick and
+  the program inside it. Reads GitHub's release list (drafts, foreign URLs and repeated tags skipped, `.sha256sum`
+  checksums picked up), accepts only `https://github.com/<repo>/releases/download/<tag>/<file>`, makes safe folder
+  names and picks the program (least deep path, no `..`, no absolute paths). Tests: `tests/test_emulator_downloads.cpp`.
+- `tool_unpack`: `UnpackLimits::zipAnd7z` also opens `.zip` and `.7z` (only the emulator downloads turn it on).
+- `app/EmulatorDownloadsBridge.{h,cpp}`: one download at a time (User-Agent `Rancha`, redirects checked, checksum,
+  safe unpacking; an AppImage is kept as it is), install into Rancha's own emulators folder, remove, open the folder.
+- `app/qml/EmulatorDownloads.qml`, shown in Settings > Emulators under the emulator list: choose an emulator, see its
+  versions (pre-releases hidden by default), install, cancel, remove. A finished download fills in an emulator of the
+  same kind that has no program yet, or adds a new one; "Add" on an installed one adds it again.
+- What to check: download one emulator per system (an AppImage, a .zip and a .7z), see it added and start a game.
+
+---
