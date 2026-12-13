@@ -18,6 +18,7 @@ void testWine();
 void testGamingSettings();
 void testWineDownloads();
 void testSteamLibrary();
+void testGameOptions();
 void testToolUnpack();
 void testFolderScan();
 void testReorderMath();
@@ -51,6 +52,7 @@ int main() {
   testGamingSettings();
   testWineDownloads();
   testSteamLibrary();
+  testGameOptions();
   testToolUnpack();
   testFolderScan();
   testReorderMath();

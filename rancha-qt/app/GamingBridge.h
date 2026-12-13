@@ -35,6 +35,9 @@ class GamingBridge : public QObject {
   Q_PROPERTY(QStringList customBuilds READ customBuilds NOTIFY changed)
   // {esync, fsync, ntsync, fsr, fsrStrength, showFps, useUmu, env: [{key, value}], args}
   Q_PROPERTY(QVariantMap defaults READ defaults NOTIFY changed)
+  // R10e: how games are started (arguments, folder, commands, while playing); on every platform
+  Q_PROPERTY(QVariantMap startDefaults READ startDefaults NOTIFY changed)
+  Q_PROPERTY(bool windows READ windows CONSTANT)  // "run as administrator" and the priority only work there
 
   Q_PROPERTY(int fsrMin READ fsrMin CONSTANT)
   Q_PROPERTY(int fsrMax READ fsrMax CONSTANT)
@@ -72,6 +75,9 @@ class GamingBridge : public QObject {
   Q_INVOKABLE QString addCustomBuild(const QString& path);  // a Proton "proton" file or a Wine bin/wine program
   Q_INVOKABLE void removeCustomBuild(const QString& path);
   Q_INVOKABLE QString setDefaults(const QVariantMap& options);
+  Q_INVOKABLE QString setStartDefaults(const QVariantMap& options);
+  QVariantMap startDefaults() const;
+  bool windows() const;
 
   // One game: {build ("" = the default), prefix ("" = not made yet), own (has its own entry), options}.
   Q_INVOKABLE QVariantMap game(const QString& id) const;

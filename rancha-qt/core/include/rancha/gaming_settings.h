@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
+#include "rancha/game_options.h"
 #include "rancha/wine.h"
 namespace rancha {
 inline constexpr std::size_t kMaxCustomBuilds = 50;
@@ -15,6 +16,7 @@ struct GameGaming {
   std::string build;   // the program of the chosen build ("" = the default build)
   std::string prefix;  // the game's Wine prefix, kept once it is made ("" = not made yet)
   WineOptions options;
+  GameOptions start;   // how the game is started: arguments, folder, commands, administrator... (R10e)
   bool operator==(const GameGaming&) const = default;
 };
 struct GamingSettings {
@@ -24,6 +26,7 @@ struct GamingSettings {
   bool showValveProton = false;  // also list Valve's own Proton from steamapps/common
   std::vector<std::string> customBuilds;
   WineOptions defaults;                     // new games start with these
+  GameOptions startDefaults;                // and with these start options
   std::map<std::string, GameGaming> games;  // item id -> its own choices
   bool operator==(const GamingSettings&) const = default;
 };

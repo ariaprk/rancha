@@ -47,6 +47,10 @@ Popup {
   property var wineOptions: ({})
   property bool wineOwn: false       // the game already has its own choices
   property bool wineTouched: false
+  // ---- How the game is started (R10e, every platform): saved the same way, and only when changed here.
+  property var startOptions: ({})
+  property bool startTouched: false
+  readonly property bool startShown: kind === "launchable" && !rom && emulator === ""
   readonly property bool wineShown: GamingBridge.available && kind === "launchable" && !rom && emulator === ""
                                     && GamingBridge.runsWithWine(target)
   onWineShownChanged: if (wineShown) GamingBridge.ensureScanned()
@@ -68,6 +72,10 @@ Popup {
     wineOptions = wine ? wine.options : GamingBridge.defaults
     wineTouched = false
     wineEditor.loadRows()
+    const game = original ? GamingBridge.game(original.id) : null
+    startOptions = game && game.start ? game.start : GamingBridge.startDefaults
+    startTouched = false
+    startEditor.loadRows()
     if (wineShown) GamingBridge.ensureScanned()
   }
   function wineToDefaults() {
@@ -173,15 +181,20 @@ Popup {
     error = ""
     const problem = LibraryModel.saveItem(data)
     if (problem !== "") { busy = false; error = problem; return }
-    if (wineShown && wineTouched) {
-      // a new item's id is only known now
+    const saveWine = wineShown && wineTouched
+    const saveStart = startShown && startTouched
+    if (saveWine || saveStart) {
+      // a new item's id is only known now; what is not sent keeps the game's own values
       const id = original ? original.id : LibraryModel.lastSavedId()
-      const wineProblem = GamingBridge.saveGame(id, { build: wineBuild, prefix: winePrefix, options: wineOptions })
+      const choices = {}
+      if (saveWine) { choices.build = wineBuild; choices.prefix = winePrefix; choices.options = wineOptions }
+      if (saveStart) choices.start = startOptions
+      const wineProblem = GamingBridge.saveGame(id, choices)
       if (wineProblem !== "") {
         // The item is saved: from now on this window edits it (so Save again does not add it twice).
         original = LibraryModel.itemById(id)
         busy = false
-        error = "The item is saved, but not its Wine / Proton choices: " + wineProblem
+        error = "The item is saved, but not its game options: " + wineProblem
         return
       }
     }
@@ -487,6 +500,21 @@ Popup {
               options: root.wineOptions
               umuAllowed: GamingBridge.useUmu && GamingBridge.umuRun !== ""
               onEdited: (next) => { root.wineOptions = next; root.wineTouched = true }
+            }
+          }
+
+          // ---- How the game is started (R10e, every platform)
+          ColumnLayout {
+            visible: root.startShown
+            Layout.fillWidth: true
+            Layout.topMargin: 12
+            spacing: 6
+            FieldLabel { text: "Starting the game" }
+            GameStartEditor {
+              id: startEditor
+              options: root.startOptions
+              withWine: root.wineShown
+              onEdited: (next) => { root.startOptions = next; root.startTouched = true }
             }
           }
 

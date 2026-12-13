@@ -15,6 +15,7 @@ add_library(rancha_core STATIC
   src/gaming_settings.cpp
   src/wine_downloads.cpp
   src/steam_library.cpp
+  src/game_options.cpp
   src/tool_unpack.cpp
   src/folder_scan.cpp
   src/scan_tree.cpp

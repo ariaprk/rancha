@@ -50,6 +50,44 @@ QVariantMap optionsMap(const rancha::WineOptions& options) {
   };
 }
 
+// A game's start options (R10e) for QML; the variables look like the Wine ones: [{key, value}, ...].
+QVariantMap startMap(const rancha::GameOptions& options) {
+  QVariantList env;
+  for (const auto& [key, value] : options.env) {
+    env.append(QVariantMap{{QStringLiteral("key"), qt(key)}, {QStringLiteral("value"), qt(value)}});
+  }
+  return QVariantMap{
+      {QStringLiteral("args"), qt(options.args)},
+      {QStringLiteral("workingDir"), qt(options.workingDir)},
+      {QStringLiteral("env"), env},
+      {QStringLiteral("beforeCommand"), qt(options.beforeCommand)},
+      {QStringLiteral("afterCommand"), qt(options.afterCommand)},
+      {QStringLiteral("runAsAdmin"), options.runAsAdmin},
+      {QStringLiteral("priority"), QString::fromLatin1(rancha::toString(options.priority))},
+      {QStringLiteral("whilePlaying"), QString::fromLatin1(rancha::toString(options.whilePlaying))},
+  };
+}
+
+// QML's [{key, value}] variables -> the [[name, value]] pairs gaming.json keeps; anything else is left as it is.
+nlohmann::json startFromQml(nlohmann::json raw) {
+  if (!raw.is_object()) return raw;
+  auto env = raw.find("env");
+  if (env == raw.end() || !env->is_array()) return raw;
+  nlohmann::json pairs = nlohmann::json::array();
+  for (const auto& entry : *env) {
+    if (entry.is_object()) {
+      const auto key = entry.find("key");
+      const auto value = entry.find("value");
+      if (key != entry.end() && value != entry.end() && key->is_string() && value->is_string())
+        pairs.push_back({*key, *value});
+    } else {
+      pairs.push_back(entry);
+    }
+  }
+  raw["env"] = std::move(pairs);
+  return raw;
+}
+
 }  // namespace
 
 GamingBridge::GamingBridge(QObject* parent) : QObject(parent) {}
@@ -164,6 +202,18 @@ QStringList GamingBridge::customBuilds() const {
 
 QVariantMap GamingBridge::defaults() const { return optionsMap(current().defaults); }
 
+QVariantMap GamingBridge::startDefaults() const { return startMap(current().startDefaults); }
+
+bool GamingBridge::windows() const { return rancha::kPlatform == rancha::Platform::Windows; }
+
+QString GamingBridge::setStartDefaults(const QVariantMap& options) {
+  const nlohmann::json raw = startFromQml(fromQml(QVariant(options)));
+  if (!raw.is_object()) return QStringLiteral("These start options could not be read.");
+  nlohmann::json all = currentJson();
+  all["startDefaults"] = raw;
+  return commit(rancha::sanitizeGaming(all));
+}
+
 void GamingBridge::setDefaultBuild(const QString& value) {
   rancha::GamingSettings next = current();
   next.defaultBuild = value.trimmed().toStdString();
@@ -208,6 +258,7 @@ QVariantMap GamingBridge::game(const QString& id) const {
       {QStringLiteral("prefix"), qt(game.prefix)},
       {QStringLiteral("own"), settings.games.count(key) > 0},
       {QStringLiteral("options"), optionsMap(game.options)},
+      {QStringLiteral("start"), startMap(game.start)},
   };
 }
 
@@ -222,6 +273,20 @@ QString GamingBridge::saveGame(const QString& id, const QVariantMap& game) {
   const bool noPrefix = prefix == raw.end() || !prefix->is_string() ||
                         QString::fromStdString(prefix->get<std::string>()).trimmed().isEmpty();
   if (known != now.games.end() && noPrefix) raw["prefix"] = known->second.prefix;
+  if (auto start = raw.find("start"); start != raw.end()) *start = startFromQml(*start);
+  // What the caller does not send (the Wine choices or the start options, R10e) keeps the game's own values.
+  if (known != now.games.end()) {
+    const nlohmann::json saved = currentJson();
+    const auto games = saved.find("games");
+    if (games != saved.end() && games->is_object()) {
+      const auto one = games->find(key);
+      if (one != games->end() && one->is_object()) {
+        for (const char* part : {"build", "options", "start"}) {
+          if (!raw.contains(part) && one->contains(part)) raw[part] = (*one)[part];
+        }
+      }
+    }
+  }
 
   nlohmann::json all = currentJson();
   all["games"][key] = raw;

@@ -143,6 +143,7 @@ GamingSettings sanitizeGaming(const nlohmann::json& raw) {
     }
   }
   s.defaults = optionsFrom(field(raw, "defaults"), WineOptions{});
+  if (const json* start = field(raw, "startDefaults")) s.startDefaults = sanitizeGameOptions(*start);
   if (const json* games = field(raw, "games"); games && games->is_object()) {
     for (const auto& [id, value] : games->items()) {
       if (!isGameId(id) || !value.is_object()) continue;
@@ -150,6 +151,8 @@ GamingSettings sanitizeGaming(const nlohmann::json& raw) {
       game.build = pathText(field(value, "build"));
       game.prefix = pathText(field(value, "prefix"));
       game.options = optionsFrom(field(value, "options"), s.defaults);
+      game.start = s.startDefaults;
+      if (const json* start = field(value, "start")) game.start = sanitizeGameOptions(*start, s.startDefaults);
       s.games[id] = std::move(game);
     }
   }
@@ -165,12 +168,14 @@ nlohmann::ordered_json toJson(const GamingSettings& settings) {
   out["showValveProton"] = settings.showValveProton;
   out["customBuilds"] = settings.customBuilds;
   out["defaults"] = optionsJson(settings.defaults);
+  out["startDefaults"] = toJson(settings.startDefaults);
   ordered_json games = ordered_json::object();
   for (const auto& [id, game] : settings.games) {
     ordered_json one;
     one["build"] = game.build;
     one["prefix"] = game.prefix;
     one["options"] = optionsJson(game.options);
+    one["start"] = toJson(game.start);
     games[id] = std::move(one);
   }
   out["games"] = std::move(games);
@@ -182,6 +187,7 @@ GameGaming gameGaming(const GamingSettings& settings, const std::string& itemId)
   if (it != settings.games.end()) return it->second;
   GameGaming fresh;
   fresh.options = settings.defaults;
+  fresh.start = settings.startDefaults;
   return fresh;
 }
 

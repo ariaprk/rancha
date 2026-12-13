@@ -569,3 +569,36 @@ are, which steam:// link starts a game). Irori is GPL-3.0: no code was copied, e
   few, start one from the library (Steam opens and runs it); open the dialog again: they show "Already in the library".
 
 ---
+
+## R10e - Game start options, every platform (2026-12-13) - DONE (core tested on Linux and under Wine, app built and run offscreen; real games and the Windows-only options by the owner pending)
+
+Started as "the missing Windows gaming options" and grew into start options for every platform, with a Windows-only
+part. (There is no R10d.) Epic stays postponed.
+
+- Core `rancha/game_options.h` / `core/src/game_options.cpp` (pure logic): `GameOptions` = what to do with Rancha
+  while the game runs (stay / minimize / close), extra game arguments, working folder, environment variables, a
+  command before and after the game, and on Windows "run as administrator" and the process priority (normal / high /
+  low). `applyGameOptions(plan, options, platform, withWine)` turns a `LaunchPlan` into what is started; JSON in and
+  out, defaults and per-game values live in the gaming settings (`gaming_settings`, changed).
+  - Tests: `tests/test_game_options.cpp`.
+- App: `GameRunner` (C++, new) starts the game: the command before it first (the game starts when it has finished,
+  whatever its exit code), then the game, then the command after it once the game has ended; Rancha is minimized or
+  closed as chosen. On Windows the game is started elevated when asked, and the priority is set on its process.
+  Failures are shown in the status line. `LibraryActions.cpp` (changed) uses it for launchable items; other files open
+  exactly as before, and Wine/Proton games keep their own path.
+- Settings > Games (`GameSettings.qml`, new tab in `SettingsPanel.qml`): the defaults for every game.
+- Item editor (`ItemEditorDialog.qml`, changed): "Starting the game" for a game or app (not ROMs or emulator items),
+  with `GameStartEditor.qml` (new, shared with Settings). Arguments and environment are hidden when the game runs
+  through Wine (its own Wine options cover them). Only what was changed is saved; `GamingBridge::saveGame` keeps the
+  other saved parts of a game.
+- VERIFIED on Arch: `build/linux` builds; `core_tests` passes 1846 checks; `ctest` passes; the app starts offscreen
+  with no QML warnings; qmllint shows nothing new for the new and changed files. Windows: core tests cross-built
+  with MinGW and run under Wine, 1731 checks, 0 failed.
+- NOT VERIFIED: starting real games with these options, minimize / close and coming back, the before / after
+  commands, and on Windows "run as administrator" (the UAC prompt) and the priority (the app part has not been built
+  for Windows). How the pages look (owner to check).
+- What to check: Settings > Games: change the defaults; open a game in the item editor > "Starting the game": add an
+  argument, a variable and a command before/after, choose "Minimize Rancha"; start the game and see that all of it
+  happens and Rancha comes back afterwards.
+
+---

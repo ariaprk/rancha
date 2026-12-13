@@ -45,7 +45,8 @@ Popup {
     { id: "size", label: "Size and motion", icon: "sliders", note: "How big things are, and how they move and sound." },
     { id: "reader", label: "Comic reader", icon: "book", note: "How comics, manga and PDFs open." },
     { id: "music", label: "Music", icon: "note", note: "The small player and what plays next." },
-    { id: "emulators", label: "Emulators", icon: "gamepad", note: "The programs that run your console games." }
+    { id: "emulators", label: "Emulators", icon: "gamepad", note: "The programs that run your console games." },
+    { id: "games", label: "Games", icon: "play", note: "How games and apps are started." }
   ].concat(GamingBridge.available ? [{ id: "gaming", label: "Linux gaming", icon: "wine", note: "Wine and Proton for Windows games." }] : [])
    .concat([
     { id: "covers", label: "Online covers", icon: "image", note: "Keys for finding covers and wallpapers online." },
@@ -572,6 +573,9 @@ Popup {
 
             // ===== Linux gaming (R10a, Linux only) =====
             LinuxGamingSettings { visible: root.tab === "gaming" }
+
+            // ===== Games: how games are started (R10e, every platform) =====
+            GameSettings { visible: root.tab === "games" }
 
             // ===== Online covers =====
             ColumnLayout {

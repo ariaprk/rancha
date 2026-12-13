@@ -25,8 +25,10 @@
 
 #include "LibraryModel.h"
 #include "AutoCoverProvider.h"
+#include "GameRunner.h"
 #include "GamingAccess.h"
 #include "ThemeBridge.h"
+#include "rancha/game_options.h"
 #include "rancha/big_picture.h"
 #include "rancha/cover.h"
 #include "rancha/crop_math.h"
@@ -379,16 +381,18 @@ std::string startWithWine(const rancha::Item& item, const std::string& exe) {
     if (error) return "Could not make the Wine prefix folder " + game.prefix + ": " + error.message();
   }
 
-  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-  for (const auto& [key, value] : launch.env) environment.insert(QString::fromStdString(key), QString::fromStdString(value));
-  QStringList args;
-  for (const auto& a : launch.args) args << QString::fromStdString(a);
-  QProcess process;
-  process.setProgram(QString::fromStdString(launch.command));
-  process.setArguments(args);
-  process.setWorkingDirectory(QString::fromStdString(launch.cwd));
-  process.setProcessEnvironment(environment);
-  return process.startDetached() ? std::string() : "Could not start " + build->name + ": " + launch.command;
+  // The game's start options (R10e) add the folder, the commands before/after and "while playing"; its arguments
+  // and variables already come from the Wine options.
+  rancha::LaunchPlan plan;
+  plan.type = rancha::LaunchPlan::Type::Spawn;
+  plan.command = launch.command;
+  plan.args = launch.args;
+  plan.cwd = launch.cwd;
+  GameRunner::Job job;
+  job.start = rancha::applyGameOptions(std::move(plan), game.start, rancha::kPlatform, true);
+  job.extraEnv = launch.env;
+  job.failText = "Could not start " + build->name + ": " + launch.command;
+  return GameRunner::instance().run(std::move(job));
 }
 
 }  // namespace
@@ -767,24 +771,15 @@ QString LibraryModel::launch(const QString& id) {
       return file.readAll().toStdString();
     };
     const rancha::LaunchPlan plan = rancha::planLaunch(path, rancha::kPlatform, fs);
-    switch (plan.type) {
-      case rancha::LaunchPlan::Type::Error: return plan.message;
-      case rancha::LaunchPlan::Type::Open:
-        return QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(plan.path)))
-                   ? std::string()
-                   : std::string("No program is set up to open this kind of file.");
-      case rancha::LaunchPlan::Type::External:
-        return QDesktopServices::openUrl(QUrl(QString::fromStdString(plan.url))) ? std::string()
-                                                                                  : std::string("The link could not be opened.");
-      case rancha::LaunchPlan::Type::Spawn: {
-        QStringList args;
-        for (const auto& a : plan.args) args << QString::fromStdString(a);
-        return QProcess::startDetached(QString::fromStdString(plan.command), args, QString::fromStdString(plan.cwd))
-                   ? std::string()
-                   : std::string("The program could not be started.");
-      }
+    // Only games and apps get start options (R10e); other files open exactly as before.
+    rancha::GameOptions options;
+    if (it.kind == rancha::ItemKind::Launchable) {
+      if (rancha::GamingStore* store = sharedGamingStoreOrNull()) options = rancha::gameGaming(store->get(), it.id).start;
     }
-    return {};
+    GameRunner::Job job;
+    job.start = rancha::applyGameOptions(plan, options, rancha::kPlatform, false);
+    job.extraEnv = job.start.env;
+    return GameRunner::instance().run(std::move(job));
   };
   deps.markOpened = [this](const std::string& itemId) -> std::int64_t {
     if (repo_) {
@@ -797,6 +792,12 @@ QString LibraryModel::launch(const QString& id) {
     return QDateTime::currentMSecsSinceEpoch();
   };
 
+  // A game that fails after the command before it (or the command after it) is reported later, in the status line.
+  static bool runnerConnected = false;
+  if (!runnerConnected) {
+    runnerConnected = true;
+    connect(&GameRunner::instance(), &GameRunner::failed, this, [this](const QString& message) { setStatus(message); });
+  }
   const rancha::OpenResult result = rancha::openLibraryItem(item, deps);
   switch (result.status) {
     case rancha::OpenResult::Status::Opened: {

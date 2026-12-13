@@ -1,0 +1,61 @@
+#pragma once
+// GAME RUNNER (R10e): starts a game with its start options (core/game_options.h). It runs the command before the
+// game first (and waits for it), starts the game detached, then watches it: once it has closed, the command after the
+// game runs and a minimized Rancha comes back. "Close" quits Rancha once the game has started.
+// The game is watched by its process id, so a launcher that starts the real game and closes at once counts as
+// closed early. Only programs Rancha starts itself are watched; a file or link the system opens is not.
+#include <QObject>
+#include <QPointer>
+#include <QTimer>
+#include <QWindow>
+
+#include <string>
+#include <vector>
+
+#include "rancha/game_options.h"
+#include "rancha/wine.h"
+
+class GameRunner : public QObject {
+  Q_OBJECT
+
+ public:
+  struct Job {
+    rancha::GameStart start;   // from applyGameOptions
+    rancha::EnvVars extraEnv;  // added to Rancha's own environment (the game's and the Wine launch's variables)
+    std::string failText;      // shown when the program cannot be started ("" = a plain text)
+  };
+
+  static GameRunner& instance();
+
+  /// "" = started, or it will start once the command before it is done (a later failure is sent as failed()).
+  std::string run(Job job);
+
+ signals:
+  void failed(const QString& message);
+
+ private:
+  explicit GameRunner(QObject* parent);
+
+  struct Watch {
+    qint64 pid = 0;
+    void* handle = nullptr;  // Windows: the process handle
+    std::vector<std::string> after;
+    std::string cwd;
+    rancha::EnvVars env;
+    bool minimized = false;
+  };
+
+  std::string startGame(const Job& job);
+  std::string startNormal(const Job& job, qint64* pid);
+  std::string startElevated(const Job& job, void** handle, qint64* pid);
+  void whileRunning(const Job& job, qint64 pid, void* handle);
+  bool minimizeWindow();
+  void poll();
+  void restoreWindow();
+
+  std::vector<Watch> watches_;
+  QTimer timer_;
+  QPointer<QWindow> window_;
+  QWindow::Visibility savedVisibility_ = QWindow::Windowed;
+  int minimizedGames_ = 0;
+};

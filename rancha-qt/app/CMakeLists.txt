@@ -31,7 +31,9 @@ qt_add_executable(rancha
   FolderImport.h
   FolderImport.cpp
   SteamImport.h
+  GameRunner.h
   SteamImport.cpp
+  GameRunner.cpp
   ReaderAccess.h
   ReaderAccess.cpp
   ReaderBridge.h
@@ -86,6 +88,8 @@ qt_add_qml_module(rancha
     qml/SettingsCard.qml
     qml/ToggleRow.qml
     qml/WineOptionsEditor.qml
+    qml/GameStartEditor.qml
+    qml/GameSettings.qml
     qml/LinuxGamingSettings.qml
     qml/ToolDownloads.qml
   RESOURCES
@@ -100,6 +104,9 @@ qt_add_qml_module(rancha
     assets/icons/video-game.png
 )
 
+if(WIN32)
+  target_link_libraries(rancha PRIVATE shell32)
+endif()
 target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate rancha_core)
 
 # SDL2 for the game controller (zlib license). Optional: without it Big Picture still works with
