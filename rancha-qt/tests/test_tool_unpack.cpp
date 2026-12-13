@@ -157,13 +157,14 @@ void testToolUnpack() {
     CHECK(!cancelled.ok && cancelled.cancelled && cancelled.error.empty());
     CHECK(!there(dest));
 
-    rancha::UnpackLimits small;
-    small.maxBytes = 1000;
-    const rancha::UnpackResult tooBig = rancha::unpackToolArchive(tar, dest, 1, {}, small);
+    // Not "small": windows.h (rpcndr.h) defines small as char.
+    rancha::UnpackLimits tight;
+    tight.maxBytes = 1000;
+    const rancha::UnpackResult tooBig = rancha::unpackToolArchive(tar, dest, 1, {}, tight);
     CHECK(!tooBig.ok && !tooBig.error.empty() && !there(dest));
-    small = {};
-    small.maxEntries = 0;
-    CHECK(!rancha::unpackToolArchive(tar, dest, 1, {}, small).ok && !there(dest));
+    tight = {};
+    tight.maxEntries = 0;
+    CHECK(!rancha::unpackToolArchive(tar, dest, 1, {}, tight).ok && !there(dest));
 
     const fs::path junk = root / "junk.tar.gz";
     std::ofstream(junk) << "<html>Not Found</html>";
