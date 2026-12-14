@@ -525,7 +525,8 @@ ColumnLayout {
           label: biosRow.modelData.region || ""
         }
         Badge {
-          label: biosRow.modelData.found ? "Found" : "Missing"
+          // found = a known good copy is there; bad = a file is there, but not a known good copy
+          label: biosRow.modelData.found ? "Found" : biosRow.modelData.bad ? "Not verified" : "Missing"
           strong: biosRow.modelData.found
         }
       }
@@ -533,7 +534,10 @@ ColumnLayout {
     Note {
       text: downloads.bios.state === "ready" ? "Ready: " + (downloads.picked.name || "") + " has the BIOS it needs."
           : downloads.bios.state === "missing" ? (downloads.picked.name || "") + " cannot play until its BIOS is added."
-          : "Some optional files are missing."
+          : downloads.bios.state === "unverified" ? "A file is there, but it is not a known good copy. It may be a bad dump or another version; games may not start."
+          : downloads.bios.state === "partial" ? "Some optional files are missing."
+          : ""
+      visible: text !== ""
     }
     Note {
       visible: downloads.biosError !== ""

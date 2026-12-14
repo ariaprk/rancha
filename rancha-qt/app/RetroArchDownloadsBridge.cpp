@@ -1,5 +1,6 @@
 #include "RetroArchDownloadsBridge.h"
 
+#include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -648,8 +649,16 @@ QVariantMap RetroArchDownloadsBridge::biosOf(const QString& system) const {
     for (const QString& name : dir.entryList(QDir::Files)) names.push_back(name.toStdString());
     return names;
   };
-  const rancha::BiosStatus status = rancha::biosStatus(spec->system, folder.toStdString(), list);
-  static const char* states[] = {"none", "ready", "partial", "missing"};
+  // The MD5 of each file that is there (BIOS files are small; anything bigger is not read).
+  const rancha::FileMd5 md5 = [](const std::string& path) -> std::string {
+    QFile file(QString::fromStdString(path));
+    if (file.size() > 128LL * 1024 * 1024 || !file.open(QIODevice::ReadOnly)) return {};
+    QCryptographicHash hash(QCryptographicHash::Md5);
+    if (!hash.addData(&file)) return {};
+    return hash.result().toHex().toStdString();
+  };
+  const rancha::BiosStatus status = rancha::biosStatus(spec->system, folder.toStdString(), list, md5);
+  static const char* states[] = {"none", "ready", "partial", "missing", "unverified"};
   static const char* rules[] = {"optional", "anyOf", "all"};
   out[QStringLiteral("state")] = QLatin1String(states[static_cast<int>(status.state)]);
   out[QStringLiteral("rule")] = QLatin1String(rules[static_cast<int>(spec->rule)]);
@@ -657,10 +666,13 @@ QVariantMap RetroArchDownloadsBridge::biosOf(const QString& system) const {
   QVariantList files;
   for (const auto& file : spec->files) {
     bool found = false;
+    bool bad = false;
     for (const auto& name : status.found) found = found || name == file.name;
+    for (const auto& name : status.bad) bad = bad || name == file.name;
     files.append(QVariantMap{{QStringLiteral("name"), qt(file.name)},
                              {QStringLiteral("region"), qt(file.region)},
-                             {QStringLiteral("found"), found}});
+                             {QStringLiteral("found"), found},
+                             {QStringLiteral("bad"), bad}});  // there, but not a known good copy
   }
   out[QStringLiteral("files")] = files;
   return out;

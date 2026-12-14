@@ -652,3 +652,12 @@ part. (There is no R10d.) Epic stays postponed.
 - Lists refresh by themselves: Settings > Emulators and the game editor read the folders again when the user comes back to Rancha (the window becomes active).
 - Consoles that are ready to play are green in Settings > Emulators (green border and tint, plus the "Ready" badge).
 - Tests: `ranchaCoresFolders` (both layouts, newest first, missing folder) and the order in `coresFolders`.
+
+## R10f: BIOS files and a menu for each console (2026-12-14) - DONE (core tests pass on Linux and Windows, app built, app checks pass, no TypeError on start)
+
+- Settings > Emulators shows a BIOS section for consoles that use BIOS files: each file, its region, and Found / Not verified / Missing. The rule (all needed, one of them, optional) is explained.
+- Rancha never downloads BIOS files. The user adds their own copies (Add files: copied into RetroArch's system folder under the right name) or opens the BIOS folder.
+- Files are checked by MD5 against known good copies (`core/src/bios.cpp`). A file that is there but not a known copy is Not verified; files with no known MD5 count as good. Files over 128 MB are not read.
+- Each console has a small gear button that opens its menu. For now the menu has one action: open the emulator (RetroArch with the console's core, or a standalone emulator) without a game, to change its settings.
+- Fixed `EmulatorDownloads.qml:48: TypeError: Cannot read property 'length' of undefined` (the list of ways can be undefined while the page is built).
+- Tests: `tests/test_bios.cpp` (target names, rules, case on disk, MD5 good / bad copies).
