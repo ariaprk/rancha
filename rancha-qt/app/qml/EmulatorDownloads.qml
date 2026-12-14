@@ -23,7 +23,7 @@ ColumnLayout {
   property string coreFilter: ""
   property string menuError: ""  // what went wrong in the console menu
   property var openIds: ({})     // emulators with "Advanced" open in the console menu
-  // The emulators in Rancha's list that play the picked console (shown at the end of its window).
+  // The emulators in Rancha's list that play the picked console (shown at the top of its window).
   readonly property var menuEmulators: (SettingsBridge.emulators || []).filter(e => playsConsole(e, picked))
   function playsConsole(e, c) {
     return (c.emulators || []).indexOf(e.preset) >= 0 || (e.preset === "retroarch" && (c.core || "") !== "")
@@ -639,6 +639,129 @@ ColumnLayout {
           }
         }
 
+        // ===== The emulators added for this console (once in a gear menu): always first =====
+        SettingsCard {
+          visible: downloads.pickedHere
+          title: "Your emulators for " + (downloads.picked.name || "")
+          note: downloads.menuEmulators.length > 0
+                ? "The emulators you added for " + (downloads.picked.name || "") + ". Open one without a game to change its settings (controls, video, sound…)."
+                : "No emulator for " + (downloads.picked.name || "") + " is added yet. Download one or add it by hand first."
+
+          Repeater {
+            model: downloads.menuEmulators
+            delegate: Rectangle {
+              id: emuCard
+              required property var modelData
+              readonly property bool advanced: downloads.openIds[emuCard.modelData.id] === true
+              readonly property bool hasExe: (emuCard.modelData.exe || "") !== ""
+              Layout.fillWidth: true
+              implicitHeight: emuColumn.implicitHeight + 20
+              radius: ThemeBridge.radiusSmall
+              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+              border.color: ThemeBridge.border
+
+              ColumnLayout {
+                id: emuColumn
+                x: 10
+                y: 10
+                width: parent.width - 20
+                spacing: 6
+                Text {
+                  Layout.fillWidth: true
+                  text: emuCard.modelData.name || ""
+                  color: ThemeBridge.text
+                  font.pixelSize: 14
+                  font.weight: Font.DemiBold
+                  elide: Text.ElideRight
+                }
+                Text {
+                  Layout.fillWidth: true
+                  text: emuCard.hasExe ? emuCard.modelData.exe : "Program not chosen yet"
+                  color: emuCard.hasExe ? ThemeBridge.textDim : "#ffb454"
+                  font.pixelSize: 12
+                  elide: Text.ElideMiddle
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 6
+                  RButton {
+                    small: true
+                    visible: emuCard.hasExe
+                    icon: "sliders"
+                    text: "Open"
+                    onClicked: {
+                      downloads.menuError = RetroArchDownloadsBridge.openEmulator(emuCard.modelData.exe)
+                      if (downloads.menuError === "") consoleDialog.close()
+                    }
+                  }
+                  RButton {
+                    small: true
+                    primary: !emuCard.hasExe
+                    icon: "folder"
+                    text: emuCard.hasExe ? "Change…" : "Choose program…"
+                    onClicked: { downloads.menuError = ""; downloads.chooseProgram(emuCard.modelData.id) }
+                  }
+                  RButton {
+                    small: true
+                    icon: "close"
+                    text: "Remove"
+                    onClicked: { downloads.menuError = ""; SettingsBridge.removeEmulator(emuCard.modelData.id) }
+                  }
+                  Item { Layout.fillWidth: true }
+                  RButton {
+                    small: true
+                    text: emuCard.advanced ? "Hide advanced" : "Advanced"
+                    onClicked: {
+                      const open = Object.assign({}, downloads.openIds)
+                      open[emuCard.modelData.id] = !emuCard.advanced
+                      downloads.openIds = open
+                    }
+                  }
+                }
+                ColumnLayout {
+                  visible: emuCard.advanced
+                  Layout.fillWidth: true
+                  spacing: 6
+                  Note { text: "Name" }
+                  RTextField {
+                    Layout.fillWidth: true
+                    maximumLength: 80
+                    text: emuCard.modelData.name || ""
+                    onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "name", text)
+                  }
+                  Note { text: "Command-line arguments" }
+                  RTextField {
+                    Layout.fillWidth: true
+                    maximumLength: 1000
+                    text: emuCard.modelData.args || ""
+                    placeholderText: '-f "{rom}"'
+                    onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "args", text)
+                  }
+                  Note { text: "Main file inside a game folder (only for games kept as folders)" }
+                  RTextField {
+                    Layout.fillWidth: true
+                    maximumLength: 200
+                    text: emuCard.modelData.entry || ""
+                    placeholderText: "for example code\\*.rpx   (empty = give the folder itself)"
+                    onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "entry", text)
+                  }
+                  Note {
+                    font.pixelSize: 11
+                    text: "{rom} = the game file or folder, {entry} = the main file found inside the folder"
+                          + (emuCard.modelData.retroarch ? ", {core} = the RetroArch core (read from the \"cores\" folder next to the program)" : "") + "."
+                          + (emuCard.modelData.preset === "custom" ? "" : " These arguments are a starting point and not verified: check the emulator’s documentation if a game does not start.")
+                  }
+                }
+              }
+            }
+          }
+          Note {
+            visible: downloads.menuError !== ""
+            text: downloads.menuError
+            color: "#ff6b6b"
+          }
+        }
+
         // ===== How to play the picked console =====
         SettingsCard {
           visible: downloads.pickedHere
@@ -1141,129 +1264,6 @@ ColumnLayout {
           Note {
             // One folder per console (R10h, the idea comes from Irori): copied, never linked, and never over a file
             text: "Rancha keeps these files in one folder for this console, and copies them into the emulator's own BIOS folder when a game starts. A file already there is never replaced."
-          }
-        }
-
-        // ===== The emulators added for this console (once in a gear menu): always last =====
-        SettingsCard {
-          visible: downloads.pickedHere
-          title: "Your emulators for " + (downloads.picked.name || "")
-          note: downloads.menuEmulators.length > 0
-                ? "The emulators you added for " + (downloads.picked.name || "") + ". Open one without a game to change its settings (controls, video, sound…)."
-                : "No emulator for " + (downloads.picked.name || "") + " is added yet. Download one or add it by hand first."
-
-          Repeater {
-            model: downloads.menuEmulators
-            delegate: Rectangle {
-              id: emuCard
-              required property var modelData
-              readonly property bool advanced: downloads.openIds[emuCard.modelData.id] === true
-              readonly property bool hasExe: (emuCard.modelData.exe || "") !== ""
-              Layout.fillWidth: true
-              implicitHeight: emuColumn.implicitHeight + 20
-              radius: ThemeBridge.radiusSmall
-              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
-              border.color: ThemeBridge.border
-
-              ColumnLayout {
-                id: emuColumn
-                x: 10
-                y: 10
-                width: parent.width - 20
-                spacing: 6
-                Text {
-                  Layout.fillWidth: true
-                  text: emuCard.modelData.name || ""
-                  color: ThemeBridge.text
-                  font.pixelSize: 14
-                  font.weight: Font.DemiBold
-                  elide: Text.ElideRight
-                }
-                Text {
-                  Layout.fillWidth: true
-                  text: emuCard.hasExe ? emuCard.modelData.exe : "Program not chosen yet"
-                  color: emuCard.hasExe ? ThemeBridge.textDim : "#ffb454"
-                  font.pixelSize: 12
-                  elide: Text.ElideMiddle
-                }
-                RowLayout {
-                  Layout.fillWidth: true
-                  spacing: 6
-                  RButton {
-                    small: true
-                    visible: emuCard.hasExe
-                    icon: "sliders"
-                    text: "Open"
-                    onClicked: {
-                      downloads.menuError = RetroArchDownloadsBridge.openEmulator(emuCard.modelData.exe)
-                      if (downloads.menuError === "") consoleDialog.close()
-                    }
-                  }
-                  RButton {
-                    small: true
-                    primary: !emuCard.hasExe
-                    icon: "folder"
-                    text: emuCard.hasExe ? "Change…" : "Choose program…"
-                    onClicked: { downloads.menuError = ""; downloads.chooseProgram(emuCard.modelData.id) }
-                  }
-                  RButton {
-                    small: true
-                    icon: "close"
-                    text: "Remove"
-                    onClicked: { downloads.menuError = ""; SettingsBridge.removeEmulator(emuCard.modelData.id) }
-                  }
-                  Item { Layout.fillWidth: true }
-                  RButton {
-                    small: true
-                    text: emuCard.advanced ? "Hide advanced" : "Advanced"
-                    onClicked: {
-                      const open = Object.assign({}, downloads.openIds)
-                      open[emuCard.modelData.id] = !emuCard.advanced
-                      downloads.openIds = open
-                    }
-                  }
-                }
-                ColumnLayout {
-                  visible: emuCard.advanced
-                  Layout.fillWidth: true
-                  spacing: 6
-                  Note { text: "Name" }
-                  RTextField {
-                    Layout.fillWidth: true
-                    maximumLength: 80
-                    text: emuCard.modelData.name || ""
-                    onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "name", text)
-                  }
-                  Note { text: "Command-line arguments" }
-                  RTextField {
-                    Layout.fillWidth: true
-                    maximumLength: 1000
-                    text: emuCard.modelData.args || ""
-                    placeholderText: '-f "{rom}"'
-                    onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "args", text)
-                  }
-                  Note { text: "Main file inside a game folder (only for games kept as folders)" }
-                  RTextField {
-                    Layout.fillWidth: true
-                    maximumLength: 200
-                    text: emuCard.modelData.entry || ""
-                    placeholderText: "for example code\\*.rpx   (empty = give the folder itself)"
-                    onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "entry", text)
-                  }
-                  Note {
-                    font.pixelSize: 11
-                    text: "{rom} = the game file or folder, {entry} = the main file found inside the folder"
-                          + (emuCard.modelData.retroarch ? ", {core} = the RetroArch core (read from the \"cores\" folder next to the program)" : "") + "."
-                          + (emuCard.modelData.preset === "custom" ? "" : " These arguments are a starting point and not verified: check the emulator’s documentation if a game does not start.")
-                  }
-                }
-              }
-            }
-          }
-          Note {
-            visible: downloads.menuError !== ""
-            text: downloads.menuError
-            color: "#ff6b6b"
           }
         }
       }

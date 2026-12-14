@@ -734,8 +734,8 @@ part. (There is no R10d.) Epic stays postponed.
 
 ### No more gear menu; a quiet update mark (2026-12-14)
 
-- The gear on the console tiles and its menu are gone. What it showed (the emulators added for the console, with Open, Change… / Choose program…, Remove and Advanced) is now the last card of the console window, "Your emulators for …", always at the end.
-- Order of the console window: header, Play (the emulator cards), the picked emulator (download, update, install folder, …) right under them, then BIOS (when the console has one), then "Your emulators for …".
+- The gear on the console tiles and its menu are gone. What it showed (the emulators added for the console, with Open, Change… / Choose program…, Remove and Advanced) is now the first card of the console window, "Your emulators for …", always at the top.
+- Order of the console window: header, "Your emulators for …" (the ones already added), Play (the emulator cards), the picked emulator (download, update, install folder, …) right under them, then BIOS (when the console has one).
 - Update mark (the idea comes from Irori, which marks the console): when Settings > Emulators opens, Rancha asks GitHub only about the emulators it downloaded itself. A console tile with such an emulator that has a newer stable version gets a small dot and reads "Update available" instead of its emulator names. Nothing else in the app shows it: no notice, no badge in the main menu.
 - QML only: `app/qml/EmulatorDownloads.qml` (`listInstalled`, `consoleHasUpdate`, ChoiceTile `update` instead of `gear`, blocks moved).
 - Checks: Linux build, qmllint (193, none in EmulatorDownloads.qml), offscreen start with no errors. Not yet looked at in the running app.
