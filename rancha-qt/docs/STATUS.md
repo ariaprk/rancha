@@ -695,3 +695,10 @@ part. (There is no R10d.) Epic stays postponed.
 - Emulators that play no console (your own "custom" ones) stay on the page as before.
 - A search field next to the tabs finds consoles by name (or maker) in every tab while something is typed; "No console with that name." when nothing matches.
 - QML only: `app/qml/EmulatorDownloads.qml` (order, menu, `menuEmulators`, `inConsoleMenu`, `chooseProgram`), `app/qml/SettingsPanel.qml` (opens the program dialog for the menu, lists only the other emulators).
+
+## System file pickers on Linux (2026-12-14) - built, app check passes; the picker itself still to be looked at by the owner
+
+- File and folder pickers now use the desktop's own picker through the XDG desktop portal (KDE, GNOME, …) instead of Qt's built-in one: `app/main.cpp` sets `QT_QPA_PLATFORMTHEME=xdgdesktopportal` before the app starts, and unsets it right after so games and emulators started by Rancha do not inherit it. A `QT_QPA_PLATFORMTHEME` the user set is kept. If no portal runs, Qt falls back to the desktop theme.
+- Why: Rancha is a `QGuiApplication`, so the KDE and GTK themes give it no native picker; the portal does.
+- Windows already uses the Explorer picker (Qt Quick Dialogs are native there). No QML change.
+- Known: on KDE, Qt prints `qt.qpa.services: Failed to register with host portal … Connection already associated` once at start (the portal theme and the KDE theme both register the app id). Harmless.

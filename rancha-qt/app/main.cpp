@@ -39,7 +39,18 @@ int main(int argc, char* argv[]) {
   // timer that drifts against the screen, which showed as uneven, stuttering motion. QSG_RENDER_LOOP set by
   // hand (for debugging) still wins.
   if (!qEnvironmentVariableIsSet("QSG_RENDER_LOOP")) qputenv("QSG_RENDER_LOOP", "threaded");
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+  // File and folder pickers: the desktop's own one through the XDG portal (KDE, GNOME, …), not Qt's built-in one.
+  // With QGuiApplication the KDE and other widget themes give no native picker, the portal does. If the portal is
+  // not running, Qt falls back to the desktop theme. A QT_QPA_PLATFORMTHEME the user set is kept.
+  const bool portalPicker = !qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME");
+  if (portalPicker) qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+#endif
   QGuiApplication app(argc, argv);
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+  // The theme is picked while the app starts: unset it again so games and emulators started by Rancha do not get it.
+  if (portalPicker) qunsetenv("QT_QPA_PLATFORMTHEME");
+#endif
   QGuiApplication::setApplicationName(QStringLiteral("Rancha"));
   QGuiApplication::setOrganizationName(QStringLiteral("Rancha"));
   // The desktop entry / Wayland app id, the same as the Electron app's (APP_ID "rancha").
