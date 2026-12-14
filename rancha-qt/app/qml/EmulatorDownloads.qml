@@ -426,12 +426,14 @@ ColumnLayout {
   ]
   property int tabIndex: 0
   readonly property var currentTab: tabs[tabIndex]
-  // A new tab: keep the picked console if it is in this tab, else pick this tab's first one (ready ones first).
+  // A new tab: keep the picked console if it is in this tab, else this tab's first ready one, else none.
   onTabIndexChanged: {
     if (picked.id && inTab(picked, currentTab)) return
-    const first = shownReady.length > 0 ? shownReady[0] : consoles.find(c => inTab(c, currentTab))
-    if (first) consoleId = first.id
+    // Nothing ready in this tab: show no console from another tab; the user picks one in More consoles.
+    consoleId = shownReady.length > 0 ? shownReady[0].id : ""
   }
+  // The picked console is one of this tab: only then are its settings shown.
+  readonly property bool pickedHere: (picked.id || "") !== "" && inTab(picked, currentTab)
   function inTab(c, tab) {
     if (tab.makers.length === 0) return true
     if (tab.makers[0] === "*") return !tabs.some(t => t.makers.indexOf(c.maker) >= 0)
@@ -508,7 +510,7 @@ ColumnLayout {
 
   // ===== How to play the picked console =====
   SettingsCard {
-    visible: downloads.consoleId !== ""
+    visible: downloads.pickedHere
     title: "Play " + (downloads.picked.name || "")
     note: "Pick an emulator: download it, or add one you already have."
 
@@ -552,7 +554,7 @@ ColumnLayout {
 
   // ===== The picked console's BIOS (the idea comes from Irori). The user brings the files: Rancha never downloads them =====
   SettingsCard {
-    visible: downloads.consoleId !== "" && (downloads.bios.files || []).length > 0
+    visible: downloads.pickedHere && (downloads.bios.files || []).length > 0
     title: "BIOS for " + (downloads.picked.name || "")
     note: downloads.bios.rule === "all" ? "Every file below is needed. Add your own copies: Rancha does not download BIOS files."
         : downloads.bios.rule === "anyOf" ? "One of these files is needed (usually the one of your region). Add your own copy: Rancha does not download BIOS files."
@@ -629,7 +631,7 @@ ColumnLayout {
 
   // ===== The picked emulator =====
   SettingsCard {
-    visible: downloads.selected !== ""
+    visible: downloads.pickedHere && downloads.selected !== ""
     title: downloads.item.name || ""
     note: downloads.download ? "github.com/" + downloads.download.repo + "  ·  " + downloads.download.license
         : downloads.isRetroArch ? "From the libretro buildbot (buildbot.libretro.com)."
