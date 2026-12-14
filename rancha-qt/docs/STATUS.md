@@ -693,4 +693,5 @@ part. (There is no R10d.) Epic stays postponed.
 - Order from top to bottom: tabs, Ready to play, More consoles, the picked console's emulators (Play …), its BIOS, then the picked emulator (download / install). Picking a console in More consoles no longer pushes the list down.
 - The emulator cards at the end of the page moved into each console's gear menu: every emulator added for that console, with Open (without a game), Change… / Choose program…, Remove and Advanced (name, arguments, main file). The menu scrolls when it is long.
 - Emulators that play no console (your own "custom" ones) stay on the page as before.
+- A search field next to the tabs finds consoles by name (or maker) in every tab while something is typed; "No console with that name." when nothing matches.
 - QML only: `app/qml/EmulatorDownloads.qml` (order, menu, `menuEmulators`, `inConsoleMenu`, `chooseProgram`), `app/qml/SettingsPanel.qml` (opens the program dialog for the menu, lists only the other emulators).

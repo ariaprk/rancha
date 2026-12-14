@@ -574,14 +574,21 @@ ColumnLayout {
     consoleId = shownReady.length > 0 ? shownReady[0].id : ""
   }
   // The picked console is one of this tab: only then are its settings shown.
-  readonly property bool pickedHere: (picked.id || "") !== "" && inTab(picked, currentTab)
+  readonly property bool pickedHere: (picked.id || "") !== "" && shown(picked)
+  // Search by console name (or maker). While something is typed, every tab is searched, not only this one.
+  property string consoleFilter: ""
+  function shown(c) {
+    const q = consoleFilter.trim().toLowerCase()
+    if (q === "") return inTab(c, currentTab)
+    return (c.name || "").toLowerCase().indexOf(q) >= 0 || (c.maker || "").toLowerCase().indexOf(q) >= 0
+  }
   function inTab(c, tab) {
     if (tab.makers.length === 0) return true
     if (tab.makers[0] === "*") return !tabs.some(t => t.makers.indexOf(c.maker) >= 0)
     return tab.makers.indexOf(c.maker) >= 0
   }
   // The consoles of this tab that are ready to play: shown first, in green, and not again in the list below.
-  readonly property var shownReady: consoles.filter(c => inTab(c, currentTab) && consoleReady(c))
+  readonly property var shownReady: consoles.filter(c => shown(c) && consoleReady(c))
   function pickConsole(id) { consoleId = id }
   function openConsoleMenu(id) { consoleId = id; menuError = ""; consoleMenu.open() }
 
@@ -620,8 +627,20 @@ ColumnLayout {
         }
       }
     }
+    // Find a console by name, next to the tabs (searches every tab).
+    RTextField {
+      width: 220
+      height: 28
+      placeholderText: "Find a console…"
+      text: downloads.consoleFilter
+      onTextChanged: downloads.consoleFilter = text
+    }
   }
 
+  Note {
+    visible: downloads.consoleFilter.trim() !== "" && !downloads.consoles.some(c => downloads.shown(c))
+    text: "No console with that name."
+  }
   // ===== The consoles that are ready to play (green), at the top =====
   SettingsCard {
     visible: downloads.shownReady.length > 0
@@ -652,7 +671,7 @@ ColumnLayout {
   // ===== Every other console of this tab (the ready ones are at the top, not here) =====
   SettingsCard {
     id: moreConsoles
-    readonly property var list: downloads.consoles.filter(c => downloads.inTab(c, downloads.currentTab) && !downloads.consoleReady(c))
+    readonly property var list: downloads.consoles.filter(c => downloads.shown(c) && !downloads.consoleReady(c))
     visible: moreConsoles.list.length > 0
     title: downloads.shownReady.length > 0 ? "More consoles" : "Consoles"
     note: "Pick a console, then how to play it. For RetroArch, Rancha downloads the right core by itself."
