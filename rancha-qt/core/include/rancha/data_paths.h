@@ -24,6 +24,7 @@ struct DataPaths {
   std::filesystem::path coverCache() const { return root / "cover-cache"; }
   std::filesystem::path songInfo() const { return root / "song-info.json"; }
   std::filesystem::path backups() const { return root / "backups"; }
+  std::filesystem::path bios() const { return root / "bios"; }  // one folder per console (R10h)
   /// Qt app only (R10, Linux gaming): the Electron app never had these settings.
   std::filesystem::path gaming() const { return root / "gaming.json"; }
 };

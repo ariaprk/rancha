@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <set>
@@ -139,4 +140,123 @@ void testBios() {
   // One find per target: a checked copy wins over one found by name only.
   finds = biosScan({{"/d/a/SCPH5501.BIN", 512 * 1024}, {"/d/psx-us.rom", 512 * 1024}}, scanMd5);
   CHECK(finds.size() == 1 && finds[0].source == "/d/psx-us.rom" && finds[0].checked);
+
+  // ---- One BIOS folder per console (R10h)
+  CHECK(consoleBiosFolder("/r/bios", "psx") == "/r/bios/psx");
+  CHECK(consoleBiosFolder("/r/bios/", "psx") == "/r/bios/psx");
+  CHECK(consoleBiosFolder("/r/bios", "..").empty());
+  CHECK(consoleBiosFolder("/r/bios", "a/b").empty());
+  CHECK(consoleBiosFolder("/r/bios", "PSX").empty());
+  CHECK(consoleBiosFolder("", "psx").empty());
+
+  // Copies the console's files that are missing; never replaces one that is there.
+  folders["/r/bios/psx"] = {"SCPH5501.BIN", "scph1001.bin", "readme.txt", "scph5502.bin"};
+  folders["/e/bios"] = {"scph5502.BIN"};
+  auto plan = biosSyncPlan("psx", "/r/bios/psx", "/e/bios", list);
+  CHECK(plan.size() == 2);
+  CHECK(plan.size() == 2 && plan[0] == (BiosCopy{"/r/bios/psx/SCPH5501.BIN", "/e/bios/scph5501.bin"}));
+  CHECK(plan.size() == 2 && plan[1] == (BiosCopy{"/r/bios/psx/scph1001.bin", "/e/bios/scph1001.bin"}));
+  // The emulator's folder does not exist yet: everything is copied. The console's folder does not exist: nothing.
+  CHECK(biosSyncPlan("psx", "/r/bios/psx", "/e/none", list).size() == 3);
+  CHECK(biosSyncPlan("psx", "/r/none", "/e/bios", list).empty());
+  CHECK(biosSyncPlan("snes", "/r/bios/psx", "/e/bios", list).empty());
+  // Two copies whose names differ only in case: one.
+  folders["/r/bios/gba"] = {"gba_bios.bin", "GBA_BIOS.BIN"};
+  CHECK(biosSyncPlan("gba", "/r/bios/gba", "/e/none", list).size() == 1);
+
+  // Which consoles an emulator gets the files of.
+  const auto ra = biosSystemsOf("retroarch");
+  CHECK(std::find(ra.begin(), ra.end(), "psx") != ra.end());
+  CHECK(std::find(ra.begin(), ra.end(), "gba") != ra.end());
+  CHECK(biosSystemsOf("duckstation") == std::vector<std::string>{"psx"});
+  CHECK(biosSystemsOf("ppsspp").empty());
+  CHECK(biosSystemsOf("nope").empty());
+
+  // The emulators' own BIOS folders.
+  std::set<std::string> existing;
+  std::map<std::string, std::string> texts;
+  BiosPlaces lin;
+  lin.home = "/home/u";
+  lin.exists = [&](const std::string& path) { return existing.count(path) > 0; };
+  lin.readText = [&](const std::string& path) {
+    auto it = texts.find(path);
+    return it == texts.end() ? std::string() : it->second;
+  };
+  BiosPlaces windows = lin;
+  windows.windows = true;
+  windows.home = "C:/Users/u";
+  windows.documents = "C:/Users/u/Documents";
+  windows.localAppData = "C:/Users/u/AppData/Local";
+
+  CHECK(emulatorBiosFolder("ppsspp", "/usr/bin/ppsspp", lin).empty());
+  // RetroArch: retroarch.cfg's system_directory, else the default.
+  CHECK(emulatorBiosFolder("retroarch", "/usr/bin/retroarch", lin) == "/home/u/.config/retroarch/system");
+  texts["/home/u/.config/retroarch/retroarch.cfg"] = "video_driver = \"gl\"\nsystem_directory = \"~/bios\"\n";
+  CHECK(emulatorBiosFolder("retroarch", "/usr/bin/retroarch", lin) == "/home/u/bios");
+  texts["/home/u/.config/retroarch/retroarch.cfg"] = "system_directory = \"/data/sys\"\n";
+  CHECK(emulatorBiosFolder("retroarch", "/usr/bin/retroarch", lin) == "/data/sys");
+  texts["/home/u/.config/retroarch/retroarch.cfg"] = "system_directory = \"default\"\n";
+  CHECK(emulatorBiosFolder("retroarch", "/usr/bin/retroarch", lin).empty());
+  lin.xdgConfig = "/x/cfg";
+  CHECK(emulatorBiosFolder("retroarch", "/usr/bin/retroarch", lin) == "/x/cfg/retroarch/system");
+  texts.erase("/home/u/.config/retroarch/retroarch.cfg");
+  lin.xdgConfig = "relative";  // not absolute: ignored
+  CHECK(emulatorBiosFolder("retroarch", "/usr/bin/retroarch", lin) == "/home/u/.config/retroarch/system");
+  lin.xdgConfig.clear();
+  // An AppImage with its own home folder.
+  existing.insert("/apps/RetroArch.AppImage.home");
+  CHECK(emulatorBiosFolder("retroarch", "/apps/RetroArch.AppImage", lin) ==
+        "/apps/RetroArch.AppImage.home/.config/retroarch/system");
+  CHECK(emulatorBiosFolder("retroarch", "C:/RA/retroarch.exe", windows) == "C:/RA/system");
+  texts["C:/RA/retroarch.cfg"] = "system_directory = \":\\bios\"\n";
+  CHECK(emulatorBiosFolder("retroarch", "C:/RA/retroarch.exe", windows) == "C:/RA/bios");
+  texts["C:/RA/retroarch.cfg"] = "system_directory = \"D:\\sys\"\n";
+  CHECK(emulatorBiosFolder("retroarch", "C:/RA/retroarch.exe", windows) == "D:\\sys");
+
+  // DuckStation.
+  CHECK(emulatorBiosFolder("duckstation", "/apps/DuckStation.AppImage", lin) == "/home/u/.local/share/duckstation/bios");
+  lin.xdgConfig = "/x/cfg";
+  CHECK(emulatorBiosFolder("duckstation", "/apps/DuckStation.AppImage", lin) == "/x/cfg/duckstation/bios");
+  lin.xdgConfig.clear();
+  existing.insert("/apps/portable.txt");
+  CHECK(emulatorBiosFolder("duckstation", "/apps/DuckStation.AppImage", lin) == "/apps/bios");
+  CHECK(emulatorBiosFolder("duckstation", "C:/DS/duckstation-qt.exe", windows) ==
+        "C:/Users/u/AppData/Local/DuckStation/bios");
+  existing.insert("C:/Users/u/Documents/DuckStation");
+  CHECK(emulatorBiosFolder("duckstation", "C:/DS/duckstation-qt.exe", windows) == "C:/Users/u/Documents/DuckStation/bios");
+  existing.insert("C:/DS/settings.ini");
+  CHECK(emulatorBiosFolder("duckstation", "C:/DS/duckstation-qt.exe", windows) == "C:/DS/bios");
+
+  // PCSX2 (an AppImage is never portable through files next to it).
+  CHECK(emulatorBiosFolder("pcsx2", "/apps/pcsx2.AppImage", lin) == "/home/u/.config/PCSX2/bios");
+  CHECK(emulatorBiosFolder("pcsx2", "/opt/pcsx2/pcsx2-qt", lin) == "/home/u/.config/PCSX2/bios");
+  CHECK(emulatorBiosFolder("pcsx2", "C:/P2/pcsx2-qt.exe", windows) == "C:/Users/u/Documents/PCSX2/bios");
+  existing.insert("C:/P2/portable.txt");
+  CHECK(emulatorBiosFolder("pcsx2", "C:/P2/pcsx2-qt.exe", windows) == "C:/P2/bios");
+  texts["C:/P2/portable.txt"] = " data \r\n";
+  CHECK(emulatorBiosFolder("pcsx2", "C:/P2/pcsx2-qt.exe", windows) == "C:/P2/data/bios");
+  texts["C:/P2/portable.txt"] = "D:\\elsewhere";
+  CHECK(emulatorBiosFolder("pcsx2", "C:/P2/pcsx2-qt.exe", windows).empty());
+  existing.insert("C:/P2/portable.ini");
+  CHECK(emulatorBiosFolder("pcsx2", "C:/P2/pcsx2-qt.exe", windows) == "C:/P2/bios");
+
+  // Before an emulator starts: the files of every console it gets.
+  EmulatorProfile duck;
+  duck.preset = "duckstation";
+  duck.exe = "C:/DS/duckstation-qt.exe";  // portable (settings.ini): C:/DS/bios
+  folders["C:/DS/bios"] = {"scph1001.bin"};
+  auto launch = biosLaunchPlan(duck, "/r/bios", windows, list);
+  CHECK(launch.size() == 2);
+  CHECK(launch.size() == 2 && launch[0] == (BiosCopy{"/r/bios/psx/SCPH5501.BIN", "C:/DS/bios/scph5501.bin"}));
+  EmulatorProfile ra2;
+  ra2.preset = "custom";
+  ra2.retroarch = true;  // a RetroArch made by hand still gets RetroArch's consoles
+  ra2.exe = "C:/RA/retroarch.exe";
+  launch = biosLaunchPlan(ra2, "/r/bios", windows, list);
+  CHECK(launch.size() == 4);  // three PlayStation files and one GBA file
+  CHECK(std::any_of(launch.begin(), launch.end(), [](const BiosCopy& c) { return c.target == "D:\\sys/scph5501.bin"; }));
+  EmulatorProfile other;
+  other.preset = "ppsspp";
+  other.exe = "/usr/bin/ppsspp";
+  CHECK(biosLaunchPlan(other, "/r/bios", lin, list).empty());
 }

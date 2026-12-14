@@ -677,3 +677,13 @@ part. (There is no R10d.) Epic stays postponed.
   - Headphones played sounds only on the left: PipeWire sends a one-channel stream to the left ear only. `SoundBridge::load()` now turns a mono sound into stereo (each sample twice).
   - A menu that opens a dialog (right-click > Delete) played "close" and then "open". "close" now waits 80 ms and is dropped if "open" plays within 80 ms before or after it (`kCloseWaitMs`, `closeTicket_`).
   - New sound "page": the reader plays it when the page or spread changes (`ReaderView.turnTo`). Soft Marimba has `page.wav` (a short paper brush); it has its own noise source, so the other WAVs are byte for byte the same.
+
+## R10h: one BIOS folder per console (2026-12-14) - DONE (core tests pass on Linux and Windows, app built, app checks pass, qmllint adds no warnings, no errors on start)
+
+- The user's BIOS files now live in one folder per console: `<data>/bios/<console>` (idea from Irori, code written from scratch). Add files, Find in a folder and Open folder all use this folder.
+- Before an emulator starts (a game, or RetroArch from the console's menu), Rancha copies the console's files that the emulator's own BIOS folder does not have yet. A file already there is never replaced, and nothing is linked.
+- The emulator's BIOS folder is found from its own data folder rules (portable mode, Documents / LocalAppData on Windows, XDG on Linux), read from the emulators' source, not guessed. RetroArch uses its system folder.
+- Files already in the old RetroArch system folder are copied into the console folder once, when the BIOS section is shown. Nothing there is replaced or removed.
+- Core: `consoleBiosFolder`, `biosSyncPlan`, `biosSystemsOf`, `BiosPlaces`, `emulatorBiosFolder`, `biosLaunchPlan` in `core/src/bios.cpp`. App: `app/BiosFolders.*`, used by `LibraryActions` and `RetroArchDownloadsBridge`. A note in Settings > Emulators explains the folder.
+- Tests: `tests/test_bios.cpp` (console folders, copy plans that never replace, emulator BIOS folders per platform, launch plan).
+- Checks: Linux build clean, core_tests 2228 checks / 0 failed, ctest 100%, offscreen run with no errors, qmllint no warnings in the changed QML, MinGW core_tests.exe 2113 checks / 0 failed, app-check OK for BiosFolders, LibraryActions and RetroArchDownloadsBridge.

@@ -38,6 +38,7 @@ qt_add_executable(rancha
   SteamImport.h
   GameRunner.h
   SteamImport.cpp
+  BiosFolders.cpp
   GameRunner.cpp
   ReaderAccess.h
   ReaderAccess.cpp

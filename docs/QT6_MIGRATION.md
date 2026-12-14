@@ -345,6 +345,7 @@ Progress: **8 of 20** (1, 2, 3a, 4, 5, 7, 14, 15), step 8 mostly done. Steps 10 
 - 2026-12-14: R10f follow-up: RetroArch + cores from the libretro buildbot, newest stable release only; Settings > Emulators now lists consoles (grouped by maker) first, and the picked console shows its standalone emulators and RetroArch (core picked by Rancha), each with Download and Add manually. See `rancha-qt/docs/STATUS.md`, R10f follow-up.
 - 2026-12-14: R10f fix: RetroArch cores are searched in Rancha's own tools/retroarch folders first (game editor too), lists refresh when Rancha becomes active again, ready consoles are green.
 - 2026-12-14: R10f: BIOS section in Settings > Emulators (user adds own files, never downloaded; MD5 check of known good copies), a gear menu per console to open its emulator without a game.
+- 2026-12-14: R10h: one BIOS folder per console (`<data>/bios/<console>`); before an emulator starts, the files its own BIOS folder lacks are copied in (never replaced, never linked). See `rancha-qt/docs/STATUS.md`, R10h.
 
 ---
 

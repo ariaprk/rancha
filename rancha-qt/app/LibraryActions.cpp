@@ -26,6 +26,7 @@
 #include "LibraryModel.h"
 #include "RanchaCores.h"
 #include "AutoCoverProvider.h"
+#include "BiosFolders.h"
 #include "GameRunner.h"
 #include "GamingAccess.h"
 #include "ThemeBridge.h"
@@ -327,6 +328,10 @@ std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha
   };
   deps.home = QDir::homePath().toStdString();
   deps.ranchaCores = ranchaCoresFolders();
+  // Before the emulator starts: the console BIOS files its own BIOS folder does not have yet (R10h).
+  for (const auto& profile : profiles) {
+    if (item.emulator && profile.id == *item.emulator && !profile.exe.empty()) ranchabios::copyBeforeStart(profile);
+  }
   return rancha::runWithEmulator(item, profiles, deps);
 }
 

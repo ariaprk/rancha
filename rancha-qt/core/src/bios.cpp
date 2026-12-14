@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
+
+#include "rancha/retroarch_systems.h"
 
 namespace rancha {
 
@@ -230,6 +233,217 @@ std::vector<BiosFind> biosScan(const std::vector<BiosScanFile>& files, const Fil
     }
   }
   return out;
+}
+
+// ---- One BIOS folder per console (R10h)
+
+std::string consoleBiosFolder(const std::string& root, std::string_view system) {
+  if (root.empty() || system.empty()) return {};
+  for (const char c : system) {
+    const bool plain = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+    if (!plain) return {};  // never "..", a slash or anything that leaves the root
+  }
+  std::string folder = root;
+  while (folder.size() > 1 && (folder.back() == '/' || folder.back() == '\\')) folder.pop_back();
+  return folder + "/" + std::string(system);
+}
+
+std::vector<BiosCopy> biosSyncPlan(std::string_view system, const std::string& from, const std::string& to,
+                                   const ListFolder& list) {
+  std::vector<BiosCopy> plan;
+  if (!list || from.empty() || to.empty()) return plan;
+  const auto source = list(from);
+  if (!source) return plan;
+  std::vector<std::string> there = list(to).value_or(std::vector<std::string>{});  // a missing folder is empty
+
+  for (const auto& name : *source) {
+    const std::string target = biosTargetName(system, name);
+    if (target.empty()) continue;  // not one of this console's BIOS files
+    const bool have = std::any_of(there.begin(), there.end(),
+                                  [&](const std::string& other) { return sameNameNoCase(other, target); });
+    if (have) continue;  // never replaced (and a second copy under another case is skipped)
+    plan.push_back({from + "/" + name, to + "/" + target});
+    there.push_back(target);
+  }
+  return plan;
+}
+
+std::vector<std::string> biosSystemsOf(std::string_view preset) {
+  std::vector<std::string> out;
+  const EmulatorPreset* found = findPreset(preset);
+  if (!found) return out;
+  for (const auto& spec : biosSpecs()) {
+    const RetroArchSystem* system = findRetroArchSystem(spec.system);
+    if (!system) continue;
+    const bool plays = found->retroarch
+                           ? !system->cores.empty()
+                           : std::find(system->emulators.begin(), system->emulators.end(), found->id) !=
+                                 system->emulators.end();
+    if (plays) out.push_back(spec.system);
+  }
+  return out;
+}
+
+namespace {
+
+std::string joinPath(std::string_view a, std::string_view b) {
+  std::string out(a);
+  while (out.size() > 1 && (out.back() == '/' || out.back() == '\\')) out.pop_back();
+  if (out.empty()) return std::string(b);
+  return out + "/" + std::string(b);
+}
+
+// The folder of a path ("" when there is none).
+std::string folderOf(std::string_view path) {
+  const size_t slash = path.find_last_of("/\\");
+  return slash == std::string_view::npos ? std::string() : std::string(path.substr(0, slash));
+}
+
+bool isAbsolute(std::string_view path, bool windows) {
+  if (path.empty()) return false;
+  if (path[0] == '/' || path[0] == '\\') return true;
+  return windows && path.size() >= 3 && path[1] == ':' && (path[2] == '/' || path[2] == '\\');
+}
+
+bool endsWithNoCase(std::string_view text, std::string_view end) {
+  return text.size() >= end.size() && sameNameNoCase(text.substr(text.size() - end.size()), end);
+}
+
+bool there(const BiosPlaces& places, const std::string& path) { return places.exists && places.exists(path); }
+
+std::string text(const BiosPlaces& places, const std::string& path) {
+  return places.readText ? places.readText(path) : std::string();
+}
+
+std::string trimmed(std::string_view value) {
+  const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+  while (!value.empty() && blank(value.front())) value.remove_prefix(1);
+  while (!value.empty() && blank(value.back())) value.remove_suffix(1);
+  return std::string(value);
+}
+
+// The value of `key = "value"` in a retroarch.cfg, or nullopt when the key is not there.
+std::optional<std::string> cfgValue(std::string_view cfg, std::string_view key) {
+  size_t start = 0;
+  while (start < cfg.size()) {
+    size_t end = cfg.find('\n', start);
+    if (end == std::string_view::npos) end = cfg.size();
+    const std::string line = trimmed(cfg.substr(start, end - start));
+    start = end + 1;
+    if (line.size() <= key.size() || line.compare(0, key.size(), key) != 0) continue;
+    std::string rest = trimmed(std::string_view(line).substr(key.size()));
+    if (rest.empty() || rest[0] != '=') continue;
+    rest = trimmed(std::string_view(rest).substr(1));
+    if (rest.size() >= 2 && rest.front() == '"' && rest.back() == '"') rest = rest.substr(1, rest.size() - 2);
+    return rest;
+  }
+  return std::nullopt;
+}
+
+// The home folder the program runs with: an AppImage with "<AppImage>.home" next to it uses that folder.
+std::string homeFor(const std::string& exe, const BiosPlaces& places) {
+  if (!places.windows && endsWithNoCase(exe, ".AppImage") && there(places, exe + ".home")) return exe + ".home";
+  return places.home;
+}
+
+std::string xdgConfigFor(const std::string& home, const BiosPlaces& places) {
+  if (isAbsolute(places.xdgConfig, false)) return places.xdgConfig;
+  return home.empty() ? std::string() : joinPath(home, ".config");
+}
+
+std::string retroArchBios(const std::string& exe, const BiosPlaces& places) {
+  const std::string program = folderOf(exe);
+  const std::string home = homeFor(exe, places);
+  std::string cfgFolder;
+  std::string fallback;
+  if (places.windows) {
+    if (program.empty()) return {};
+    cfgFolder = program;
+    fallback = joinPath(program, "system");
+  } else {
+    const std::string config = xdgConfigFor(home, places);
+    if (config.empty()) return {};
+    cfgFolder = joinPath(config, "retroarch");
+    fallback = joinPath(cfgFolder, "system");
+  }
+  const std::string cfg = text(places, joinPath(cfgFolder, "retroarch.cfg"));
+  const auto value = cfgValue(cfg, "system_directory");
+  if (!value) return fallback;
+  if (value->empty() || *value == "default") return {};  // the folder of each game: not one place Rancha can fill
+  if ((*value)[0] == '~' && (value->size() == 1 || (*value)[1] == '/' || (*value)[1] == '\\')) {
+    return home.empty() ? std::string() : joinPath(home, std::string_view(*value).substr(std::min<size_t>(2, value->size())));
+  }
+  if ((*value)[0] == ':' && (value->size() == 1 || (*value)[1] == '/' || (*value)[1] == '\\')) {
+    return program.empty() ? std::string() : joinPath(program, std::string_view(*value).substr(std::min<size_t>(2, value->size())));
+  }
+  return isAbsolute(*value, places.windows) ? *value : std::string();  // a relative path: unsure, so nothing
+}
+
+std::string duckStationBios(const std::string& exe, const BiosPlaces& places) {
+  const std::string program = folderOf(exe);  // for an AppImage: the folder the AppImage is in
+  if (!program.empty() &&
+      (there(places, joinPath(program, "portable.txt")) || there(places, joinPath(program, "settings.ini")))) {
+    return joinPath(program, "bios");
+  }
+  if (places.windows) {
+    if (!places.documents.empty()) {
+      const std::string old = joinPath(places.documents, "DuckStation");
+      if (there(places, old)) return joinPath(old, "bios");
+    }
+    return places.localAppData.empty() ? std::string() : joinPath(joinPath(places.localAppData, "DuckStation"), "bios");
+  }
+  if (isAbsolute(places.xdgConfig, false)) return joinPath(joinPath(places.xdgConfig, "duckstation"), "bios");
+  const std::string home = homeFor(exe, places);
+  return home.empty() ? std::string() : joinPath(joinPath(home, ".local/share/duckstation"), "bios");
+}
+
+std::string pcsx2Bios(const std::string& exe, const BiosPlaces& places) {
+  const std::string program = folderOf(exe);
+  // Inside an AppImage the program folder is the mounted image, so files next to the AppImage do not make it portable.
+  const bool appImage = !places.windows && endsWithNoCase(exe, ".AppImage");
+  if (!program.empty() && !appImage) {
+    const std::string txt = joinPath(program, "portable.txt");
+    if (there(places, joinPath(program, "portable.ini"))) return joinPath(program, "bios");
+    if (there(places, txt)) {
+      const std::string sub = trimmed(text(places, txt));
+      if (sub.empty()) return joinPath(program, "bios");
+      if (isAbsolute(sub, places.windows) || sub.find("..") != std::string::npos) return {};  // unsure: nothing
+      return joinPath(joinPath(program, sub), "bios");
+    }
+  }
+  if (places.windows) {
+    return places.documents.empty() ? std::string() : joinPath(joinPath(places.documents, "PCSX2"), "bios");
+  }
+  const std::string config = xdgConfigFor(homeFor(exe, places), places);
+  return config.empty() ? std::string() : joinPath(joinPath(config, "PCSX2"), "bios");
+}
+
+}  // namespace
+
+std::string emulatorBiosFolder(std::string_view preset, const std::string& exe, const BiosPlaces& places) {
+  if (preset == "retroarch") return retroArchBios(exe, places);
+  if (preset == "duckstation") return duckStationBios(exe, places);
+  if (preset == "pcsx2") return pcsx2Bios(exe, places);
+  return {};  // the others: a BIOS folder is set up inside the emulator, or not needed
+}
+
+std::vector<BiosCopy> biosLaunchPlan(const EmulatorProfile& profile, const std::string& root, const BiosPlaces& places,
+                                     const ListFolder& list) {
+  std::vector<BiosCopy> plan;
+  const std::string preset = profile.retroarch ? std::string("retroarch") : profile.preset;
+  const std::string to = emulatorBiosFolder(preset, profile.exe, places);
+  if (to.empty()) return plan;
+  for (const auto& system : biosSystemsOf(preset)) {
+    const std::string from = consoleBiosFolder(root, system);
+    if (from.empty()) continue;
+    for (auto& copy : biosSyncPlan(system, from, to, list)) {
+      // Two consoles never put the same file in: the first one wins.
+      const bool taken = std::any_of(plan.begin(), plan.end(),
+                                     [&](const BiosCopy& have) { return sameNameNoCase(have.target, copy.target); });
+      if (!taken) plan.push_back(std::move(copy));
+    }
+  }
+  return plan;
 }
 
 }  // namespace rancha

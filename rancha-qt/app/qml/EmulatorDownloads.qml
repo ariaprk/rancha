@@ -643,8 +643,12 @@ ColumnLayout {
       RButton {
         icon: "folder"
         text: "Open BIOS folder"
-        onClicked: RetroArchDownloadsBridge.openBiosFolder()
+        onClicked: RetroArchDownloadsBridge.openBiosFolder(downloads.picked.id || "")
       }
+    }
+    Note {
+      // One folder per console (R10h, the idea comes from Irori): copied, never linked, and never over a file
+      text: "Rancha keeps these files in one folder for this console, and copies them into the emulator's own BIOS folder when a game starts. A file already there is never replaced."
     }
   }
 

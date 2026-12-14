@@ -67,11 +67,12 @@ class RetroArchDownloadsBridge : public QObject {
   Q_INVOKABLE void rescan();
   Q_INVOKABLE void openFolder() const;
 
-  // BIOS files: the user brings them, Rancha only copies them into RetroArch's system folder. Never downloaded.
+  // BIOS files: the user brings them (never downloaded). Rancha keeps them in one folder per console and copies them
+  // into each emulator's own BIOS folder when a game starts (R10h, see BiosFolders.h).
   Q_INVOKABLE QString biosFolder() const;                      // where RetroArch looks for them
   Q_INVOKABLE QVariantMap biosOf(const QString& system) const;  // {state, rule, files: [{name, region, found}]}
   Q_INVOKABLE QString addBios(const QString& system, const QList<QUrl>& files);  // "" = copied
-  Q_INVOKABLE void openBiosFolder() const;
+  Q_INVOKABLE void openBiosFolder(const QString& system) const;  // Rancha's folder for this console (R10h)
   /// Looks through a folder the user picked (and its subfolders) for the BIOS files of every console, and copies
   /// the ones it finds to the BIOS folder. Nothing is downloaded. False when a scan is already running.
   /// biosScanned() tells how it went.
