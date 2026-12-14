@@ -30,6 +30,6 @@ Rectangle {
     anchors.fill: parent
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
-    onClicked: root.clicked()
+    onClicked: { SoundBridge.play("tap"); root.clicked() }
   }
 }

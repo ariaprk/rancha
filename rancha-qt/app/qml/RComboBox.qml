@@ -11,6 +11,12 @@ ComboBox {
   rightPadding: 32
   font.pixelSize: 13
   opacity: enabled ? 1 : 0.5
+  // "pop" when the list opens, "tap" when a row is picked (as the Electron app's menus).
+  onActivated: SoundBridge.play("tap")
+  Connections {
+    target: root.popup
+    function onAboutToShow() { SoundBridge.play("pop") }
+  }
 
   delegate: ItemDelegate {
     id: option

@@ -191,7 +191,7 @@ Item {
         MouseArea {
           anchors.fill: parent
           cursorShape: Qt.PointingHandCursor
-          onClicked: root.favoriteToggled()
+          onClicked: { SoundBridge.play("pop"); root.favoriteToggled() }
         }
       }
     }

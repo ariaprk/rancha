@@ -11,6 +11,10 @@ Rectangle {
   property string viewMode: "covers"
   property real cardWidth: 190
   signal viewModeSelected(string mode)
+  function pickView(mode: string) {
+    if (root.viewMode !== mode) SoundBridge.play("tap")
+    root.viewModeSelected(mode)
+  }
   signal cardWidthSelected(real value)
   signal addFolderClicked
   signal addFilesClicked
@@ -150,7 +154,7 @@ Rectangle {
         color: LibraryModel.searchHere ? ThemeBridge.text : ThemeBridge.textDim
         font.pixelSize: 13
       }
-      MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: LibraryModel.searchHere = !LibraryModel.searchHere }
+      MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { SoundBridge.play("tap"); LibraryModel.searchHere = !LibraryModel.searchHere } }
     }
 
     Rectangle {  // tag filter: an item must have every chosen tag
@@ -265,7 +269,7 @@ Rectangle {
               GradientStop { position: 1.0; color: root.viewMode === modelData.m ? ThemeBridge.accentTo : "transparent" }
             }
             Icon { anchors.centerIn: parent; name: modelData.i; size: 18; color: root.viewMode === modelData.m ? "white" : ThemeBridge.textDim }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.viewModeSelected(modelData.m) }
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.pickView(modelData.m) }
           }
         }
       }

@@ -16,6 +16,9 @@ MenuItem {
   property bool danger: false
   property bool showCheck: false
   property bool on: false
+  // Every chosen row clicks like a button; a "danger" row sounds like a delete. "" = silent.
+  property string sound: danger ? "delete" : "tap"
+  onTriggered: if (control.sound !== "") SoundBridge.play(control.sound)
 
   readonly property color dangerColor: "#ff7b7b"
 

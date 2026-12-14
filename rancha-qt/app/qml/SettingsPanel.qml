@@ -42,6 +42,11 @@ Popup {
   Overlay.modal: Item {}
 
   property string tab: "appearance"
+  function pickTab(id: string) {
+    if (root.tab !== id) SoundBridge.play("tap")
+    root.tab = id
+    settingsScroll.contentItem.contentY = 0
+  }
   readonly property var tabs: [
     { id: "appearance", label: "Appearance", icon: "palette", note: "Colors, shapes and effects." },
     { id: "size", label: "Size and motion", icon: "sliders", note: "How big things are, and how they move and sound." },
@@ -204,7 +209,7 @@ Popup {
                   anchors.fill: parent
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: { root.tab = tabRow.modelData.id; settingsScroll.contentItem.contentY = 0 }
+                  onClicked: root.pickTab(tabRow.modelData.id)
                 }
               }
             }

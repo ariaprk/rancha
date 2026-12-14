@@ -124,7 +124,7 @@ ColumnLayout {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: gaming.pick(sectionTab.modelData.id)
+            onClicked: { SoundBridge.play("tap"); gaming.pick(sectionTab.modelData.id) }
           }
         }
       }

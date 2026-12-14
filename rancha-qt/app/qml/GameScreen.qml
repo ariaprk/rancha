@@ -270,7 +270,7 @@ Item {
         topPadding: 8
         bottomPadding: 8
         hoverEnabled: true
-        onClicked: root.close()
+        onClicked: { SoundBridge.play("close"); root.close() }
         opacity: root.shown ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: root.ms(520); easing.type: Easing.OutCubic } }
         transform: Translate {
@@ -372,7 +372,7 @@ Item {
             topPadding: 16
             bottomPadding: 16
             hoverEnabled: true
-            onClicked: root.play()
+            onClicked: { SoundBridge.play("bp_launch"); root.play() }
             scale: pressed ? 0.98 : hovered ? 1.045 : 1
             Behavior on scale { NumberAnimation { duration: root.ms(160); easing.type: Easing.OutCubic } }
             contentItem: Row {

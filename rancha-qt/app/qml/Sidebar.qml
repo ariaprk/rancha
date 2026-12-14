@@ -123,7 +123,7 @@ Rectangle {
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onClicked: item.clicked()
+      onClicked: { SoundBridge.play("tap"); item.clicked() }
     }
   }
 

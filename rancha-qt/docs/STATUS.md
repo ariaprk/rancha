@@ -749,3 +749,9 @@ part. (There is no R10d.) Epic stays postponed.
 - RetroArch and its cores go on the same way (a core's part is named by its CRC from the buildbot index, RetroArch's by its version; a 206 must start where the file stops; a 416 means all of it is there, then checked/unpacked as usual). Wine/Proton already went on after a cut-off; now a cancelled one is kept too, and a 206 must start where the file stops.
 - New: `core/include/rancha/download_cache.h`, `core/src/download_cache.cpp`, `tests/test_download_cache.cpp`, `app/DownloadCacheBridge.h/.cpp`. Changed: `app/EmulatorDownloadsBridge.h/.cpp`, `core/include/rancha/settings.h`, `core/src/settings.cpp`, `app/SettingsBridge.h/.cpp`, `app/qml/EmulatorDownloads.qml`, `app/qml/SettingsPanel.qml`, `app/qml/Main.qml`, CMake lists, `tests/main.cpp`, `tests/test_settings.cpp`.
 - Checks: Linux build, core_tests (2326), ctest, qmllint (193, unchanged), offscreen start, MinGW build, wine core_tests (2211), app-check of the three changed bridges. Not yet tried with a real download in the running app.
+
+### More places make the app sounds (2026-12-15)
+
+- Menu rows (every RMenu: add, tags, sort, item menus) click with "tap", danger rows with "delete"; combo boxes "pop" when the list opens and "tap" on a pick; chips, the Settings tabs, the Linux gaming tabs, the sidebar, the search scope and the view buttons "tap"; the favorite star "pop"; the game screen: Play "bp_launch", Close "close".
+- Emulator window: console tiles, the tabs and the emulator cards "tap"; the console window "open"/"close" like the other dialogs.
+- Changed: `RMenuItem.qml`, `RComboBox.qml`, `Chip.qml`, `SettingsPanel.qml`, `LinuxGamingSettings.qml`, `Sidebar.qml`, `TopBar.qml`, `CoverCard.qml`, `GameScreen.qml`, `EmulatorDownloads.qml`. qmllint stays at 193.

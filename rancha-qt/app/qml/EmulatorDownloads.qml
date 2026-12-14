@@ -346,7 +346,7 @@ ColumnLayout {
       anchors.fill: parent
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onClicked: choice.chosen()
+      onClicked: { SoundBridge.play("tap"); choice.chosen() }
     }
   }
   component Progress: ColumnLayout {
@@ -494,7 +494,10 @@ ColumnLayout {
           anchors.fill: parent
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
-          onClicked: downloads.tabIndex = pill.index
+          onClicked: {
+            if (downloads.tabIndex !== pill.index) SoundBridge.play("tap")
+            downloads.tabIndex = pill.index
+          }
         }
       }
     }
@@ -584,6 +587,8 @@ ColumnLayout {
   // ===== One console in its own window (a click on its tile opens it): how to play it, its BIOS, the picked emulator =====
   Popup {
     id: consoleDialog
+    onAboutToShow: SoundBridge.play("open")
+    onAboutToHide: SoundBridge.play("close")
     parent: Overlay.overlay
     x: Math.round((parent.width - width) / 2)  // qmllint disable Quick.layout-positioning
     y: Math.round((parent.height - height) / 2)  // qmllint disable Quick.layout-positioning
@@ -794,7 +799,10 @@ ColumnLayout {
               MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: downloads.selected = wayCard.here ? "" : wayCard.modelData.key
+                onClicked: {
+                  SoundBridge.play("tap")
+                  downloads.selected = wayCard.here ? "" : wayCard.modelData.key
+                }
               }
               RowLayout {
                 id: cardRow
