@@ -900,7 +900,7 @@ ApplicationWindow {
               }
               text: modelData.name
               color: index === LibraryModel.breadcrumb.length - 1 ? ThemeBridge.text : ThemeBridge.textDim
-              // as in the Electron app: the path in the normal Poppins 500, not bold
+              // the path in Inter Medium, not bold
               renderType: Text.NativeRendering
               font.family: ThemeBridge.fontMedium
               font.weight: Font.Medium

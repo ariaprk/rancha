@@ -104,9 +104,10 @@ qt_add_qml_module(rancha
     qml/ToolDownloads.qml
     qml/EmulatorDownloads.qml
   RESOURCES
-    assets/fonts/poppins-400.woff
-    assets/fonts/poppins-500.woff
-    assets/fonts/poppins-700.woff
+    assets/fonts/inter-400.ttf
+    assets/fonts/inter-500.ttf
+    assets/fonts/inter-600.ttf
+    assets/fonts/inter-700.ttf
     assets/icons/apps.png
     assets/icons/book.png
     assets/icons/game.png

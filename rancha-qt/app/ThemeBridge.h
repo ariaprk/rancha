@@ -55,7 +55,7 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(int medMs READ medMs NOTIFY changed)
   Q_PROPERTY(qreal hoverScale READ hoverScale NOTIFY changed)
   Q_PROPERTY(QString fontBold READ fontBold CONSTANT)  // family for bold text (the normal family is the app font)
-  Q_PROPERTY(QString fontMedium READ fontMedium CONSTANT)  // Poppins 500, the normal text (body font-weight: 500)
+  Q_PROPERTY(QString fontMedium READ fontMedium CONSTANT)  // Inter 500, for text that is a little stronger than the normal (Regular) text
 
  public:
   explicit ThemeBridge(QObject* parent = nullptr);
@@ -102,13 +102,13 @@ class ThemeBridge : public QObject {
   // The accent presets as a list of { name, main, from, to } for the color buttons.
   QString fontBold() const { return s_fontBold; }
   QString fontMedium() const { return s_fontMedium; }
-  // main.cpp: the family names the bundled Poppins files really registered as (before QML is loaded)
+  // main.cpp: the family names the bundled Inter files really registered as (before QML is loaded)
   static void setFonts(const QString& bold, const QString& medium) {
     if (!bold.isEmpty()) s_fontBold = bold;
     if (!medium.isEmpty()) s_fontMedium = medium;
   }
-  static inline QString s_fontBold = QStringLiteral("Poppins");
-  static inline QString s_fontMedium = QStringLiteral("Poppins Medium");
+  static inline QString s_fontBold = QStringLiteral("Inter");
+  static inline QString s_fontMedium = QStringLiteral("Inter");
 
   Q_INVOKABLE QVariantList accentPresets() const;
   Q_INVOKABLE void reload();  // re-read settings.json (after the settings were reset elsewhere)

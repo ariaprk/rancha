@@ -25,7 +25,7 @@
 namespace {
 
 constexpr qint64 kPackJsonLimit = 64 * 1024;
-constexpr int kCloseWaitMs = 80;  // "close" is dropped when something opens this soon before or after it
+constexpr int kWaitMs = 80;  // sounds this close together belong to one user action: only one of them plays
 constexpr qint64 kRepeatMs = 35;  // the same sound again sooner than this is skipped
 constexpr int kAtOnce = 8;        // sounds playing at the same time; more are skipped
 constexpr float kVolume = 0.8f;
@@ -239,6 +239,7 @@ void SoundBridge::playNow(const QString& id) {
   QElapsedTimer& last = lastPlayed_[id];
   if (last.isValid() && last.elapsed() < kRepeatMs) return;
   last.start();
+  lastAny_.start();
 
   QAudioFormat format;
   format.setSampleRate(found->sampleRate);
@@ -274,18 +275,18 @@ void SoundBridge::playNow(const QString& id) {
 
 void SoundBridge::play(const QString& id) {
   if (!enabled_) return;
-  // A menu that closes because its item opens a dialog (right-click > Delete) would play "close" and "open" one
-  // right after the other. "close" waits a moment, and is dropped when something opens just before or after it.
-  if (id == QLatin1String("close")) {
-    const QElapsedTimer& opened = lastPlayed_[QStringLiteral("open")];
-    if (opened.isValid() && opened.elapsed() < kCloseWaitMs) return;
-    const quint64 ticket = ++closeTicket_;
-    QTimer::singleShot(kCloseWaitMs, this, [this, ticket] {
-      if (ticket == closeTicket_ && enabled_) playNow(QStringLiteral("close"));
+  // One user action makes ONE sound. A click often plays a light sound and then opens something that plays its own
+  // (a console tile "tap" + its window "open", a menu "close" + the dialog its item opens, a sidebar "tap" + the
+  // section change): the light sounds ("tap", "pop", "close") wait a moment and are dropped when another sound comes,
+  // and any sound right after one that just started belongs to the same action and is dropped too.
+  if (lastAny_.isValid() && lastAny_.elapsed() < kWaitMs) return;
+  const quint64 ticket = ++waitTicket_;
+  if (id == QLatin1String("tap") || id == QLatin1String("pop") || id == QLatin1String("close")) {
+    QTimer::singleShot(kWaitMs, this, [this, ticket, id] {
+      if (ticket == waitTicket_ && enabled_) playNow(id);
     });
     return;
   }
-  if (id == QLatin1String("open")) ++closeTicket_;
   playNow(id);
 }
 

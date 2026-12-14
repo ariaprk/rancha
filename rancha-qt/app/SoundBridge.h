@@ -83,6 +83,7 @@ class SoundBridge : public QObject {
   QList<QAudioSink*> playing_;  // at most a few at once
   QMediaDevices* devices_ = nullptr;
   bool loaded_ = false;
-  quint64 closeTicket_ = 0;  // a waiting "close" plays only if this is unchanged
+  quint64 waitTicket_ = 0;  // a waiting "tap"/"pop"/"close" plays only if this is unchanged
+  QElapsedTimer lastAny_;   // when the last sound (any) started
   QHash<QString, QElapsedTimer> lastPlayed_;
 };

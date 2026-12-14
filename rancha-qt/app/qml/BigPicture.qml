@@ -880,7 +880,7 @@ Item {
           text: hint.glyph
           color: ThemeBridge.text
           font.family: ThemeBridge.fontBold
-          font.weight: Font.ExtraBold
+          font.weight: Font.Bold
           font.pixelSize: 13
         }
       }

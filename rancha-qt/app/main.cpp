@@ -56,14 +56,15 @@ int main(int argc, char* argv[]) {
   // The desktop entry / Wayland app id, the same as the Electron app's (APP_ID "rancha").
   // The data folder is NOT taken from Qt (see rancha/data_paths.h).
   QGuiApplication::setDesktopFileName(QStringLiteral("rancha"));
-  // Poppins (bundled, like the Electron app). Medium registers as its own family "Poppins Medium"; it is the normal text.
+  // Inter (bundled, see assets/fonts/README.txt): Regular, Medium, SemiBold and Bold. All four files carry the family
+  // name "Inter", so font.weight picks the file on Linux and Windows alike; no ExtraBold/Black is bundled.
   // If a font cannot be loaded the system font is used instead.
-  // The family names are taken from what each file really registers as (Windows may name a weight on its own,
-  // e.g. "Poppins Medium"), not guessed: a guessed name that does not exist silently falls back to Segoe UI.
-  QString regular, medium, bold;
+  // The family names are taken from what each file really registers as, not guessed: a guessed name that does not
+  // exist silently falls back to Segoe UI.
+  QString regular, medium, semibold, bold;
   struct Face { const char* file; QString* family; };
-  for (const Face& face : {Face{"poppins-400.woff", &regular}, Face{"poppins-500.woff", &medium},
-                           Face{"poppins-700.woff", &bold}}) {
+  for (const Face& face : {Face{"inter-400.ttf", &regular}, Face{"inter-500.ttf", &medium},
+                           Face{"inter-600.ttf", &semibold}, Face{"inter-700.ttf", &bold}}) {
     const int id =
         QFontDatabase::addApplicationFont(QStringLiteral(":/qt/qml/Rancha/assets/fonts/") + QLatin1String(face.file));
     const QStringList families = id < 0 ? QStringList() : QFontDatabase::applicationFontFamilies(id);
@@ -75,13 +76,14 @@ int main(int argc, char* argv[]) {
     qInfo("Font %s registered as \"%s\"", face.file, qPrintable(*face.family));
   }
   if (medium.isEmpty()) medium = regular;
-  if (bold.isEmpty()) bold = regular;
+  if (semibold.isEmpty()) semibold = bold;
+  if (bold.isEmpty()) bold = semibold.isEmpty() ? regular : semibold;
   ThemeBridge::setFonts(bold, medium);
-  if (!medium.isEmpty()) {
-    // body { font-family: Poppins; font-size: 15px; font-weight: 500 }
-    QFont font(medium);
+  if (!regular.isEmpty()) {
+    // The normal text: Inter Regular 15px (the headings ask for DemiBold/Bold themselves).
+    QFont font(regular);
     font.setPixelSize(15);
-    font.setWeight(QFont::Medium);
+    font.setWeight(QFont::Normal);
     font.setHintingPreference(QFont::PreferNoHinting);  // the glyph shapes of Chromium, not squeezed onto the pixel grid
     QGuiApplication::setFont(font);
   }

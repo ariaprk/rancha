@@ -755,3 +755,17 @@ part. (There is no R10d.) Epic stays postponed.
 - Menu rows (every RMenu: add, tags, sort, item menus) click with "tap", danger rows with "delete"; combo boxes "pop" when the list opens and "tap" on a pick; chips, the Settings tabs, the Linux gaming tabs, the sidebar, the search scope and the view buttons "tap"; the favorite star "pop"; the game screen: Play "bp_launch", Close "close".
 - Emulator window: console tiles, the tabs and the emulator cards "tap"; the console window "open"/"close" like the other dialogs.
 - Changed: `RMenuItem.qml`, `RComboBox.qml`, `Chip.qml`, `SettingsPanel.qml`, `LinuxGamingSettings.qml`, `Sidebar.qml`, `TopBar.qml`, `CoverCard.qml`, `GameScreen.qml`, `EmulatorDownloads.qml`. qmllint stays at 193.
+
+### One sound per click, and the Inter font (2026-12-15)
+
+- SoundBridge.play: one user action makes one sound. "tap", "pop" and "close" wait 80 ms and are dropped when
+  another sound comes (a console tile "tap" + its window "open", a menu "close" + the dialog its item opens, a sidebar
+  "tap" + the section change "whoosh"); any sound within 80 ms after one started is dropped as part of the same
+  action. This replaces the old "close"-only rule.
+- The app font is now Inter 4.1 (SIL OFL 1.1), bundled as four static, subset TTF files (Regular, Medium, SemiBold,
+  Bold, about 220 KB each) in assets/fonts; all four carry the family name "Inter", so font.weight picks the file.
+  The normal text is Inter Regular 15 px. Poppins is removed. No ExtraBold/Black: the one Font.ExtraBold
+  (BigPicture) is now Font.Bold, and DemiBold now really is 600 (Poppins had no 600 file, so it drew 700).
+- Checked: Linux build, core_tests, ctest, offscreen run (0 QML errors; the log shows the four files as "Inter"),
+  qmllint 193; MinGW build + wine core_tests (2211 checks, 0 failed), app-check main.cpp, SoundBridge.cpp,
+  SteamImport.cpp. The CI builds Windows with MSVC 2022 + Qt 6.8 (windows-2022): no new API above Qt 6.8 is used.
