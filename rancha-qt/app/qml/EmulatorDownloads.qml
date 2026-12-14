@@ -411,46 +411,96 @@ ColumnLayout {
     }
   }
 
-  // ===== Every console: pick what you want to play; Rancha knows what plays it =====
-  SettingsCard {
-    title: "Consoles"
-    note: "Pick a console, then how to play it. For RetroArch, Rancha downloads the right core by itself."
+  // ===== Tabs: a few makers at a time, so the page stays short (the idea of filter pills comes from Irori) =====
+  // makers: [] = every console; ["*"] = the makers no other tab has.
+  readonly property var tabs: [
+    {name: "All", makers: []},
+    {name: "Sony", makers: ["Sony"]},
+    {name: "Nintendo", makers: ["Nintendo"]},
+    {name: "Sega", makers: ["Sega"]},
+    {name: "Microsoft", makers: ["Microsoft"]},
+    {name: "NEC & SNK", makers: ["NEC", "SNK"]},
+    {name: "Atari", makers: ["Atari"]},
+    {name: "PC & Arcade", makers: ["Arcade", "Computers"]},
+    {name: "Other", makers: ["*"]}
+  ]
+  property int tabIndex: 0
+  readonly property var currentTab: tabs[tabIndex]
+  // A new tab: keep the picked console if it is in this tab, else pick this tab's first one (ready ones first).
+  onTabIndexChanged: {
+    if (picked.id && inTab(picked, currentTab)) return
+    const first = shownReady.length > 0 ? shownReady[0] : consoles.find(c => inTab(c, currentTab))
+    if (first) consoleId = first.id
+  }
+  function inTab(c, tab) {
+    if (tab.makers.length === 0) return true
+    if (tab.makers[0] === "*") return !tabs.some(t => t.makers.indexOf(c.maker) >= 0)
+    return tab.makers.indexOf(c.maker) >= 0
+  }
+  // The consoles of this tab that are ready to play: shown first, in green, and not again in the list below.
+  readonly property var shownReady: consoles.filter(c => inTab(c, currentTab) && consoleReady(c))
+  function pickConsole(id) { consoleId = id }
+  function openConsoleMenu(id) { consoleId = id; menuError = ""; consoleMenu.open() }
 
+  Flow {
+    Layout.fillWidth: true
+    spacing: 6
     Repeater {
-      model: downloads.makers
-      delegate: ColumnLayout {
-        id: group
-        required property string modelData
-        Layout.fillWidth: true
-        spacing: 6
+      model: downloads.tabs
+      delegate: Rectangle {
+        id: pill
+        required property var modelData
+        required property int index
+        readonly property bool current: downloads.tabIndex === pill.index
+        visible: downloads.consoles.some(c => downloads.inTab(c, pill.modelData))
+        implicitWidth: pillText.implicitWidth + 26
+        implicitHeight: 28
+        radius: height / 2
+        color: pill.current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+             : pillArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
+             : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+        border.color: pill.current ? ThemeBridge.accentColor : ThemeBridge.border
         Text {
-          text: group.modelData
-          color: ThemeBridge.textDim
-          font.pixelSize: 11
-          font.weight: Font.DemiBold
+          id: pillText
+          anchors.centerIn: parent
+          text: pill.modelData.name
+          color: pill.current ? ThemeBridge.accentColor : ThemeBridge.text
+          font.pixelSize: 12
+          font.weight: pill.current ? Font.DemiBold : Font.Normal
         }
-        Flow {
-          Layout.fillWidth: true
-          spacing: 8
-          Repeater {
-            model: downloads.consoles.filter(c => c.maker === group.modelData)
-            delegate: ChoiceTile {
-              id: consoleTile
-              required property var modelData
-              title: consoleTile.modelData.name
-              subtitle: downloads.waysText(consoleTile.modelData)
-              current: downloads.consoleId === consoleTile.modelData.id
-              marked: downloads.consoleReady(consoleTile.modelData)
-              mark: "Ready"
-              gear: true
-              onChosen: downloads.consoleId = consoleTile.modelData.id
-              onGearClicked: {
-                downloads.consoleId = consoleTile.modelData.id
-                downloads.menuError = ""
-                consoleMenu.open()
-              }
-            }
-          }
+        MouseArea {
+          id: pillArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: downloads.tabIndex = pill.index
+        }
+      }
+    }
+  }
+
+  // ===== The consoles that are ready to play (green), at the top =====
+  SettingsCard {
+    visible: downloads.shownReady.length > 0
+    title: "Ready to play"
+    note: "These consoles have what they need. Pick one to change how it plays, or use its gear for its menu."
+
+    Flow {
+      Layout.fillWidth: true
+      spacing: 8
+      Repeater {
+        model: downloads.shownReady
+        delegate: ChoiceTile {
+          id: readyTile
+          required property var modelData
+          title: readyTile.modelData.name
+          subtitle: downloads.waysText(readyTile.modelData)
+          current: downloads.consoleId === readyTile.modelData.id
+          marked: true
+          mark: "Ready"
+          gear: true
+          onChosen: downloads.pickConsole(readyTile.modelData.id)
+          onGearClicked: downloads.openConsoleMenu(readyTile.modelData.id)
         }
       }
     }
@@ -868,6 +918,50 @@ ColumnLayout {
       Note {
         visible: downloads.listFull
         text: "The list is full. Remove an emulator to add another one."
+      }
+    }
+  }
+
+  // ===== Every other console of this tab (the ready ones are at the top, not here) =====
+  SettingsCard {
+    id: moreConsoles
+    readonly property var list: downloads.consoles.filter(c => downloads.inTab(c, downloads.currentTab) && !downloads.consoleReady(c))
+    visible: moreConsoles.list.length > 0
+    title: downloads.shownReady.length > 0 ? "More consoles" : "Consoles"
+    note: "Pick a console, then how to play it. For RetroArch, Rancha downloads the right core by itself."
+
+    Repeater {
+      model: downloads.makers
+      delegate: ColumnLayout {
+        id: group
+        required property string modelData
+        readonly property var list: moreConsoles.list.filter(c => c.maker === group.modelData)
+        visible: group.list.length > 0
+        Layout.fillWidth: true
+        spacing: 6
+        Text {
+          text: group.modelData
+          color: ThemeBridge.textDim
+          font.pixelSize: 11
+          font.weight: Font.DemiBold
+        }
+        Flow {
+          Layout.fillWidth: true
+          spacing: 8
+          Repeater {
+            model: group.list
+            delegate: ChoiceTile {
+              id: consoleTile
+              required property var modelData
+              title: consoleTile.modelData.name
+              subtitle: downloads.waysText(consoleTile.modelData)
+              current: downloads.consoleId === consoleTile.modelData.id
+              gear: true
+              onChosen: downloads.pickConsole(consoleTile.modelData.id)
+              onGearClicked: downloads.openConsoleMenu(consoleTile.modelData.id)
+            }
+          }
+        }
       }
     }
   }
