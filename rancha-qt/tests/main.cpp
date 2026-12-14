@@ -22,6 +22,7 @@ void testRetroArchDownloads();
 void testRetroArchSystems();
 void testBios();
 void testSoundPacks();
+void testDownloadCache();
 void testSteamLibrary();
 void testGameOptions();
 void testToolUnpack();
@@ -61,6 +62,7 @@ int main() {
   testRetroArchSystems();
   testBios();
   testSoundPacks();
+  testDownloadCache();
   testSteamLibrary();
   testGameOptions();
   testToolUnpack();

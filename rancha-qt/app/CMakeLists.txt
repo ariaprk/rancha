@@ -23,6 +23,8 @@ qt_add_executable(rancha
   GamingBridge.cpp
   ToolDownloadsBridge.h
   ToolDownloadsBridge.cpp
+  DownloadCacheBridge.h
+  DownloadCacheBridge.cpp
   EmulatorDownloadsBridge.h
   EmulatorDownloadsBridge.cpp
   RetroArchDownloadsBridge.h

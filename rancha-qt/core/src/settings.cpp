@@ -301,6 +301,7 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
     s.soundPack = pack && pack->is_string() && validSoundPackId(pack->get<std::string>()) ? pack->get<std::string>() : base.soundPack;
   }
   s.autoBackup = boolean(f("autoBackup"), base.autoBackup);
+  s.cleanOldDownloads = boolean(f("cleanOldDownloads"), base.cleanOldDownloads);
   s.readerLayout = pick(f("readerLayout"), {"single", "double", "scroll"}, base.readerLayout);
   s.readerFit = pick(f("readerFit"), {"page", "width"}, base.readerFit);
   s.readerDirection = pick(f("readerDirection"), {"ltr", "rtl"}, base.readerDirection);
@@ -342,6 +343,7 @@ ordered_json toJson(const Settings& s) {
   out["sounds"] = s.sounds;
   out["soundPack"] = s.soundPack;
   out["autoBackup"] = s.autoBackup;
+  out["cleanOldDownloads"] = s.cleanOldDownloads;
   out["readerLayout"] = s.readerLayout;
   out["readerFit"] = s.readerFit;
   out["readerDirection"] = s.readerDirection;
@@ -407,6 +409,7 @@ const Settings& SettingsStore::reset() {
   // The backup choice, the API keys and the emulators survive a reset of the look and feel.
   Settings fresh;
   fresh.autoBackup = current_.autoBackup;
+  fresh.cleanOldDownloads = current_.cleanOldDownloads;
   fresh.steamGridDbKey = current_.steamGridDbKey;
   fresh.tmdbKey = current_.tmdbKey;
   fresh.emulators = current_.emulators;

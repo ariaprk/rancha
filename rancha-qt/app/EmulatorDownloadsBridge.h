@@ -54,6 +54,7 @@ class EmulatorDownloadsBridge : public QObject {
   Q_INVOKABLE void refresh(const QString& id);  // asks GitHub (again)
   /// "" = started, else why not.
   Q_INVOKABLE QString install(const QString& id, const QString& tag);
+  Q_INVOKABLE double unfinished(const QString& id, const QString& tag) const;  // bytes an earlier try of it left, 0 = none
   Q_INVOKABLE void cancel();
   Q_INVOKABLE void dismiss();  // forgets a finished download
   Q_INVOKABLE QString remove(const QString& folder);
@@ -94,13 +95,14 @@ class EmulatorDownloadsBridge : public QObject {
   std::string currentVersion(const rancha::EmulatorDownload& emu) const;
   /// Whether `version` (or a newer one) is downloaded.
   bool isInstalled(const rancha::EmulatorDownload& emu, const std::string& version) const;
-  QString partPath() const;
-  QNetworkReply* get(const QUrl& url, std::shared_ptr<bool> blocked);
+  QString partPath() const;  // of the job
+  QString partPathOf(const rancha::EmulatorRelease& release) const;
+  QNetworkReply* get(const QUrl& url, std::shared_ptr<bool> blocked, qint64 from = 0);  // from > 0: the rest only
   void bump();
   void startDownload();
   void fetchChecksum();
   void startWork(std::optional<std::pair<rancha::DigestKind, std::string>> digest);
-  void endJob(Stage stage, const QString& error = {});
+  void endJob(Stage stage, const QString& error = {}, bool keepPart = false);
 
   QNetworkAccessManager network_;
   rancha::EmuHost host_;

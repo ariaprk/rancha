@@ -53,6 +53,7 @@ Popup {
    .concat([
     { id: "covers", label: "Online covers", icon: "image", note: "Keys for finding covers and wallpapers online." },
     { id: "backup", label: "Backup", icon: "save", note: "Keep a copy of your library somewhere safe." },
+    { id: "downloads", label: "Downloads", icon: "folder", note: "Unfinished downloads that can go on later." },
     { id: "about", label: "About", icon: "info", note: "The version and where your data lives." }
   ])
   readonly property var current: tabs.find(t => t.id === tab) || tabs[0]
@@ -757,6 +758,58 @@ Popup {
                   backupTab.message = text
                   backupTab.messageIsError = text.indexOf("ERROR:") === 0
                   backupTab.working = false
+                }
+              }
+            }
+
+            // ===== Downloads: the unfinished ones Rancha keeps so Download goes on from where it stopped =====
+            ColumnLayout {
+              id: downloadsTab
+              visible: root.tab === "downloads"
+              Layout.fillWidth: true
+              spacing: 16
+              property string message: ""
+              // Nothing is removed while something downloads: its file is one of them.
+              function going(j) { return !!j && ["downloading", "checking", "unpacking"].indexOf(j.stage) >= 0 }
+              readonly property bool downloading: going(EmulatorDownloadsBridge.job) || going(RetroArchDownloadsBridge.job)
+                  || (ToolDownloadsBridge.jobs || []).some(j => going(j))
+              function size(bytes) {
+                return bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + " GB"
+                     : bytes >= 1048576 ? Math.round(bytes / 1048576) + " MB"
+                     : bytes > 0 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : "0 MB"
+              }
+              onVisibleChanged: if (visible) { message = ""; DownloadCacheBridge.refresh() }
+              SettingsCard {
+                title: "Unfinished downloads"
+                note: "When a download is cancelled or cut off, what came so far is kept. Press Download again and it goes on from there, on Linux and on Windows."
+                Text {
+                  Layout.fillWidth: true
+                  text: DownloadCacheBridge.files === 0 ? "There are none now."
+                      : DownloadCacheBridge.files + (DownloadCacheBridge.files === 1 ? " unfinished download, " : " unfinished downloads, ")
+                        + downloadsTab.size(DownloadCacheBridge.bytes) + "."
+                  color: ThemeBridge.text
+                  font.pixelSize: 13
+                  wrapMode: Text.WordWrap
+                }
+                RButton {
+                  icon: "close"
+                  text: "Remove unfinished downloads"
+                  enabled: DownloadCacheBridge.files > 0 && !downloadsTab.downloading
+                  onClicked: {
+                    const removed = DownloadCacheBridge.clear()
+                    downloadsTab.message = removed > 0 ? downloadsTab.size(removed) + " removed." : "Nothing was removed."
+                  }
+                }
+                Note { visible: downloadsTab.downloading; text: "Something is downloading now. Wait for it, or cancel it, to remove these." }
+                Note { visible: downloadsTab.message !== ""; text: downloadsTab.message }
+              }
+              SettingsCard {
+                title: "Automatic clean-up"
+                ToggleRow {
+                  name: "Remove old unfinished downloads"
+                  note: "When the app starts, the ones not touched for " + DownloadCacheBridge.oldDays + " days are removed."
+                  checked: SettingsBridge.cleanOldDownloads
+                  onToggled: (value) => SettingsBridge.cleanOldDownloads = value
                 }
               }
             }

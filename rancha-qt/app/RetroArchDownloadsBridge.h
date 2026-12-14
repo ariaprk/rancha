@@ -108,11 +108,11 @@ class RetroArchDownloadsBridge : public QObject {
 
   static const char* stageId(Stage stage);
   bool busy() const;
-  QNetworkReply* get(const QUrl& url);
+  QNetworkReply* get(const QUrl& url, qint64 from = 0);  // from > 0: the rest only
   void fetchText(const QUrl& url, qint64 maxBytes, std::function<void(const QByteArray&, const QString&)> done);
   QString startDownload(Job job, const QUrl& url, qint64 maxBytes);
   void startWork();
-  void endJob(Stage stage, const QString& error = {});
+  void endJob(Stage stage, const QString& error = {}, bool keepPart = false);
 
   QNetworkAccessManager network_;
   rancha::EmuHost host_;

@@ -20,6 +20,7 @@
 
 #include "GamingAccess.h"
 #include "rancha/file_kinds.h"  // kPlatform
+#include "rancha/download_cache.h"
 #include "rancha/tool_unpack.h"
 
 namespace fs = std::filesystem;
@@ -296,6 +297,7 @@ void ToolDownloadsBridge::startDownload(const QString& key) {
     endJob(key, Stage::Failed, QStringLiteral("Could not make the downloads folder in %1.").arg(qt(host_.toolsFolder)));
     return;
   }
+  if (QFileInfo(part).isSymLink()) QFile::remove(part);  // never written through a link
   qint64 have = QFileInfo(part).isFile() ? QFileInfo(part).size() : 0;
   const qint64 expected = static_cast<qint64>(job->release.size);
   if (expected > 0 && have > expected) {
@@ -323,6 +325,7 @@ void ToolDownloadsBridge::startDownload(const QString& key) {
     bool writing = false;
     bool writeFailed = false;
     bool tooBig = false;
+    bool badRange = false;
     qint64 offset = 0;
   };
   const auto state = std::make_shared<State>();
@@ -343,6 +346,13 @@ void ToolDownloadsBridge::startDownload(const QString& key) {
       state->started = true;
       const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
       if (code == 206 && state->offset > 0) {  // continues where the part file stops
+        // The rest must start right where the file stops, else nothing is written.
+        const auto start = rancha::contentRangeStart(reply->rawHeader("Content-Range").toStdString());
+        if (!start || *start != static_cast<std::uint64_t>(state->offset)) {
+          state->badRange = true;
+          reply->abort();
+          return;
+        }
         state->writing = file_->seek(state->offset);
       } else if (code == 200) {  // the whole file (the server ignored the range)
         state->offset = 0;
@@ -379,13 +389,15 @@ void ToolDownloadsBridge::startDownload(const QString& key) {
     if (!job) return;
     const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
     const int code = status.toInt();
-    if (job->cancelRequested) {
-      QFile::remove(part);
-      return endJob(key, Stage::Cancelled);
-    }
+    // Kept: Install goes on from here next time (Settings > Downloads can remove it).
+    if (job->cancelRequested) return endJob(key, Stage::Cancelled);
     if (*blocked) {
       QFile::remove(part);
       return endJob(key, Stage::Failed, QStringLiteral("The download was sent to an address that is not GitHub's, so it was stopped."));
+    }
+    if (state->badRange) {
+      QFile::remove(part);
+      return endJob(key, Stage::Failed, QStringLiteral("GitHub sent the wrong part of the file. Press Install to start again."));
     }
     if (state->writeFailed) return endJob(key, Stage::Failed, QStringLiteral("Could not write the download to disk (is it full?)."));
     if (state->tooBig) {

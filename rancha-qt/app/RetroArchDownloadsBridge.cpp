@@ -25,6 +25,7 @@
 #include <system_error>
 
 #include "rancha/bios.h"
+#include "rancha/download_cache.h"
 #include "BiosFolders.h"
 #include "rancha/retroarch_systems.h"
 #include "rancha/tool_unpack.h"
@@ -333,11 +334,13 @@ QVariantMap RetroArchDownloadsBridge::job() const {
           {QStringLiteral("error"), job_.error}};
 }
 
-QNetworkReply* RetroArchDownloadsBridge::get(const QUrl& url) {
+QNetworkReply* RetroArchDownloadsBridge::get(const QUrl& url, qint64 from) {
   QNetworkRequest net{url};
   net.setTransferTimeout(kTimeoutMs);
   net.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));  // generic: nothing about the user
   net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+  // Going on from where an unfinished download stopped (Qt sends it the same way on every system)
+  if (from > 0) net.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(from) + '-');
   QNetworkReply* reply = network_.get(net);
   connect(reply, &QNetworkReply::redirected, this, [reply](const QUrl& next) {
     if (allowedUrl(next)) {
@@ -437,53 +440,100 @@ QString RetroArchDownloadsBridge::startDownload(Job job, const QUrl& url, qint64
   if (!allowedUrl(url)) return QStringLiteral("Rancha only downloads from the libretro buildbot.");
   const QString downloads = folder_ + QStringLiteral("/.downloads");
   QDir().mkpath(downloads);
+  // The part's name is fixed by what is downloaded: a core by its CRC from the buildbot's index, RetroArch by its
+  // version. So what a cancelled or cut-off try left is only ever gone on with for the very same file.
   job.part = downloads + QLatin1Char('/') +
-             (job.kind == QLatin1String("core") ? job.id + QStringLiteral(".zip")
-                                                : QStringLiteral("RetroArch-") + job.id + QStringLiteral(".7z"));
-  QFile::remove(job.part);
+             (job.kind == QLatin1String("core")
+                  ? job.id + QLatin1Char('-') + QString::number(job.crc, 16).rightJustified(8, QLatin1Char('0')) +
+                        QStringLiteral(".zip")
+                  : QStringLiteral("RetroArch-") + job.id + QStringLiteral(".7z"));
+  const QFileInfo left(job.part);
+  if (left.isSymLink()) QFile::remove(job.part);  // never written through a link
+  qint64 from = left.isFile() && !left.isSymLink() ? left.size() : 0;
+  if (from > maxBytes) from = 0;
   file_ = std::make_unique<QFile>(job.part);
-  if (!file_->open(QIODevice::WriteOnly)) {
+  if (!file_->open(from > 0 ? QIODevice::WriteOnly | QIODevice::Append : QIODevice::WriteOnly | QIODevice::Truncate)) {
     file_.reset();
     return QStringLiteral("Could not write the download.");
   }
   job.stage = Stage::Downloading;
+  job.received = from;
   job_ = std::move(job);
   cancelRequested_ = false;
   lastEmit_.start();
-  QNetworkReply* reply = get(url);
+  struct State {
+    qint64 from = 0;        // where this answer starts in the file
+    bool started = false;   // the first part of the answer was looked at
+    bool badRange = false;
+  };
+  auto state = std::make_shared<State>();
+  state->from = from;
+  QNetworkReply* reply = get(url, from);
   reply_ = reply;
-  connect(reply, &QIODevice::readyRead, this, [this, reply, maxBytes] {
+  // Only a good answer is written: an error page must never be added to a kept part.
+  const auto drain = [this, reply, state, maxBytes] {
     if (!file_) return;
+    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+    if (status.isValid() && (status.toInt() < 200 || status.toInt() > 299)) {
+      reply->readAll();
+      return;
+    }
+    if (!state->started && status.isValid()) {
+      state->started = true;
+      if (state->from > 0 && status.toInt() == 206) {
+        // The rest must start right where the file stops
+        const auto start = rancha::contentRangeStart(reply->rawHeader("Content-Range").toStdString());
+        if (!start || *start != static_cast<std::uint64_t>(state->from)) {
+          state->badRange = true;
+          reply->abort();
+          return;
+        }
+      } else if (state->from > 0) {
+        file_->resize(0);  // the whole file came again: written from the start
+        file_->seek(0);
+        state->from = 0;
+      }
+    }
     file_->write(reply->readAll());
     if (file_->size() > maxBytes) {
       reply->setProperty("tooBig", true);
       reply->abort();
     }
-  });
-  connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
-    job_.received = received;
-    job_.total = total > 0 ? total : 0;
+  };
+  connect(reply, &QIODevice::readyRead, this, drain);
+  connect(reply, &QNetworkReply::downloadProgress, this, [this, state](qint64 received, qint64 total) {
+    job_.received = state->from + received;
+    job_.total = total > 0 ? state->from + total : 0;
     if (lastEmit_.elapsed() >= 200) {
       lastEmit_.restart();
       emit jobChanged();
     }
   });
-  connect(reply, &QNetworkReply::finished, this, [this, reply] {
+  connect(reply, &QNetworkReply::finished, this, [this, reply, state, drain] {
     reply->deleteLater();
     reply_ = nullptr;
     if (file_) {
-      if (reply->error() == QNetworkReply::NoError) file_->write(reply->readAll());
-      file_->close();
+      if (reply->error() == QNetworkReply::NoError) drain();
+      if (file_) file_->close();
     }
     const bool written = file_ && file_->error() == QFileDevice::NoError;
     file_.reset();
-    if (cancelRequested_) return endJob(Stage::Cancelled);
+    const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (cancelRequested_) return endJob(Stage::Cancelled, {}, true);  // kept: the next try goes on from here
     if (reply->property("tooBig").toBool()) return endJob(Stage::Failed, QStringLiteral("The download is too big."));
     if (reply->property("blocked").toBool())
       return endJob(Stage::Failed, QStringLiteral("The libretro buildbot sent Rancha somewhere else."));
+    if (state->badRange)
+      return endJob(Stage::Failed,
+                    QStringLiteral("The libretro buildbot sent the wrong part of the file. Try again to start over."));
+    // The rest was asked for, but all of it is there already: checked (a core by its CRC) like a new download.
+    if (state->from > 0 && code == 416) return startWork();
     if (reply->error() != QNetworkReply::NoError)
-      return endJob(Stage::Failed, QStringLiteral("The download failed: ") + reply->errorString());
-    if (!written) return endJob(Stage::Failed, QStringLiteral("Could not write the download."));
+      return endJob(Stage::Failed,
+                    QStringLiteral("The download stopped: ") + reply->errorString() +
+                        QStringLiteral(". Try again to go on from where it stopped."),
+                    true);
+    if (!written) return endJob(Stage::Failed, QStringLiteral("Could not write the download (is the disk full?)."), true);
     startWork();
   });
   emit jobChanged();
@@ -517,7 +567,7 @@ void RetroArchDownloadsBridge::startWork() {
     work_.reset();
     tick_.stop();
     if (work->cancelled || cancelRequested_ || !work->error.isEmpty()) pendingSystem_.clear();
-    if (work->cancelled || cancelRequested_) return endJob(Stage::Cancelled);
+    if (work->cancelled || cancelRequested_) return endJob(Stage::Cancelled, {}, true);  // the whole file is kept
     if (!work->error.isEmpty()) return endJob(Stage::Failed, work->error);
     const bool retroArch = job_.kind == QLatin1String("retroarch");
     if (retroArch) {  // only the newest version is kept
@@ -547,8 +597,10 @@ void RetroArchDownloadsBridge::startWork() {
   emit jobChanged();
 }
 
-void RetroArchDownloadsBridge::endJob(Stage stage, const QString& error) {
-  if (!job_.part.isEmpty()) QFile::remove(job_.part);
+void RetroArchDownloadsBridge::endJob(Stage stage, const QString& error, bool keepPart) {
+  // A cancelled or cut-off download is kept so the next try goes on from there (Settings > Downloads can
+  // remove it); a bad or finished one is not.
+  if (!keepPart && !job_.part.isEmpty()) QFile::remove(job_.part);
   job_.stage = stage;
   job_.error = error;
   emit jobChanged();

@@ -38,6 +38,7 @@ void SettingsBridge::setCardSize(int value) { save("cardSize", value); }
 void SettingsBridge::setSounds(bool value) { save("sounds", value); }
 void SettingsBridge::setSoundPack(const QString& value) { save("soundPack", value.toStdString()); }
 void SettingsBridge::setAutoBackup(bool value) { save("autoBackup", value); }
+void SettingsBridge::setCleanOldDownloads(bool value) { save("cleanOldDownloads", value); }
 void SettingsBridge::setReaderLayout(const QString& value) { save("readerLayout", value.toStdString()); }
 void SettingsBridge::setReaderFit(const QString& value) { save("readerFit", value.toStdString()); }
 void SettingsBridge::setReaderDirection(const QString& value) { save("readerDirection", value.toStdString()); }

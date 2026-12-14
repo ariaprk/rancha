@@ -22,6 +22,7 @@
 #include <system_error>
 #include <vector>
 
+#include "rancha/download_cache.h"
 #include "rancha/tool_unpack.h"
 
 namespace fs = std::filesystem;
@@ -205,14 +206,22 @@ bool EmulatorDownloadsBridge::isInstalled(const rancha::EmulatorDownload& emu, c
   return !version.empty() && !have.empty() && rancha::compareEmulatorVersions(have, version) >= 0;
 }
 
-QString EmulatorDownloadsBridge::partPath() const {
+QString EmulatorDownloadsBridge::partPath() const { return partPathOf(job_.release); }
+
+QString EmulatorDownloadsBridge::partPathOf(const rancha::EmulatorRelease& release) const {
   // The name is made from the safe folder name only, never from what GitHub calls the file.
-  const auto package = rancha::emulatorPackageOf(job_.release.fileName);
+  const auto package = rancha::emulatorPackageOf(release.fileName);
   const char* ext = !package                                        ? ".part"
                     : *package == rancha::EmulatorPackage::AppImage ? ".AppImage.part"
                     : *package == rancha::EmulatorPackage::Zip      ? ".zip.part"
                                                                     : ".7z.part";
-  return folder_ + QStringLiteral("/.downloads/") + qt(job_.release.folder) + QLatin1String(ext);
+  // Some emulators publish every build under the same tag ("latest"), so the name also carries a short
+  // fingerprint of the file GitHub lists (link, size, date): an unfinished download only goes on into the
+  // very same file, never into a newer build.
+  const QByteArray print = QByteArray::fromStdString(release.download + '\n' + std::to_string(release.size) +
+                                                     '\n' + release.date);
+  const QString mark = QString::fromLatin1(QCryptographicHash::hash(print, QCryptographicHash::Sha256).toHex().left(12));
+  return folder_ + QStringLiteral("/.downloads/") + qt(release.folder) + QLatin1Char('-') + mark + QLatin1String(ext);
 }
 
 void EmulatorDownloadsBridge::bump() {
@@ -272,12 +281,14 @@ QVariantMap EmulatorDownloadsBridge::releases(const QString& id) const {
           {QStringLiteral("latest"), latest}};
 }
 
-QNetworkReply* EmulatorDownloadsBridge::get(const QUrl& url, std::shared_ptr<bool> blocked) {
+QNetworkReply* EmulatorDownloadsBridge::get(const QUrl& url, std::shared_ptr<bool> blocked, qint64 from) {
   QNetworkRequest net{url};
   net.setTransferTimeout(kTimeoutMs);
   net.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));  // generic: nothing about the user
   net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
   if (url.host() == QLatin1String("api.github.com")) net.setRawHeader("Accept", "application/vnd.github+json");
+  // Going on from where an unfinished download stopped (Qt sends it the same way on every system)
+  if (from > 0) net.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(from) + '-');
   QNetworkReply* reply = network_.get(net);
   connect(reply, &QNetworkReply::redirected, this, [reply, blocked](const QUrl& next) {
     if (allowedUrl(next)) {
@@ -361,6 +372,20 @@ void EmulatorDownloadsBridge::refresh(const QString& id) {
   });
 }
 
+double EmulatorDownloadsBridge::unfinished(const QString& id, const QString& tag) const {
+  const auto it = listings_.find(id);
+  if (it == listings_.end()) return 0;
+  const std::string wanted = tag.toStdString();
+  for (const rancha::EmulatorRelease& r : it->second.releases) {
+    if (r.tag != wanted) continue;
+    if (busy() && job_.id == id && job_.release.tag == r.tag) return 0;  // the one going on now
+    const QFileInfo left(partPathOf(r));
+    if (!left.isFile() || left.isSymLink() || r.size == 0 || left.size() > static_cast<qint64>(r.size)) return 0;
+    return static_cast<double>(left.size());
+  }
+  return 0;
+}
+
 QString EmulatorDownloadsBridge::install(const QString& id, const QString& tag) {
   if (busy()) return QStringLiteral("Another emulator is being downloaded. Wait for it or cancel it.");
   const rancha::EmulatorDownload* emu = rancha::findEmulatorDownload(id.toStdString());
@@ -385,31 +410,61 @@ QString EmulatorDownloadsBridge::install(const QString& id, const QString& tag) 
 void EmulatorDownloadsBridge::startDownload() {
   QDir().mkpath(folder_ + QStringLiteral("/.downloads"));
   const QString part = partPath();
+  // What an earlier download of this same file left when it was cancelled or cut off (the part's name comes
+  // from the version, so it is never another file). Only when GitHub gave the size: else it starts again.
+  const qint64 expected = static_cast<qint64>(job_.release.size);
+  const QFileInfo left(part);
+  qint64 from = left.isFile() && !left.isSymLink() ? left.size() : 0;
+  if (expected > 0 && from == expected) {  // all of it is there already: checked like a new download
+    job_.received = from;
+    emit jobChanged();
+    if (job_.release.checksum.empty()) return startWork(std::nullopt);
+    return fetchChecksum();
+  }
+  if (expected <= 0 || from > expected) from = 0;
   file_ = std::make_unique<QFile>(part);
-  if (!file_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+  if (!file_->open(from > 0 ? QIODevice::WriteOnly | QIODevice::Append : QIODevice::WriteOnly | QIODevice::Truncate)) {
     file_.reset();
     return endJob(Stage::Failed, QStringLiteral("Could not write the download."));
   }
+  job_.received = from;
+  emit jobChanged();
   struct State {
     bool tooBig = false;
     bool writeFailed = false;
+    bool badRange = false;
+    bool started = false;  // the first part of the answer was looked at
   };
   auto state = std::make_shared<State>();
   auto blocked = std::make_shared<bool>(false);
-  const qint64 limit = job_.release.size > 0 ? static_cast<qint64>(job_.release.size) : kMaxUnknownSize;
-  QNetworkReply* reply = get(QUrl(qt(job_.release.download)), blocked);
+  const qint64 limit = expected > 0 ? expected : kMaxUnknownSize;
+  QNetworkReply* reply = get(QUrl(qt(job_.release.download)), blocked, from);
   reply_ = reply;
   lastEmit_.start();
-  const auto drain = [this, reply, state, limit] {
+  const auto drain = [this, reply, state, limit, from] {
     const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
     if (status.isValid() && (status.toInt() < 200 || status.toInt() > 299)) {
       reply->readAll();  // an error page, not the file
       return;
     }
     if (!file_) return;
+    if (!state->started && status.isValid()) {
+      state->started = true;
+      if (from > 0 && status.toInt() == 206) {
+        // The rest must start right where the file stops
+        const auto start = rancha::contentRangeStart(reply->rawHeader("Content-Range").toStdString());
+        if (!start || *start != static_cast<std::uint64_t>(from)) {
+          state->badRange = true;
+          reply->abort();
+          return;
+        }
+      } else if (from > 0) {
+        file_->resize(0);  // the server sent the whole file again: written from the start
+      }
+    }
     const QByteArray chunk = reply->readAll();
     if (chunk.isEmpty()) return;
-    if (file_->pos() + chunk.size() > limit) {
+    if (file_->size() + chunk.size() > limit) {
       state->tooBig = true;
       reply->abort();
       return;
@@ -419,7 +474,7 @@ void EmulatorDownloadsBridge::startDownload() {
       reply->abort();
       return;
     }
-    job_.received = file_->pos();
+    job_.received = file_->size();
     if (lastEmit_.elapsed() > 200) {
       lastEmit_.restart();
       emit jobChanged();
@@ -437,15 +492,17 @@ void EmulatorDownloadsBridge::startDownload() {
       file_->close();
       file_.reset();
     }
-    if (job_.cancelRequested) return endJob(Stage::Cancelled);
+    if (job_.cancelRequested) return endJob(Stage::Cancelled, {}, true);  // kept: Download goes on from here
+    if (state->badRange) return endJob(Stage::Failed, QStringLiteral("GitHub sent the wrong part of the file. Press Download to start again."));
     if (state->tooBig) return endJob(Stage::Failed, QStringLiteral("The download is bigger than GitHub said, so it was stopped."));
-    if (state->writeFailed) return endJob(Stage::Failed, QStringLiteral("Could not write the download (is the disk full?)."));
+    if (state->writeFailed) return endJob(Stage::Failed, QStringLiteral("Could not write the download (is the disk full?)."), true);
     const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
     const int code = status.toInt();
     if (*blocked || reply->error() != QNetworkReply::NoError || code < 200 || code > 299)
-      return endJob(Stage::Failed, QStringLiteral("The download failed. Press Download to try again."));
+      return endJob(Stage::Failed, QStringLiteral("The download stopped. Press Download to go on from where it stopped."),
+                    !*blocked && code != 416);  // cut off: kept, so the next try goes on
     if (job_.release.size > 0 && QFileInfo(part).size() != static_cast<qint64>(job_.release.size))
-      return endJob(Stage::Failed, QStringLiteral("The download is not complete. Try again."));
+      return endJob(Stage::Failed, QStringLiteral("The download is not complete. Press Download to go on from where it stopped."), true);
     if (job_.release.checksum.empty()) return startWork(std::nullopt);
     fetchChecksum();
   });
@@ -465,11 +522,11 @@ void EmulatorDownloadsBridge::fetchChecksum() {
   connect(reply, &QNetworkReply::finished, this, [this, reply, blocked, kind] {
     reply->deleteLater();
     reply_ = nullptr;
-    if (job_.cancelRequested) return endJob(Stage::Cancelled);
+    if (job_.cancelRequested) return endJob(Stage::Cancelled, {}, true);
     const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
     const int code = status.toInt();
     if (*blocked || reply->error() != QNetworkReply::NoError || code < 200 || code > 299)
-      return endJob(Stage::Failed, QStringLiteral("Could not get the checksum to check the download. Try again."));
+      return endJob(Stage::Failed, QStringLiteral("Could not get the checksum to check the download. Try again."), true);
     const QByteArray text = reply->readAll();
     const std::optional<std::string> digest = rancha::parseChecksumFile(
         std::string_view(text.constData(), static_cast<std::size_t>(text.size())), job_.release.fileName, *kind);
@@ -599,7 +656,7 @@ void EmulatorDownloadsBridge::startWork(std::optional<std::pair<rancha::DigestKi
     if (worker_ == thread) worker_ = nullptr;
     if (work_ == work) work_.reset();
     tick_.stop();
-    if (work->cancelled || job_.cancelRequested) return endJob(Stage::Cancelled);
+    if (work->cancelled || job_.cancelRequested) return endJob(Stage::Cancelled, {}, true);  // the whole file is kept: checked again next time
     if (!work->error.isEmpty()) return endJob(Stage::Failed, work->error);
     endJob(Stage::Done);
     rescanInstalled();
@@ -609,11 +666,13 @@ void EmulatorDownloadsBridge::startWork(std::optional<std::pair<rancha::DigestKi
   thread->start();
 }
 
-void EmulatorDownloadsBridge::endJob(Stage stage, const QString& error) {
+void EmulatorDownloadsBridge::endJob(Stage stage, const QString& error, bool keepPart) {
   job_.stage = stage;
   job_.error = error;
   if (stage == Stage::Done) job_.received = job_.total;
-  QFile::remove(partPath());  // nothing resumes, so a part file is never kept
+  // A cancelled or cut-off download is kept so Download goes on from there (Settings > Storage can remove it);
+  // a bad or finished one is not.
+  if (!keepPart) QFile::remove(partPath());
   emit jobChanged();
 }
 

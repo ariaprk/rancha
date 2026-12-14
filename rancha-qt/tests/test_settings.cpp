@@ -179,11 +179,13 @@ void testStore() {
     CHECK(store.get().theme == "light");
     CHECK(store.get().cardSize == 200);
     // reset keeps the backup choice, the keys and the emulators.
-    store.update(json{{"autoBackup", false}, {"tmdbKey", "k1"},
+    CHECK(store.get().cleanOldDownloads);  // on unless the user turns it off
+    store.update(json{{"autoBackup", false}, {"cleanOldDownloads", false}, {"tmdbKey", "k1"},
                       {"emulators", json::array({{{"id", "e"}, {"name", "E"}, {"exe", "x"}, {"args", ""}}})}});
     store.reset();
     CHECK(store.get().theme == "dark");
     CHECK(!store.get().autoBackup);
+    CHECK(!store.get().cleanOldDownloads);
     CHECK(store.get().tmdbKey == "k1");
     CHECK(store.get().emulators.size() == 1);
   }

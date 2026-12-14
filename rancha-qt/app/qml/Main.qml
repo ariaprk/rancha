@@ -12,6 +12,8 @@ ApplicationWindow {
   // The sounds follow Settings (on/off, which sound pack).
   Binding { target: SoundBridge; property: "enabled"; value: SettingsBridge.sounds }
   Binding { target: SoundBridge; property: "pack"; value: SettingsBridge.soundPack }
+  // Unfinished downloads not touched for a week are removed at start, unless the user turned it off (Settings > Downloads).
+  Component.onCompleted: if (SettingsBridge.cleanOldDownloads) DownloadCacheBridge.clearOld()
 
   // "success" when a download finishes, "error" when it fails. Each job's last stage is kept, so a sound plays once,
   // when the stage changes.

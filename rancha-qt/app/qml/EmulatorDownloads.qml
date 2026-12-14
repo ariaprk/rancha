@@ -168,6 +168,13 @@ ColumnLayout {
   // Only the newest version that is not a pre-release is offered.
   readonly property var latest: listing.latest && listing.latest.tag ? listing.latest : null
   readonly property var installedHere: EmulatorDownloadsBridge.installed.filter(i => downloads.download && i.id === downloads.download.id)
+  // What a cancelled or cut-off download of the offered version left: Download goes on from there.
+  // Read again whenever a download starts or ends (the job changes) or the list is asked again.
+  readonly property real unfinishedHere: {
+    const j = job
+    const revision = EmulatorDownloadsBridge.revision
+    return j && revision >= 0 && download && latest ? EmulatorDownloadsBridge.unfinished(download.id, latest.tag) : 0
+  }
   readonly property var shownCores: {
     const filter = coreFilter.trim().toLowerCase()
     const all = RetroArchDownloadsBridge.cores
@@ -929,7 +936,9 @@ ColumnLayout {
                       : (downloads.latest.installed ? "Up to date"
                          : downloads.installedHere.length > 0 ? "An update is ready" : "Ready to download")
                         + (downloads.latest.size && !downloads.latest.installed
-                           ? "  ·  " + downloads.size(downloads.latest.size) : "")
+                           ? "  ·  " + (downloads.unfinishedHere > 0 && !downloads.jobRunning
+                                        ? downloads.size(downloads.unfinishedHere) + " of " + downloads.size(downloads.latest.size) + " downloaded"
+                                        : downloads.size(downloads.latest.size)) : "")
                 color: ThemeBridge.text
                 font.pixelSize: 12
                 elide: Text.ElideRight
@@ -941,7 +950,7 @@ ColumnLayout {
                 icon: "plus"
                 visible: downloads.latest !== null && !downloads.latest.installed
                 enabled: !downloads.jobRunning
-                text: downloads.installedHere.length > 0 ? "Update" : "Download"
+                text: downloads.unfinishedHere > 0 ? "Resume" : downloads.installedHere.length > 0 ? "Update" : "Download"
                 onClicked: {
                   downloads.error = ""
                   EmulatorDownloadsBridge.dismiss()
