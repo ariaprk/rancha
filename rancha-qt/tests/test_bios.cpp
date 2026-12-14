@@ -64,6 +64,11 @@ void testBios() {
   CHECK(biosTargetName("psx", "SCPH1001.bin") == "scph1001.bin");
   CHECK(biosTargetName("segacd", "bios_cd_u.bin") == "bios_CD_U.bin");
   CHECK(biosTargetName("psx", "game.bin").empty());
+  // PS2: no fixed names, a pattern; the user's own name is kept
+  CHECK(biosTargetName("ps2", "SCPH-70012_BIOS_V12_USA_200.BIN") == "SCPH-70012_BIOS_V12_USA_200.BIN");
+  CHECK(biosTargetName("ps2", "ps2-0230a-20080220.bin") == "ps2-0230a-20080220.bin");
+  CHECK(biosTargetName("ps2", "scph10000.rom").empty());
+  CHECK(biosTargetName("ps2", "game.bin").empty());
   CHECK(biosTargetName("snes", "scph1001.bin").empty());
 
   // MD5: known good copies, compared without case; files without a known MD5 are not checked.

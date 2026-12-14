@@ -17,7 +17,7 @@ ColumnLayout {
   signal chooseProgram(string id)  // the console menu asks the settings page to choose this emulator's program
 
   property string consoleId: consoles.length > 0 ? consoles[0].id : ""
-  property string selected: (ways || []).length > 0 ? ways[0].key : ""
+  property string selected: ""  // the way to play the picked console: none until the user clicks one
   property string error: ""
   property string confirmRemove: ""  // the installed folder (or "retroarch") whose Remove waits for a second press
   property string coreFilter: ""
@@ -58,7 +58,7 @@ ColumnLayout {
     return out
   }
   // ways can still be undefined while the page is being built
-  onConsoleIdChanged: { selected = (ways || []).length > 0 ? ways[0].key : ""; biosError = ""; menuError = "" }
+  onConsoleIdChanged: { selected = ""; biosError = ""; menuError = "" }
   // The picked console's BIOS files: {} or {state, rule, folder, files: [{name, region, found}]}.
   // Read again whenever the bridge changes (a rescan, or a file the user added).
   readonly property var bios: RetroArchDownloadsBridge.systems.length >= 0 ? RetroArchDownloadsBridge.biosOf(consoleId) : ({})
@@ -589,7 +589,7 @@ ColumnLayout {
   }
   // The consoles of this tab that are ready to play: shown first, in green, and not again in the list below.
   readonly property var shownReady: consoles.filter(c => shown(c) && consoleReady(c))
-  function pickConsole(id) { consoleId = id }
+  function pickConsole(id) { consoleId = id; selected = ""; consoleDialog.open() }
   function openConsoleMenu(id) { consoleId = id; menuError = ""; consoleMenu.open() }
 
   Flow {
@@ -712,434 +712,482 @@ ColumnLayout {
     }
   }
 
-  // ===== How to play the picked console =====
-  SettingsCard {
-    visible: downloads.pickedHere
-    title: "Play " + (downloads.picked.name || "")
-    note: "Pick an emulator: download it, or add one you already have."
-
-    Flow {
-      Layout.fillWidth: true
-      spacing: 8
-      Repeater {
-        model: downloads.ways
-        delegate: ChoiceTile {
-          id: wayTile
-          required property var modelData
-          title: wayTile.modelData.name
-          subtitle: wayTile.modelData.preset === "retroarch" ? "Core: " + (downloads.picked.core || "")
-                  : wayTile.modelData.download ? "Downloadable" : wayTile.modelData.systems
-          current: downloads.selected === wayTile.modelData.key
-          marked: downloads.hasPreset(wayTile.modelData.preset)
-          onChosen: downloads.selected = wayTile.modelData.key
-        }
-      }
+  // ===== One console in its own window (a click on its tile opens it): how to play it, its BIOS, the picked emulator =====
+  Popup {
+    id: consoleDialog
+    parent: Overlay.overlay
+    x: Math.round((parent.width - width) / 2)  // qmllint disable Quick.layout-positioning
+    y: Math.round((parent.height - height) / 2)  // qmllint disable Quick.layout-positioning
+    width: Math.min(780, parent.width - 80)  // qmllint disable Quick.layout-positioning
+    height: Math.min(dialogColumn.implicitHeight + 32, parent.height - 80)  // qmllint disable Quick.layout-positioning
+    modal: true
+    focus: true
+    padding: 16
+    background: Rectangle {
+      color: ThemeBridge.surface
+      radius: ThemeBridge.radius
+      border.color: ThemeBridge.border
     }
-    // RetroArch: the user never picks a core; Rancha downloads the one for this console.
-    RowLayout {
-      visible: downloads.isRetroArch && (downloads.picked.core || "") !== ""
-      Layout.fillWidth: true
-      spacing: 8
-      Note {
-        text: downloads.picked.installed ? "The core for " + (downloads.picked.name || "") + " is downloaded."
-              : RetroArchDownloadsBridge.program === ""
-              ? "Rancha downloads RetroArch and then the " + (downloads.picked.core || "") + " core, which plays " + (downloads.picked.name || "") + "."
-              : "Rancha downloads the " + (downloads.picked.core || "") + " core, which plays " + (downloads.picked.name || "") + "."
-      }
-      RButton {
-        visible: !downloads.picked.installed
-        icon: "plus"
-        text: RetroArchDownloadsBridge.program === "" ? "Download RetroArch + core" : "Download core"
-        enabled: !downloads.raRunning
-        onClicked: downloads.error = RetroArchDownloadsBridge.installSystem(downloads.picked.id)
-      }
-    }
-  }
+    contentItem: Flickable {
+      clip: true
+      contentWidth: width
+      contentHeight: dialogColumn.implicitHeight
+      boundsBehavior: Flickable.StopAtBounds
+      ScrollBar.vertical: ScrollBar {}
 
-  // ===== The picked console's BIOS (the idea comes from Irori). The user brings the files: Rancha never downloads them =====
-  SettingsCard {
-    visible: downloads.pickedHere && (downloads.bios.files || []).length > 0
-    title: "BIOS for " + (downloads.picked.name || "")
-    note: downloads.bios.rule === "all" ? "Every file below is needed. Add your own copies: Rancha does not download BIOS files."
-        : downloads.bios.rule === "anyOf" ? "One of these files is needed (usually the one of your region). Add your own copy: Rancha does not download BIOS files."
-        : "Not needed to play, but some games or features use them. Add your own copies: Rancha does not download BIOS files."
-
-    Repeater {
-      model: downloads.bios.files || []
-      delegate: ListRow {
-        id: biosRow
-        required property var modelData
-        Text {
+      ColumnLayout {
+        id: dialogColumn
+        width: parent.width
+        spacing: 16
+        RowLayout {
           Layout.fillWidth: true
-          text: biosRow.modelData.name
-          color: ThemeBridge.text
-          font.pixelSize: 13
-          elide: Text.ElideRight
-        }
-        Badge {
-          visible: (biosRow.modelData.region || "") !== ""
-          label: biosRow.modelData.region || ""
-        }
-        Badge {
-          // found = a known good copy is there; bad = a file is there, but not a known good copy
-          label: biosRow.modelData.found ? "Found" : biosRow.modelData.bad ? "Not verified" : "Missing"
-          strong: biosRow.modelData.found
-        }
-      }
-    }
-    Note {
-      text: downloads.bios.state === "ready" ? "Ready: " + (downloads.picked.name || "") + " has the BIOS it needs."
-          : downloads.bios.state === "missing" ? (downloads.picked.name || "") + " cannot play until its BIOS is added."
-          : downloads.bios.state === "unverified" ? "A file is there, but it is not a known good copy. It may be a bad dump or another version; games may not start."
-          : downloads.bios.state === "partial" ? "Some optional files are missing."
-          : ""
-      visible: text !== ""
-    }
-    Note {
-      visible: downloads.biosError !== ""
-      text: downloads.biosError
-    }
-    Note {
-      visible: RetroArchDownloadsBridge.biosScanning || downloads.biosScanText !== ""
-      text: RetroArchDownloadsBridge.biosScanning ? "Looking for BIOS files…" : downloads.biosScanText
-    }
-    RowLayout {
-      spacing: 8
-      RButton {
-        icon: "plus"
-        text: "Add BIOS files…"
-        onClicked: biosDialog.open()
-      }
-      RButton {
-        icon: "search"
-        text: "Find in a folder…"
-        enabled: !RetroArchDownloadsBridge.biosScanning
-        onClicked: biosScanDialog.open()
-      }
-      RButton {
-        icon: "folder"
-        text: "Open BIOS folder"
-        onClicked: RetroArchDownloadsBridge.openBiosFolder(downloads.picked.id || "")
-      }
-    }
-    Note {
-      // One folder per console (R10h, the idea comes from Irori): copied, never linked, and never over a file
-      text: "Rancha keeps these files in one folder for this console, and copies them into the emulator's own BIOS folder when a game starts. A file already there is never replaced."
-    }
-  }
-
-  Rectangle {
-    visible: downloads.error !== ""
-    Layout.fillWidth: true
-    implicitHeight: errorText.implicitHeight + 20
-    radius: ThemeBridge.radiusSmall
-    color: Qt.rgba(1, 0.42, 0.42, 0.12)
-    border.color: Qt.rgba(1, 0.42, 0.42, 0.5)
-    Text {
-      id: errorText
-      x: 12
-      y: 10
-      width: parent.width - 24
-      text: downloads.error
-      color: "#ff6b6b"
-      font.pixelSize: 12
-      wrapMode: Text.WordWrap
-    }
-  }
-
-  // ===== The picked emulator =====
-  SettingsCard {
-    visible: downloads.pickedHere && downloads.selected !== ""
-    title: downloads.item.name || ""
-    note: downloads.download ? "github.com/" + downloads.download.repo + "  ·  " + downloads.download.license
-        : downloads.isRetroArch ? "From the libretro buildbot (buildbot.libretro.com)."
-        : "Rancha cannot download this one. Add it and choose its program."
-
-    // --- download from GitHub: the newest working version only ---
-    ColumnLayout {
-      visible: downloads.download !== null
-      Layout.fillWidth: true
-      spacing: 8
-      Note {
-        visible: downloads.listing.loading === true
-        text: "Asking GitHub for the newest version…"
-      }
-      Note {
-        visible: (downloads.listing.error || "") !== ""
-        text: downloads.listing.error || ""
-        color: "#ff6b6b"
-      }
-      Note {
-        visible: downloads.listing.fetched === true && !downloads.listing.loading && downloads.latest === null
-        text: "There is no ready build of this emulator for this computer right now."
-      }
-      ListRow {
-        visible: downloads.latest !== null
-        Text {
-          Layout.fillWidth: true
-          text: downloads.latest ? "Newest version " + downloads.latest.tag
-                                   + (downloads.latest.date ? "  ·  " + downloads.latest.date : "")
-                                   + (downloads.latest.size ? "  ·  " + downloads.size(downloads.latest.size) : "") : ""
-          color: ThemeBridge.text
-          font.pixelSize: 12
-          elide: Text.ElideRight
-        }
-        Badge { visible: downloads.latest !== null && downloads.latest.checked; label: "Checksum" }
-        RButton {
-          small: true
-          primary: true
-          icon: "plus"
-          visible: downloads.latest !== null && !downloads.latest.installed
-          enabled: !downloads.jobRunning
-          text: "Download"
-          onClicked: {
-            downloads.error = ""
-            EmulatorDownloadsBridge.dismiss()
-            downloads.error = EmulatorDownloadsBridge.install(downloads.download.id, downloads.latest.tag)
-          }
-        }
-        Badge { visible: downloads.latest !== null && downloads.latest.installed; label: "Installed"; strong: true }
-      }
-      RowLayout {
-        visible: (downloads.listing.error || "") !== "" || downloads.listing.fetched === true
-        spacing: 8
-        RButton {
-          small: true
-          icon: "refresh"
-          text: "Check again"
-          enabled: !downloads.listing.loading
-          onClicked: EmulatorDownloadsBridge.refresh(downloads.download.id)
-        }
-      }
-      RowLayout {
-        visible: downloads.download !== null && downloads.job.id === downloads.download.id
-        Layout.fillWidth: true
-        spacing: 8
-        Progress { info: downloads.job; doneText: "Installed and added to your emulators" }
-        RButton {
-          small: true
-          icon: "close"
-          text: downloads.jobRunning ? "Cancel" : "Hide"
-          onClicked: downloads.jobRunning ? EmulatorDownloadsBridge.cancel() : EmulatorDownloadsBridge.dismiss()
-        }
-      }
-      Repeater {
-        model: downloads.installedHere
-        delegate: ListRow {
-          id: installedRow
-          required property var modelData
+          spacing: 8
           Text {
             Layout.fillWidth: true
-            text: "Downloaded " + installedRow.modelData.tag
-                  + (installedRow.modelData.program ? "" : "  ·  no program found in it")
+            text: downloads.picked.name || ""
             color: ThemeBridge.text
-            font.pixelSize: 12
+            font.pixelSize: 18
+            font.weight: Font.DemiBold
             elide: Text.ElideRight
-          }
-          Badge { visible: downloads.isAdded(installedRow.modelData.program); label: "Added"; strong: true }
-          RButton {
-            small: true
-            icon: "plus"
-            text: "Add"
-            visible: installedRow.modelData.program !== "" && !downloads.isAdded(installedRow.modelData.program)
-            enabled: !downloads.listFull
-            onClicked: downloads.error = downloads.useProgram(installedRow.modelData.preset, installedRow.modelData.program)
           }
           RButton {
             small: true
             icon: "close"
-            text: downloads.confirmRemove === installedRow.modelData.folder ? "Remove for sure" : "Remove"
-            onClicked: {
-              if (downloads.confirmRemove !== installedRow.modelData.folder) {
-                downloads.confirmRemove = installedRow.modelData.folder
-                return
+            text: "Close"
+            onClicked: consoleDialog.close()
+          }
+        }
+
+        // ===== How to play the picked console =====
+        SettingsCard {
+          visible: downloads.pickedHere
+          title: "Play " + (downloads.picked.name || "")
+          note: "Pick an emulator: download it, or add one you already have."
+
+          Flow {
+            Layout.fillWidth: true
+            spacing: 8
+            Repeater {
+              model: downloads.ways
+              delegate: ChoiceTile {
+                id: wayTile
+                required property var modelData
+                title: wayTile.modelData.name
+                subtitle: wayTile.modelData.preset === "retroarch" ? "Core: " + (downloads.picked.core || "")
+                        : wayTile.modelData.download ? "Downloadable" : wayTile.modelData.systems
+                current: downloads.selected === wayTile.modelData.key
+                marked: downloads.hasPreset(wayTile.modelData.preset)
+                onChosen: downloads.selected = wayTile.modelData.key
               }
-              downloads.confirmRemove = ""
-              downloads.error = EmulatorDownloadsBridge.remove(installedRow.modelData.folder)
             }
           }
-        }
-      }
-    }
-
-    // --- RetroArch from the libretro buildbot ---
-    ColumnLayout {
-      visible: downloads.isRetroArch
-      Layout.fillWidth: true
-      spacing: 8
-      Note {
-        visible: RetroArchDownloadsBridge.loading
-        text: "Asking the libretro buildbot…"
-      }
-      Note {
-        visible: RetroArchDownloadsBridge.listError !== ""
-        text: RetroArchDownloadsBridge.listError
-        color: "#ff6b6b"
-      }
-      ListRow {
-        Text {
-          Layout.fillWidth: true
-          text: (RetroArchDownloadsBridge.latestVersion !== "" ? "Newest version " + RetroArchDownloadsBridge.latestVersion
-                                                              : "Newest version not known yet")
-                + (RetroArchDownloadsBridge.installedVersion !== "" ? "  ·  downloaded " + RetroArchDownloadsBridge.installedVersion : "")
-          color: ThemeBridge.text
-          font.pixelSize: 12
-          elide: Text.ElideRight
-        }
-        RButton {
-          small: true
-          primary: true
-          icon: "plus"
-          visible: RetroArchDownloadsBridge.latestVersion !== ""
-                   && RetroArchDownloadsBridge.installedVersion !== RetroArchDownloadsBridge.latestVersion
-          enabled: !downloads.raRunning
-          text: RetroArchDownloadsBridge.installedVersion !== "" ? "Update" : "Download"
-          onClicked: {
-            downloads.error = ""
-            RetroArchDownloadsBridge.dismiss()
-            downloads.error = RetroArchDownloadsBridge.installRetroArch()
-          }
-        }
-        Badge {
-          visible: RetroArchDownloadsBridge.installedVersion !== ""
-                   && RetroArchDownloadsBridge.installedVersion === RetroArchDownloadsBridge.latestVersion
-          label: "Installed"
-          strong: true
-        }
-        RButton {
-          small: true
-          icon: "plus"
-          text: "Add"
-          visible: RetroArchDownloadsBridge.program !== "" && !downloads.isAdded(RetroArchDownloadsBridge.program)
-          enabled: !downloads.listFull
-          onClicked: downloads.error = downloads.useProgram("retroarch", RetroArchDownloadsBridge.program)
-        }
-        RButton {
-          small: true
-          icon: "close"
-          visible: RetroArchDownloadsBridge.installedVersion !== ""
-          text: downloads.confirmRemove === "retroarch" ? "Remove for sure" : "Remove"
-          onClicked: {
-            if (downloads.confirmRemove !== "retroarch") {
-              downloads.confirmRemove = "retroarch"
-              return
-            }
-            downloads.confirmRemove = ""
-            downloads.error = RetroArchDownloadsBridge.removeRetroArch()
-          }
-        }
-      }
-      RowLayout {
-        visible: downloads.raJob.stage !== undefined
-        Layout.fillWidth: true
-        spacing: 8
-        Progress {
-          info: downloads.raJob
-          doneText: downloads.raJob.kind === "retroarch" ? "Installed and added to your emulators" : "Installed"
-        }
-        RButton {
-          small: true
-          icon: "close"
-          text: downloads.raRunning ? "Cancel" : "Hide"
-          onClicked: downloads.raRunning ? RetroArchDownloadsBridge.cancel() : RetroArchDownloadsBridge.dismiss()
-        }
-      }
-
-      Text {
-        Layout.topMargin: 6
-        text: "Cores"
-        color: ThemeBridge.text
-        font.pixelSize: 13
-        font.weight: Font.DemiBold
-      }
-      Note {
-        text: RetroArchDownloadsBridge.installedVersion !== ""
-              ? "Cores go next to the downloaded RetroArch. Each is checked against the buildbot's checksum."
-              : "Without a downloaded RetroArch, cores go to ~/.config/retroarch/cores (where RetroArch keeps them)."
-      }
-      RowLayout {
-        Layout.fillWidth: true
-        spacing: 8
-        RTextField {
-          Layout.fillWidth: true
-          placeholderText: "Find a core (snes9x, mgba, mupen64plus_next…)"
-          text: downloads.coreFilter
-          onTextChanged: downloads.coreFilter = text
-        }
-        RButton {
-          small: true
-          icon: "refresh"
-          text: "Check again"
-          enabled: !RetroArchDownloadsBridge.loading
-          onClicked: RetroArchDownloadsBridge.refresh()
-        }
-        RButton { small: true; icon: "folder"; text: "Open the folder"; onClicked: RetroArchDownloadsBridge.openFolder() }
-      }
-      Note {
-        visible: downloads.shownCores.length === 0
-        text: downloads.coreFilter.trim() === "" ? "No cores downloaded yet. Type a name to find one."
-                                                 : "No core with that name for this computer."
-      }
-      Repeater {
-        model: downloads.shownCores
-        delegate: ListRow {
-          id: coreRow
-          required property var modelData
-          implicitHeight: 38
-          Text {
+          // RetroArch: the user never picks a core; Rancha downloads the one for this console.
+          RowLayout {
+            visible: downloads.isRetroArch && (downloads.picked.core || "") !== ""
             Layout.fillWidth: true
-            text: coreRow.modelData.id + (coreRow.modelData.date ? "  ·  " + coreRow.modelData.date : "")
-            color: ThemeBridge.text
-            font.pixelSize: 12
-            elide: Text.ElideRight
-          }
-          RButton {
-            small: true
-            icon: "plus"
-            visible: !coreRow.modelData.installed
-            enabled: !downloads.raRunning
-            text: "Download"
-            onClicked: {
-              downloads.error = ""
-              RetroArchDownloadsBridge.dismiss()
-              downloads.error = RetroArchDownloadsBridge.installCore(coreRow.modelData.id)
+            spacing: 8
+            Note {
+              text: downloads.picked.installed ? "The core for " + (downloads.picked.name || "") + " is downloaded."
+                    : RetroArchDownloadsBridge.program === ""
+                    ? "Rancha downloads RetroArch and then the " + (downloads.picked.core || "") + " core, which plays " + (downloads.picked.name || "") + "."
+                    : "Rancha downloads the " + (downloads.picked.core || "") + " core, which plays " + (downloads.picked.name || "") + "."
+            }
+            RButton {
+              visible: !downloads.picked.installed
+              icon: "plus"
+              text: RetroArchDownloadsBridge.program === "" ? "Download RetroArch + core" : "Download core"
+              enabled: !downloads.raRunning
+              onClicked: downloads.error = RetroArchDownloadsBridge.installSystem(downloads.picked.id)
             }
           }
-          Badge { visible: coreRow.modelData.installed; label: "Installed"; strong: true }
-          RButton {
-            small: true
-            icon: "close"
-            visible: coreRow.modelData.installed
-            text: "Remove"
-            onClicked: downloads.error = RetroArchDownloadsBridge.removeCore(coreRow.modelData.id)
+        }
+
+        // ===== The picked console's BIOS (the idea comes from Irori). The user brings the files: Rancha never downloads them =====
+        SettingsCard {
+          visible: downloads.pickedHere && (downloads.bios.files || []).length > 0
+          title: "BIOS for " + (downloads.picked.name || "")
+          note: downloads.bios.rule === "all" ? "Every file below is needed. Add your own copies: Rancha does not download BIOS files."
+              : downloads.bios.rule === "anyOf" ? "One of these files is needed (usually the one of your region). Add your own copy: Rancha does not download BIOS files."
+              : "Not needed to play, but some games or features use them. Add your own copies: Rancha does not download BIOS files."
+
+          Repeater {
+            model: downloads.bios.files || []
+            delegate: ListRow {
+              id: biosRow
+              required property var modelData
+              Text {
+                Layout.fillWidth: true
+                text: biosRow.modelData.name
+                color: ThemeBridge.text
+                font.pixelSize: 13
+                elide: Text.ElideRight
+              }
+              Badge {
+                visible: (biosRow.modelData.region || "") !== ""
+                label: biosRow.modelData.region || ""
+              }
+              Badge {
+                // found = a known good copy is there; bad = a file is there, but not a known good copy
+                label: biosRow.modelData.found ? "Found" : biosRow.modelData.bad ? "Not verified" : "Missing"
+                strong: biosRow.modelData.found
+              }
+            }
+          }
+          Note {
+            text: downloads.bios.state === "ready" ? "Ready: " + (downloads.picked.name || "") + " has the BIOS it needs."
+                : downloads.bios.state === "missing" ? (downloads.picked.name || "") + " cannot play until its BIOS is added."
+                : downloads.bios.state === "unverified" ? "A file is there, but it is not a known good copy. It may be a bad dump or another version; games may not start."
+                : downloads.bios.state === "partial" ? "Some optional files are missing."
+                : ""
+            visible: text !== ""
+          }
+          Note {
+            visible: downloads.biosError !== ""
+            text: downloads.biosError
+          }
+          Note {
+            visible: RetroArchDownloadsBridge.biosScanning || downloads.biosScanText !== ""
+            text: RetroArchDownloadsBridge.biosScanning ? "Looking for BIOS files…" : downloads.biosScanText
+          }
+          RowLayout {
+            spacing: 8
+            RButton {
+              icon: "plus"
+              text: "Add BIOS files…"
+              onClicked: biosDialog.open()
+            }
+            RButton {
+              icon: "search"
+              text: "Find in a folder…"
+              enabled: !RetroArchDownloadsBridge.biosScanning
+              onClicked: biosScanDialog.open()
+            }
+            RButton {
+              icon: "folder"
+              text: "Open BIOS folder"
+              onClicked: RetroArchDownloadsBridge.openBiosFolder(downloads.picked.id || "")
+            }
+          }
+          Note {
+            // One folder per console (R10h, the idea comes from Irori): copied, never linked, and never over a file
+            text: "Rancha keeps these files in one folder for this console, and copies them into the emulator's own BIOS folder when a game starts. A file already there is never replaced."
           }
         }
-      }
-    }
 
-    // --- by hand ---
-    RowLayout {
-      Layout.fillWidth: true
-      Layout.topMargin: 4
-      spacing: 8
-      RButton {
-        icon: "folder"
-        text: "Add manually"
-        enabled: !downloads.listFull
-        onClicked: downloads.addManually(downloads.item.preset)
-      }
-      RButton {
-        visible: downloads.download !== null
-        small: true
-        icon: "folder"
-        text: "Open the downloads folder"
-        onClicked: EmulatorDownloadsBridge.openFolder()
-      }
-      Note {
-        visible: downloads.listFull
-        text: "The list is full. Remove an emulator to add another one."
+        Rectangle {
+          visible: downloads.error !== ""
+          Layout.fillWidth: true
+          implicitHeight: errorText.implicitHeight + 20
+          radius: ThemeBridge.radiusSmall
+          color: Qt.rgba(1, 0.42, 0.42, 0.12)
+          border.color: Qt.rgba(1, 0.42, 0.42, 0.5)
+          Text {
+            id: errorText
+            x: 12
+            y: 10
+            width: parent.width - 24
+            text: downloads.error
+            color: "#ff6b6b"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+          }
+        }
+
+        // ===== The picked emulator =====
+        SettingsCard {
+          visible: downloads.pickedHere && downloads.selected !== ""
+          title: downloads.item.name || ""
+          note: downloads.download ? "github.com/" + downloads.download.repo + "  ·  " + downloads.download.license
+              : downloads.isRetroArch ? "From the libretro buildbot (buildbot.libretro.com)."
+              : "Rancha cannot download this one. Add it and choose its program."
+
+          // --- download from GitHub: the newest working version only ---
+          ColumnLayout {
+            visible: downloads.download !== null
+            Layout.fillWidth: true
+            spacing: 8
+            Note {
+              visible: downloads.listing.loading === true
+              text: "Asking GitHub for the newest version…"
+            }
+            Note {
+              visible: (downloads.listing.error || "") !== ""
+              text: downloads.listing.error || ""
+              color: "#ff6b6b"
+            }
+            Note {
+              visible: downloads.listing.fetched === true && !downloads.listing.loading && downloads.latest === null
+              text: "There is no ready build of this emulator for this computer right now."
+            }
+            ListRow {
+              visible: downloads.latest !== null
+              Text {
+                Layout.fillWidth: true
+                text: downloads.latest ? "Newest version " + downloads.latest.tag
+                                         + (downloads.latest.date ? "  ·  " + downloads.latest.date : "")
+                                         + (downloads.latest.size ? "  ·  " + downloads.size(downloads.latest.size) : "") : ""
+                color: ThemeBridge.text
+                font.pixelSize: 12
+                elide: Text.ElideRight
+              }
+              Badge { visible: downloads.latest !== null && downloads.latest.checked; label: "Checksum" }
+              RButton {
+                small: true
+                primary: true
+                icon: "plus"
+                visible: downloads.latest !== null && !downloads.latest.installed
+                enabled: !downloads.jobRunning
+                text: "Download"
+                onClicked: {
+                  downloads.error = ""
+                  EmulatorDownloadsBridge.dismiss()
+                  downloads.error = EmulatorDownloadsBridge.install(downloads.download.id, downloads.latest.tag)
+                }
+              }
+              Badge { visible: downloads.latest !== null && downloads.latest.installed; label: "Installed"; strong: true }
+            }
+            RowLayout {
+              visible: (downloads.listing.error || "") !== "" || downloads.listing.fetched === true
+              spacing: 8
+              RButton {
+                small: true
+                icon: "refresh"
+                text: "Check again"
+                enabled: !downloads.listing.loading
+                onClicked: EmulatorDownloadsBridge.refresh(downloads.download.id)
+              }
+            }
+            RowLayout {
+              visible: downloads.download !== null && downloads.job.id === downloads.download.id
+              Layout.fillWidth: true
+              spacing: 8
+              Progress { info: downloads.job; doneText: "Installed and added to your emulators" }
+              RButton {
+                small: true
+                icon: "close"
+                text: downloads.jobRunning ? "Cancel" : "Hide"
+                onClicked: downloads.jobRunning ? EmulatorDownloadsBridge.cancel() : EmulatorDownloadsBridge.dismiss()
+              }
+            }
+            Repeater {
+              model: downloads.installedHere
+              delegate: ListRow {
+                id: installedRow
+                required property var modelData
+                Text {
+                  Layout.fillWidth: true
+                  text: "Downloaded " + installedRow.modelData.tag
+                        + (installedRow.modelData.program ? "" : "  ·  no program found in it")
+                  color: ThemeBridge.text
+                  font.pixelSize: 12
+                  elide: Text.ElideRight
+                }
+                Badge { visible: downloads.isAdded(installedRow.modelData.program); label: "Added"; strong: true }
+                RButton {
+                  small: true
+                  icon: "plus"
+                  text: "Add"
+                  visible: installedRow.modelData.program !== "" && !downloads.isAdded(installedRow.modelData.program)
+                  enabled: !downloads.listFull
+                  onClicked: downloads.error = downloads.useProgram(installedRow.modelData.preset, installedRow.modelData.program)
+                }
+                RButton {
+                  small: true
+                  icon: "close"
+                  text: downloads.confirmRemove === installedRow.modelData.folder ? "Remove for sure" : "Remove"
+                  onClicked: {
+                    if (downloads.confirmRemove !== installedRow.modelData.folder) {
+                      downloads.confirmRemove = installedRow.modelData.folder
+                      return
+                    }
+                    downloads.confirmRemove = ""
+                    downloads.error = EmulatorDownloadsBridge.remove(installedRow.modelData.folder)
+                  }
+                }
+              }
+            }
+          }
+
+          // --- RetroArch from the libretro buildbot ---
+          ColumnLayout {
+            visible: downloads.isRetroArch
+            Layout.fillWidth: true
+            spacing: 8
+            Note {
+              visible: RetroArchDownloadsBridge.loading
+              text: "Asking the libretro buildbot…"
+            }
+            Note {
+              visible: RetroArchDownloadsBridge.listError !== ""
+              text: RetroArchDownloadsBridge.listError
+              color: "#ff6b6b"
+            }
+            ListRow {
+              Text {
+                Layout.fillWidth: true
+                text: (RetroArchDownloadsBridge.latestVersion !== "" ? "Newest version " + RetroArchDownloadsBridge.latestVersion
+                                                                    : "Newest version not known yet")
+                      + (RetroArchDownloadsBridge.installedVersion !== "" ? "  ·  downloaded " + RetroArchDownloadsBridge.installedVersion : "")
+                color: ThemeBridge.text
+                font.pixelSize: 12
+                elide: Text.ElideRight
+              }
+              RButton {
+                small: true
+                primary: true
+                icon: "plus"
+                visible: RetroArchDownloadsBridge.latestVersion !== ""
+                         && RetroArchDownloadsBridge.installedVersion !== RetroArchDownloadsBridge.latestVersion
+                enabled: !downloads.raRunning
+                text: RetroArchDownloadsBridge.installedVersion !== "" ? "Update" : "Download"
+                onClicked: {
+                  downloads.error = ""
+                  RetroArchDownloadsBridge.dismiss()
+                  downloads.error = RetroArchDownloadsBridge.installRetroArch()
+                }
+              }
+              Badge {
+                visible: RetroArchDownloadsBridge.installedVersion !== ""
+                         && RetroArchDownloadsBridge.installedVersion === RetroArchDownloadsBridge.latestVersion
+                label: "Installed"
+                strong: true
+              }
+              RButton {
+                small: true
+                icon: "plus"
+                text: "Add"
+                visible: RetroArchDownloadsBridge.program !== "" && !downloads.isAdded(RetroArchDownloadsBridge.program)
+                enabled: !downloads.listFull
+                onClicked: downloads.error = downloads.useProgram("retroarch", RetroArchDownloadsBridge.program)
+              }
+              RButton {
+                small: true
+                icon: "close"
+                visible: RetroArchDownloadsBridge.installedVersion !== ""
+                text: downloads.confirmRemove === "retroarch" ? "Remove for sure" : "Remove"
+                onClicked: {
+                  if (downloads.confirmRemove !== "retroarch") {
+                    downloads.confirmRemove = "retroarch"
+                    return
+                  }
+                  downloads.confirmRemove = ""
+                  downloads.error = RetroArchDownloadsBridge.removeRetroArch()
+                }
+              }
+            }
+            RowLayout {
+              visible: downloads.raJob.stage !== undefined
+              Layout.fillWidth: true
+              spacing: 8
+              Progress {
+                info: downloads.raJob
+                doneText: downloads.raJob.kind === "retroarch" ? "Installed and added to your emulators" : "Installed"
+              }
+              RButton {
+                small: true
+                icon: "close"
+                text: downloads.raRunning ? "Cancel" : "Hide"
+                onClicked: downloads.raRunning ? RetroArchDownloadsBridge.cancel() : RetroArchDownloadsBridge.dismiss()
+              }
+            }
+
+            Text {
+              Layout.topMargin: 6
+              text: "Cores"
+              color: ThemeBridge.text
+              font.pixelSize: 13
+              font.weight: Font.DemiBold
+            }
+            Note {
+              text: RetroArchDownloadsBridge.installedVersion !== ""
+                    ? "Cores go next to the downloaded RetroArch. Each is checked against the buildbot's checksum."
+                    : "Without a downloaded RetroArch, cores go to ~/.config/retroarch/cores (where RetroArch keeps them)."
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              RTextField {
+                Layout.fillWidth: true
+                placeholderText: "Find a core (snes9x, mgba, mupen64plus_next…)"
+                text: downloads.coreFilter
+                onTextChanged: downloads.coreFilter = text
+              }
+              RButton {
+                small: true
+                icon: "refresh"
+                text: "Check again"
+                enabled: !RetroArchDownloadsBridge.loading
+                onClicked: RetroArchDownloadsBridge.refresh()
+              }
+              RButton { small: true; icon: "folder"; text: "Open the folder"; onClicked: RetroArchDownloadsBridge.openFolder() }
+            }
+            Note {
+              visible: downloads.shownCores.length === 0
+              text: downloads.coreFilter.trim() === "" ? "No cores downloaded yet. Type a name to find one."
+                                                       : "No core with that name for this computer."
+            }
+            Repeater {
+              model: downloads.shownCores
+              delegate: ListRow {
+                id: coreRow
+                required property var modelData
+                implicitHeight: 38
+                Text {
+                  Layout.fillWidth: true
+                  text: coreRow.modelData.id + (coreRow.modelData.date ? "  ·  " + coreRow.modelData.date : "")
+                  color: ThemeBridge.text
+                  font.pixelSize: 12
+                  elide: Text.ElideRight
+                }
+                RButton {
+                  small: true
+                  icon: "plus"
+                  visible: !coreRow.modelData.installed
+                  enabled: !downloads.raRunning
+                  text: "Download"
+                  onClicked: {
+                    downloads.error = ""
+                    RetroArchDownloadsBridge.dismiss()
+                    downloads.error = RetroArchDownloadsBridge.installCore(coreRow.modelData.id)
+                  }
+                }
+                Badge { visible: coreRow.modelData.installed; label: "Installed"; strong: true }
+                RButton {
+                  small: true
+                  icon: "close"
+                  visible: coreRow.modelData.installed
+                  text: "Remove"
+                  onClicked: downloads.error = RetroArchDownloadsBridge.removeCore(coreRow.modelData.id)
+                }
+              }
+            }
+          }
+
+          // --- by hand ---
+          RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            spacing: 8
+            RButton {
+              icon: "folder"
+              text: "Add manually"
+              enabled: !downloads.listFull
+              onClicked: downloads.addManually(downloads.item.preset)
+            }
+            RButton {
+              visible: downloads.download !== null
+              small: true
+              icon: "folder"
+              text: "Open the downloads folder"
+              onClicked: EmulatorDownloadsBridge.openFolder()
+            }
+            Note {
+              visible: downloads.listFull
+              text: "The list is full. Remove an emulator to add another one."
+            }
+          }
+        }
       }
     }
   }
-
 }

@@ -702,3 +702,15 @@ part. (There is no R10d.) Epic stays postponed.
 - Why: Rancha is a `QGuiApplication`, so the KDE and GTK themes give it no native picker; the portal does.
 - Windows already uses the Explorer picker (Qt Quick Dialogs are native there). No QML change.
 - Known: on KDE, Qt prints `qt.qpa.services: Failed to register with host portal … Connection already associated` once at start (the portal theme and the KDE theme both register the app id). Harmless.
+
+## Settings > Emulators: one window per console (2026-12-14)
+
+- The page shows only the consoles: tabs, the console search, Ready to play and More consoles.
+- A click on a console opens its own window (a modal Popup, styled like the gear menu): how to play it, its BIOS folder and the picked emulator (download and install, install folder, manual pick, ...). It scrolls when it is taller than the window.
+- The gear menu of each console is unchanged.
+
+### Fixes (2026-12-14)
+
+- Opening a console window forgets the emulator picked for the previous console: nothing is picked until the user clicks one.
+- PCSX2 (and any project with nightly pre-releases): when the newest releases on GitHub are all pre-releases, GitHub's "latest" release (always the newest stable one) is asked for too (the idea comes from Irori). Checked by hand: the 100 newest PCSX2 releases are all pre-releases, latest = v2.8.2 with the Linux AppImage and the Windows 7z.
+- PS2 BIOS: the console now has a BIOS card (one file is needed). PS2 dumps have no fixed names, so any scph*.bin or ps2*.bin counts and keeps its own name; a name another console uses exactly (scph1001.bin is PS1) is not taken by the scan.

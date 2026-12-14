@@ -120,6 +120,11 @@ std::string emulatorReleasesUrl(const EmulatorDownload& emu, EmuHost host, int c
   return "https://api.github.com/repos/" + emulatorRepo(emu, host) + "/releases?per_page=" + std::to_string(count);
 }
 
+std::string emulatorLatestReleaseUrl(const EmulatorDownload& emu, EmuHost host) {
+  if (!emulatorOffered(emu, host)) return {};
+  return "https://api.github.com/repos/" + emulatorRepo(emu, host) + "/releases/latest";
+}
+
 bool isEmulatorDownloadUrl(const EmulatorDownload& emu, EmuHost host, std::string_view url) {
   if (!emulatorOffered(emu, host)) return false;
   const std::string start = "https://github.com/" + emulatorRepo(emu, host) + "/releases/download/";

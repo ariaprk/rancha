@@ -57,6 +57,8 @@ void testUrls() {
   CHECK(rancha::emulatorReleasesUrl(pcsx2, EmuHost::Linux) ==
         "https://api.github.com/repos/PCSX2/pcsx2/releases?per_page=20");
   CHECK(rancha::emulatorReleasesUrl(pcsx2, EmuHost::Linux, 500).ends_with("per_page=100"));
+  CHECK(rancha::emulatorLatestReleaseUrl(pcsx2, EmuHost::Linux) ==
+        "https://api.github.com/repos/PCSX2/pcsx2/releases/latest");
   CHECK(rancha::emulatorReleasesUrl(pcsx2, EmuHost::Linux, 0).ends_with("per_page=1"));
   const std::string base = "https://github.com/PCSX2/pcsx2/releases/download/";
   CHECK(rancha::isEmulatorDownloadUrl(pcsx2, EmuHost::Linux, base + "v2.4.0/a.AppImage"));

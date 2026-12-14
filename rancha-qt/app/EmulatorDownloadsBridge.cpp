@@ -242,6 +242,42 @@ void EmulatorDownloadsBridge::refresh(const QString& id) {
         *emu, host_, std::string_view(body.constData(), static_cast<std::size_t>(body.size())));
     if (!parsed) listing.error = QStringLiteral("GitHub's answer could not be read.");
     else listing.releases = *parsed;
+    // Nightly pre-releases (PCSX2) can push every stable release out of the list: then GitHub's "latest" release,
+    // which is always the newest stable one, is asked for too (the idea comes from Irori).
+    if (parsed && !rancha::latestStableEmulatorRelease(*parsed)) {
+      listing.loading = true;
+      auto latestBlocked = std::make_shared<bool>(false);
+      QNetworkReply* latest = get(QUrl(qt(rancha::emulatorLatestReleaseUrl(*emu, host_))), latestBlocked);
+      connect(latest, &QNetworkReply::downloadProgress, this, [latest](qint64 received, qint64) {
+        if (received > kMaxListBytes) latest->abort();
+      });
+      connect(latest, &QNetworkReply::finished, this, [this, latest, id, emu, latestBlocked] {
+        latest->deleteLater();
+        Listing& listing = listings_[id];
+        listing.loading = false;
+        const int code = latest->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (*latestBlocked || latest->error() != QNetworkReply::NoError || code < 200 || code > 299) {
+          // 404 = the project has no stable release at all: nothing to offer, and that is not an error.
+          if (code != 404)
+            listing.error = code == 403 || code == 429
+                                ? QStringLiteral("GitHub is limiting requests right now. Try again in a while.")
+                                : QStringLiteral("Could not reach GitHub. Check the connection and try again.");
+          return bump();
+        }
+        const QByteArray one = "[" + latest->readAll() + "]";
+        const auto found = rancha::parseEmulatorReleases(
+            *emu, host_, std::string_view(one.constData(), static_cast<std::size_t>(one.size())));
+        if (!found) listing.error = QStringLiteral("GitHub's answer could not be read.");
+        else
+          for (const rancha::EmulatorRelease& r : *found) {
+            const bool known = std::any_of(listing.releases.begin(), listing.releases.end(),
+                                           [&](const rancha::EmulatorRelease& old) { return old.tag == r.tag; });
+            if (!known) listing.releases.push_back(r);
+          }
+        bump();
+      });
+      return;
+    }
     bump();
   });
 }

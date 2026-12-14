@@ -43,6 +43,9 @@ bool globMatch(std::string_view pattern, std::string_view name);
 inline constexpr int kMaxEmulatorReleases = 20;
 /// GitHub's list of the newest releases (`count` kept within 1-100); "" when the emulator is not offered there.
 std::string emulatorReleasesUrl(const EmulatorDownload& emu, EmuHost host, int count = kMaxEmulatorReleases);
+/// GitHub's newest stable release alone ("" when not offered). Projects with nightly pre-releases (PCSX2) can push
+/// every stable release out of the list above; then this one is asked for (the idea comes from Irori).
+std::string emulatorLatestReleaseUrl(const EmulatorDownload& emu, EmuHost host);
 /// A file of that emulator's own GitHub releases for this system. Nothing else is ever downloaded.
 bool isEmulatorDownloadUrl(const EmulatorDownload& emu, EmuHost host, std::string_view url);
 

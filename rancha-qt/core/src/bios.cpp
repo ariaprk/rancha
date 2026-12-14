@@ -24,9 +24,40 @@ std::string lower(std::string_view text) {
   return out;
 }
 
+// A BIOS name with '*' is a pattern: the console has no fixed file names (PS2, the idea comes from Irori).
+// '*' matches any text without a slash; the rest is compared without case.
+bool isPattern(std::string_view name) { return name.find('*') != std::string_view::npos; }
+
+bool patternMatches(std::string_view pattern, std::string_view name) {
+  if (name.find_first_of("/\\") != std::string_view::npos) return false;
+  const std::string p = lower(pattern);
+  const std::string n = lower(name);
+  size_t pi = 0, ni = 0, star = std::string::npos, mark = 0;
+  while (ni < n.size()) {
+    if (pi < p.size() && p[pi] == '*') {
+      star = pi++;
+      mark = ni;
+    } else if (pi < p.size() && p[pi] == n[ni]) {
+      ++pi;
+      ++ni;
+    } else if (star != std::string::npos) {
+      pi = star + 1;
+      ni = ++mark;
+    } else {
+      return false;
+    }
+  }
+  while (pi < p.size() && p[pi] == '*') ++pi;
+  return pi == p.size();
+}
+
+bool nameMatches(const BiosFile& file, std::string_view name) {
+  return isPattern(file.name) ? patternMatches(file.name, name) : sameNameNoCase(file.name, name);
+}
+
 const BiosFile* findFile(const BiosSpec& spec, std::string_view fileName) {
   for (const auto& file : spec.files) {
-    if (sameNameNoCase(file.name, fileName)) return &file;
+    if (nameMatches(file, fileName)) return &file;
   }
   return nullptr;
 }
@@ -62,6 +93,8 @@ const std::vector<BiosSpec>& biosSpecs() {
         {"scph101.bin", "US", {"6e3735ff4c7dc899ee98981385f6f3d0"}},
         {"scph5502.bin", "EU", {"32736f17079d0b2b7024407c39bd3050"}},
         {"scph5500.bin", "JP", {"8dd7d5296a650fac7319bce665a6a53c"}}}},
+      // PS2 BIOS dumps have no fixed names (one per console model and region): any scph*.bin or ps2*.bin counts.
+      {"ps2", BiosRule::AnyOf, {{"scph*.bin", "", {}}, {"ps2*.bin", "", {}}}},
       {"saturn",
        BiosRule::AnyOf,
        {{"mpr-17933.bin", "US/EU", {"3240872c70984b6cbfda1586cab68dbe"}},
@@ -140,7 +173,7 @@ BiosStatus biosStatus(std::string_view system, const std::string& folder, const 
   }
   for (const auto& file : spec->files) {
     const auto there = std::find_if(names.begin(), names.end(),
-                                    [&](const std::string& name) { return sameNameNoCase(name, file.name); });
+                                    [&](const std::string& name) { return nameMatches(file, name); });
     if (there == names.end()) {
       status.missing.push_back(file.name);
       continue;
@@ -170,7 +203,8 @@ std::string biosTargetName(std::string_view system, std::string_view fileName) {
   const BiosSpec* spec = findBiosSpec(system);
   if (!spec) return {};
   const BiosFile* file = findFile(*spec, fileName);
-  return file ? file->name : std::string();
+  if (!file) return {};
+  return isPattern(file->name) ? std::string(fileName) : file->name;  // a pattern keeps the user's own name
 }
 
 bool biosMd5Known(std::string_view system, std::string_view fileName, std::string_view md5) {
@@ -218,8 +252,17 @@ std::vector<BiosFind> biosScan(const std::vector<BiosScanFile>& files, const Fil
 
     for (const auto& spec : biosSpecs()) {
       for (const auto& bios : spec.files) {
-        if (sameNameNoCase(lastPathPart(bios.name), name)) {
-          if (bios.md5.empty() || fileMd5().empty()) {
+        if (isPattern(bios.name) ? patternMatches(bios.name, name) : sameNameNoCase(lastPathPart(bios.name), name)) {
+          if (isPattern(bios.name)) {
+            // A pattern keeps the file's own name. A file another console names exactly (scph1001.bin is a PS1 BIOS)
+            // is never taken by a pattern.
+            const bool namedElsewhere = std::any_of(biosSpecs().begin(), biosSpecs().end(), [&](const BiosSpec& other) {
+              return std::any_of(other.files.begin(), other.files.end(), [&](const BiosFile& f) {
+                return !isPattern(f.name) && sameNameNoCase(lastPathPart(f.name), name);
+              });
+            });
+            if (!namedElsewhere) add({spec.system, file.path, std::string(name), false});
+          } else if (bios.md5.empty() || fileMd5().empty()) {
             add({spec.system, file.path, bios.name, false});  // nothing to check against, or it cannot be read
           } else if (md5Matches(bios, fileMd5())) {
             add({spec.system, file.path, bios.name, true});
