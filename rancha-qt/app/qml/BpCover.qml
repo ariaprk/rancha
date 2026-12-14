@@ -21,7 +21,7 @@ Item {
   Rectangle {
     anchors.fill: parent
     radius: root.radius
-    clip: true
+    antialiasing: true  // no clip: everything inside stays in the cover, and the picture is masked
     gradient: Gradient {
       GradientStop { position: 0.0; color: root.topColor }
       GradientStop { position: 1.0; color: root.bottomColor }
@@ -63,6 +63,7 @@ Item {
       radius: root.radius
       visible: false
       layer.enabled: true
+      layer.smooth: true
     }
 
     Image {
@@ -76,7 +77,9 @@ Item {
       sourceSize.width: Math.max(1, Math.round(root.width * 2))
       sourceSize.height: Math.max(1, Math.round(root.height * 2))
       layer.enabled: visible
-      layer.effect: MultiEffect { maskEnabled: true; maskSource: imageMask }
+      layer.smooth: true  // the rows scale (focus): an unfiltered layer looked jagged
+      // soft mask edge, as on the library cards: the hard cut made the rounded corners jagged
+      layer.effect: MultiEffect { maskEnabled: true; maskSource: imageMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
     }
   }
 }

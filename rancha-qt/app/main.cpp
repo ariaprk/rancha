@@ -6,6 +6,7 @@
 
 #include "AutoCoverProvider.h"
 #include "PageImageProvider.h"
+#include "ThemeBridge.h"
 
 // TEMPORARY input smoke test (RANCHA_INPUT_TEST=1); removed before a build goes out.
 #include <QQuickItem>
@@ -33,6 +34,11 @@ void sendWheel(QQuickWindow* win, const QPointF& p, int dy, int dx = 0) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  // Animations in step with the screen's own refresh (60, 144 Hz...), as in Chromium: the threaded render loop
+  // drives every animation from the vsync of the window's screen. The other loops tick animations from a ~16 ms
+  // timer that drifts against the screen, which showed as uneven, stuttering motion. QSG_RENDER_LOOP set by
+  // hand (for debugging) still wins.
+  if (!qEnvironmentVariableIsSet("QSG_RENDER_LOOP")) qputenv("QSG_RENDER_LOOP", "threaded");
   QGuiApplication app(argc, argv);
   QGuiApplication::setApplicationName(QStringLiteral("Rancha"));
   QGuiApplication::setOrganizationName(QStringLiteral("Rancha"));
@@ -41,13 +47,31 @@ int main(int argc, char* argv[]) {
   QGuiApplication::setDesktopFileName(QStringLiteral("rancha"));
   // Poppins (bundled, like the Electron app). Medium registers as its own family "Poppins Medium"; it is the normal text.
   // If a font cannot be loaded the system font is used instead.
-  for (const char* file : {"poppins-400.woff", "poppins-500.woff", "poppins-700.woff"}) {
-    if (QFontDatabase::addApplicationFont(QStringLiteral(":/qt/qml/Rancha/assets/fonts/") + QLatin1String(file)) < 0)
-      qWarning("Could not load font %s", file);
+  // The family names are taken from what each file really registers as (Windows may name a weight on its own,
+  // e.g. "Poppins Medium"), not guessed: a guessed name that does not exist silently falls back to Segoe UI.
+  QString regular, medium, bold;
+  struct Face { const char* file; QString* family; };
+  for (const Face& face : {Face{"poppins-400.woff", &regular}, Face{"poppins-500.woff", &medium},
+                           Face{"poppins-700.woff", &bold}}) {
+    const int id =
+        QFontDatabase::addApplicationFont(QStringLiteral(":/qt/qml/Rancha/assets/fonts/") + QLatin1String(face.file));
+    const QStringList families = id < 0 ? QStringList() : QFontDatabase::applicationFontFamilies(id);
+    if (families.isEmpty()) {
+      qWarning("Could not load font %s", face.file);
+      continue;
+    }
+    *face.family = families.first();
+    qInfo("Font %s registered as \"%s\"", face.file, qPrintable(*face.family));
   }
-  if (QFontDatabase::families().contains(QStringLiteral("Poppins Medium"))) {
-    QFont font(QStringLiteral("Poppins Medium"));
+  if (medium.isEmpty()) medium = regular;
+  if (bold.isEmpty()) bold = regular;
+  ThemeBridge::setFonts(bold, medium);
+  if (!medium.isEmpty()) {
+    // body { font-family: Poppins; font-size: 15px; font-weight: 500 }
+    QFont font(medium);
     font.setPixelSize(15);
+    font.setWeight(QFont::Medium);
+    font.setHintingPreference(QFont::PreferNoHinting);  // the glyph shapes of Chromium, not squeezed onto the pixel grid
     QGuiApplication::setFont(font);
   }
   QQuickStyle::setStyle(QStringLiteral("Basic"));  // a plain, fully themeable style (our own look comes later)

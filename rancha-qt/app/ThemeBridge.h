@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include "rancha/settings.h"
@@ -25,6 +26,12 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(QString glass READ glass WRITE setGlass NOTIFY changed)
   Q_PROPERTY(QString motion READ motion WRITE setMotion NOTIFY changed)
   Q_PROPERTY(bool ambientGlow READ ambientGlow WRITE setAmbientGlow NOTIFY changed)
+  // the color of the sidebar and Big Picture icons (Electron iconTone): "accent" | "white" | "black" | "colorful"
+  Q_PROPERTY(QString iconTone READ iconTone WRITE setIconTone NOTIFY changed)
+  Q_PROPERTY(QColor iconFrom READ iconFrom NOTIFY changed)  // --icon-1 / --icon-2: the icons' gradient
+  Q_PROPERTY(QColor iconTo READ iconTo NOTIFY changed)
+  // "colorful": each section's own gradient, { sectionId: { from, to } } (Electron SECTION_TONES)
+  Q_PROPERTY(QVariantMap sectionTones READ sectionTones CONSTANT)
 
   // computed values (read only)
   Q_PROPERTY(bool isDark READ isDark NOTIFY changed)
@@ -48,6 +55,7 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(int medMs READ medMs NOTIFY changed)
   Q_PROPERTY(qreal hoverScale READ hoverScale NOTIFY changed)
   Q_PROPERTY(QString fontBold READ fontBold CONSTANT)  // family for bold text (the normal family is the app font)
+  Q_PROPERTY(QString fontMedium READ fontMedium CONSTANT)  // Poppins 500, the normal text (body font-weight: 500)
 
  public:
   explicit ThemeBridge(QObject* parent = nullptr);
@@ -64,6 +72,11 @@ class ThemeBridge : public QObject {
   void setGlass(const QString& value);
   void setMotion(const QString& value);
   void setAmbientGlow(bool value);
+  QString iconTone() const { return iconTone_; }
+  void setIconTone(const QString& value);
+  QColor iconFrom() const;
+  QColor iconTo() const;
+  QVariantMap sectionTones() const;
 
   bool isDark() const { return palette_.isDark; }
   QColor bg() const { return toQt(palette_.bg); }
@@ -87,9 +100,18 @@ class ThemeBridge : public QObject {
   qreal hoverScale() const { return palette_.hoverScale; }
 
   // The accent presets as a list of { name, main, from, to } for the color buttons.
-  QString fontBold() const { return QStringLiteral("Poppins"); }
+  QString fontBold() const { return s_fontBold; }
+  QString fontMedium() const { return s_fontMedium; }
+  // main.cpp: the family names the bundled Poppins files really registered as (before QML is loaded)
+  static void setFonts(const QString& bold, const QString& medium) {
+    if (!bold.isEmpty()) s_fontBold = bold;
+    if (!medium.isEmpty()) s_fontMedium = medium;
+  }
+  static inline QString s_fontBold = QStringLiteral("Poppins");
+  static inline QString s_fontMedium = QStringLiteral("Poppins Medium");
 
   Q_INVOKABLE QVariantList accentPresets() const;
+  Q_INVOKABLE void reload();  // re-read settings.json (after the settings were reset elsewhere)
 
   static QColor toQt(const rancha::Rgba& c) { return QColor::fromRgbF(c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a); }
 
@@ -98,8 +120,10 @@ class ThemeBridge : public QObject {
 
  private:
   void recompute();
+  void load();
   void save(const char* key, const std::string& value);
   void save(const char* key, bool value);
   rancha::ThemeSettings settings_;
   rancha::Palette palette_;
+  QString iconTone_ = QStringLiteral("accent");
 };

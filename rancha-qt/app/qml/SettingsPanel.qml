@@ -281,6 +281,14 @@ Popup {
                     }
                   }
                 }
+                Choices {
+                  Layout.topMargin: 6
+                  name: "Icon color"
+                  note: "Sidebar and Big Picture icons: the accent gradient, plain white or black, or a different color for each section."
+                  options: [{ v: "accent", l: "Accent" }, { v: "white", l: "White" }, { v: "black", l: "Black" }, { v: "colorful", l: "Colorful" }]
+                  value: ThemeBridge.iconTone
+                  onPicked: (value) => ThemeBridge.iconTone = value
+                }
               }
               SettingsCard {
                 title: "Shape and effects"
@@ -307,7 +315,7 @@ Popup {
                   onToggled: (value) => ThemeBridge.ambientGlow = value
                 }
               }
-              RButton { icon: "refresh"; text: "Reset appearance to defaults"; onClicked: SettingsBridge.resetAppearance() }
+              RButton { icon: "refresh"; text: "Reset appearance to defaults"; onClicked: { SettingsBridge.resetAppearance(); ThemeBridge.reload() } }
             }
 
             // ===== Size and motion =====

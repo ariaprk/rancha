@@ -39,11 +39,12 @@ Rectangle {
   }
   readonly property var addMenus: ({
     "": ["collection", "files", "folder"],
-    "games": ["pc", "rom", "files", "folder", "steam"],
-    "apps": ["pc", "files", "folder"],
-    "video": ["video", "files", "folder"],
-    "music": ["audio", "files", "folder"],
-    "reading": ["readable", "files", "folder"]
+    // every section can hold its own collections too (Games > Racing, Video > Series...)
+    "games": ["collection", "pc", "rom", "files", "folder", "steam"],
+    "apps": ["collection", "pc", "files", "folder"],
+    "video": ["collection", "video", "files", "folder"],
+    "music": ["collection", "audio", "files", "folder"],
+    "reading": ["collection", "readable", "files", "folder"]
   })
   readonly property var addShown: addMenus[addSection]
                                   ?? ["collection", "pc", "rom", "video", "readable", "audio", "files", "folder", "steam"]
@@ -206,11 +207,13 @@ Rectangle {
 
     Item { Layout.fillWidth: true }
 
-    Slider {  // card size: hidden below 1400 px (Poppins is wide); the same setting will be in Settings
-      visible: Window.window !== null && Window.window.width > 1400
-      implicitWidth: 150
-      from: 130
-      to: 280
+    RSlider {  // card size, as Toolbar.tsx: thin accent track, 130 px, step 5, not in list view, hidden below 1400 px
+      visible: root.viewMode !== "list" && Window.window !== null && Window.window.width > 1400
+      implicitWidth: 130
+      from: SettingsBridge.cardSizeMin
+      to: SettingsBridge.cardSizeMax
+      stepSize: 5
+      snapMode: Slider.SnapAlways
       value: root.cardWidth
       onMoved: root.cardWidthSelected(value)
     }

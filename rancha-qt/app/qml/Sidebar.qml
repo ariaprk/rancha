@@ -7,7 +7,21 @@ import Rancha
 Rectangle {
   id: root
   property bool collapsed: false
+  // drag-to-reorder: the entry a dragged item will go into ("@home" = Home, otherwise a section id; "" = none)
+  property string dropHot: ""
   signal settingsClicked
+
+  // The entry that takes dragged items (Home or a section) under a window point, or null. Its dropId says where to.
+  function dropTargetAt(x, y) {
+    const entries = [navHome]
+    for (let i = 0; i < sectionRepeater.count; ++i) entries.push(sectionRepeater.itemAt(i))
+    for (const it of entries) {
+      if (!it || !it.visible || it.dropId === "") continue
+      const p = it.mapFromItem(null, x, y)
+      if (p.x >= 0 && p.y >= 0 && p.x <= it.width && p.y <= it.height) return it
+    }
+    return null
+  }
   signal bigPictureClicked
 
   implicitWidth: collapsed ? 72 : 250
@@ -17,6 +31,15 @@ Rectangle {
   clip: true
 
   DragArea { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 48 }  // the brand row moves the window
+
+  // The sidebar's font: Segoe UI Variable, the soft, round Windows 11 face, drawn by Windows itself (DirectWrite), so
+  // it is smooth and crisp at the same time; older Windows has Segoe UI, other systems the app font.
+  readonly property string navFamily: {
+    const all = Qt.fontFamilies()
+    for (const f of ["Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"])
+      if (all.indexOf(f) >= 0) return f
+    return ThemeBridge.fontMedium
+  }
 
   readonly property var sectionIcons: ({
     "games": "video-game", "reading": "book", "video": "play", "apps": "apps", "music": "music"
@@ -28,11 +51,19 @@ Rectangle {
     property string iconName       // a line icon
     property string pngName        // or a designed icon (file name without .png)
     property bool active: false
+    property string dropId: ""     // takes dragged items ("@home" = Home); "" = not a drop target
+    property string section: ""    // a section's id: its own colors when the icon color is "Colorful"
+    readonly property var tone: ThemeBridge.iconTone === "colorful" && section !== "" ? (ThemeBridge.sectionTones[section] || null) : null
+    readonly property bool dropHot: dropId !== "" && root.dropHot === dropId
     signal clicked
     Layout.fillWidth: true
     implicitHeight: 44
     radius: ThemeBridge.radiusSmall
-    color: active ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.20)
+    // .nav-item.reorder-hot: accent 28% and a 2 px accent outline
+    border.width: dropHot ? 2 : 0
+    border.color: ThemeBridge.accentColor
+    color: dropHot ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
+         : active ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.20)
                   : (area.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent")
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
@@ -56,14 +87,17 @@ Rectangle {
         visible: item.pngName === ""
         name: item.iconName
         size: 21
-        color: item.active ? ThemeBridge.accentColor : ThemeBridge.textDim
+        // the Icon color setting: plain white / black, otherwise the accent
+        color: ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.accentColor
+        opacity: item.active || area.containsMouse ? 1.0 : 0.8
       }
       SectionIcon {
         anchors.centerIn: parent
         visible: item.pngName !== ""
         size: 28
         source: item.pngName === "" ? "" : "../assets/icons/" + item.pngName + ".png"
-        tint: item.active ? ThemeBridge.accentColor : ThemeBridge.accentFrom
+        tint: item.tone ? item.tone.from : ThemeBridge.iconFrom
+        tint2: item.tone ? item.tone.to : ThemeBridge.iconTo
         opacity: item.active || area.containsMouse ? 1.0 : 0.8
       }
     }
@@ -72,9 +106,14 @@ Rectangle {
       anchors.leftMargin: 12
       anchors.verticalCenter: parent.verticalCenter
       text: item.label
-      color: item.active ? ThemeBridge.text : ThemeBridge.textDim
-      font.family: ThemeBridge.fontBold
-      font.weight: Font.DemiBold
+      // as the Electron .nav-item: the open entry bold in the full text color (white in dark, black in light),
+      // the others a little lighter and dimmer, full color on hover. 15 px: its capitals are about half the height
+      // of the 28 px icons, so text and icon read as one line.
+      color: item.active || area.containsMouse ? ThemeBridge.text : ThemeBridge.textDim
+      Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+      renderType: Text.NativeRendering
+      font.family: root.navFamily
+      font.weight: item.active ? Font.Bold : Font.DemiBold
       font.pixelSize: 15
       opacity: root.collapsed ? 0 : 1
       Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
@@ -118,7 +157,7 @@ Rectangle {
       }
     }
 
-    NavItem { label: "Home"; iconName: "home"; active: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""; onClicked: LibraryModel.open("") }
+    NavItem { id: navHome; dropId: "@home"; label: "Home"; iconName: "home"; active: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""; onClicked: LibraryModel.open("") }
     NavItem { label: "All items"; iconName: "list"; active: LibraryModel.viewType === "all"; onClicked: LibraryModel.showAll() }
     NavItem { label: "Favorites"; iconName: "star"; active: LibraryModel.viewType === "favorites"; onClicked: LibraryModel.showFavorites() }
     NavItem { label: "Recent"; iconName: "clock"; active: LibraryModel.viewType === "recent"; onClicked: LibraryModel.showRecent() }
@@ -128,16 +167,23 @@ Rectangle {
       Layout.leftMargin: 14
       text: "COLLECTIONS"
       color: ThemeBridge.textDim
-      font.pixelSize: 11
-      font.letterSpacing: 1
+      // .nav-heading: 12px, weight 700, letter-spacing .08em
+      renderType: Text.NativeRendering
+      font.family: root.navFamily
+      font.weight: Font.Bold
+      font.pixelSize: 12
+      font.letterSpacing: 0.96
       opacity: root.collapsed ? 0 : 1
       Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
     }
 
     Repeater {
+      id: sectionRepeater
       model: LibraryModel.sections
       delegate: NavItem {
         required property var modelData
+        dropId: modelData.id
+        section: modelData.id
         label: modelData.name
         pngName: root.sectionIcons[modelData.id] || ""
         iconName: "folder"
@@ -147,15 +193,6 @@ Rectangle {
     }
 
     Item { Layout.fillHeight: true }
-
-    Text {
-      visible: !root.collapsed
-      Layout.leftMargin: 8
-      Layout.bottomMargin: 6
-      text: LibraryModel.totalCount + " items" + (LibraryModel.usingLibrary ? "" : " (sample)") + " • core " + CoreInfo.version
-      color: ThemeBridge.textDim
-      font.pixelSize: 11
-    }
 
     NavItem { label: "Big Picture"; pngName: "game"; onClicked: root.bigPictureClicked() }
     NavItem { label: "Settings"; iconName: "sliders"; onClicked: root.settingsClicked() }

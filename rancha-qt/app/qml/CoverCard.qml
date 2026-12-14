@@ -21,6 +21,10 @@ Item {
   required property bool isSelected
   required property bool isMissing  // its file or folder was not found
   property bool compact: false
+  // drag-to-reorder (set by Main.qml): a card is being dragged; this is the place it came from; this folder will take it
+  property bool reordering: false
+  property bool dragOrigin: false
+  property bool dropHot: false
   property real insetX: compact ? 7.5 : 11   // half of the column gap (22 px; compact 15 px)
   property real insetY: compact ? 8.5 : 13   // half of the row gap (26 px; compact 17 px)
   signal activated                              // double-click (a folder: one click)
@@ -42,30 +46,55 @@ Item {
     anchors.rightMargin: root.insetX
     anchors.topMargin: root.insetY
     anchors.bottomMargin: root.insetY
-    scale: hover.hovered ? ThemeBridge.hoverScale : 1.0
-    Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs; easing.type: Easing.OutCubic } }
+    // .card.reorder-hot: scale(1.06) with a little overshoot; no hover lift while a card is being dragged
+    scale: root.dropHot ? 1.06 : hover.hovered && !root.reordering ? ThemeBridge.hoverScale : 1.0
+    Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.34, 1.56, 0.64, 1, 1, 1] } }
 
     HoverHandler { id: hover }
 
-    // The pointer position, 0..1 over the cover (the Electron app's tilt and moving sheen).
-    readonly property bool live: hover.hovered && ThemeBridge.motion === "full" && !root.isMissing
-    readonly property real mx: card.width > 0 ? Math.max(0, Math.min(1, hover.point.position.x / card.width)) : 0.5
-    readonly property real my: cover.height > 0 ? Math.max(0, Math.min(1, hover.point.position.y / cover.height)) : 0.5
-    readonly property real tiltX: card.live ? (0.5 - card.my) * 12 : 0
-    readonly property real tiltY: card.live ? (card.mx - 0.5) * 12 : 0
 
-    // A soft accent glow behind the cover while the pointer is on the card.
+    // Selection ring, as the Electron .card.selected .card-cover: outline 4px solid accent, outline-offset 3px,
+    // and a 7 px halo of the accent at 18% (box-shadow 0 0 0 7px) that tints the gap. Only on selected cards
+    // (one or many), never on hover. One plain rounded rectangle under the cover: no blur layer, so no square
+    // halo around rounded covers, and nothing of the ring is drawn over the cover's own corners.
     Rectangle {
       anchors.fill: cover
-      anchors.margins: -2
-      z: -1
-      radius: ThemeBridge.radius + 2
-      color: ThemeBridge.accentColor
-      opacity: hover.hovered ? 0.30 : 0
+      anchors.margins: -7
+      radius: cover.radius + 7
+      antialiasing: true
+      color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+      border.width: 4
+      border.color: ThemeBridge.accentColor
+      opacity: root.isSelected ? 1 : 0
       visible: opacity > 0
-      layer.enabled: visible
-      layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 40 }
-      Behavior on opacity { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+    }
+
+    Rectangle {  // .card.reorder-hot: a folder that will take the dragged item (outline 3px, offset 3px)
+      anchors.fill: cover
+      anchors.margins: -6
+      radius: cover.radius + 6
+      antialiasing: true
+      color: "transparent"
+      border.width: 3
+      border.color: ThemeBridge.accentColor
+      visible: root.dropHot
+    }
+    Shape {  // .card.reorder-origin: the empty place the dragged item will land in (dashed outline 2px)
+      visible: root.dragOrigin
+      x: cover.x - 4
+      y: cover.y - 4
+      width: cover.width + 8
+      height: cover.height + 8
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath {
+        strokeColor: ThemeBridge.accentColor
+        strokeWidth: 2
+        fillColor: "transparent"
+        strokeStyle: ShapePath.DashLine
+        dashPattern: [3, 2]
+        PathRectangle { x: 1; y: 1; width: cover.width + 6; height: cover.height + 6; radius: cover.radius + 3 }
+      }
     }
 
     // the cover
@@ -74,36 +103,26 @@ Item {
       width: parent.width
       height: root.compact ? width : width * 1.5
       radius: ThemeBridge.radius
-      clip: true
+      // No clip here: everything inside already stays in the cover (the picture is masked). A clip on an item that
+      // is rotated (the lifted ghost) becomes a hard, unsmoothed stencil cut, which showed as jagged, cut-off edges.
+      antialiasing: true
+      opacity: root.dragOrigin ? 0.28 : 1
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
       // a missing file: grayscale(.85) brightness(.7)
       layer.enabled: root.isMissing
+      layer.smooth: true
       layer.effect: MultiEffect { saturation: -0.85; brightness: -0.3 }
       gradient: Gradient {
-        GradientStop { position: 0.0; color: root.topColor }
-        GradientStop { position: 1.0; color: root.bottomColor }
+        // with a picture the placeholder colors are not drawn: they showed as dark slivers at the rounded corners
+        GradientStop { position: 0.0; color: coverImage.status === Image.Ready ? "transparent" : root.topColor }
+        GradientStop { position: 1.0; color: coverImage.status === Image.Ready ? "transparent" : root.bottomColor }
       }
-      // 3D tilt toward the pointer (the Electron app's rotateX/rotateY pair).
-      transform: [
-        Rotation {
-          origin.x: cover.width / 2
-          origin.y: cover.height / 2
-          axis { x: 1; y: 0; z: 0 }
-          angle: card.tiltX
-          Behavior on angle { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
-        },
-        Rotation {
-          origin.x: cover.width / 2
-          origin.y: cover.height / 2
-          axis { x: 0; y: 1; z: 0 }
-          angle: card.tiltY
-          Behavior on angle { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
-        }
-      ]
       // light from the upper left (the glow of the Electron cover, simplified). It repeats the
       // corner radius, otherwise its square corners would show over the rounded card.
       Rectangle {
         anchors.fill: parent
         radius: cover.radius
+        visible: coverImage.status !== Image.Ready  // under a picture it only peeked out at the corners
         gradient: Gradient {
           orientation: Gradient.Horizontal
           GradientStop { position: 0.0; color: Qt.rgba(root.glowColor.r, root.glowColor.g, root.glowColor.b, 0.30) }
@@ -116,6 +135,7 @@ Item {
         radius: cover.radius
         visible: false
         layer.enabled: true
+        layer.smooth: true
       }
       Image {
         id: coverImage
@@ -128,7 +148,11 @@ Item {
         sourceSize.width: Math.max(1, Math.round(width * 2))
         sourceSize.height: Math.max(1, Math.round(height * 2))
         layer.enabled: visible
-        layer.effect: MultiEffect { maskEnabled: true; maskSource: coverMask }
+        // Smooth filtering: a layer is drawn unfiltered by default, so a scaled (hover, lift) or rotated cover
+        // looked stair-stepped with its rounded corners chopped off.
+        layer.smooth: true
+        // soft mask edge (Qt's documented setting): the default hard cut made the rounded corners jagged
+        layer.effect: MultiEffect { maskEnabled: true; maskSource: coverMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
       }
       Icon {
         anchors.centerIn: parent
@@ -147,36 +171,6 @@ Item {
         font.weight: Font.Bold
         font.pixelSize: Math.max(16, Math.min(30, cover.width * 0.17))
         font.letterSpacing: 1
-      }
-      // The sheen follows the pointer (soft-light white, as the Electron .card-sheen).
-      Shape {
-        anchors.fill: parent
-        visible: card.live && hover.hovered
-        opacity: card.live ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
-        ShapePath {
-          strokeWidth: -1
-          fillGradient: RadialGradient {
-            centerX: card.mx * cover.width
-            centerY: card.my * cover.height
-            centerRadius: Math.max(cover.width, cover.height) * 0.62
-            focalX: card.mx * cover.width
-            focalY: card.my * cover.height
-            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.42) }
-            GradientStop { position: 0.30; color: Qt.rgba(1, 1, 1, 0.12) }
-            GradientStop { position: 0.62; color: "transparent" }
-          }
-          PathSvg { path: "M0 0 H" + cover.width + " V" + cover.height + " H0 Z" }
-        }
-      }
-      Rectangle {  // ring under the pointer
-        anchors.fill: parent
-        radius: parent.radius
-        color: "transparent"
-        border.width: root.isSelected ? 3 : 2
-        border.color: ThemeBridge.accentColor
-        opacity: hover.hovered || root.isSelected ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
       }
       Rectangle {  // favorite badge
         width: 24
@@ -230,17 +224,21 @@ Item {
       anchors.leftMargin: 2
       anchors.rightMargin: 2
       height: root.compact ? 20 : 40
-      clip: true
+      // no clip: elide and maximumLineCount already keep the name in its 40 px, and the clip cut the
+      // descenders (g, y, p) of the last line
       spacing: 0
+      opacity: root.dragOrigin ? 0.3 : 1
       Text {
         width: parent.width
         text: root.name
         color: root.isMissing ? ThemeBridge.textDim : ThemeBridge.text
-        wrapMode: root.compact || root.subtitle !== "" ? Text.NoWrap : Text.WrapAnywhere
+        // as .card-text-wrap in Electron (overflow-wrap: anywhere): break between words, inside a word only when it is too long
+        wrapMode: root.compact || root.subtitle !== "" ? Text.NoWrap : Text.WrapAtWordBoundaryOrAnywhere
         maximumLineCount: root.compact || root.subtitle !== "" ? 1 : 2
         elide: Text.ElideRight
         lineHeightMode: Text.FixedHeight
         lineHeight: root.compact ? 18 : 20
+        renderType: Text.NativeRendering  // drawn by Windows itself, like Chromium (crisp, not the softer Qt glyphs)
         font.family: ThemeBridge.fontBold
         font.weight: Font.Bold
         font.pixelSize: root.compact ? 12 : 15
@@ -253,6 +251,10 @@ Item {
         elide: Text.ElideRight
         lineHeightMode: Text.FixedHeight
         lineHeight: 18
+        renderType: Text.NativeRendering
+        // .card-sub: 13px, weight 500
+        font.family: ThemeBridge.fontMedium
+        font.weight: Font.Medium
         font.pixelSize: 13
       }
     }

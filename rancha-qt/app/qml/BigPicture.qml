@@ -568,7 +568,9 @@ Item {
       required property int index
       readonly property int d: index - root.focusIndex
       readonly property bool focused: d === 0
-      width: listView.width
+      // the focused row grows to 105 % from its left edge: at the list's full width its right end (the rounded
+      // border, the star) was cut off by the list's clip
+      width: Math.floor(listView.width / 1.05)
       height: root.rowHeight + root.rowGap
       opacity: d < 0 ? 0.3 : Math.max(0, 1 - d * 0.17)
       scale: focused ? 1.05 : 0.94
@@ -695,7 +697,7 @@ Item {
         height: width
         radius: 16
         color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
-        Icon { anchors.centerIn: parent; name: "home"; size: parent.width * 0.5; color: ThemeBridge.text }
+        Icon { anchors.centerIn: parent; name: "home"; size: parent.width * 0.5; color: ThemeBridge.iconFrom }  // .bp-thumb-icon: var(--icon-1)
       }
       Column {
         anchors.verticalCenter: parent.verticalCenter
@@ -926,7 +928,10 @@ Item {
       anchors.fill: parent
       visible: iconRoot.pngName !== ""
       source: iconRoot.pngName !== "" ? "../assets/icons/" + iconRoot.pngName + ".png" : ""
-      tint: ThemeBridge.accentFrom
+      // the Icon color setting; "Colorful" gives each section its own gradient
+      readonly property var tone: ThemeBridge.iconTone === "colorful" ? (ThemeBridge.sectionTones[iconRoot.category.id] || null) : null
+      tint: tone ? tone.from : ThemeBridge.iconFrom
+      tint2: tone ? tone.to : ThemeBridge.iconTo
       size: iconRoot.iconSize
     }
     Icon {
@@ -936,7 +941,7 @@ Item {
           : iconRoot.category.kind === "recent" ? "clock"
           : iconRoot.category.kind === "desktop" ? "home" : "folder"
       size: iconRoot.iconSize * 0.86
-      color: ThemeBridge.text
+      color: ThemeBridge.iconFrom  // .bp-line-icon: var(--icon-1)
     }
   }
 
