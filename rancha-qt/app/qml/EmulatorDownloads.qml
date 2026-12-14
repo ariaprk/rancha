@@ -160,8 +160,13 @@ ColumnLayout {
   function hasPreset(preset) { return preset !== "custom" && SettingsBridge.emulators.some(e => e.preset === preset) }
   // Puts a program in Rancha's list without making a second entry: an emulator of the same kind that has
   // no program yet gets it; only when there is none is a new emulator added. "" = fine.
-  function useProgram(preset, program) {
+  function useProgram(preset, program, id) {
     if (isAdded(program)) return ""
+    // An update: the entry that runs an older download of this emulator moves to the new one.
+    const norm = p => (p || "").replace(/\\/g, "/")
+    const older = EmulatorDownloadsBridge.installed.filter(i => i.id === id && i.program !== "" && norm(i.program) !== norm(program))
+    const updated = SettingsBridge.emulators.find(e => e.preset === preset && older.some(i => norm(i.program) === norm(e.exe)))
+    if (updated) return SettingsBridge.changeEmulator(updated.id, "exe", program)
     const waiting = SettingsBridge.emulators.find(e => e.preset === preset && !e.exe)
     return waiting ? SettingsBridge.changeEmulator(waiting.id, "exe", program)
                    : SettingsBridge.addEmulator(preset, program)
@@ -192,7 +197,7 @@ ColumnLayout {
   Connections {
     target: EmulatorDownloadsBridge
     function onProgramReady(id: string, name: string, preset: string, program: string) {
-      downloads.error = downloads.useProgram(preset, program)
+      downloads.error = downloads.useProgram(preset, program, id)
     }
   }
   // The same for RetroArch; a newer RetroArch replaces the one Rancha downloaded before, so that entry follows it.
@@ -923,9 +928,12 @@ ColumnLayout {
               visible: downloads.latest !== null
               Text {
                 Layout.fillWidth: true
-                text: downloads.latest ? "Newest version " + downloads.latest.tag
-                                         + (downloads.latest.date ? "  ·  " + downloads.latest.date : "")
-                                         + (downloads.latest.size ? "  ·  " + downloads.size(downloads.latest.size) : "") : ""
+                // Only the download size: the version of an emulator does not matter to the user.
+                text: !downloads.latest ? ""
+                      : (downloads.latest.installed ? "Up to date"
+                         : downloads.installedHere.length > 0 ? "An update is ready" : "Ready to download")
+                        + (downloads.latest.size && !downloads.latest.installed
+                           ? "  ·  " + downloads.size(downloads.latest.size) : "")
                 color: ThemeBridge.text
                 font.pixelSize: 12
                 elide: Text.ElideRight
@@ -937,7 +945,7 @@ ColumnLayout {
                 icon: "plus"
                 visible: downloads.latest !== null && !downloads.latest.installed
                 enabled: !downloads.jobRunning
-                text: "Download"
+                text: downloads.installedHere.length > 0 ? "Update" : "Download"
                 onClicked: {
                   downloads.error = ""
                   EmulatorDownloadsBridge.dismiss()
@@ -976,7 +984,7 @@ ColumnLayout {
                 required property var modelData
                 Text {
                   Layout.fillWidth: true
-                  text: "Downloaded " + installedRow.modelData.tag
+                  text: (installedRow.modelData.tag === (downloads.latest ? downloads.latest.tag : "") ? "Downloaded" : "Downloaded (older)")
                         + (installedRow.modelData.program ? "" : "  ·  no program found in it")
                   color: ThemeBridge.text
                   font.pixelSize: 12
@@ -989,7 +997,7 @@ ColumnLayout {
                   text: "Add"
                   visible: installedRow.modelData.program !== "" && !downloads.isAdded(installedRow.modelData.program)
                   enabled: !downloads.listFull
-                  onClicked: downloads.error = downloads.useProgram(installedRow.modelData.preset, installedRow.modelData.program)
+                  onClicked: downloads.error = downloads.useProgram(installedRow.modelData.preset, installedRow.modelData.program, installedRow.modelData.id)
                 }
                 RButton {
                   small: true

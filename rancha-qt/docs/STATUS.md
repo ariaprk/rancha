@@ -714,3 +714,10 @@ part. (There is no R10d.) Epic stays postponed.
 - Opening a console window forgets the emulator picked for the previous console: nothing is picked until the user clicks one.
 - PCSX2 (and any project with nightly pre-releases): when the newest releases on GitHub are all pre-releases, GitHub's "latest" release (always the newest stable one) is asked for too (the idea comes from Irori). Checked by hand: the 100 newest PCSX2 releases are all pre-releases, latest = v2.8.2 with the Linux AppImage and the Windows 7z.
 - PS2 BIOS: the console now has a BIOS card (one file is needed). PS2 dumps have no fixed names, so any scph*.bin or ps2*.bin counts and keeps its own name; a name another console uses exactly (scph1001.bin is PS1) is not taken by the scan.
+
+### BIOS for every console, emulator updates (2026-12-14)
+- BIOS entries added for gb, gbc, snes (BS-X, Sufami Turbo), gamecube, sms, gamegear, genesis, 32x, dreamcast, atari7800, jaguar, msx, arcade (neogeo.zip) as optional, and lynx and coleco as needed. Names and MD5s come from libretro's System.dat. Rancha still never downloads a BIOS.
+- Not covered: PS3 (firmware), Switch (keys and firmware) and Wii U (keys) are set up inside the emulator itself, not as files in a BIOS folder. ZX Spectrum, Amstrad CPC and C64 cores carry their own ROMs.
+- Emulator downloads show no version, build or date, only the download size ("Ready to download" / "An update is ready" / "Up to date").
+- Update: when an older download of the emulator is installed and a newer stable release exists, the button reads "Update". After the install, the emulator entry that ran the older download points to the new one. The older folder stays, marked "Downloaded (older)", with its own Remove.
+- Checks: Linux build, core_tests (2300, 0 failed), ctest, qmllint (193, none in EmulatorDownloads.qml), offscreen start with no errors, MinGW build and wine core_tests (0 failed). Not yet looked at in the running app.

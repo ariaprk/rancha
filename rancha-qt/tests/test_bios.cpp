@@ -23,7 +23,15 @@ void testBios() {
   }
 
   CHECK(findBiosSpec("psx") != nullptr);
-  CHECK(findBiosSpec("snes") == nullptr);
+  CHECK(findBiosSpec("wonderswan") == nullptr);
+  // Every console that needs or can use a BIOS has an entry.
+  for (const char* id : {"gb", "gbc", "snes", "gamecube", "sms", "gamegear", "genesis", "32x", "dreamcast",
+                         "atari7800", "jaguar", "msx", "arcade", "lynx", "coleco", "ps2"}) {
+    CHECK(findBiosSpec(id) != nullptr);
+  }
+  CHECK(findBiosSpec("lynx")->rule == BiosRule::AnyOf);
+  CHECK(findBiosSpec("coleco")->rule == BiosRule::AnyOf);
+  CHECK(biosTargetName("gb", "DMG_BOOT.BIN") == "dmg_boot.bin");
 
   std::map<std::string, std::vector<std::string>> folders;
   const ListFolder list = [&](const std::string& folder) -> std::optional<std::vector<std::string>> {
@@ -33,7 +41,7 @@ void testBios() {
   };
 
   // A console without BIOS files.
-  CHECK(biosStatus("snes", "/sys", list).state == BiosState::None);
+  CHECK(biosStatus("wonderswan", "/sys", list).state == BiosState::None);
 
   // AnyOf: one file is enough, names compared without case.
   CHECK(biosStatus("psx", "/sys", list).state == BiosState::Missing);
