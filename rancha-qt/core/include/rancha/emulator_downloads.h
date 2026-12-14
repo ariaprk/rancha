@@ -55,6 +55,9 @@ std::optional<EmulatorPackage> emulatorPackageOf(std::string_view fileName);
 
 struct EmulatorRelease {
   std::string tag;
+  /// What the user sees and what the install folder is named after: the tag without a leading "v" ("2.8.2"), or,
+  /// for a rolling tag with no number in it (DuckStation's "latest"), the day its file was built ("2026-11-26").
+  std::string version;
   std::string folder;    // "<id>-<tag>", the folder it is installed in; always a safe name
   std::string fileName;  // the AppImage or archive
   std::string download;
@@ -74,6 +77,9 @@ std::optional<std::vector<EmulatorRelease>> parseEmulatorReleases(const Emulator
                                                                   std::string_view json);
 /// The release to install: the newest one that is not a pre-release (the list is newest first). nullopt = none.
 std::optional<EmulatorRelease> latestStableEmulatorRelease(const std::vector<EmulatorRelease>& releases);
+/// Orders two versions part by part, numbers as numbers ("2.10" > "2.9", "2026-12-12" > "2026-11-26").
+/// Negative when `a` is older, 0 when the same, positive when newer.
+int compareEmulatorVersions(std::string_view a, std::string_view b);
 
 inline constexpr int kMaxProgramDepth = 2;  // the program may sit in the folder or up to this many folders below
 /// The program to start among the installed folder's files ("a/b.exe", relative, '/' between parts): the first whose

@@ -23,12 +23,12 @@ ColumnLayout {
   property string coreFilter: ""
   property string menuError: ""  // what went wrong in the console menu
   property var openIds: ({})     // emulators with "Advanced" open in the console menu
-  // The emulators in Rancha's list that play the picked console (shown in its gear menu).
+  // The emulators in Rancha's list that play the picked console (shown at the end of its window).
   readonly property var menuEmulators: (SettingsBridge.emulators || []).filter(e => playsConsole(e, picked))
   function playsConsole(e, c) {
     return (c.emulators || []).indexOf(e.preset) >= 0 || (e.preset === "retroarch" && (c.core || "") !== "")
   }
-  // An emulator that some console's gear menu shows (the others stay on the page).
+  // An emulator that some console's window shows at its end (the others stay on the page).
   function inConsoleMenu(e) { return consoles.some(c => playsConsole(e, c)) }
 
   // Every console Rancha knows (the idea of a console list comes from Irori), grouped by maker.
@@ -59,6 +59,45 @@ ColumnLayout {
   }
   // ways can still be undefined while the page is being built
   onConsoleIdChanged: { selected = ""; biosError = ""; menuError = "" }
+  // What GitHub says about one way to play (only for emulators Rancha downloads): {} until asked.
+  function wayListing(w) {
+    const revision = EmulatorDownloadsBridge.revision
+    return revision >= 0 && w && w.download ? EmulatorDownloadsBridge.releases(w.download.id) : ({})
+  }
+  function wayLatest(w) {
+    const l = wayListing(w)
+    return l.latest && l.latest.tag ? l.latest : null
+  }
+  // The version of it in use: the newest one Rancha downloaded, "" = none.
+  function wayInstalled(w) {
+    if (!w || !w.download) return null
+    return EmulatorDownloadsBridge.installed.find(i => i.id === w.download.id && !i.older) || null
+  }
+  readonly property int waysWithUpdate: (ways || []).filter(w => { const l = wayLatest(w); return l !== null && l.update }).length
+  // Every emulator of the console is asked about at once, so each card can say right away whether an update is out.
+  function listWays() {
+    for (const w of (ways || [])) {
+      const l = wayListing(w)
+      if (w.download && !l.fetched && !l.loading && (l.error || "") === "") EmulatorDownloadsBridge.refresh(w.download.id)
+    }
+  }
+  // The page asks GitHub only about the emulators Rancha downloaded (a few requests, once), so a console tile can show
+  // a small dot when one of them has a newer version. Irori marks the console the same way; nothing else tells the user.
+  function listInstalled() {
+    for (const i of EmulatorDownloadsBridge.installed) {
+      if (i.older) continue
+      const l = EmulatorDownloadsBridge.releases(i.id)
+      if (!l.fetched && !l.loading && (l.error || "") === "") EmulatorDownloadsBridge.refresh(i.id)
+    }
+  }
+  // An emulator Rancha downloaded for this console has a newer stable version.
+  function consoleHasUpdate(c) {
+    const revision = EmulatorDownloadsBridge.revision
+    if (revision < 0) return false
+    return EmulatorDownloadsBridge.emulators.some(e => (c.emulators || []).indexOf(e.preset) >= 0 && e.preset !== "custom"
+        && EmulatorDownloadsBridge.installed.some(i => i.id === e.id && !i.older)
+        && (EmulatorDownloadsBridge.releases(e.id).latest || {}).update === true)
+  }
   // The picked console's BIOS files: {} or {state, rule, folder, files: [{name, region, found}]}.
   // Read again whenever the bridge changes (a rescan, or a file the user added).
   readonly property var bios: RetroArchDownloadsBridge.systems.length >= 0 ? RetroArchDownloadsBridge.biosOf(consoleId) : ({})
@@ -179,8 +218,10 @@ ColumnLayout {
       RetroArchDownloadsBridge.refresh()
   }
 
-  onVisibleChanged: if (visible) { EmulatorDownloadsBridge.rescanInstalled(); RetroArchDownloadsBridge.rescan(); ensureListed() }
-  onSelectedChanged: { error = ""; confirmRemove = ""; coreFilter = ""; ensureListed() }
+  // Later, not now: when `selected` changes, `download` and `listing` may still hold the emulator picked before, so
+  // the first click on an emulator asked GitHub for nothing.
+  onVisibleChanged: if (visible) { EmulatorDownloadsBridge.rescanInstalled(); RetroArchDownloadsBridge.rescan(); Qt.callLater(ensureListed); Qt.callLater(listInstalled) }
+  onSelectedChanged: { error = ""; confirmRemove = ""; coreFilter = ""; Qt.callLater(ensureListed) }
   Component.onCompleted: ensureListed()
   // files put in by hand (cores, programs) show up as soon as the user comes back to Rancha
   Connections {
@@ -238,9 +279,8 @@ ColumnLayout {
     property bool current: false
     property bool marked: false
     property string mark: "Added"
-    property bool gear: false  // a small ⚙ that opens this console's menu
+    property bool update: false  // an emulator Rancha downloaded for it has a newer version: a small dot
     signal chosen()
-    signal gearClicked()
     implicitWidth: 196
     implicitHeight: 62
     radius: ThemeBridge.radiusSmall
@@ -277,10 +317,18 @@ ColumnLayout {
           label: choice.mark
           strong: true
         }
+        // Quiet on purpose: a dot and a word, only here, never a notice anywhere else.
+        Rectangle {
+          visible: choice.update
+          implicitWidth: 8
+          implicitHeight: 8
+          radius: 4
+          color: ThemeBridge.accentColor
+        }
       }
       Text {
         Layout.fillWidth: true
-        text: choice.subtitle
+        text: choice.update ? "Update available" : choice.subtitle
         color: ThemeBridge.textDim
         font.pixelSize: 11
         elide: Text.ElideRight
@@ -292,31 +340,6 @@ ColumnLayout {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: choice.chosen()
-    }
-    // On top of the tile's own click area, so it opens the menu instead of picking the tile.
-    Rectangle {
-      visible: choice.gear
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      anchors.margins: 4
-      width: 22
-      height: 22
-      radius: 11
-      color: gearArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.14)
-                                    : "transparent"
-      Text {
-        anchors.centerIn: parent
-        text: "⚙"
-        color: gearArea.containsMouse ? ThemeBridge.text : ThemeBridge.textDim
-        font.pixelSize: 14
-      }
-      MouseArea {
-        id: gearArea
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: choice.gearClicked()
-      }
     }
   }
   component Progress: ColumnLayout {
@@ -393,168 +416,6 @@ ColumnLayout {
     }
   }
 
-  // ===== One console's menu (the gear on its tile): its emulators, each with Open, the program, Remove and Advanced =====
-  Popup {
-    id: consoleMenu
-    parent: Overlay.overlay
-    x: Math.round((parent.width - width) / 2)  // qmllint disable Quick.layout-positioning
-    y: Math.round((parent.height - height) / 2)  // qmllint disable Quick.layout-positioning
-    implicitWidth: 520
-    implicitHeight: Math.min(menuColumn.implicitHeight + 32, parent.height - 80)
-    modal: true
-    focus: true
-    padding: 16
-    background: Rectangle {
-      color: ThemeBridge.surface
-      radius: ThemeBridge.radius
-      border.color: ThemeBridge.border
-    }
-    contentItem: Flickable {
-      clip: true
-      contentWidth: width
-      contentHeight: menuColumn.implicitHeight
-      boundsBehavior: Flickable.StopAtBounds
-      ScrollBar.vertical: ScrollBar {}
-
-      ColumnLayout {
-        id: menuColumn
-        width: parent.width
-        spacing: 10
-        Text {
-          Layout.fillWidth: true
-          text: downloads.picked.name || ""
-          color: ThemeBridge.text
-          font.pixelSize: 16
-          font.weight: Font.DemiBold
-          elide: Text.ElideRight
-        }
-        Note {
-          text: downloads.menuEmulators.length > 0
-                ? "The emulators you added for " + (downloads.picked.name || "") + ". Open one without a game to change its settings (controls, video, sound…)."
-                : "No emulator for " + (downloads.picked.name || "") + " is added yet. Download one or add it by hand first."
-        }
-        Repeater {
-          model: downloads.menuEmulators
-          delegate: Rectangle {
-            id: emuCard
-            required property var modelData
-            readonly property bool advanced: downloads.openIds[emuCard.modelData.id] === true
-            readonly property bool hasExe: (emuCard.modelData.exe || "") !== ""
-            Layout.fillWidth: true
-            implicitHeight: emuColumn.implicitHeight + 20
-            radius: ThemeBridge.radiusSmall
-            color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
-            border.color: ThemeBridge.border
-
-            ColumnLayout {
-              id: emuColumn
-              x: 10
-              y: 10
-              width: parent.width - 20
-              spacing: 6
-              Text {
-                Layout.fillWidth: true
-                text: emuCard.modelData.name || ""
-                color: ThemeBridge.text
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
-                elide: Text.ElideRight
-              }
-              Text {
-                Layout.fillWidth: true
-                text: emuCard.hasExe ? emuCard.modelData.exe : "Program not chosen yet"
-                color: emuCard.hasExe ? ThemeBridge.textDim : "#ffb454"
-                font.pixelSize: 12
-                elide: Text.ElideMiddle
-              }
-              RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                RButton {
-                  small: true
-                  visible: emuCard.hasExe
-                  icon: "sliders"
-                  text: "Open"
-                  onClicked: {
-                    downloads.menuError = RetroArchDownloadsBridge.openEmulator(emuCard.modelData.exe)
-                    if (downloads.menuError === "") consoleMenu.close()
-                  }
-                }
-                RButton {
-                  small: true
-                  primary: !emuCard.hasExe
-                  icon: "folder"
-                  text: emuCard.hasExe ? "Change…" : "Choose program…"
-                  onClicked: { downloads.menuError = ""; downloads.chooseProgram(emuCard.modelData.id) }
-                }
-                RButton {
-                  small: true
-                  icon: "close"
-                  text: "Remove"
-                  onClicked: { downloads.menuError = ""; SettingsBridge.removeEmulator(emuCard.modelData.id) }
-                }
-                Item { Layout.fillWidth: true }
-                RButton {
-                  small: true
-                  text: emuCard.advanced ? "Hide advanced" : "Advanced"
-                  onClicked: {
-                    const open = Object.assign({}, downloads.openIds)
-                    open[emuCard.modelData.id] = !emuCard.advanced
-                    downloads.openIds = open
-                  }
-                }
-              }
-              ColumnLayout {
-                visible: emuCard.advanced
-                Layout.fillWidth: true
-                spacing: 6
-                Note { text: "Name" }
-                RTextField {
-                  Layout.fillWidth: true
-                  maximumLength: 80
-                  text: emuCard.modelData.name || ""
-                  onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "name", text)
-                }
-                Note { text: "Command-line arguments" }
-                RTextField {
-                  Layout.fillWidth: true
-                  maximumLength: 1000
-                  text: emuCard.modelData.args || ""
-                  placeholderText: '-f "{rom}"'
-                  onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "args", text)
-                }
-                Note { text: "Main file inside a game folder (only for games kept as folders)" }
-                RTextField {
-                  Layout.fillWidth: true
-                  maximumLength: 200
-                  text: emuCard.modelData.entry || ""
-                  placeholderText: "for example code\\*.rpx   (empty = give the folder itself)"
-                  onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "entry", text)
-                }
-                Note {
-                  font.pixelSize: 11
-                  text: "{rom} = the game file or folder, {entry} = the main file found inside the folder"
-                        + (emuCard.modelData.retroarch ? ", {core} = the RetroArch core (read from the \"cores\" folder next to the program)" : "") + "."
-                        + (emuCard.modelData.preset === "custom" ? "" : " These arguments are a starting point and not verified: check the emulator’s documentation if a game does not start.")
-                }
-              }
-            }
-          }
-        }
-        Note {
-          visible: downloads.menuError !== ""
-          text: downloads.menuError
-          color: "#ff6b6b"
-        }
-        RButton {
-          Layout.alignment: Qt.AlignRight
-          icon: "close"
-          text: "Close"
-          onClicked: consoleMenu.close()
-        }
-      }
-    }
-  }
 
   // ===== Tabs: a few makers at a time, so the page stays short (the idea of filter pills comes from Irori) =====
   // makers: [] = every console; ["*"] = the makers no other tab has.
@@ -593,8 +454,7 @@ ColumnLayout {
   }
   // The consoles of this tab that are ready to play: shown first, in green, and not again in the list below.
   readonly property var shownReady: consoles.filter(c => shown(c) && consoleReady(c))
-  function pickConsole(id) { consoleId = id; selected = ""; consoleDialog.open() }
-  function openConsoleMenu(id) { consoleId = id; menuError = ""; consoleMenu.open() }
+  function pickConsole(id) { consoleId = id; selected = ""; consoleDialog.open(); Qt.callLater(listWays) }
 
   Flow {
     Layout.fillWidth: true
@@ -649,7 +509,7 @@ ColumnLayout {
   SettingsCard {
     visible: downloads.shownReady.length > 0
     title: "Ready to play"
-    note: "These consoles have what they need. Pick one to change how it plays, or use its gear for its menu."
+    note: "These consoles have what they need. Pick one to change how it plays."
 
     Flow {
       Layout.fillWidth: true
@@ -664,9 +524,8 @@ ColumnLayout {
           current: downloads.consoleId === readyTile.modelData.id
           marked: true
           mark: "Ready"
-          gear: true
+          update: downloads.consoleHasUpdate(readyTile.modelData)
           onChosen: downloads.pickConsole(readyTile.modelData.id)
-          onGearClicked: downloads.openConsoleMenu(readyTile.modelData.id)
         }
       }
     }
@@ -706,9 +565,8 @@ ColumnLayout {
               title: consoleTile.modelData.name
               subtitle: downloads.waysText(consoleTile.modelData)
               current: downloads.consoleId === consoleTile.modelData.id
-              gear: true
+              update: downloads.consoleHasUpdate(consoleTile.modelData)
               onChosen: downloads.pickConsole(consoleTile.modelData.id)
-              onGearClicked: downloads.openConsoleMenu(consoleTile.modelData.id)
             }
           }
         }
@@ -746,13 +604,32 @@ ColumnLayout {
         RowLayout {
           Layout.fillWidth: true
           spacing: 8
-          Text {
+          ColumnLayout {
             Layout.fillWidth: true
-            text: downloads.picked.name || ""
-            color: ThemeBridge.text
-            font.pixelSize: 18
-            font.weight: Font.DemiBold
-            elide: Text.ElideRight
+            spacing: 2
+            RowLayout {
+              spacing: 8
+              Text {
+                text: downloads.picked.name || ""
+                color: ThemeBridge.text
+                font.pixelSize: 18
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+              }
+              // One state for the whole console, as Irori shows it: an update first, then what is missing, then ready.
+              Badge {
+                visible: label !== ""
+                label: downloads.waysWithUpdate > 0 ? "Update"
+                     : downloads.bios.state === "missing" ? "Missing BIOS"
+                     : downloads.consoleReady(downloads.picked) ? "Ready" : ""
+                strong: label === "Ready" || label === "Update"
+              }
+            }
+            Text {
+              text: downloads.ways.length === 1 ? "1 emulator" : downloads.ways.length + " emulators"
+              color: ThemeBridge.textDim
+              font.pixelSize: 12
+            }
           }
           RButton {
             small: true
@@ -768,20 +645,89 @@ ColumnLayout {
           title: "Play " + (downloads.picked.name || "")
           note: "Pick an emulator: download it, or add one you already have."
 
-          Flow {
-            Layout.fillWidth: true
-            spacing: 8
-            Repeater {
-              model: downloads.ways
-              delegate: ChoiceTile {
-                id: wayTile
-                required property var modelData
-                title: wayTile.modelData.name
-                subtitle: wayTile.modelData.preset === "retroarch" ? "Core: " + (downloads.picked.core || "")
-                        : wayTile.modelData.download ? "Downloadable" : wayTile.modelData.systems
-                current: downloads.selected === wayTile.modelData.key
-                marked: downloads.hasPreset(wayTile.modelData.preset)
-                onChosen: downloads.selected = wayTile.modelData.key
+          // One card per emulator, as Irori lays them out: its state, the version in use and its size, and an
+          // update right on the card. Only versions Rancha downloaded have a version: a program the user picked does not.
+          Repeater {
+            model: downloads.ways
+            delegate: Rectangle {
+              id: wayCard
+              required property var modelData
+              readonly property var latest: downloads.wayLatest(modelData)
+              readonly property var have: downloads.wayInstalled(modelData)
+              readonly property bool here: downloads.selected === modelData.key
+              readonly property bool working: modelData.download !== null && downloads.job.id === modelData.download.id && downloads.jobRunning
+              Layout.fillWidth: true
+              implicitHeight: cardRow.implicitHeight + 20
+              radius: ThemeBridge.radiusSmall
+              color: here ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.08) : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+              border.color: here ? ThemeBridge.accentColor : ThemeBridge.border
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: downloads.selected = wayCard.here ? "" : wayCard.modelData.key
+              }
+              RowLayout {
+                id: cardRow
+                x: 12
+                y: 10
+                width: parent.width - 24
+                spacing: 8
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: 3
+                  RowLayout {
+                    spacing: 6
+                    Text {
+                      text: wayCard.modelData.preset === "retroarch" ? "RetroArch · " + (downloads.picked.core || "") : wayCard.modelData.name
+                      color: ThemeBridge.text
+                      font.pixelSize: 14
+                      font.weight: Font.DemiBold
+                    }
+                    Badge { visible: downloads.hasPreset(wayCard.modelData.preset); label: "Added"; strong: true }
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    text: wayCard.modelData.preset === "retroarch" ? "Built into RetroArch · " + (downloads.picked.installed ? "core downloaded" : "Rancha downloads the core")
+                        : wayCard.modelData.download ? "Standalone emulator · " + wayCard.modelData.download.license
+                        : "Rancha cannot download this one: add it and choose its program"
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    // Installed: the installed version ("Version 2026-11-26 · Downloaded by Rancha · 92 MB").
+                    // Not installed yet: only the download size.
+                    text: wayCard.have ? "Version " + wayCard.have.version + " · Downloaded by Rancha"
+                                         + (wayCard.have.size ? " · " + downloads.size(wayCard.have.size) : "")
+                        : wayCard.latest ? "Download size: " + downloads.size(wayCard.latest.size)
+                        : downloads.wayListing(wayCard.modelData).loading ? "Asking GitHub…" : ""
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                  }
+                }
+                RButton {
+                  small: true
+                  primary: true
+                  icon: "refresh"
+                  visible: wayCard.latest !== null && wayCard.latest.update && !wayCard.working
+                  enabled: !downloads.jobRunning
+                  text: wayCard.latest ? "Update to " + wayCard.latest.version : ""
+                  onClicked: {
+                    downloads.selected = wayCard.modelData.key
+                    downloads.error = ""
+                    EmulatorDownloadsBridge.dismiss()
+                    downloads.error = EmulatorDownloadsBridge.install(wayCard.modelData.download.id, wayCard.latest.tag)
+                  }
+                }
+                Badge { visible: wayCard.working; label: "Downloading…" }
+                RButton {
+                  small: true
+                  text: wayCard.here ? "Hide" : "Details"
+                  onClicked: downloads.selected = wayCard.here ? "" : wayCard.modelData.key
+                }
               }
             }
           }
@@ -803,78 +749,6 @@ ColumnLayout {
               enabled: !downloads.raRunning
               onClicked: downloads.error = RetroArchDownloadsBridge.installSystem(downloads.picked.id)
             }
-          }
-        }
-
-        // ===== The picked console's BIOS (the idea comes from Irori). The user brings the files: Rancha never downloads them =====
-        SettingsCard {
-          visible: downloads.pickedHere && (downloads.bios.files || []).length > 0
-          title: "BIOS for " + (downloads.picked.name || "")
-          note: downloads.bios.rule === "all" ? "Every file below is needed. Add your own copies: Rancha does not download BIOS files."
-              : downloads.bios.rule === "anyOf" ? "One of these files is needed (usually the one of your region). Add your own copy: Rancha does not download BIOS files."
-              : "Not needed to play, but some games or features use them. Add your own copies: Rancha does not download BIOS files."
-
-          Repeater {
-            model: downloads.bios.files || []
-            delegate: ListRow {
-              id: biosRow
-              required property var modelData
-              Text {
-                Layout.fillWidth: true
-                text: biosRow.modelData.name
-                color: ThemeBridge.text
-                font.pixelSize: 13
-                elide: Text.ElideRight
-              }
-              Badge {
-                visible: (biosRow.modelData.region || "") !== ""
-                label: biosRow.modelData.region || ""
-              }
-              Badge {
-                // found = a known good copy is there; bad = a file is there, but not a known good copy
-                label: biosRow.modelData.found ? "Found" : biosRow.modelData.bad ? "Not verified" : "Missing"
-                strong: biosRow.modelData.found
-              }
-            }
-          }
-          Note {
-            text: downloads.bios.state === "ready" ? "Ready: " + (downloads.picked.name || "") + " has the BIOS it needs."
-                : downloads.bios.state === "missing" ? (downloads.picked.name || "") + " cannot play until its BIOS is added."
-                : downloads.bios.state === "unverified" ? "A file is there, but it is not a known good copy. It may be a bad dump or another version; games may not start."
-                : downloads.bios.state === "partial" ? "Some optional files are missing."
-                : ""
-            visible: text !== ""
-          }
-          Note {
-            visible: downloads.biosError !== ""
-            text: downloads.biosError
-          }
-          Note {
-            visible: RetroArchDownloadsBridge.biosScanning || downloads.biosScanText !== ""
-            text: RetroArchDownloadsBridge.biosScanning ? "Looking for BIOS files…" : downloads.biosScanText
-          }
-          RowLayout {
-            spacing: 8
-            RButton {
-              icon: "plus"
-              text: "Add BIOS files…"
-              onClicked: biosDialog.open()
-            }
-            RButton {
-              icon: "search"
-              text: "Find in a folder…"
-              enabled: !RetroArchDownloadsBridge.biosScanning
-              onClicked: biosScanDialog.open()
-            }
-            RButton {
-              icon: "folder"
-              text: "Open BIOS folder"
-              onClicked: RetroArchDownloadsBridge.openBiosFolder(downloads.picked.id || "")
-            }
-          }
-          Note {
-            // One folder per console (R10h, the idea comes from Irori): copied, never linked, and never over a file
-            text: "Rancha keeps these files in one folder for this console, and copies them into the emulator's own BIOS folder when a game starts. A file already there is never replaced."
           }
         }
 
@@ -983,7 +857,10 @@ ColumnLayout {
                 required property var modelData
                 Text {
                   Layout.fillWidth: true
-                  text: (installedRow.modelData.older ? "Older version, kept in case the new one has a problem" : "Downloaded")
+                  // Once downloaded, the installed version is shown; before that, only the download size.
+                  text: (installedRow.modelData.older ? "Older version " + installedRow.modelData.version + ", kept in case the new one has a problem"
+                                                      : "Installed version " + installedRow.modelData.version)
+                        + (installedRow.modelData.size ? "  ·  " + downloads.size(installedRow.modelData.size) : "")
                         + (installedRow.modelData.program ? "" : "  ·  no program found in it")
                   color: ThemeBridge.text
                   font.pixelSize: 12
@@ -1192,6 +1069,201 @@ ColumnLayout {
               visible: downloads.listFull
               text: "The list is full. Remove an emulator to add another one."
             }
+          }
+        }
+
+        // ===== The picked console's BIOS (the idea comes from Irori). The user brings the files: Rancha never downloads them =====
+        SettingsCard {
+          visible: downloads.pickedHere && (downloads.bios.files || []).length > 0
+          title: "BIOS for " + (downloads.picked.name || "")
+          note: downloads.bios.rule === "all" ? "Every file below is needed. Add your own copies: Rancha does not download BIOS files."
+              : downloads.bios.rule === "anyOf" ? "One of these files is needed (usually the one of your region). Add your own copy: Rancha does not download BIOS files."
+              : "Not needed to play, but some games or features use them. Add your own copies: Rancha does not download BIOS files."
+
+          Repeater {
+            model: downloads.bios.files || []
+            delegate: ListRow {
+              id: biosRow
+              required property var modelData
+              Text {
+                Layout.fillWidth: true
+                text: biosRow.modelData.name
+                color: ThemeBridge.text
+                font.pixelSize: 13
+                elide: Text.ElideRight
+              }
+              Badge {
+                visible: (biosRow.modelData.region || "") !== ""
+                label: biosRow.modelData.region || ""
+              }
+              Badge {
+                // found = a known good copy is there; bad = a file is there, but not a known good copy
+                label: biosRow.modelData.found ? "Found" : biosRow.modelData.bad ? "Not verified" : "Missing"
+                strong: biosRow.modelData.found
+              }
+            }
+          }
+          Note {
+            text: downloads.bios.state === "ready" ? "Ready: " + (downloads.picked.name || "") + " has the BIOS it needs."
+                : downloads.bios.state === "missing" ? (downloads.picked.name || "") + " cannot play until its BIOS is added."
+                : downloads.bios.state === "unverified" ? "A file is there, but it is not a known good copy. It may be a bad dump or another version; games may not start."
+                : downloads.bios.state === "partial" ? "Some optional files are missing."
+                : ""
+            visible: text !== ""
+          }
+          Note {
+            visible: downloads.biosError !== ""
+            text: downloads.biosError
+          }
+          Note {
+            visible: RetroArchDownloadsBridge.biosScanning || downloads.biosScanText !== ""
+            text: RetroArchDownloadsBridge.biosScanning ? "Looking for BIOS files…" : downloads.biosScanText
+          }
+          RowLayout {
+            spacing: 8
+            RButton {
+              icon: "plus"
+              text: "Add BIOS files…"
+              onClicked: biosDialog.open()
+            }
+            RButton {
+              icon: "search"
+              text: "Find in a folder…"
+              enabled: !RetroArchDownloadsBridge.biosScanning
+              onClicked: biosScanDialog.open()
+            }
+            RButton {
+              icon: "folder"
+              text: "Open BIOS folder"
+              onClicked: RetroArchDownloadsBridge.openBiosFolder(downloads.picked.id || "")
+            }
+          }
+          Note {
+            // One folder per console (R10h, the idea comes from Irori): copied, never linked, and never over a file
+            text: "Rancha keeps these files in one folder for this console, and copies them into the emulator's own BIOS folder when a game starts. A file already there is never replaced."
+          }
+        }
+
+        // ===== The emulators added for this console (once in a gear menu): always last =====
+        SettingsCard {
+          visible: downloads.pickedHere
+          title: "Your emulators for " + (downloads.picked.name || "")
+          note: downloads.menuEmulators.length > 0
+                ? "The emulators you added for " + (downloads.picked.name || "") + ". Open one without a game to change its settings (controls, video, sound…)."
+                : "No emulator for " + (downloads.picked.name || "") + " is added yet. Download one or add it by hand first."
+
+          Repeater {
+            model: downloads.menuEmulators
+            delegate: Rectangle {
+              id: emuCard
+              required property var modelData
+              readonly property bool advanced: downloads.openIds[emuCard.modelData.id] === true
+              readonly property bool hasExe: (emuCard.modelData.exe || "") !== ""
+              Layout.fillWidth: true
+              implicitHeight: emuColumn.implicitHeight + 20
+              radius: ThemeBridge.radiusSmall
+              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+              border.color: ThemeBridge.border
+
+              ColumnLayout {
+                id: emuColumn
+                x: 10
+                y: 10
+                width: parent.width - 20
+                spacing: 6
+                Text {
+                  Layout.fillWidth: true
+                  text: emuCard.modelData.name || ""
+                  color: ThemeBridge.text
+                  font.pixelSize: 14
+                  font.weight: Font.DemiBold
+                  elide: Text.ElideRight
+                }
+                Text {
+                  Layout.fillWidth: true
+                  text: emuCard.hasExe ? emuCard.modelData.exe : "Program not chosen yet"
+                  color: emuCard.hasExe ? ThemeBridge.textDim : "#ffb454"
+                  font.pixelSize: 12
+                  elide: Text.ElideMiddle
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 6
+                  RButton {
+                    small: true
+                    visible: emuCard.hasExe
+                    icon: "sliders"
+                    text: "Open"
+                    onClicked: {
+                      downloads.menuError = RetroArchDownloadsBridge.openEmulator(emuCard.modelData.exe)
+                      if (downloads.menuError === "") consoleDialog.close()
+                    }
+                  }
+                  RButton {
+                    small: true
+                    primary: !emuCard.hasExe
+                    icon: "folder"
+                    text: emuCard.hasExe ? "Change…" : "Choose program…"
+                    onClicked: { downloads.menuError = ""; downloads.chooseProgram(emuCard.modelData.id) }
+                  }
+                  RButton {
+                    small: true
+                    icon: "close"
+                    text: "Remove"
+                    onClicked: { downloads.menuError = ""; SettingsBridge.removeEmulator(emuCard.modelData.id) }
+                  }
+                  Item { Layout.fillWidth: true }
+                  RButton {
+                    small: true
+                    text: emuCard.advanced ? "Hide advanced" : "Advanced"
+                    onClicked: {
+                      const open = Object.assign({}, downloads.openIds)
+                      open[emuCard.modelData.id] = !emuCard.advanced
+                      downloads.openIds = open
+                    }
+                  }
+                }
+                ColumnLayout {
+                  visible: emuCard.advanced
+                  Layout.fillWidth: true
+                  spacing: 6
+                  Note { text: "Name" }
+                  RTextField {
+                    Layout.fillWidth: true
+                    maximumLength: 80
+                    text: emuCard.modelData.name || ""
+                    onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "name", text)
+                  }
+                  Note { text: "Command-line arguments" }
+                  RTextField {
+                    Layout.fillWidth: true
+                    maximumLength: 1000
+                    text: emuCard.modelData.args || ""
+                    placeholderText: '-f "{rom}"'
+                    onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "args", text)
+                  }
+                  Note { text: "Main file inside a game folder (only for games kept as folders)" }
+                  RTextField {
+                    Layout.fillWidth: true
+                    maximumLength: 200
+                    text: emuCard.modelData.entry || ""
+                    placeholderText: "for example code\\*.rpx   (empty = give the folder itself)"
+                    onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "entry", text)
+                  }
+                  Note {
+                    font.pixelSize: 11
+                    text: "{rom} = the game file or folder, {entry} = the main file found inside the folder"
+                          + (emuCard.modelData.retroarch ? ", {core} = the RetroArch core (read from the \"cores\" folder next to the program)" : "") + "."
+                          + (emuCard.modelData.preset === "custom" ? "" : " These arguments are a starting point and not verified: check the emulator’s documentation if a game does not start.")
+                  }
+                }
+              }
+            }
+          }
+          Note {
+            visible: downloads.menuError !== ""
+            text: downloads.menuError
+            color: "#ff6b6b"
           }
         }
       }

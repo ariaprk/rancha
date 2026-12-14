@@ -161,11 +161,13 @@ std::optional<std::vector<EmulatorRelease>> parseEmulatorReleases(const Emulator
   for (const nlohmann::json& release : doc) {
     if (!release.is_object() || flagOf(release, "draft")) continue;
     std::vector<ToolAsset> assets;
+    std::vector<std::string> built;  // each file's "updated_at", in the same order
     const auto list = release.find("assets");
     if (list != release.end() && list->is_array()) {
       for (const nlohmann::json& item : *list) {
         if (!item.is_object()) continue;
         assets.push_back(ToolAsset{textOf(item, "name"), textOf(item, "browser_download_url"), sizeOf(item)});
+        built.push_back(textOf(item, "updated_at"));
       }
     }
     const auto asset = std::find_if(assets.begin(), assets.end(), [&](const ToolAsset& a) {
@@ -182,9 +184,19 @@ std::optional<std::vector<EmulatorRelease>> parseEmulatorReleases(const Emulator
     // A checksum from anywhere else would prove nothing, so such a release is not offered at all.
     if (entry.folder.empty() || (!entry.checksum.empty() && !isEmulatorDownloadUrl(emu, host, entry.checksum)))
       continue;
-    if (!folders.insert(entry.folder).second) continue;
-    const std::string published = textOf(release, "published_at");
-    entry.date = published.substr(0, std::min<std::size_t>(published.find('T'), 10));
+    const auto dayOf = [](const std::string& stamp) { return stamp.substr(0, std::min<std::size_t>(stamp.find('T'), 10)); };
+    const std::string published = dayOf(textOf(release, "published_at"));
+    const std::string fileBuilt = dayOf(built[static_cast<std::size_t>(asset - assets.begin())]);
+    // Rolling releases keep one tag ("latest") and only their build day tells them apart.
+    if (std::any_of(entry.tag.begin(), entry.tag.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+      const std::size_t start = entry.tag.find_first_not_of("vV");
+      entry.version = start == std::string::npos ? std::string() : entry.tag.substr(start);
+    } else {
+      entry.version = !fileBuilt.empty() ? fileBuilt : published;
+    }
+    if (entry.version.empty() || !isSafeToolFolder(entry.version)) continue;
+    if (!folders.insert(entry.version).second) continue;
+    entry.date = !fileBuilt.empty() ? fileBuilt : published;
     const std::string page = textOf(release, "html_url");
     if (startsWith(page, "https://github.com/")) entry.notes = page;
     entry.prerelease = flagOf(release, "prerelease");
@@ -198,6 +210,40 @@ std::optional<EmulatorRelease> latestStableEmulatorRelease(const std::vector<Emu
     if (!release.prerelease) return release;
   }
   return std::nullopt;
+}
+
+int compareEmulatorVersions(std::string_view a, std::string_view b) {
+  const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+  std::size_t i = 0, j = 0;
+  while (i < a.size() || j < b.size()) {
+    // Skip what separates the parts (".", "-", "_" and the like).
+    while (i < a.size() && !isDigit(a[i]) && !std::isalpha(static_cast<unsigned char>(a[i]))) ++i;
+    while (j < b.size() && !isDigit(b[j]) && !std::isalpha(static_cast<unsigned char>(b[j]))) ++j;
+    if (i >= a.size() || j >= b.size()) break;
+    const std::size_t si = i, sj = j;
+    if (isDigit(a[i]) && isDigit(b[j])) {
+      while (i < a.size() && isDigit(a[i])) ++i;
+      while (j < b.size() && isDigit(b[j])) ++j;
+      std::string_view x = a.substr(si, i - si), y = b.substr(sj, j - sj);
+      while (x.size() > 1 && x.front() == '0') x.remove_prefix(1);
+      while (y.size() > 1 && y.front() == '0') y.remove_prefix(1);
+      if (x.size() != y.size()) return x.size() < y.size() ? -1 : 1;
+      if (x != y) return x < y ? -1 : 1;
+    } else if (isDigit(a[i]) != isDigit(b[j])) {
+      return isDigit(a[i]) ? 1 : -1;  // a number beats a word ("2.0" > "2.0-rc" is handled below)
+    } else {
+      while (i < a.size() && std::isalpha(static_cast<unsigned char>(a[i]))) ++i;
+      while (j < b.size() && std::isalpha(static_cast<unsigned char>(b[j]))) ++j;
+      const std::string_view x = a.substr(si, i - si), y = b.substr(sj, j - sj);
+      if (x != y) return x < y ? -1 : 1;
+    }
+  }
+  const bool moreA = i < a.size(), moreB = j < b.size();
+  if (moreA == moreB) return 0;
+  // "2.0" against "2.0.1": the longer one is newer; against "2.0-rc1": the one without the word is newer.
+  const std::string_view rest = moreA ? a.substr(i) : b.substr(j);
+  const bool word = !rest.empty() && std::isalpha(static_cast<unsigned char>(rest.front()));
+  return (moreA != word) ? 1 : -1;
 }
 
 std::string pickEmulatorProgram(const EmulatorDownload& emu, EmuHost host, const std::vector<std::string>& files) {

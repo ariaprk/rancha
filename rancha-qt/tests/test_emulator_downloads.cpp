@@ -128,6 +128,30 @@ void testParse() {
   CHECK(rancha::parseEmulatorReleases(pcsx2, EmuHost::Linux, "[1, null, {}]")->empty());
 }
 
+void testVersions() {
+  const auto& duck = *rancha::findEmulatorDownload("duckstation");
+  // A rolling tag: the version is the day its file was built.
+  const std::string json = R"([{"tag_name":"latest","published_at":"2026-10-01T00:00:00Z","assets":[{"name":"DuckStation-x64.AppImage","browser_download_url":"https://github.com/stenzek/duckstation/releases/download/latest/DuckStation-x64.AppImage","size":5,"updated_at":"2026-12-12T08:00:00Z"}]}])";
+  const auto rolling = rancha::parseEmulatorReleases(duck, EmuHost::Linux, json);
+  CHECK(rolling && rolling->size() == 1 && (*rolling)[0].version == "2026-12-12" && (*rolling)[0].date == "2026-12-12");
+  const auto& pcsx2 = *rancha::findEmulatorDownload("pcsx2");
+  const std::string tagged = R"([{"tag_name":"v2.8.2","assets":[)" +
+                             asset("PCSX2/pcsx2", "v2.8.2", "pcsx2-v2.8.2-linux-appimage-x64-Qt.AppImage") + "]}]";
+  const auto numbered = rancha::parseEmulatorReleases(pcsx2, EmuHost::Linux, tagged);
+  CHECK(numbered && numbered->size() == 1 && (*numbered)[0].version == "2.8.2");
+
+  using rancha::compareEmulatorVersions;
+  CHECK(compareEmulatorVersions("2.10", "2.9") > 0);
+  CHECK(compareEmulatorVersions("2.9", "2.10") < 0);
+  CHECK(compareEmulatorVersions("2.8.2", "2.8.2") == 0);
+  CHECK(compareEmulatorVersions("2026-12-12", "2026-11-26") > 0);
+  CHECK(compareEmulatorVersions("2.0.1", "2.0") > 0);
+  CHECK(compareEmulatorVersions("2.0", "2.0-rc1") > 0);
+  CHECK(compareEmulatorVersions("2.0-rc1", "2.0") < 0);
+  CHECK(compareEmulatorVersions("0.1-9000", "0.1-10000") < 0);
+  CHECK(compareEmulatorVersions("02.1", "2.1") == 0);
+}
+
 void testProgram() {
   const auto& duck = *rancha::findEmulatorDownload("duckstation");
   CHECK(rancha::pickEmulatorProgram(duck, EmuHost::Linux, {"readme.txt", "DuckStation-x64.AppImage"}) ==
@@ -156,5 +180,6 @@ void testEmulatorDownloads() {
   testUrls();
   testPackages();
   testParse();
+  testVersions();
   testProgram();
 }

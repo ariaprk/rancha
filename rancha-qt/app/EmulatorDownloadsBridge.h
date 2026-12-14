@@ -90,7 +90,10 @@ class EmulatorDownloadsBridge : public QObject {
 
   static const char* stageId(Stage stage);
   bool busy() const;
-  bool isInstalled(const rancha::EmulatorDownload& emu, const std::string& tag) const;
+  /// The newest downloaded version of `emu`, "" = none downloaded.
+  std::string currentVersion(const rancha::EmulatorDownload& emu) const;
+  /// Whether `version` (or a newer one) is downloaded.
+  bool isInstalled(const rancha::EmulatorDownload& emu, const std::string& version) const;
   QString partPath() const;
   QNetworkReply* get(const QUrl& url, std::shared_ptr<bool> blocked);
   void bump();

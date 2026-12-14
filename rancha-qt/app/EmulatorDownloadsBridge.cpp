@@ -65,18 +65,7 @@ std::vector<std::string> programCandidates(const fs::path& folder) {
   return files;
 }
 
-// Each download keeps its version in this file, since the folder ("<id>" or "<id>-older") does not say it.
-constexpr const char* kVersionFile = ".rancha-version";
-
-std::string readVersion(const fs::path& folder) {
-  std::ifstream in(folder / kVersionFile, std::ios::binary);
-  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  if (text.size() > 200) text.clear();
-  while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) text.pop_back();
-  return text;
-}
-
-/// The emulator a folder belongs to: "<id>", "<id>-older" or, from before, "<id>-<version>". The longest id wins.
+/// The emulator a folder from before belongs to ("<id>-<tag>"). The longest id wins.
 const rancha::EmulatorDownload* emulatorOfFolder(const QString& name) {
   const rancha::EmulatorDownload* match = nullptr;
   for (const auto& emu : rancha::emulatorDownloads()) {
@@ -88,15 +77,53 @@ const rancha::EmulatorDownload* emulatorOfFolder(const QString& name) {
   return match;
 }
 
-/// Folders of this emulator from before, one per version ("<id>-<version>").
-QStringList legacyFolders(const QString& root, const rancha::EmulatorDownload& emu) {
-  QStringList out;
+/// One downloaded version of an emulator. Each lives in "<id>/<version>" (the layout Irori uses); a download from
+/// before lives in "<id>-<tag>" and its version comes from the tag, or from the folder's day for a rolling tag.
+struct Installation {
+  std::string version;
+  QString folder;  // relative to the emulators folder: "<id>/<version>" or "<id>-<tag>"
+  fs::path path;
+};
+
+std::string versionOfTag(const std::string& tag) {
+  const std::size_t start = tag.find_first_not_of("vV");
+  return start == std::string::npos ? std::string() : tag.substr(start);
+}
+
+/// Every downloaded version of `emu`, newest first.
+std::vector<Installation> installationsOf(const QString& root, const rancha::EmulatorDownload& emu) {
+  std::vector<Installation> out;
   const QString id = s(emu.id);
-  for (const QString& name : QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-    if (name == id || name == id + QStringLiteral("-older") || !name.startsWith(id + QLatin1Char('-'))) continue;
-    if (emulatorOfFolder(name) == &emu && rancha::isSafeToolFolder(name.toStdString())) out.append(name);
+  const QDir base(root);
+  for (const QString& name : QDir(root + QLatin1Char('/') + id).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    if (!rancha::isSafeToolFolder(name.toStdString())) continue;
+    const QString folder = id + QLatin1Char('/') + name;
+    out.push_back({name.toStdString(), folder, fsPath(root + QLatin1Char('/') + folder)});
   }
+  for (const QString& name : base.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    if (name == id || !name.startsWith(id + QLatin1Char('-')) || emulatorOfFolder(name) != &emu ||
+        !rancha::isSafeToolFolder(name.toStdString()))
+      continue;
+    std::string version = versionOfTag(name.mid(static_cast<int>(id.size()) + 1).toStdString());
+    if (std::none_of(version.begin(), version.end(), [](char c) { return c >= '0' && c <= '9'; }))
+      version = QFileInfo(root + QLatin1Char('/') + name).lastModified().toString(QStringLiteral("yyyy-MM-dd")).toStdString();
+    out.push_back({version, name, fsPath(root + QLatin1Char('/') + name)});
+  }
+  std::stable_sort(out.begin(), out.end(), [](const Installation& a, const Installation& b) {
+    return rancha::compareEmulatorVersions(a.version, b.version) > 0;
+  });
   return out;
+}
+
+std::uint64_t folderSize(const fs::path& folder) {
+  std::uint64_t total = 0;
+  std::error_code ec;
+  fs::recursive_directory_iterator it(folder, ec), end;
+  for (; !ec && it != end; it.increment(ec)) {
+    std::error_code sec;
+    if (fs::is_regular_file(it->symlink_status(sec))) total += fs::file_size(it->path(), sec);
+  }
+  return total;
 }
 
 void makeRunnable(const fs::path& program) {
@@ -167,14 +194,15 @@ bool EmulatorDownloadsBridge::busy() const {
   return job_.stage == Stage::Downloading || job_.stage == Stage::Checking || job_.stage == Stage::Unpacking;
 }
 
-bool EmulatorDownloadsBridge::isInstalled(const rancha::EmulatorDownload& emu, const std::string& tag) const {
-  // Only the current version counts: an older copy kept aside is not what the user plays.
-  if (tag.empty()) return false;
-  if (readVersion(fsPath(folder_ + QLatin1Char('/') + s(emu.id))) == tag) return true;
-  // A download from before this change (one folder per version, no older copy yet) is current too.
-  const std::string legacy = rancha::emulatorFolderName(emu, tag);
-  return !legacy.empty() && QFileInfo::exists(folder_ + QLatin1Char('/') + qt(legacy)) &&
-         !QFileInfo::exists(folder_ + QLatin1Char('/') + s(emu.id));
+std::string EmulatorDownloadsBridge::currentVersion(const rancha::EmulatorDownload& emu) const {
+  // The newest downloaded version is the one in use; an older copy kept aside is not what the user plays.
+  const auto all = installationsOf(folder_, emu);
+  return all.empty() ? std::string() : all.front().version;
+}
+
+bool EmulatorDownloadsBridge::isInstalled(const rancha::EmulatorDownload& emu, const std::string& version) const {
+  const std::string have = currentVersion(emu);
+  return !version.empty() && !have.empty() && rancha::compareEmulatorVersions(have, version) >= 0;
 }
 
 QString EmulatorDownloadsBridge::partPath() const {
@@ -210,6 +238,7 @@ QVariantMap EmulatorDownloadsBridge::job() const {
   return {{QStringLiteral("id"), job_.id},
           {QStringLiteral("name"), s(job_.emu->name)},
           {QStringLiteral("tag"), qt(job_.release.tag)},
+          {QStringLiteral("version"), qt(job_.release.version)},
           {QStringLiteral("stage"), QString::fromLatin1(stageId(job_.stage))},
           {QStringLiteral("received"), static_cast<double>(job_.received)},
           {QStringLiteral("total"), static_cast<double>(job_.total)},
@@ -222,14 +251,19 @@ QVariantMap EmulatorDownloadsBridge::releases(const QString& id) const {
   const rancha::EmulatorDownload* emu = rancha::findEmulatorDownload(id.toStdString());
   // Only the newest stable release is offered (no version list): {} = none found yet.
   QVariantMap latest;
+  const std::string have = emu ? currentVersion(*emu) : std::string();
   if (known) {
     if (const auto r = rancha::latestStableEmulatorRelease(it->second.releases)) {
+      const bool installed = emu && isInstalled(*emu, r->version);
       latest = QVariantMap{{QStringLiteral("tag"), qt(r->tag)},
+                           {QStringLiteral("version"), qt(r->version)},
                            {QStringLiteral("fileName"), qt(r->fileName)},
                            {QStringLiteral("size"), static_cast<double>(r->size)},
                            {QStringLiteral("date"), qt(r->date)},
                            {QStringLiteral("checked"), !r->checksum.empty()},
-                           {QStringLiteral("installed"), emu && isInstalled(*emu, r->tag)}};
+                           {QStringLiteral("installed"), installed},
+                           // A newer version than the one downloaded (only for versions Rancha downloaded itself).
+                           {QStringLiteral("update"), !have.empty() && !installed}};
     }
   }
   return {{QStringLiteral("fetched"), known && it->second.fetched},
@@ -336,7 +370,7 @@ QString EmulatorDownloadsBridge::install(const QString& id, const QString& tag) 
   const std::string wanted = tag.toStdString();
   const auto found = std::find_if(list.begin(), list.end(), [&](const rancha::EmulatorRelease& r) { return r.tag == wanted; });
   if (found == list.end()) return QStringLiteral("This version is not in the list any more. Look again.");
-  if (isInstalled(*emu, found->tag)) return QStringLiteral("This version is already downloaded.");
+  if (isInstalled(*emu, found->version)) return QStringLiteral("This version is already downloaded.");
   job_ = Job{};
   job_.id = id;
   job_.emu = emu;
@@ -448,12 +482,11 @@ void EmulatorDownloadsBridge::startWork(std::optional<std::pair<rancha::DigestKi
   const QString partQ = partPath();
   const fs::path part = fsPath(partQ);
   const fs::path staging = fsPath(folder_) / ".staging" / job_.release.folder;
-  // The newest version lives in a folder named after the emulator, the one before it in "<id>-older".
-  const fs::path target = fsPath(folder_) / fromU8(job_.emu->id);
-  const fs::path older = fsPath(folder_) / fromU8(std::string(job_.emu->id) + "-older");
-  std::vector<fs::path> legacy;
-  for (const QString& name : legacyFolders(folder_, *job_.emu)) legacy.push_back(fsPath(folder_ + QLatin1Char('/') + name));
-  const std::string tag = job_.release.tag;
+  // Each version lives in "<id>/<version>", as Irori keeps them.
+  const fs::path target = fsPath(folder_) / fromU8(job_.emu->id) / fromU8(job_.release.version);
+  // The newest one downloaded so far stays as the older copy; any version before it is removed.
+  std::vector<fs::path> before;
+  for (const Installation& i : installationsOf(folder_, *job_.emu)) before.push_back(i.path);
   const std::string fileName = job_.release.fileName;
   const rancha::EmulatorDownload emu = *job_.emu;  // only pointers to fixed text
   const rancha::EmuHost host = host_;
@@ -464,7 +497,7 @@ void EmulatorDownloadsBridge::startWork(std::optional<std::pair<rancha::DigestKi
   work_ = std::make_shared<Work>();
   work_->fileSize = static_cast<std::uint64_t>(QFileInfo(partQ).size());
   const std::shared_ptr<Work> work = work_;
-  worker_ = QThread::create([work, digest, partQ, part, staging, target, older, legacy, tag, fileName, emu, host, package] {
+  worker_ = QThread::create([work, digest, partQ, part, staging, target, before, fileName, emu, host, package] {
     std::error_code ec;
     if (digest) {
       QFile file(partQ);
@@ -537,52 +570,28 @@ void EmulatorDownloadsBridge::startWork(std::optional<std::pair<rancha::DigestKi
       return;
     }
     makeRunnable(staging / fromU8(program));
-    {
-      // The folder name no longer says the version, so a small file inside does.
-      std::ofstream version(staging / kVersionFile, std::ios::binary | std::ios::trunc);
-      version << tag;
-    }
     fs::create_directories(target.parent_path(), ec);
-
-    // Only one older copy is kept: the current one becomes it, the one before that is removed.
-    // Downloads from before (one folder per version) count as older copies too; the newest of them is kept.
-    fs::path current;
-    if (fs::exists(fs::symlink_status(target, ec))) {
-      current = target;
-    } else {
-      fs::file_time_type newest{};
-      for (const auto& folder : legacy) {
-        const auto when = fs::last_write_time(folder, ec);
-        if (!ec && (current.empty() || when > newest)) {
-          current = folder;
-          newest = when;
-        }
-      }
-    }
-    if (!current.empty()) {
-      const std::string oldProgram = rancha::pickEmulatorProgram(emu, host, programCandidates(current));
-      fs::remove_all(older, ec);
-      for (const auto& folder : legacy) {
-        if (folder != current) fs::remove_all(folder, ec);
-      }
-      fs::rename(current, older, ec);
-      if (ec) {
-        fs::remove_all(staging, ec);
-        work->error = QStringLiteral("Could not move the current version aside (is the emulator still running?).");
-        return;
-      }
-      if (!oldProgram.empty()) work->replaces = nativePath(current / fromU8(oldProgram));
-    }
+    fs::remove_all(target, ec);  // the same version again: the new copy replaces it
     fs::rename(staging, target, ec);
     if (ec) {
       fs::remove_all(staging, ec);
-      std::error_code back;
-      if (current == target) fs::rename(older, target, back);  // the current version goes back where it was
-      work->replaces.clear();
       work->error = QStringLiteral("Could not move the emulator into place.");
       return;
     }
     work->program = nativePath(target / fromU8(program));
+    // The version used until now stays as the older copy, in case the new one has a problem; its settings entry
+    // moves to the new program. Any version before it is removed, so only one older copy is ever kept.
+    bool keptOne = false;
+    for (const fs::path& folder : before) {
+      if (folder == target) continue;
+      if (!keptOne) {
+        keptOne = true;
+        const std::string oldProgram = rancha::pickEmulatorProgram(emu, host, programCandidates(folder));
+        if (!oldProgram.empty()) work->replaces = nativePath(folder / fromU8(oldProgram));
+        continue;
+      }
+      fs::remove_all(folder, ec);
+    }
   });
   QThread* thread = worker_;
   connect(thread, &QThread::finished, this, [this, thread, work] {
@@ -623,36 +632,40 @@ void EmulatorDownloadsBridge::dismiss() {
 
 void EmulatorDownloadsBridge::rescanInstalled() {
   QVariantList list;
-  const QStringList names = QDir(folder_).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-  for (const QString& name : names) {
-    if (name.startsWith(QLatin1Char('.'))) continue;
-    const rancha::EmulatorDownload* match = emulatorOfFolder(name);
-    if (!match) continue;
-    const QString id = s(match->id);
-    const bool current = name == id;
-    const fs::path folder = fsPath(folder_ + QLatin1Char('/') + name);
-    std::string tag = readVersion(folder);
-    if (tag.empty() && !current && name != id + QStringLiteral("-older"))
-      tag = name.mid(static_cast<int>(id.size()) + 1).toStdString();  // a folder from before says it in its name
-    const std::string program = rancha::pickEmulatorProgram(*match, host_, programCandidates(folder));
-    list.push_back(QVariantMap{
-        {QStringLiteral("id"), id},
-        {QStringLiteral("name"), s(match->name)},
-        {QStringLiteral("preset"), s(match->preset)},
-        {QStringLiteral("folder"), name},
-        {QStringLiteral("tag"), qt(tag)},
-        {QStringLiteral("older"), !current},
-        {QStringLiteral("program"), program.empty() ? QString() : nativePath(folder / fromU8(program))}});
+  for (const auto& emu : rancha::emulatorDownloads()) {
+    bool first = true;
+    for (const Installation& i : installationsOf(folder_, emu)) {
+      const std::string program = rancha::pickEmulatorProgram(emu, host_, programCandidates(i.path));
+      list.push_back(QVariantMap{
+          {QStringLiteral("id"), s(emu.id)},
+          {QStringLiteral("name"), s(emu.name)},
+          {QStringLiteral("preset"), s(emu.preset)},
+          {QStringLiteral("folder"), i.folder},
+          {QStringLiteral("version"), qt(i.version)},
+          {QStringLiteral("size"), static_cast<double>(folderSize(i.path))},
+          {QStringLiteral("older"), !first},
+          {QStringLiteral("program"), program.empty() ? QString() : nativePath(i.path / fromU8(program))}});
+      first = false;
+    }
   }
   installed_ = list;
   bump();
 }
 
 QString EmulatorDownloadsBridge::remove(const QString& folder) {
-  if (!rancha::isSafeToolFolder(folder.toStdString())) return QStringLiteral("This is not a downloaded emulator.");
-  if (busy() && job_.emu && emulatorOfFolder(folder) == job_.emu) return QStringLiteral("This emulator is being installed.");
+  // "<id>/<version>" or, from before, "<id>-<tag>": every part a safe name, and the folder one Rancha lists.
+  const QStringList parts = folder.split(QLatin1Char('/'));
+  const bool safe = !parts.isEmpty() && parts.size() <= 2 &&
+                    std::all_of(parts.begin(), parts.end(), [](const QString& p) { return rancha::isSafeToolFolder(p.toStdString()); });
+  const auto listed = std::find_if(installed_.begin(), installed_.end(), [&](const QVariant& v) {
+    return v.toMap().value(QStringLiteral("folder")).toString() == folder;
+  });
+  if (!safe || listed == installed_.end()) return QStringLiteral("This is not a downloaded emulator.");
+  if (busy() && job_.emu && listed->toMap().value(QStringLiteral("id")).toString() == s(job_.emu->id))
+    return QStringLiteral("This emulator is being installed.");
   std::error_code ec;
-  fs::remove_all(fsPath(folder_) / fsPath(folder), ec);  // never follows links
+  fs::remove_all(fsPath(folder_ + QLatin1Char('/') + folder), ec);  // never follows links
+  if (parts.size() == 2) QDir(folder_).rmdir(parts.front());     // only when nothing else is left in it
   rescanInstalled();
   return ec ? QStringLiteral("Could not remove it all (is the emulator still running?).") : QString();
 }
