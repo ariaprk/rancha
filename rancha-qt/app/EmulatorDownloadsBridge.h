@@ -63,8 +63,10 @@ class EmulatorDownloadsBridge : public QObject {
  signals:
   void revisionChanged();
   void jobChanged();
-  /// A download was installed: `program` is the full path of the emulator program to add.
-  void programReady(const QString& id, const QString& name, const QString& preset, const QString& program);
+  /// A download was installed: `program` is the full path of the emulator program to add. `replaces` is the program
+  /// of the version that was current before (at its old place), or empty: the entry that ran it moves to `program`.
+  void programReady(const QString& id, const QString& name, const QString& preset, const QString& program,
+                    const QString& replaces);
 
  private:
   enum class Stage { None, Downloading, Checking, Unpacking, Done, Failed, Cancelled };
@@ -88,7 +90,7 @@ class EmulatorDownloadsBridge : public QObject {
 
   static const char* stageId(Stage stage);
   bool busy() const;
-  bool isInstalled(const std::string& folder) const;
+  bool isInstalled(const rancha::EmulatorDownload& emu, const std::string& tag) const;
   QString partPath() const;
   QNetworkReply* get(const QUrl& url, std::shared_ptr<bool> blocked);
   void bump();

@@ -160,12 +160,11 @@ ColumnLayout {
   function hasPreset(preset) { return preset !== "custom" && SettingsBridge.emulators.some(e => e.preset === preset) }
   // Puts a program in Rancha's list without making a second entry: an emulator of the same kind that has
   // no program yet gets it; only when there is none is a new emulator added. "" = fine.
-  function useProgram(preset, program, id) {
+  function useProgram(preset, program, replaces) {
     if (isAdded(program)) return ""
-    // An update: the entry that runs an older download of this emulator moves to the new one.
+    // An update: the entry that ran the version before (at its old place) moves to the new one.
     const norm = p => (p || "").replace(/\\/g, "/")
-    const older = EmulatorDownloadsBridge.installed.filter(i => i.id === id && i.program !== "" && norm(i.program) !== norm(program))
-    const updated = SettingsBridge.emulators.find(e => e.preset === preset && older.some(i => norm(i.program) === norm(e.exe)))
+    const updated = replaces ? SettingsBridge.emulators.find(e => e.preset === preset && norm(e.exe) === norm(replaces)) : null
     if (updated) return SettingsBridge.changeEmulator(updated.id, "exe", program)
     const waiting = SettingsBridge.emulators.find(e => e.preset === preset && !e.exe)
     return waiting ? SettingsBridge.changeEmulator(waiting.id, "exe", program)
@@ -196,8 +195,8 @@ ColumnLayout {
   // A finished download fills in an emulator of the same kind that has no program yet, or adds a new one.
   Connections {
     target: EmulatorDownloadsBridge
-    function onProgramReady(id: string, name: string, preset: string, program: string) {
-      downloads.error = downloads.useProgram(preset, program, id)
+    function onProgramReady(id: string, name: string, preset: string, program: string, replaces: string) {
+      downloads.error = downloads.useProgram(preset, program, replaces)
     }
   }
   // The same for RetroArch; a newer RetroArch replaces the one Rancha downloaded before, so that entry follows it.
@@ -984,7 +983,7 @@ ColumnLayout {
                 required property var modelData
                 Text {
                   Layout.fillWidth: true
-                  text: (installedRow.modelData.tag === (downloads.latest ? downloads.latest.tag : "") ? "Downloaded" : "Downloaded (older)")
+                  text: (installedRow.modelData.older ? "Older version, kept in case the new one has a problem" : "Downloaded")
                         + (installedRow.modelData.program ? "" : "  ·  no program found in it")
                   color: ThemeBridge.text
                   font.pixelSize: 12
@@ -997,7 +996,7 @@ ColumnLayout {
                   text: "Add"
                   visible: installedRow.modelData.program !== "" && !downloads.isAdded(installedRow.modelData.program)
                   enabled: !downloads.listFull
-                  onClicked: downloads.error = downloads.useProgram(installedRow.modelData.preset, installedRow.modelData.program, installedRow.modelData.id)
+                  onClicked: downloads.error = downloads.useProgram(installedRow.modelData.preset, installedRow.modelData.program, "")
                 }
                 RButton {
                   small: true
