@@ -18,6 +18,7 @@ add_library(rancha_core STATIC
   src/retroarch_downloads.cpp
   src/retroarch_systems.cpp
   src/bios.cpp
+  src/sound_packs.cpp
   src/steam_library.cpp
   src/game_options.cpp
   src/tool_unpack.cpp

@@ -6,6 +6,8 @@ import Rancha
 // "Move to…": pick a destination among the collections. The items themselves (and everything inside them) are left
 // out, because an item cannot be moved into itself. Port of the Electron app's MoveDialog.tsx.
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   modal: true
   focus: true

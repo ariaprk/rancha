@@ -115,14 +115,22 @@ Item {
 
   function setFocus(index) {
     const next = Math.max(0, Math.min(index, Math.max(0, root.rowCount - 1)))
-    if (next === root.focusIndex) return
+    if (next === root.focusIndex) {
+      if (index !== next) SoundBridge.play("bp_edge")
+      return
+    }
+    SoundBridge.play("bp_move")
     root.focusIndex = next
     root.focusMemory[root.listKey] = next
   }
 
   function selectCategory(index) {
     const next = Math.max(0, Math.min(index, root.categories.length - 1))
-    if (next === root.catIndex) return
+    if (next === root.catIndex) {
+      if (index !== next) SoundBridge.play("bp_edge")
+      return
+    }
+    SoundBridge.play("bp_row")
     root.catIndex = next
     root.device = "key"
     root.reload()
@@ -131,6 +139,7 @@ Item {
   function activate(item) {
     if (!item || !item.id) return
     if (item.isFolder) {
+      SoundBridge.play("bp_select")
       const next = (root.paths[root.category.id] || []).slice()
       next.push(item.id)
       const copy = {}
@@ -140,11 +149,13 @@ Item {
       root.reload()
       return
     }
+    SoundBridge.play("bp_launch")
     LibraryModel.activateItem(item.id)
   }
 
   function back(fromKeyboard) {
     if (root.pathIds.length > 0) {
+      SoundBridge.play("bp_back")
       const ids = root.pathIds.slice(0, root.pathIds.length - 1)
       const copy = {}
       for (const key in root.paths) copy[key] = root.paths[key]
@@ -183,7 +194,10 @@ Item {
       root.back(fromKeyboard)
       break
     case "x":
-      if (root.focusedItem && !root.focusedItem.isFolder) LibraryModel.toggleFavoriteById(root.focusedItem.id)
+      if (root.focusedItem && !root.focusedItem.isFolder) {
+        SoundBridge.play("pop")
+        LibraryModel.toggleFavoriteById(root.focusedItem.id)
+      }
       break
     case "start":
       root.close()
@@ -205,6 +219,7 @@ Item {
     root.wasMaximized = root.win !== null && root.win.visibility === Window.Maximized
     root.wasFullScreen = root.win !== null && root.win.visibility === Window.FullScreen
     root.opened = true
+    SoundBridge.play("bp_enter")
     root.reload()
     clockTimer.restart()
     GamepadWatcher.enabled = true
@@ -237,6 +252,7 @@ Item {
   function close() {
     if (!root.opened) return
     root.opened = false
+    SoundBridge.play("bp_exit")
     GamepadWatcher.enabled = false
     clockTimer.stop()
     root.restoreWindow()

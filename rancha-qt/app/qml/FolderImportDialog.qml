@@ -7,6 +7,8 @@ import Rancha
 // added until "Add" is pressed. Port of the Electron app's FolderImportDialog.tsx; the state lives in
 // LibraryModel.folderImport (C++), this file only draws it.
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   readonly property var fi: LibraryModel.folderImport
   modal: true

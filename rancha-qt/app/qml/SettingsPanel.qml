@@ -9,6 +9,8 @@ import Rancha
 // cards on the right. Appearance uses ThemeBridge; everything else SettingsBridge, the Backup tab LibraryModel.backup
 // and the Linux gaming tab (Linux only) GamingBridge.
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   parent: Overlay.overlay
   x: 0
@@ -359,9 +361,99 @@ Popup {
                 ToggleRow {
                   Layout.topMargin: 4
                   name: "Sounds"
-                  note: "Soft clicks, pops and whooshes for actions and transitions. Off by default."
+                  note: SoundBridge.available
+                        ? "Short, quiet sounds for clicks, menus, downloads and Big Picture. Off by default."
+                        : "This build of Rancha has no sound support (it was built without Qt Multimedia)."
+                  enabled: SoundBridge.available
                   checked: SettingsBridge.sounds
                   onToggled: (value) => SettingsBridge.sounds = value
+                }
+              }
+              SettingsCard {
+                id: soundPacks
+                title: "Sound pack"
+                note: "Which sounds Rancha plays. A pack can leave some sounds out; those come from Soft Marimba."
+                visible: SoundBridge.available
+                opacity: SettingsBridge.sounds ? 1 : 0.6
+
+                Repeater {
+                  model: SoundBridge.packs
+                  delegate: Rectangle {
+                    id: packRow
+                    required property var modelData
+                    readonly property bool broken: modelData.error !== ""
+                    readonly property bool chosen: !broken && SoundBridge.activePack === modelData.id
+                    Layout.fillWidth: true
+                    implicitHeight: packText.implicitHeight + 18
+                    radius: ThemeBridge.radius
+                    color: chosen ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.12)
+                                  : "transparent"
+                    border.color: chosen ? ThemeBridge.accentColor : ThemeBridge.border
+                    opacity: broken ? 0.6 : 1
+
+                    MouseArea {
+                      anchors.fill: parent
+                      enabled: !packRow.broken
+                      cursorShape: packRow.broken ? Qt.ArrowCursor : Qt.PointingHandCursor
+                      onClicked: {
+                        SettingsBridge.soundPack = packRow.modelData.id
+                        SoundBridge.play("tap")
+                      }
+                    }
+                    RowLayout {
+                      anchors.fill: parent
+                      anchors.leftMargin: 12
+                      anchors.rightMargin: 8
+                      spacing: 10
+                      ColumnLayout {
+                        id: packText
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                          Layout.fillWidth: true
+                          text: packRow.modelData.name + (packRow.modelData.author !== "" ? "  ·  " + packRow.modelData.author : "")
+                          color: ThemeBridge.text
+                          font.pixelSize: 13
+                          font.bold: packRow.chosen
+                          elide: Text.ElideRight
+                        }
+                        Text {
+                          Layout.fillWidth: true
+                          text: packRow.broken ? packRow.modelData.error
+                              : (packRow.modelData.description !== "" ? packRow.modelData.description + "  " : "")
+                                + (packRow.modelData.builtIn ? "Comes with Rancha."
+                                   : packRow.modelData.count + " of " + SoundBridge.soundCount + " sounds.")
+                          color: packRow.broken ? "#ff6b6b" : ThemeBridge.textDim
+                          font.pixelSize: 12
+                          wrapMode: Text.WordWrap
+                        }
+                      }
+                      RButton {
+                        visible: packRow.chosen
+                        small: true
+                        icon: "play"
+                        text: "Try"
+                        tip: "Play a few of its sounds (even with sounds off)"
+                        sound: ""
+                        onClicked: SoundBridge.preview()
+                      }
+                    }
+                  }
+                }
+                RowLayout {
+                  Layout.topMargin: 4
+                  spacing: 8
+                  RButton {
+                    icon: "folder"
+                    text: "Open sound packs folder"
+                    tip: "Put a pack here: a folder with a pack.json and its .wav files (HOW-TO.txt in the folder says how)"
+                    onClicked: SoundBridge.openPacksFolder()
+                  }
+                  RButton {
+                    icon: "refresh"
+                    text: "Look again"
+                    onClicked: SoundBridge.rescan()
+                  }
                 }
               }
             }

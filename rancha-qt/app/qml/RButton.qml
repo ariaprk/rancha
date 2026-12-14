@@ -12,9 +12,17 @@ Rectangle {
   property bool primary: false
   property bool danger: false
   property bool small: false
+  // Which app sound a press plays (SoundBridge ids); "" plays none. It only plays when sounds are on in Settings.
+  property string sound: danger ? "delete" : "tap"
   signal clicked
   readonly property bool hovered: area.containsMouse
   readonly property color ink: primary || danger ? "white" : ThemeBridge.text
+
+  function press() {
+    if (root.sound !== "")
+      SoundBridge.play(root.sound)
+    root.clicked()
+  }
 
   implicitHeight: small ? 28 : 34
   implicitWidth: text === "" ? implicitHeight : content.implicitWidth + (small ? 20 : 28)
@@ -30,8 +38,8 @@ Rectangle {
   Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
   Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
 
-  Keys.onSpacePressed: if (enabled) root.clicked()
-  Keys.onReturnPressed: if (enabled) root.clicked()
+  Keys.onSpacePressed: if (enabled) root.press()
+  Keys.onReturnPressed: if (enabled) root.press()
   ToolTip.visible: root.tip !== "" && area.containsMouse
   ToolTip.text: root.tip
   ToolTip.delay: 600
@@ -61,6 +69,6 @@ Rectangle {
     anchors.fill: parent
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
-    onClicked: root.clicked()
+    onClicked: root.press()
   }
 }

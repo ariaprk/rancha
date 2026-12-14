@@ -9,6 +9,8 @@ import Rancha
 // added; each game is started through Steam (steam://rungameid/<id>). The state lives in LibraryModel.steamImport
 // (C++), this file only draws it.
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   readonly property var si: LibraryModel.steamImport
   modal: true

@@ -7,11 +7,16 @@ Item {
   id: root
   property bool checked: false
   signal toggled(bool value)
+  // Asks for the change and plays its sound (only when sounds are on in Settings).
+  function flip() {
+    SoundBridge.play(root.checked ? "toggle_off" : "toggle_on")
+    root.toggled(!root.checked)
+  }
   implicitWidth: 42
   implicitHeight: 24
   opacity: enabled ? 1 : 0.45
   activeFocusOnTab: enabled
-  Keys.onSpacePressed: root.toggled(!root.checked)
+  Keys.onSpacePressed: root.flip()
 
   Rectangle {
     anchors.fill: parent
@@ -36,6 +41,6 @@ Item {
     anchors.fill: parent
     hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
-    onClicked: root.toggled(!root.checked)
+    onClicked: root.flip()
   }
 }

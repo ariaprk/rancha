@@ -8,6 +8,8 @@ import Rancha
 // Saving goes through LibraryModel.saveItem (ItemRepository in the core); pictures go through CropDialog.
 // Online artwork search arrives with R8.
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   modal: true
   focus: true

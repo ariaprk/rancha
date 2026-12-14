@@ -7,6 +7,8 @@ import Rancha
 // inside the frame becomes the cover (600 x 900) or the wallpaper (up to 1920 x 1080). Port of the Electron app's
 // CropDialog.tsx; the arithmetic is the core's crop_math.h (LibraryModel.cropStep), the saving is LibraryModel.saveCrop.
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   modal: true
   focus: true

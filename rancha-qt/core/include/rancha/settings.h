@@ -67,6 +67,7 @@ struct Settings {
   std::string glass = "normal";  // off | normal | strong
   bool ambientGlow = true;
   bool sounds = false;
+  std::string soundPack = "marimba";  // a folder under sounds/ (rancha/sound_packs.h)
   bool autoBackup = true;
   std::string readerLayout = "single";  // single | double | scroll
   std::string readerFit = "page";       // page | width

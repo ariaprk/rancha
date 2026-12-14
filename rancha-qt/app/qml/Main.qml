@@ -9,6 +9,45 @@ import Rancha
 ApplicationWindow {
   id: window
 
+  // The sounds follow Settings (on/off, which sound pack).
+  Binding { target: SoundBridge; property: "enabled"; value: SettingsBridge.sounds }
+  Binding { target: SoundBridge; property: "pack"; value: SettingsBridge.soundPack }
+
+  // "success" when a download finishes, "error" when it fails. Each job's last stage is kept, so a sound plays once,
+  // when the stage changes.
+  QtObject {
+    id: downloadSounds
+    property var stages: ({})
+    function check(group, jobs) {
+      for (const job of (jobs || [])) {
+        if (!job || !job.stage) continue
+        const key = group + ":" + (job.id || "")
+        if (stages[key] === job.stage) continue
+        stages[key] = job.stage
+        if (job.stage === "done") SoundBridge.play("success")
+        else if (job.stage === "failed") SoundBridge.play("error")
+      }
+    }
+  }
+  Connections {
+    target: EmulatorDownloadsBridge
+    function onJobChanged() { downloadSounds.check("emu", [EmulatorDownloadsBridge.job]) }
+  }
+  Connections {
+    target: RetroArchDownloadsBridge
+    function onJobChanged() { downloadSounds.check("ra", [RetroArchDownloadsBridge.job]) }
+  }
+  Connections {
+    target: ToolDownloadsBridge
+    function onJobsChanged() { downloadSounds.check("tool", ToolDownloadsBridge.jobs) }
+  }
+  // "whoosh" when the library goes to another section or folder; "notify" when the status line shows a message.
+  Connections {
+    target: LibraryModel
+    function onLocationChanged() { SoundBridge.play("whoosh") }
+    function onStatusChanged() { if (LibraryModel.status !== "") SoundBridge.play("notify") }
+  }
+
   // "Add several files at once…": the file types of the open section (TopBar.addSection); Home and the user's own
   // top folders get every type. Games offers PC games and ROMs; "All files (*)" is kept once, at the end.
   function sectionFileFilters(section) {
@@ -377,6 +416,7 @@ ApplicationWindow {
       engaged = true
       active = true
       lifted = true
+      SoundBridge.play("lift")
       move(x, y)
     }
     function move(x, y) {
@@ -477,6 +517,7 @@ ApplicationWindow {
       land(s.x, s.y, 1, false, () => settle(() => {
         if (before !== undefined) LibraryModel.placeItems(moving, before, false)
         else LibraryModel.placeItems(moving, last, true)
+        SoundBridge.play("drop")
       }))
     }
     // Ends the drag without sliding anything back: the slid cards drop their offsets in the same frame the new
@@ -504,7 +545,8 @@ ApplicationWindow {
     function moveInto(moving, target) {
       settle(() => {
         const problem = LibraryModel.moveItems(moving, target)
-        if (problem !== "") LibraryModel.showStatus(problem)
+        if (problem !== "") LibraryModel.showStatus(problem)  // the status line plays "notify"
+        else SoundBridge.play("drop")
       })
     }
     function land(x, y, scale, fade, done) {

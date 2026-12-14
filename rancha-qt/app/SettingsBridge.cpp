@@ -36,6 +36,7 @@ void SettingsBridge::save(const char* key, const nlohmann::json& value) {
 void SettingsBridge::setUiScale(int value) { save("uiScale", value); }
 void SettingsBridge::setCardSize(int value) { save("cardSize", value); }
 void SettingsBridge::setSounds(bool value) { save("sounds", value); }
+void SettingsBridge::setSoundPack(const QString& value) { save("soundPack", value.toStdString()); }
 void SettingsBridge::setAutoBackup(bool value) { save("autoBackup", value); }
 void SettingsBridge::setReaderLayout(const QString& value) { save("readerLayout", value.toStdString()); }
 void SettingsBridge::setReaderFit(const QString& value) { save("readerFit", value.toStdString()); }

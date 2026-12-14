@@ -6,6 +6,8 @@ import Rancha
 // Add a tag to, or remove a tag from, all the selected items at once. Add: every tag in the library is offered.
 // Remove: the tags the selected items have. Port of the Electron app's BulkTagDialog.tsx.
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   modal: true
   focus: true

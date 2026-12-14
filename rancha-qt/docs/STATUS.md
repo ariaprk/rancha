@@ -662,3 +662,14 @@ part. (There is no R10d.) Epic stays postponed.
 - Each console has a small gear button that opens its menu. For now the menu has one action: open the emulator (RetroArch with the console's core, or a standalone emulator) without a game, to change its settings.
 - Fixed `EmulatorDownloads.qml:48: TypeError: Cannot read property 'length' of undefined` (the list of ways can be undefined while the page is built).
 - Tests: `tests/test_bios.cpp` (target names, rules, case on disk, MD5 good / bad copies).
+
+## App sounds and sound packs (2026-12-14) - DONE (core tests pass on Linux and Windows, app built, app checks pass, qmllint adds no warnings, no errors on start)
+
+- New sounds, one pack built in: Soft Marimba (`app/sounds/marimba/`, made by `app/sounds/make_marimba.py`, built into the app as a resource). 21 sounds: clicks, switches, menus and dialogs, favorites, downloads, errors, and eight for Big Picture.
+- `SoundBridge` plays them (Qt Multimedia). Core's `parseWav` decodes each WAV once, and `QAudioSink` plays the PCM from memory. `QSoundEffect` played nothing on Linux with PipeWire (Qt 6.12), so it is not used.
+- Main.qml plays: "lift"/"drop" when cards are dragged and put down, "whoosh" when the library goes to another section or folder, "notify" when the status line shows a message, and "success"/"error" when an emulator, RetroArch or tool download finishes or fails. Without Qt Multimedia the app still builds (`RANCHA_WITH_SOUND`), and Settings says there is no sound support.
+- Sound packs: a folder in `~/.local/share/rancha/sounds/<id>/` with a `pack.json` (name, author, description, files) and its .wav files. A pack can leave sounds out; those come from Soft Marimba. Broken packs are listed with the reason and cannot be picked. Files over 4 MB are skipped. Rancha writes a HOW-TO.txt into the folder.
+- Settings > Sounds: the on / off switch (off by default), the list of packs, Try, Open sound packs folder, Look again. The chosen pack is saved (`soundPack`).
+- Where sounds play now: every app button (tap; red buttons: delete), switches (on / off), dialogs, menus and Settings (open / close), Big Picture (open, close, move, row, end of a list, open a folder, start an item, back, favorite).
+- Not hooked up yet: download / import finished, errors, page changes, card drag and drop (`success`, `error`, `notify`, `whoosh`, `lift`, `drop`).
+- Tests: `tests/test_sound_packs.cpp` (pack ids, pack.json reading).

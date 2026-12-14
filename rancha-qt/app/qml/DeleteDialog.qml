@@ -7,6 +7,8 @@ import Rancha
 // Only library entries are removed, never the files. Port of the Electron app's ConfirmDialog.tsx (delete and
 // bulk delete in App.tsx).
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   modal: true
   focus: true

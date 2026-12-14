@@ -9,6 +9,8 @@ import Rancha
 // (a games folder is full of helper programs that should not be listed; a video folder has none of that).
 // Then the system's folder picker opens. Port of the Electron app's ContentTypeDialog.tsx.
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   modal: true
   focus: true

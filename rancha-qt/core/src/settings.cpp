@@ -13,6 +13,7 @@
 #include <stdexcept>
 
 #include "rancha/database.h"  // nowMs()
+#include "rancha/sound_packs.h"
 
 namespace rancha {
 
@@ -295,6 +296,10 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.glass = pick(f("glass"), {"off", "normal", "strong"}, base.glass);
   s.ambientGlow = boolean(f("ambientGlow"), base.ambientGlow);
   s.sounds = boolean(f("sounds"), base.sounds);
+  {
+    const json* pack = f("soundPack");
+    s.soundPack = pack && pack->is_string() && validSoundPackId(pack->get<std::string>()) ? pack->get<std::string>() : base.soundPack;
+  }
   s.autoBackup = boolean(f("autoBackup"), base.autoBackup);
   s.readerLayout = pick(f("readerLayout"), {"single", "double", "scroll"}, base.readerLayout);
   s.readerFit = pick(f("readerFit"), {"page", "width"}, base.readerFit);
@@ -335,6 +340,7 @@ ordered_json toJson(const Settings& s) {
   out["glass"] = s.glass;
   out["ambientGlow"] = s.ambientGlow;
   out["sounds"] = s.sounds;
+  out["soundPack"] = s.soundPack;
   out["autoBackup"] = s.autoBackup;
   out["readerLayout"] = s.readerLayout;
   out["readerFit"] = s.readerFit;

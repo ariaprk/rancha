@@ -17,7 +17,10 @@ Item {
   MouseArea {
     anchors.fill: parent
     cursorShape: Qt.PointingHandCursor
-    onClicked: root.toggled(!root.checked)
+    onClicked: {
+      SoundBridge.play(root.checked ? "toggle_off" : "toggle_on")
+      root.toggled(!root.checked)
+    }
   }
   RowLayout {
     id: row

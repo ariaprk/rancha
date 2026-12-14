@@ -9,6 +9,8 @@ import Rancha
 // and a check mark for on/off rows. It grows out of the clicked corner and stays 8 px inside the window.
 // Put RMenuItem and RMenuSeparator inside it. The width follows the widest row, at least 210 px.
 Menu {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   padding: 6
   margins: 8

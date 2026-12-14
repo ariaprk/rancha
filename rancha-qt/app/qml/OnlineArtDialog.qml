@@ -9,6 +9,8 @@ import Rancha
 // OnlineArtBridge downloads it to a temporary file and `picked` hands back the same {ok, url, width, height} map
 // LibraryModel.openPicture gives, so the item editor sends it on to the crop step like a chosen file.
 Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
   id: root
   modal: true
   focus: true
