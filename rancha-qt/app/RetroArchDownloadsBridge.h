@@ -36,6 +36,7 @@ class RetroArchDownloadsBridge : public QObject {
   Q_PROPERTY(QString installedVersion READ installedVersion NOTIFY changed)  // "" = none downloaded
   Q_PROPERTY(QString program READ program NOTIFY changed)       // the downloaded RetroArch, "" = none
   Q_PROPERTY(QString coresFolder READ coresFolder NOTIFY changed)  // where cores go, "" = download RetroArch first
+  Q_PROPERTY(bool biosScanning READ biosScanning NOTIFY biosScanningChanged)  // a folder is being scanned for BIOS files
   Q_PROPERTY(QVariantList cores READ cores NOTIFY changed)      // [{id, date, installed}]
   Q_PROPERTY(QVariantList systems READ systems NOTIFY changed)  // [{id, name, maker, core, installed}]: consoles, not cores
   Q_PROPERTY(QVariantMap job READ job NOTIFY jobChanged)        // {} or {kind, name, stage, received, total, error}
@@ -71,6 +72,11 @@ class RetroArchDownloadsBridge : public QObject {
   Q_INVOKABLE QVariantMap biosOf(const QString& system) const;  // {state, rule, files: [{name, region, found}]}
   Q_INVOKABLE QString addBios(const QString& system, const QList<QUrl>& files);  // "" = copied
   Q_INVOKABLE void openBiosFolder() const;
+  /// Looks through a folder the user picked (and its subfolders) for the BIOS files of every console, and copies
+  /// the ones it finds to the BIOS folder. Nothing is downloaded. False when a scan is already running.
+  /// biosScanned() tells how it went.
+  Q_INVOKABLE bool scanBios(const QUrl& folder);
+  bool biosScanning() const { return biosScanning_; }
   /// Opens an emulator on its own, without a game, so the user can change its settings (RetroArch: its menu).
   Q_INVOKABLE QString openEmulator(const QString& program = {});  // "" = started; no program = Rancha's RetroArch
 
@@ -79,8 +85,12 @@ class RetroArchDownloadsBridge : public QObject {
   void jobChanged();
   /// A RetroArch download finished: fill in or add the RetroArch emulator.
   void retroArchReady(const QString& program);
+  void biosScanningChanged();
+  /// {error, copied: [{name, system, checked}], kept, looked}: kept = found but already there, looked = files seen.
+  void biosScanned(const QVariantMap& result);
 
  private:
+  bool biosScanning_ = false;
   enum class Stage { None, Downloading, Checking, Unpacking, Done, Failed, Cancelled };
   struct Job {
     QString kind;  // "retroarch" / "core"

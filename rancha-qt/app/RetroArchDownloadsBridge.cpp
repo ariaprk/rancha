@@ -1,8 +1,11 @@
 #include "RetroArchDownloadsBridge.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -15,6 +18,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -713,6 +717,92 @@ void RetroArchDownloadsBridge::openBiosFolder() const {
   if (folder.isEmpty()) return;
   QDir().mkpath(folder);
   QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+}
+
+namespace {
+
+// The MD5 of a file as lowercase hex, "" when it cannot be read or is too big for a BIOS file.
+std::string fileMd5Hex(const std::string& path) {
+  QFile file(QString::fromStdString(path));
+  if (file.size() > qint64(rancha::kBiosHashLimit) || !file.open(QIODevice::ReadOnly)) return {};
+  QCryptographicHash hash(QCryptographicHash::Md5);
+  if (!hash.addData(&file)) return {};
+  return hash.result().toHex().toStdString();
+}
+
+// Runs on the scan thread: finds the BIOS files under `root` and copies them to `folder`.
+QVariantMap scanBiosFolder(const QString& root, const QString& folder) {
+  constexpr size_t kMaxFiles = 50000;  // a whole drive is not what the user meant
+  std::vector<rancha::BiosScanFile> files;
+  // Links are not followed, so a link back up the tree cannot loop.
+  QDirIterator it(root, QDir::Files | QDir::Hidden | QDir::NoSymLinks, QDirIterator::Subdirectories);
+  while (it.hasNext() && files.size() < kMaxFiles) {
+    const QFileInfo info = it.nextFileInfo();
+    files.push_back({info.absoluteFilePath().toStdString(), static_cast<unsigned long long>(info.size())});
+  }
+  const auto tr = [](const char* text) { return QCoreApplication::translate("RetroArchDownloadsBridge", text); };
+
+  QVariantMap result;
+  result["looked"] = int(files.size());
+  result["tooMany"] = files.size() >= kMaxFiles;
+  QVariantList copied;
+  int kept = 0;
+  QStringList failed;
+  for (const auto& find : rancha::biosScan(files, fileMd5Hex)) {
+    const QFileInfo source(QString::fromStdString(find.source));
+    const QString destination = folder + QLatin1Char('/') + qt(find.target);
+    const QFileInfo there(destination);
+    if (there.exists()) {
+      // Never put a copy that cannot be checked over a file the user already has, nor replace a good one.
+      if (there.canonicalFilePath() == source.canonicalFilePath() || !find.checked ||
+          rancha::biosMd5Known(find.system, find.target, fileMd5Hex(destination.toStdString()))) {
+        ++kept;
+        continue;
+      }
+    }
+    QDir().mkpath(there.absolutePath());  // some BIOS files live in a subfolder
+    QFile::remove(destination);
+    if (!QFile::copy(source.absoluteFilePath(), destination)) {
+      failed.append(qt(find.target));
+      continue;
+    }
+    copied.append(QVariantMap{{"name", qt(find.target)}, {"system", qt(find.system)}, {"checked", find.checked}});
+  }
+  result["copied"] = copied;
+  result["kept"] = kept;
+  if (!failed.isEmpty()) result["error"] = tr("Could not copy %1.").arg(failed.join(QStringLiteral(", ")));
+  return result;
+}
+
+}  // namespace
+
+bool RetroArchDownloadsBridge::scanBios(const QUrl& url) {
+  if (biosScanning_) return false;
+  const QString root = url.toLocalFile();
+  const QString folder = biosFolder();
+  QString error;
+  if (folder.isEmpty()) error = tr("Download RetroArch first.");
+  else if (root.isEmpty() || !QFileInfo(root).isDir()) error = tr("Pick a folder to look in.");
+  else if (!QDir().mkpath(folder)) error = tr("Could not make the folder %1.").arg(folder);
+  if (!error.isEmpty()) {
+    emit biosScanned(QVariantMap{{"error", error}});
+    return true;
+  }
+
+  biosScanning_ = true;
+  emit biosScanningChanged();
+  auto result = std::make_shared<QVariantMap>();
+  QThread* thread = QThread::create([root, folder, result]() { *result = scanBiosFolder(root, folder); });
+  // `this` as the context: nothing is told when the bridge is gone before the scan ends.
+  connect(thread, &QThread::finished, this, [this, result]() {
+    biosScanning_ = false;
+    emit biosScanningChanged();
+    emit changed();  // the BIOS state of the consoles
+    emit biosScanned(*result);
+  });
+  connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+  thread->start(QThread::LowPriority);
+  return true;
 }
 
 QString RetroArchDownloadsBridge::openEmulator(const QString& program) {

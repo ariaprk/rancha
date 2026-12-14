@@ -100,4 +100,43 @@ void testBios() {
   folders["/sys"] = {"GBA_BIOS.BIN"};
   sums["/sys/GBA_BIOS.BIN"] = "a860e8c0b6d573d191e4ec7db1b1e4f6";
   CHECK(biosStatus("gba", "/sys", list, md5).state == BiosState::Ready);
+
+  // Scanning a folder for BIOS files.
+  std::map<std::string, std::string> scanSums = {
+      {"/d/psx-us.rom", "490F666E1AFB15B7362B406ED1CEA246"},  // a good scph5501 under another name
+      {"/d/scph1001.bin", "00000000000000000000000000000000"},  // right name, not a known good copy
+      {"/d/notes.txt", "11111111111111111111111111111111"},
+  };
+  std::set<std::string> hashed;
+  const FileMd5 scanMd5 = [&scanSums, &hashed](const std::string& path) {
+    hashed.insert(path);
+    const auto it = scanSums.find(path);
+    return it == scanSums.end() ? std::string() : it->second;
+  };
+  const auto findOf = [](const std::vector<BiosFind>& finds, const std::string& source) -> const BiosFind* {
+    for (const auto& find : finds) {
+      if (find.source == source) return &find;
+    }
+    return nullptr;
+  };
+  auto finds = biosScan({{"/d/psx-us.rom", 512 * 1024},
+                         {"/d/scph1001.bin", 512 * 1024},
+                         {"/d/notes.txt", 100},
+                         {"/d/game.iso", 700ULL * 1024 * 1024},
+                         {"/d/firmware.bin", 256 * 1024}},
+                        scanMd5);
+  const BiosFind* psxFind = findOf(finds, "/d/psx-us.rom");
+  CHECK(psxFind != nullptr && psxFind->target == "scph5501.bin" && psxFind->system == "psx" && psxFind->checked);
+  CHECK(findOf(finds, "/d/scph1001.bin") == nullptr);  // a bad copy is left out
+  CHECK(findOf(finds, "/d/notes.txt") == nullptr);
+  CHECK(findOf(finds, "/d/game.iso") == nullptr);
+  CHECK(hashed.count("/d/game.iso") == 0);  // too big: not read
+  const BiosFind* nds = findOf(finds, "/d/firmware.bin");
+  CHECK(nds != nullptr && !nds->checked);  // no MD5 known: found by name
+  // Without MD5s, files are found by name only.
+  finds = biosScan({{"/d/scph1001.bin", 512 * 1024}, {"/d/psx-us.rom", 512 * 1024}});
+  CHECK(finds.size() == 1 && finds[0].target == "scph1001.bin" && !finds[0].checked);
+  // One find per target: a checked copy wins over one found by name only.
+  finds = biosScan({{"/d/a/SCPH5501.BIN", 512 * 1024}, {"/d/psx-us.rom", 512 * 1024}}, scanMd5);
+  CHECK(finds.size() == 1 && finds[0].source == "/d/psx-us.rom" && finds[0].checked);
 }

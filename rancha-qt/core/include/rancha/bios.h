@@ -63,4 +63,26 @@ std::string biosTargetName(std::string_view system, std::string_view fileName);
 /// Whether `md5` is a known good copy of this BIOS file. True when Rancha knows no MD5 for it.
 bool biosMd5Known(std::string_view system, std::string_view fileName, std::string_view md5);
 
+/// A file in a folder the user scans for BIOS files.
+struct BiosScanFile {
+  std::string path;
+  unsigned long long size = 0;
+};
+
+/// A BIOS file found by a scan, to copy to `target` in the BIOS folder.
+struct BiosFind {
+  std::string system;  // the first console that uses it
+  std::string source;  // the path of the found file
+  std::string target;  // the BIOS file name to copy it to
+  bool checked = false;  // its MD5 is a known good copy (false: found by name, and Rancha knows no MD5 for it)
+};
+
+/// Files bigger than this are matched by name only: their MD5 is not read.
+inline constexpr unsigned long long kBiosHashLimit = 64ULL * 1024 * 1024;
+
+/// The BIOS files among `files`. A file is found by its name (without case), or, when `md5` is given and it is not
+/// too big, by a known good MD5 under any name. A file whose name matches but whose MD5 is not a known good copy is
+/// left out. Each target is found once (a checked copy wins over one found by name only).
+std::vector<BiosFind> biosScan(const std::vector<BiosScanFile>& files, const FileMd5& md5 = {});
+
 }  // namespace rancha

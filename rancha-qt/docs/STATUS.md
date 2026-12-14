@@ -658,6 +658,7 @@ part. (There is no R10d.) Epic stays postponed.
 - Settings > Emulators shows a BIOS section for consoles that use BIOS files: each file, its region, and Found / Not verified / Missing. The rule (all needed, one of them, optional) is explained.
 - Rancha never downloads BIOS files. The user adds their own copies (Add files: copied into RetroArch's system folder under the right name) or opens the BIOS folder.
 - Files are checked by MD5 against known good copies (`core/src/bios.cpp`). A file that is there but not a known copy is Not verified; files with no known MD5 count as good. Files over 128 MB are not read.
+- Find in a folder: the user picks a folder of their own files; Rancha looks through it and its subfolders (links not followed, at most 50,000 files, on a background thread), finds the BIOS files of every console, and copies them in under the right name. A file already there is never replaced by a copy that cannot be checked, nor is a good copy replaced. Nothing is downloaded.
 - Each console has a small gear button that opens its menu. For now the menu has one action: open the emulator (RetroArch with the console's core, or a standalone emulator) without a game, to change its settings.
 - Fixed `EmulatorDownloads.qml:48: TypeError: Cannot read property 'length' of undefined` (the list of ways can be undefined while the page is built).
 - Tests: `tests/test_bios.cpp` (target names, rules, case on disk, MD5 good / bad copies).

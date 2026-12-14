@@ -352,6 +352,34 @@ ColumnLayout {
     onAccepted: downloads.biosError = RetroArchDownloadsBridge.addBios(downloads.consoleId, selectedFiles)
   }
 
+  property string biosScanText: ""  // how the last folder scan went
+
+  // Look through a folder of the user's own files for the BIOS of every console. Nothing is downloaded.
+  FolderDialog {
+    id: biosScanDialog
+    title: "Look for BIOS files in a folder"
+    onAccepted: {
+      downloads.biosError = ""
+      downloads.biosScanText = ""
+      RetroArchDownloadsBridge.scanBios(selectedFolder)
+    }
+  }
+
+  Connections {
+    target: RetroArchDownloadsBridge
+    function onBiosScanned(result: var) {
+      if (result.error) downloads.biosError = result.error
+      const copied = result.copied || []
+      if (result.looked === undefined) return  // the scan did not start
+      let text = copied.length > 0
+          ? "Added " + copied.length + " BIOS file(s): " + copied.map(c => c.name).join(", ") + "."
+          : "No new BIOS files found in " + result.looked + " file(s)."
+      if ((result.kept || 0) > 0) text += " " + result.kept + " already there."
+      if (result.tooMany) text += " The folder has too many files; only part of it was looked at."
+      downloads.biosScanText = text
+    }
+  }
+
   // ===== One console's menu (the gear on its tile). For now: open its emulator to change its settings =====
   Popup {
     id: consoleMenu
@@ -595,12 +623,22 @@ ColumnLayout {
       visible: downloads.biosError !== ""
       text: downloads.biosError
     }
+    Note {
+      visible: RetroArchDownloadsBridge.biosScanning || downloads.biosScanText !== ""
+      text: RetroArchDownloadsBridge.biosScanning ? "Looking for BIOS files…" : downloads.biosScanText
+    }
     RowLayout {
       spacing: 8
       RButton {
         icon: "plus"
         text: "Add BIOS files…"
         onClicked: biosDialog.open()
+      }
+      RButton {
+        icon: "search"
+        text: "Find in a folder…"
+        enabled: !RetroArchDownloadsBridge.biosScanning
+        onClicked: biosScanDialog.open()
       }
       RButton {
         icon: "folder"

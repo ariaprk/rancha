@@ -177,4 +177,59 @@ bool biosMd5Known(std::string_view system, std::string_view fileName, std::strin
   return file && md5Matches(*file, md5);
 }
 
+namespace {
+
+// The last part of a path ("/" or "\\"), or the whole text.
+std::string_view lastPathPart(std::string_view path) {
+  const size_t slash = path.find_last_of("/\\");
+  return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
+}  // namespace
+
+std::vector<BiosFind> biosScan(const std::vector<BiosScanFile>& files, const FileMd5& md5) {
+  std::vector<BiosFind> out;
+  // Keeps one find per target; a checked copy replaces one found by name only.
+  const auto add = [&out](BiosFind find) {
+    for (auto& have : out) {
+      if (!sameNameNoCase(have.target, find.target)) continue;
+      if (!have.checked && find.checked) have = std::move(find);
+      return;
+    }
+    out.push_back(std::move(find));
+  };
+
+  for (const auto& file : files) {
+    const std::string_view name = lastPathPart(file.path);
+    if (name.empty()) continue;
+    // Read the MD5 once, and only when it is needed.
+    bool hashed = false;
+    std::string sum;
+    const auto fileMd5 = [&]() -> const std::string& {
+      if (!hashed) {
+        hashed = true;
+        if (md5 && file.size <= kBiosHashLimit) sum = lower(md5(file.path));
+      }
+      return sum;
+    };
+
+    for (const auto& spec : biosSpecs()) {
+      for (const auto& bios : spec.files) {
+        if (sameNameNoCase(lastPathPart(bios.name), name)) {
+          if (bios.md5.empty() || fileMd5().empty()) {
+            add({spec.system, file.path, bios.name, false});  // nothing to check against, or it cannot be read
+          } else if (md5Matches(bios, fileMd5())) {
+            add({spec.system, file.path, bios.name, true});
+          }
+          // A matching name with an unknown MD5 is another version or a damaged copy: left out.
+        } else if (!bios.md5.empty() && md5 && file.size <= kBiosHashLimit && !fileMd5().empty() &&
+                   md5Matches(bios, fileMd5())) {
+          add({spec.system, file.path, bios.name, true});  // a known good copy under another name
+        }
+      }
+    }
+  }
+  return out;
+}
+
 }  // namespace rancha
