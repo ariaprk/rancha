@@ -64,7 +64,7 @@ std::vector<std::string> installedCoreNames(const std::string& emulator) {
     for (const auto& profile : rancha::sanitizeSettings(raw).emulators) {
       if (profile.id != emulator || !profile.retroarch || QString::fromStdString(profile.exe).trimmed().isEmpty()) continue;
       const auto folders =
-          rancha::coresFolders(profile, rancha::kPlatform, QDir::homePath().toStdString(), ranchaRetroArchCores());
+          rancha::coresFolders(profile, rancha::kPlatform, QDir::homePath().toStdString(), ranchaCoresFolders());
       for (const auto& entry : rancha::installedCores(folders, rancha::listFolderNames)) names.push_back(entry.first);
     }
   } catch (const std::exception& error) {

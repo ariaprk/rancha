@@ -143,6 +143,30 @@ void testCores() {
   CHECK(!isBareCommand("   "));
 
   CHECK((coresFolders(ra, kWin, "C:\\Users\\me") == std::vector<std::string>{"C:\\RA\\cores"}));
+  {
+    // Rancha's own RetroArch folders: newest version first, "cores" at the top or one folder down
+    const std::map<std::string, std::vector<std::string>> tree = {
+        {"/t", {"retroarch-1.9.0", "retroarch-1.22.2", "other"}},
+        {"/t/retroarch-1.22.2", {"RetroArch-Linux-x86_64"}},
+        {"/t/retroarch-1.22.2/RetroArch-Linux-x86_64", {"cores", "RetroArch-Linux-x86_64.AppImage"}},
+        {"/t/retroarch-1.9.0", {"cores"}},
+    };
+    const ListFolder list = [&tree](const std::string& folder) -> std::optional<std::vector<std::string>> {
+      const auto it = tree.find(folder);
+      if (it == tree.end()) return std::nullopt;
+      return it->second;
+    };
+    const auto own = ranchaCoresFolders("/t", list, kLinux);
+    CHECK((own == std::vector<std::string>{"/t/retroarch-1.22.2/RetroArch-Linux-x86_64/cores", "/t/retroarch-1.9.0/cores"}));
+    CHECK(ranchaCoresFolders("", list, kLinux).empty());
+    CHECK(ranchaCoresFolders("/missing", list, kLinux).empty());
+    // they always come first, even for a system RetroArch, and are not listed twice
+    const auto system = coresFolders(profile("ra", "retroarch", "", true), kLinux, "/home/me", own);
+    CHECK(system.size() > 2 && system[0] == own[0] && system[1] == own[1] && system[2] == "/home/me/.config/retroarch/cores");
+    const auto ranchas = coresFolders(profile("ra", "/t/retroarch-1.22.2/RetroArch-Linux-x86_64/RetroArch-Linux-x86_64.AppImage", "", true),
+                                      kLinux, "/home/me", own);
+    CHECK(std::count(ranchas.begin(), ranchas.end(), own[0]) == 1 && ranchas[0] == own[0]);
+  }
   CHECK(coresFolders(profile("ra", "retroarch", "", true), kWin, "C:\\Users\\me").empty());
   const auto onLinux = coresFolders(profile("ra", "retroarch", "", true), kLinux, "/home/me");
   CHECK(onLinux.size() == 6);

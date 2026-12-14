@@ -102,6 +102,8 @@ struct EmulatorDeps {
   std::function<std::string(const LaunchCommand&)> start;
   Platform platform = kPlatform;
   std::string home;
+  /// Rancha's own cores folders (ranchaCoresFolders), searched before every other place.
+  std::vector<std::string> ranchaCores;
 };
 /// '' when the game was started, otherwise the text to show.
 std::string runWithEmulator(const Item& item, const std::vector<EmulatorProfile>& profiles, const EmulatorDeps& deps);

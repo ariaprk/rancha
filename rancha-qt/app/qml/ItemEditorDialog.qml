@@ -98,8 +98,10 @@ Popup {
 
   // ItemDialog.tsx: the cores follow the emulator and the file; with no core chosen yet the most likely one is
   // taken, but never for files that fit several consoles (.iso, .chd...).
+  // Reads the profile itself: when the emulator changes this can run before isRetroArch is updated.
   function refreshCores() {
-    if (!isRetroArch) { cores = []; return }
+    const profile = profiles.find(p => p.id === emulator)
+    if (!profile || profile.retroarch !== true) { cores = []; return }
     const found = LibraryModel.emulatorCores(emulator, target.trim())
     cores = found.cores
     if (core === "" && found.likely !== "") core = found.likely
@@ -409,9 +411,14 @@ Popup {
               model: [{ id: "", name: root.rom ? "Choose an emulator…" : "Run the file directly (a PC game)" }]
                      .concat(root.profiles)
                      .concat(root.emulator !== "" && root.selectedProfile === null ? [{ id: root.emulator, name: "(removed emulator)" }] : [])
-              currentIndex: Math.max(0, indexOfValue(root.emulator))
+              // found in the list itself: indexOfValue can run before the new list is in the box
+              currentIndex: Math.max(0, model.findIndex(m => m.id === root.emulator))
               // the core first: the new emulator then fills in its likely core
-              onActivated: { root.core = ""; root.missing = ""; root.emulator = currentValue }
+              onActivated: {
+                root.core = ""; root.missing = ""; root.emulator = currentValue
+                // choosing may break the binding; without it the box goes back to the first row when the list changes
+                currentIndex = Qt.binding(() => Math.max(0, model.findIndex(m => m.id === root.emulator)))
+              }
             }
             RComboBox {
               visible: root.isRetroArch

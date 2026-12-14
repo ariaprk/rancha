@@ -326,6 +326,7 @@ std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha
                : "The emulator could not be started: " + command.command;
   };
   deps.home = QDir::homePath().toStdString();
+  deps.ranchaCores = ranchaCoresFolders();
   return rancha::runWithEmulator(item, profiles, deps);
 }
 
@@ -420,7 +421,7 @@ QVariantMap LibraryModel::emulatorCores(const QString& profileId, const QString&
     try {
       std::vector<std::string> names;
       const auto folders =
-          rancha::coresFolders(*found, rancha::kPlatform, QDir::homePath().toStdString(), ranchaRetroArchCores());
+          rancha::coresFolders(*found, rancha::kPlatform, QDir::homePath().toStdString(), ranchaCoresFolders());
       for (const auto& entry : rancha::installedCores(folders, rancha::listFolderNames)) names.push_back(entry.first);
       const std::string rom = romPath.trimmed().toStdString();
       for (const auto& choice : rancha::suggestCores(rom, names)) {

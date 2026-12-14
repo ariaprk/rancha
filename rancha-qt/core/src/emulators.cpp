@@ -385,7 +385,7 @@ std::string runWithEmulator(const Item& item, const std::vector<EmulatorProfile>
     std::optional<std::string> corePath;
     const std::string core = item.core.value_or(std::string());
     if (profile.retroarch && !core.empty()) {
-      const auto folders = coresFolders(profile, deps.platform, deps.home);
+      const auto folders = coresFolders(profile, deps.platform, deps.home, deps.ranchaCores);
       for (const auto& [name, path] : installedCores(folders, deps.list, deps.platform)) {
         if (name == core) {
           corePath = path;
