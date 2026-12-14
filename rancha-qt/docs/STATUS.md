@@ -673,3 +673,7 @@ part. (There is no R10d.) Epic stays postponed.
 - Where sounds play now: every app button (tap; red buttons: delete), switches (on / off), dialogs, menus and Settings (open / close), Big Picture (open, close, move, row, end of a list, open a folder, start an item, back, favorite).
 - Not hooked up yet: download / import finished, errors, page changes, card drag and drop (`success`, `error`, `notify`, `whoosh`, `lift`, `drop`).
 - Tests: `tests/test_sound_packs.cpp` (pack ids, pack.json reading).
+- Fixes after the first test (2026-12-14):
+  - Headphones played sounds only on the left: PipeWire sends a one-channel stream to the left ear only. `SoundBridge::load()` now turns a mono sound into stereo (each sample twice).
+  - A menu that opens a dialog (right-click > Delete) played "close" and then "open". "close" now waits 80 ms and is dropped if "open" plays within 80 ms before or after it (`kCloseWaitMs`, `closeTicket_`).
+  - New sound "page": the reader plays it when the page or spread changes (`ReaderView.turnTo`). Soft Marimba has `page.wav` (a short paper brush); it has its own noise source, so the other WAVs are byte for byte the same.

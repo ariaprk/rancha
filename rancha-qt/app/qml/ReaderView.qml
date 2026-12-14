@@ -236,6 +236,7 @@ Item {
     if (count <= 0) return
     const start = reader.spreadStart(reader.clampPage(target, count), layout)
     if (start === at) return
+    SoundBridge.play("page")
     finishFlip()
     if (!flipPossible || Math.abs(start - at) > 2) { applyTurn(start); return }
     const oldOrdered = ordered.slice()

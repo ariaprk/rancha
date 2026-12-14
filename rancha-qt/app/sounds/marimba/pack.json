@@ -17,6 +17,7 @@
     "success": "success.wav",
     "notify": "notify.wav",
     "error": "error.wav",
+    "page": "page.wav",
     "bp_move": "bp_move.wav",
     "bp_row": "bp_row.wav",
     "bp_edge": "bp_edge.wav",

@@ -183,6 +183,16 @@ def s_delete():
     return finish(place([(0, crumple, .5), (.01, thud, 1)]), -15)
 
 
+def s_page():
+    # Its own noise source, so adding it left every other sound exactly as it was.
+    r = np.random.default_rng(11)
+    d = .16
+    k = t_of(d) / d
+    fc = 1200 + 4000 * np.sin(np.pi * k) ** 2
+    brush = lowpass(highpass(r.standard_normal(len(k)), 700), fc) * np.sin(np.pi * k) ** 1.5 * (1 - k) ** .5
+    return finish(place([(0, brush, 1), (.09, mallet(FS6, .1, .02, .05), .12)]), -21)
+
+
 def s_bp_move():
     return finish(place([(0, mallet(A6, .05, .010, .05), 1), (0, click(.003, 3000, 9000), .3)]), -19)
 
@@ -248,6 +258,7 @@ SOUNDS = [
     ("success", s_success, "desk", "تمام شدن یک دانلود یا Import"),
     ("notify", s_notify, "desk", "چیزی که باید دیده شود (یک پیغام یا بهروزرسانی)"),
     ("error", s_error, "desk", "خطا: دانلود ناموفق، فایلی که پیدا نشد"),
+    ("page", s_page, "desk", "ورق زدن صفحه در مانگاخوان"),
     ("bp_move", s_bp_move, "bp", "حرکت انتخاب بین کارتها (اسکرول با دسته یا کیبورد)"),
     ("bp_row", s_bp_row, "bp", "رفتن به ردیف یا قفسهٔ بالا و پایین"),
     ("bp_edge", s_bp_edge, "bp", "رسیدن به ته لیست (دیگر جلوتر نمیرود)"),

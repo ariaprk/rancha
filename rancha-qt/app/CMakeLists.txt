@@ -148,7 +148,7 @@ endif()
 # The app's sounds. Rancha's own sound pack (app/sounds/marimba, made by app/sounds/make_marimba.py)
 # is in the resources as :/sounds/marimba/. Qt Multimedia plays them; optional: without it the app is
 # silent and SoundBridge reports `available: false`.
-set(RANCHA_SOUND_IDS tap toggle_on toggle_off open close pop lift drop whoosh delete success notify error
+set(RANCHA_SOUND_IDS tap toggle_on toggle_off open close pop lift drop whoosh delete success notify error page
     bp_move bp_row bp_edge bp_select bp_back bp_launch bp_enter bp_exit)
 set(RANCHA_SOUND_FILES sounds/marimba/pack.json)
 foreach(sound IN LISTS RANCHA_SOUND_IDS)

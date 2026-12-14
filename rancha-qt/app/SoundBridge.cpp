@@ -25,6 +25,7 @@
 namespace {
 
 constexpr qint64 kPackJsonLimit = 64 * 1024;
+constexpr int kCloseWaitMs = 80;  // "close" is dropped when something opens this soon before or after it
 constexpr qint64 kRepeatMs = 35;  // the same sound again sooner than this is skipped
 constexpr int kAtOnce = 8;        // sounds playing at the same time; more are skipped
 constexpr float kVolume = 0.8f;
@@ -69,6 +70,7 @@ const char* kWhen[][2] = {
     {"success", "a download or an import finished"},
     {"notify", "something to look at (a message, an update)"},
     {"error", "something went wrong"},
+    {"page", "the reader turns a page"},
     {"bp_move", "Big Picture: the selection moves to the next card"},
     {"bp_row", "Big Picture: the selection moves to another row"},
     {"bp_edge", "Big Picture: the end of a list (it cannot go further)"},
@@ -206,8 +208,23 @@ void SoundBridge::load() {
         qWarning("Rancha: the sound %s cannot be played: %s", qPrintable(path), why.c_str());
         continue;
       }
-      sounds_.insert(id, Sound{wav->sampleRate, wav->channels, int(wav->format),
-                               QByteArray(wav->samples.data(), qsizetype(wav->samples.size()))});
+      QByteArray samples(wav->samples.data(), qsizetype(wav->samples.size()));
+      int channels = wav->channels;
+      // A mono sound is sent to the speakers as stereo (each sample twice): PipeWire plays a one-channel stream
+      // only in the left ear of headphones.
+      if (channels == 1) {
+        using F = rancha::WavSound::Format;
+        const qsizetype width = wav->format == F::UInt8 ? 1 : wav->format == F::Int16 ? 2 : 4;
+        QByteArray stereo;
+        stereo.reserve(samples.size() * 2);
+        for (qsizetype i = 0; i + width <= samples.size(); i += width) {
+          stereo.append(samples.constData() + i, width);
+          stereo.append(samples.constData() + i, width);
+        }
+        samples = std::move(stereo);
+        channels = 2;
+      }
+      sounds_.insert(id, Sound{wav->sampleRate, channels, int(wav->format), std::move(samples)});
       break;
     }
   }
@@ -256,7 +273,20 @@ void SoundBridge::playNow(const QString& id) {
 }
 
 void SoundBridge::play(const QString& id) {
-  if (enabled_) playNow(id);
+  if (!enabled_) return;
+  // A menu that closes because its item opens a dialog (right-click > Delete) would play "close" and "open" one
+  // right after the other. "close" waits a moment, and is dropped when something opens just before or after it.
+  if (id == QLatin1String("close")) {
+    const QElapsedTimer& opened = lastPlayed_[QStringLiteral("open")];
+    if (opened.isValid() && opened.elapsed() < kCloseWaitMs) return;
+    const quint64 ticket = ++closeTicket_;
+    QTimer::singleShot(kCloseWaitMs, this, [this, ticket] {
+      if (ticket == closeTicket_ && enabled_) playNow(QStringLiteral("close"));
+    });
+    return;
+  }
+  if (id == QLatin1String("open")) ++closeTicket_;
+  playNow(id);
 }
 
 void SoundBridge::preview() {

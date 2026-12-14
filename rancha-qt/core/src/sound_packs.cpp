@@ -33,6 +33,8 @@ const std::vector<std::string>& soundIds() {
       // the app
       "tap", "toggle_on", "toggle_off", "open", "close", "pop", "lift", "drop", "whoosh", "delete", "success",
       "notify", "error",
+      // the reader
+      "page",
       // Big Picture
       "bp_move", "bp_row", "bp_edge", "bp_select", "bp_back", "bp_launch", "bp_enter", "bp_exit"};
   return ids;
