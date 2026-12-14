@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QThread>
 #include <QTimer>
@@ -13,10 +14,12 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
 
+#include "rancha/bios.h"
 #include "rancha/retroarch_systems.h"
 #include "rancha/tool_unpack.h"
 
@@ -617,4 +620,94 @@ void RetroArchDownloadsBridge::openFolder() const {
   const QString folder = installFolder_.isEmpty() ? folder_ : coresFolder_;
   QDir().mkpath(folder);
   QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+}
+
+QString RetroArchDownloadsBridge::biosFolder() const {
+  if (!program_.isEmpty()) {
+    const QFileInfo program(program_);
+    // The AppImage keeps its settings in "<AppImage>.home" (its HOME), the Windows build next to retroarch.exe.
+    const QString home = program_ + QStringLiteral(".home");
+    if (host_ == rancha::EmuHost::Linux && QFileInfo(home).isDir())
+      return QDir::toNativeSeparators(home + QStringLiteral("/.config/retroarch/system"));
+    if (host_ == rancha::EmuHost::Windows)
+      return QDir::toNativeSeparators(program.absolutePath() + QStringLiteral("/system"));
+  }
+  if (host_ == rancha::EmuHost::Linux) return QDir::homePath() + QStringLiteral("/.config/retroarch/system");
+  return {};
+}
+
+QVariantMap RetroArchDownloadsBridge::biosOf(const QString& system) const {
+  QVariantMap out;
+  const rancha::BiosSpec* spec = rancha::findBiosSpec(system.toStdString());
+  if (!spec) return out;  // {} = the console needs no BIOS
+  const QString folder = biosFolder();
+  const rancha::ListFolder list = [](const std::string& path) -> std::optional<std::vector<std::string>> {
+    const QDir dir(QString::fromStdString(path));
+    if (!dir.exists()) return std::nullopt;
+    std::vector<std::string> names;
+    for (const QString& name : dir.entryList(QDir::Files)) names.push_back(name.toStdString());
+    return names;
+  };
+  const rancha::BiosStatus status = rancha::biosStatus(spec->system, folder.toStdString(), list);
+  static const char* states[] = {"none", "ready", "partial", "missing"};
+  static const char* rules[] = {"optional", "anyOf", "all"};
+  out[QStringLiteral("state")] = QLatin1String(states[static_cast<int>(status.state)]);
+  out[QStringLiteral("rule")] = QLatin1String(rules[static_cast<int>(spec->rule)]);
+  out[QStringLiteral("folder")] = folder;
+  QVariantList files;
+  for (const auto& file : spec->files) {
+    bool found = false;
+    for (const auto& name : status.found) found = found || name == file.name;
+    files.append(QVariantMap{{QStringLiteral("name"), qt(file.name)},
+                             {QStringLiteral("region"), qt(file.region)},
+                             {QStringLiteral("found"), found}});
+  }
+  out[QStringLiteral("files")] = files;
+  return out;
+}
+
+QString RetroArchDownloadsBridge::addBios(const QString& system, const QList<QUrl>& files) {
+  const QString folder = biosFolder();
+  if (folder.isEmpty()) return tr("Download RetroArch first.");
+  if (!QDir().mkpath(folder)) return tr("Could not make the folder %1.").arg(folder);
+  constexpr qint64 kMaxBios = 128LL * 1024 * 1024;  // the biggest BIOS sets are a few MB
+  QStringList skipped;
+  int copied = 0;
+  for (const QUrl& url : files) {
+    const QFileInfo source(url.toLocalFile());
+    const std::string target = rancha::biosTargetName(system.toStdString(), source.fileName().toStdString());
+    if (target.empty() || !source.isFile() || source.size() > kMaxBios) {
+      skipped.append(source.fileName());
+      continue;
+    }
+    const QString destination = folder + QLatin1Char('/') + qt(target);
+    if (QFileInfo(destination).canonicalFilePath() == source.canonicalFilePath()) {
+      ++copied;  // already in place
+      continue;
+    }
+    QFile::remove(destination);
+    if (!QFile::copy(source.absoluteFilePath(), destination)) return tr("Could not copy %1.").arg(source.fileName());
+    ++copied;
+  }
+  emit changed();
+  if (!skipped.isEmpty())
+    return tr("Not a BIOS file of this console: %1").arg(skipped.join(QStringLiteral(", ")));
+  if (copied == 0) return tr("No file was chosen.");
+  return {};
+}
+
+void RetroArchDownloadsBridge::openBiosFolder() const {
+  const QString folder = biosFolder();
+  if (folder.isEmpty()) return;
+  QDir().mkpath(folder);
+  QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+}
+
+QString RetroArchDownloadsBridge::openEmulator(const QString& program) {
+  // RetroArch's own menu is where its settings and each core's options are changed.
+  const QString path = program.isEmpty() ? program_ : program;
+  if (path.isEmpty()) return tr("Download RetroArch first.");
+  if (!QFileInfo(path).isFile()) return tr("%1 is not there any more.").arg(path);
+  if (!QProcess::startDetached(path, {}, QFileInfo(path).absolutePath())) return tr("Could not open %1.").arg(path);
+  return {};
 }

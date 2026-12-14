@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QString>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -64,6 +65,14 @@ class RetroArchDownloadsBridge : public QObject {
   Q_INVOKABLE void dismiss();                         // forgets a finished download
   Q_INVOKABLE void rescan();
   Q_INVOKABLE void openFolder() const;
+
+  // BIOS files: the user brings them, Rancha only copies them into RetroArch's system folder. Never downloaded.
+  Q_INVOKABLE QString biosFolder() const;                      // where RetroArch looks for them
+  Q_INVOKABLE QVariantMap biosOf(const QString& system) const;  // {state, rule, files: [{name, region, found}]}
+  Q_INVOKABLE QString addBios(const QString& system, const QList<QUrl>& files);  // "" = copied
+  Q_INVOKABLE void openBiosFolder() const;
+  /// Opens an emulator on its own, without a game, so the user can change its settings (RetroArch: its menu).
+  Q_INVOKABLE QString openEmulator(const QString& program = {});  // "" = started; no program = Rancha's RetroArch
 
  signals:
   void changed();

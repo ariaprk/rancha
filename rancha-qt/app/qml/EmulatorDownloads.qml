@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
+import QtQuick.Dialogs
 import Rancha
 
 // Settings > Emulators (R10f). Every emulator Rancha knows, at the top. Pick one: download its newest working
@@ -14,10 +16,11 @@ ColumnLayout {
   signal addManually(string preset)
 
   property string consoleId: consoles.length > 0 ? consoles[0].id : ""
-  property string selected: ways.length > 0 ? ways[0].key : ""
+  property string selected: (ways || []).length > 0 ? ways[0].key : ""
   property string error: ""
   property string confirmRemove: ""  // the installed folder (or "retroarch") whose Remove waits for a second press
   property string coreFilter: ""
+  property string menuError: ""  // what went wrong in the console menu
 
   // Every console Rancha knows (the idea of a console list comes from Irori), grouped by maker.
   readonly property var consoles: RetroArchDownloadsBridge.systems
@@ -34,18 +37,38 @@ ColumnLayout {
   readonly property var ways: {
     const out = []
     for (const p of (picked.emulators || [])) {
-      const own = items.find(i => i.preset === p)
+      const own = (items || []).find(i => i.preset === p)
       if (own) out.push(own)
     }
     if ((picked.core || "") !== "") {
-      const ra = items.find(i => i.preset === "retroarch")
+      const ra = (items || []).find(i => i.preset === "retroarch")
       if (ra) out.push(ra)
     }
-    const other = items.find(i => i.key === "custom")
+    const other = (items || []).find(i => i.key === "custom")
     if (other) out.push(other)
     return out
   }
-  onConsoleIdChanged: selected = ways.length > 0 ? ways[0].key : ""
+  // ways can still be undefined while the page is being built
+  onConsoleIdChanged: { selected = (ways || []).length > 0 ? ways[0].key : ""; biosError = ""; menuError = "" }
+  // The picked console's BIOS files: {} or {state, rule, folder, files: [{name, region, found}]}.
+  // Read again whenever the bridge changes (a rescan, or a file the user added).
+  readonly property var bios: RetroArchDownloadsBridge.systems.length >= 0 ? RetroArchDownloadsBridge.biosOf(consoleId) : ({})
+  // The emulators of the picked console that are added with a program: the console menu opens these.
+  readonly property var openable: {
+    const out = []
+    const all = SettingsBridge.emulators || []
+    for (const p of (picked.emulators || [])) {
+      for (const e of all) {
+        if (e.preset === p && e.exe !== "") out.push({ name: e.name || p, exe: e.exe })
+      }
+    }
+    if ((picked.core || "") !== "") {
+      for (const e of all) {
+        if (e.preset === "retroarch" && e.exe !== "") out.push({ name: e.name || "RetroArch", exe: e.exe })
+      }
+    }
+    return out
+  }
 
   function waysText(c) {
     const names = []
@@ -202,7 +225,9 @@ ColumnLayout {
     property bool current: false
     property bool marked: false
     property string mark: "Added"
+    property bool gear: false  // a small ⚙ that opens this console's menu
     signal chosen()
+    signal gearClicked()
     implicitWidth: 196
     implicitHeight: 62
     radius: ThemeBridge.radiusSmall
@@ -255,6 +280,31 @@ ColumnLayout {
       cursorShape: Qt.PointingHandCursor
       onClicked: choice.chosen()
     }
+    // On top of the tile's own click area, so it opens the menu instead of picking the tile.
+    Rectangle {
+      visible: choice.gear
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      anchors.margins: 4
+      width: 22
+      height: 22
+      radius: 11
+      color: gearArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.14)
+                                    : "transparent"
+      Text {
+        anchors.centerIn: parent
+        text: "⚙"
+        color: gearArea.containsMouse ? ThemeBridge.text : ThemeBridge.textDim
+        font.pixelSize: 14
+      }
+      MouseArea {
+        id: gearArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: choice.gearClicked()
+      }
+    }
   }
   component Progress: ColumnLayout {
     id: progress
@@ -292,6 +342,75 @@ ColumnLayout {
     }
   }
 
+  property string biosError: ""  // what went wrong adding BIOS files
+
+  // Add BIOS files: the user picks their own copies; Rancha copies them into RetroArch's system folder.
+  FileDialog {
+    id: biosDialog
+    title: "Add BIOS files for " + (downloads.picked.name || "")
+    fileMode: FileDialog.OpenFiles
+    onAccepted: downloads.biosError = RetroArchDownloadsBridge.addBios(downloads.consoleId, selectedFiles)
+  }
+
+  // ===== One console's menu (the gear on its tile). For now: open its emulator to change its settings =====
+  Popup {
+    id: consoleMenu
+    parent: Overlay.overlay
+    x: Math.round((parent.width - width) / 2)  // qmllint disable Quick.layout-positioning
+    y: Math.round((parent.height - height) / 2)  // qmllint disable Quick.layout-positioning
+    implicitWidth: 380
+    modal: true
+    focus: true
+    padding: 16
+    background: Rectangle {
+      color: ThemeBridge.surface
+      radius: ThemeBridge.radius
+      border.color: ThemeBridge.border
+    }
+    contentItem: ColumnLayout {
+      spacing: 10
+      Text {
+        Layout.fillWidth: true
+        text: downloads.picked.name || ""
+        color: ThemeBridge.text
+        font.pixelSize: 16
+        font.weight: Font.DemiBold
+        elide: Text.ElideRight
+      }
+      Note {
+        Layout.fillWidth: true
+        text: downloads.openable.length > 0
+              ? "Open an emulator without a game to change its settings (controls, video, sound…)."
+              : "No emulator for " + (downloads.picked.name || "") + " is added yet. Download one or add it by hand first."
+      }
+      Repeater {
+        model: downloads.openable
+        delegate: RButton {
+          id: openButton
+          required property var modelData
+          Layout.fillWidth: true
+          icon: "sliders"
+          text: "Open " + openButton.modelData.name
+          onClicked: {
+            downloads.menuError = RetroArchDownloadsBridge.openEmulator(openButton.modelData.exe)
+            if (downloads.menuError === "") consoleMenu.close()
+          }
+        }
+      }
+      Note {
+        Layout.fillWidth: true
+        visible: downloads.menuError !== ""
+        text: downloads.menuError
+      }
+      RButton {
+        Layout.alignment: Qt.AlignRight
+        icon: "close"
+        text: "Close"
+        onClicked: consoleMenu.close()
+      }
+    }
+  }
+
   // ===== Every console: pick what you want to play; Rancha knows what plays it =====
   SettingsCard {
     title: "Consoles"
@@ -323,7 +442,13 @@ ColumnLayout {
               current: downloads.consoleId === consoleTile.modelData.id
               marked: downloads.consoleReady(consoleTile.modelData)
               mark: "Ready"
+              gear: true
               onChosen: downloads.consoleId = consoleTile.modelData.id
+              onGearClicked: {
+                downloads.consoleId = consoleTile.modelData.id
+                downloads.menuError = ""
+                consoleMenu.open()
+              }
             }
           }
         }
@@ -371,6 +496,60 @@ ColumnLayout {
         text: RetroArchDownloadsBridge.program === "" ? "Download RetroArch + core" : "Download core"
         enabled: !downloads.raRunning
         onClicked: downloads.error = RetroArchDownloadsBridge.installSystem(downloads.picked.id)
+      }
+    }
+  }
+
+  // ===== The picked console's BIOS (the idea comes from Irori). The user brings the files: Rancha never downloads them =====
+  SettingsCard {
+    visible: downloads.consoleId !== "" && (downloads.bios.files || []).length > 0
+    title: "BIOS for " + (downloads.picked.name || "")
+    note: downloads.bios.rule === "all" ? "Every file below is needed. Add your own copies: Rancha does not download BIOS files."
+        : downloads.bios.rule === "anyOf" ? "One of these files is needed (usually the one of your region). Add your own copy: Rancha does not download BIOS files."
+        : "Not needed to play, but some games or features use them. Add your own copies: Rancha does not download BIOS files."
+
+    Repeater {
+      model: downloads.bios.files || []
+      delegate: ListRow {
+        id: biosRow
+        required property var modelData
+        Text {
+          Layout.fillWidth: true
+          text: biosRow.modelData.name
+          color: ThemeBridge.text
+          font.pixelSize: 13
+          elide: Text.ElideRight
+        }
+        Badge {
+          visible: (biosRow.modelData.region || "") !== ""
+          label: biosRow.modelData.region || ""
+        }
+        Badge {
+          label: biosRow.modelData.found ? "Found" : "Missing"
+          strong: biosRow.modelData.found
+        }
+      }
+    }
+    Note {
+      text: downloads.bios.state === "ready" ? "Ready: " + (downloads.picked.name || "") + " has the BIOS it needs."
+          : downloads.bios.state === "missing" ? (downloads.picked.name || "") + " cannot play until its BIOS is added."
+          : "Some optional files are missing."
+    }
+    Note {
+      visible: downloads.biosError !== ""
+      text: downloads.biosError
+    }
+    RowLayout {
+      spacing: 8
+      RButton {
+        icon: "plus"
+        text: "Add BIOS files…"
+        onClicked: biosDialog.open()
+      }
+      RButton {
+        icon: "folder"
+        text: "Open BIOS folder"
+        onClicked: RetroArchDownloadsBridge.openBiosFolder()
       }
     }
   }

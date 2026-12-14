@@ -20,6 +20,7 @@ void testWineDownloads();
 void testEmulatorDownloads();
 void testRetroArchDownloads();
 void testRetroArchSystems();
+void testBios();
 void testSteamLibrary();
 void testGameOptions();
 void testToolUnpack();
@@ -57,6 +58,7 @@ int main() {
   testEmulatorDownloads();
   testRetroArchDownloads();
   testRetroArchSystems();
+  testBios();
   testSteamLibrary();
   testGameOptions();
   testToolUnpack();
