@@ -14,6 +14,7 @@ ColumnLayout {
 
   /// "Add manually" was pressed: the panel asks for the program and adds the emulator.
   signal addManually(string preset)
+  signal chooseProgram(string id)  // the console menu asks the settings page to choose this emulator's program
 
   property string consoleId: consoles.length > 0 ? consoles[0].id : ""
   property string selected: (ways || []).length > 0 ? ways[0].key : ""
@@ -21,6 +22,14 @@ ColumnLayout {
   property string confirmRemove: ""  // the installed folder (or "retroarch") whose Remove waits for a second press
   property string coreFilter: ""
   property string menuError: ""  // what went wrong in the console menu
+  property var openIds: ({})     // emulators with "Advanced" open in the console menu
+  // The emulators in Rancha's list that play the picked console (shown in its gear menu).
+  readonly property var menuEmulators: (SettingsBridge.emulators || []).filter(e => playsConsole(e, picked))
+  function playsConsole(e, c) {
+    return (c.emulators || []).indexOf(e.preset) >= 0 || (e.preset === "retroarch" && (c.core || "") !== "")
+  }
+  // An emulator that some console's gear menu shows (the others stay on the page).
+  function inConsoleMenu(e) { return consoles.some(c => playsConsole(e, c)) }
 
   // Every console Rancha knows (the idea of a console list comes from Irori), grouped by maker.
   readonly property var consoles: RetroArchDownloadsBridge.systems
@@ -380,13 +389,14 @@ ColumnLayout {
     }
   }
 
-  // ===== One console's menu (the gear on its tile). For now: open its emulator to change its settings =====
+  // ===== One console's menu (the gear on its tile): its emulators, each with Open, the program, Remove and Advanced =====
   Popup {
     id: consoleMenu
     parent: Overlay.overlay
     x: Math.round((parent.width - width) / 2)  // qmllint disable Quick.layout-positioning
     y: Math.round((parent.height - height) / 2)  // qmllint disable Quick.layout-positioning
-    implicitWidth: 380
+    implicitWidth: 520
+    implicitHeight: Math.min(menuColumn.implicitHeight + 32, parent.height - 80)
     modal: true
     focus: true
     padding: 16
@@ -395,46 +405,149 @@ ColumnLayout {
       radius: ThemeBridge.radius
       border.color: ThemeBridge.border
     }
-    contentItem: ColumnLayout {
-      spacing: 10
-      Text {
-        Layout.fillWidth: true
-        text: downloads.picked.name || ""
-        color: ThemeBridge.text
-        font.pixelSize: 16
-        font.weight: Font.DemiBold
-        elide: Text.ElideRight
-      }
-      Note {
-        Layout.fillWidth: true
-        text: downloads.openable.length > 0
-              ? "Open an emulator without a game to change its settings (controls, video, sound…)."
-              : "No emulator for " + (downloads.picked.name || "") + " is added yet. Download one or add it by hand first."
-      }
-      Repeater {
-        model: downloads.openable
-        delegate: RButton {
-          id: openButton
-          required property var modelData
+    contentItem: Flickable {
+      clip: true
+      contentWidth: width
+      contentHeight: menuColumn.implicitHeight
+      boundsBehavior: Flickable.StopAtBounds
+      ScrollBar.vertical: ScrollBar {}
+
+      ColumnLayout {
+        id: menuColumn
+        width: parent.width
+        spacing: 10
+        Text {
           Layout.fillWidth: true
-          icon: "sliders"
-          text: "Open " + openButton.modelData.name
-          onClicked: {
-            downloads.menuError = RetroArchDownloadsBridge.openEmulator(openButton.modelData.exe)
-            if (downloads.menuError === "") consoleMenu.close()
+          text: downloads.picked.name || ""
+          color: ThemeBridge.text
+          font.pixelSize: 16
+          font.weight: Font.DemiBold
+          elide: Text.ElideRight
+        }
+        Note {
+          text: downloads.menuEmulators.length > 0
+                ? "The emulators you added for " + (downloads.picked.name || "") + ". Open one without a game to change its settings (controls, video, sound…)."
+                : "No emulator for " + (downloads.picked.name || "") + " is added yet. Download one or add it by hand first."
+        }
+        Repeater {
+          model: downloads.menuEmulators
+          delegate: Rectangle {
+            id: emuCard
+            required property var modelData
+            readonly property bool advanced: downloads.openIds[emuCard.modelData.id] === true
+            readonly property bool hasExe: (emuCard.modelData.exe || "") !== ""
+            Layout.fillWidth: true
+            implicitHeight: emuColumn.implicitHeight + 20
+            radius: ThemeBridge.radiusSmall
+            color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+            border.color: ThemeBridge.border
+
+            ColumnLayout {
+              id: emuColumn
+              x: 10
+              y: 10
+              width: parent.width - 20
+              spacing: 6
+              Text {
+                Layout.fillWidth: true
+                text: emuCard.modelData.name || ""
+                color: ThemeBridge.text
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+                elide: Text.ElideRight
+              }
+              Text {
+                Layout.fillWidth: true
+                text: emuCard.hasExe ? emuCard.modelData.exe : "Program not chosen yet"
+                color: emuCard.hasExe ? ThemeBridge.textDim : "#ffb454"
+                font.pixelSize: 12
+                elide: Text.ElideMiddle
+              }
+              RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                RButton {
+                  small: true
+                  visible: emuCard.hasExe
+                  icon: "sliders"
+                  text: "Open"
+                  onClicked: {
+                    downloads.menuError = RetroArchDownloadsBridge.openEmulator(emuCard.modelData.exe)
+                    if (downloads.menuError === "") consoleMenu.close()
+                  }
+                }
+                RButton {
+                  small: true
+                  primary: !emuCard.hasExe
+                  icon: "folder"
+                  text: emuCard.hasExe ? "Change…" : "Choose program…"
+                  onClicked: { downloads.menuError = ""; downloads.chooseProgram(emuCard.modelData.id) }
+                }
+                RButton {
+                  small: true
+                  icon: "close"
+                  text: "Remove"
+                  onClicked: { downloads.menuError = ""; SettingsBridge.removeEmulator(emuCard.modelData.id) }
+                }
+                Item { Layout.fillWidth: true }
+                RButton {
+                  small: true
+                  text: emuCard.advanced ? "Hide advanced" : "Advanced"
+                  onClicked: {
+                    const open = Object.assign({}, downloads.openIds)
+                    open[emuCard.modelData.id] = !emuCard.advanced
+                    downloads.openIds = open
+                  }
+                }
+              }
+              ColumnLayout {
+                visible: emuCard.advanced
+                Layout.fillWidth: true
+                spacing: 6
+                Note { text: "Name" }
+                RTextField {
+                  Layout.fillWidth: true
+                  maximumLength: 80
+                  text: emuCard.modelData.name || ""
+                  onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "name", text)
+                }
+                Note { text: "Command-line arguments" }
+                RTextField {
+                  Layout.fillWidth: true
+                  maximumLength: 1000
+                  text: emuCard.modelData.args || ""
+                  placeholderText: '-f "{rom}"'
+                  onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "args", text)
+                }
+                Note { text: "Main file inside a game folder (only for games kept as folders)" }
+                RTextField {
+                  Layout.fillWidth: true
+                  maximumLength: 200
+                  text: emuCard.modelData.entry || ""
+                  placeholderText: "for example code\\*.rpx   (empty = give the folder itself)"
+                  onEditingFinished: downloads.menuError = SettingsBridge.changeEmulator(emuCard.modelData.id, "entry", text)
+                }
+                Note {
+                  font.pixelSize: 11
+                  text: "{rom} = the game file or folder, {entry} = the main file found inside the folder"
+                        + (emuCard.modelData.retroarch ? ", {core} = the RetroArch core (read from the \"cores\" folder next to the program)" : "") + "."
+                        + (emuCard.modelData.preset === "custom" ? "" : " These arguments are a starting point and not verified: check the emulator’s documentation if a game does not start.")
+                }
+              }
+            }
           }
         }
-      }
-      Note {
-        Layout.fillWidth: true
-        visible: downloads.menuError !== ""
-        text: downloads.menuError
-      }
-      RButton {
-        Layout.alignment: Qt.AlignRight
-        icon: "close"
-        text: "Close"
-        onClicked: consoleMenu.close()
+        Note {
+          visible: downloads.menuError !== ""
+          text: downloads.menuError
+          color: "#ff6b6b"
+        }
+        RButton {
+          Layout.alignment: Qt.AlignRight
+          icon: "close"
+          text: "Close"
+          onClicked: consoleMenu.close()
+        }
       }
     }
   }
@@ -531,6 +644,50 @@ ColumnLayout {
           gear: true
           onChosen: downloads.pickConsole(readyTile.modelData.id)
           onGearClicked: downloads.openConsoleMenu(readyTile.modelData.id)
+        }
+      }
+    }
+  }
+
+  // ===== Every other console of this tab (the ready ones are at the top, not here) =====
+  SettingsCard {
+    id: moreConsoles
+    readonly property var list: downloads.consoles.filter(c => downloads.inTab(c, downloads.currentTab) && !downloads.consoleReady(c))
+    visible: moreConsoles.list.length > 0
+    title: downloads.shownReady.length > 0 ? "More consoles" : "Consoles"
+    note: "Pick a console, then how to play it. For RetroArch, Rancha downloads the right core by itself."
+
+    Repeater {
+      model: downloads.makers
+      delegate: ColumnLayout {
+        id: group
+        required property string modelData
+        readonly property var list: moreConsoles.list.filter(c => c.maker === group.modelData)
+        visible: group.list.length > 0
+        Layout.fillWidth: true
+        spacing: 6
+        Text {
+          text: group.modelData
+          color: ThemeBridge.textDim
+          font.pixelSize: 11
+          font.weight: Font.DemiBold
+        }
+        Flow {
+          Layout.fillWidth: true
+          spacing: 8
+          Repeater {
+            model: group.list
+            delegate: ChoiceTile {
+              id: consoleTile
+              required property var modelData
+              title: consoleTile.modelData.name
+              subtitle: downloads.waysText(consoleTile.modelData)
+              current: downloads.consoleId === consoleTile.modelData.id
+              gear: true
+              onChosen: downloads.pickConsole(consoleTile.modelData.id)
+              onGearClicked: downloads.openConsoleMenu(consoleTile.modelData.id)
+            }
+          }
         }
       }
     }
@@ -966,47 +1123,4 @@ ColumnLayout {
     }
   }
 
-  // ===== Every other console of this tab (the ready ones are at the top, not here) =====
-  SettingsCard {
-    id: moreConsoles
-    readonly property var list: downloads.consoles.filter(c => downloads.inTab(c, downloads.currentTab) && !downloads.consoleReady(c))
-    visible: moreConsoles.list.length > 0
-    title: downloads.shownReady.length > 0 ? "More consoles" : "Consoles"
-    note: "Pick a console, then how to play it. For RetroArch, Rancha downloads the right core by itself."
-
-    Repeater {
-      model: downloads.makers
-      delegate: ColumnLayout {
-        id: group
-        required property string modelData
-        readonly property var list: moreConsoles.list.filter(c => c.maker === group.modelData)
-        visible: group.list.length > 0
-        Layout.fillWidth: true
-        spacing: 6
-        Text {
-          text: group.modelData
-          color: ThemeBridge.textDim
-          font.pixelSize: 11
-          font.weight: Font.DemiBold
-        }
-        Flow {
-          Layout.fillWidth: true
-          spacing: 8
-          Repeater {
-            model: group.list
-            delegate: ChoiceTile {
-              id: consoleTile
-              required property var modelData
-              title: consoleTile.modelData.name
-              subtitle: downloads.waysText(consoleTile.modelData)
-              current: downloads.consoleId === consoleTile.modelData.id
-              gear: true
-              onChosen: downloads.pickConsole(consoleTile.modelData.id)
-              onGearClicked: downloads.openConsoleMenu(consoleTile.modelData.id)
-            }
-          }
-        }
-      }
-    }
-  }
 }

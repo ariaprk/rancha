@@ -527,7 +527,14 @@ Popup {
 
               // ===== Every emulator Rancha knows (R10f): pick one, then download it or point to its program =====
               EmulatorDownloads {
+                id: emuDownloads
                 Layout.fillWidth: true
+                // From a console's gear menu: choose the program of an emulator already in the list.
+                onChooseProgram: id => {
+                  emulatorsTab.error = ""
+                  emulatorsTab.pickFor = id
+                  programDialog.open()
+                }
                 // Asks for the program right away; when that is cancelled the emulator is added without one.
                 onAddManually: preset => {
                   emulatorsTab.error = ""
@@ -547,7 +554,8 @@ Popup {
               }
 
               Repeater {
-                model: SettingsBridge.emulators
+                // Emulators that play a console are in its gear menu; only the others (your own, "custom") are listed here.
+                model: (SettingsBridge.emulators || []).filter(e => !emuDownloads.inConsoleMenu(e))
                 delegate: SettingsCard {
                   id: card
                   required property var modelData

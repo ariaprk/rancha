@@ -687,3 +687,10 @@ part. (There is no R10d.) Epic stays postponed.
 - Core: `consoleBiosFolder`, `biosSyncPlan`, `biosSystemsOf`, `BiosPlaces`, `emulatorBiosFolder`, `biosLaunchPlan` in `core/src/bios.cpp`. App: `app/BiosFolders.*`, used by `LibraryActions` and `RetroArchDownloadsBridge`. A note in Settings > Emulators explains the folder.
 - Tests: `tests/test_bios.cpp` (console folders, copy plans that never replace, emulator BIOS folders per platform, launch plan).
 - Checks: Linux build clean, core_tests 2228 checks / 0 failed, ctest 100%, offscreen run with no errors, qmllint no warnings in the changed QML, MinGW core_tests.exe 2113 checks / 0 failed, app-check OK for BiosFolders, LibraryActions and RetroArchDownloadsBridge.
+
+## R10h follow-up: Settings > Emulators order and the console menu (2026-12-14) - DONE (app built, qmllint adds no warnings, no errors on start; not yet looked at in the running app)
+
+- Order from top to bottom: tabs, Ready to play, More consoles, the picked console's emulators (Play …), its BIOS, then the picked emulator (download / install). Picking a console in More consoles no longer pushes the list down.
+- The emulator cards at the end of the page moved into each console's gear menu: every emulator added for that console, with Open (without a game), Change… / Choose program…, Remove and Advanced (name, arguments, main file). The menu scrolls when it is long.
+- Emulators that play no console (your own "custom" ones) stay on the page as before.
+- QML only: `app/qml/EmulatorDownloads.qml` (order, menu, `menuEmulators`, `inConsoleMenu`, `chooseProgram`), `app/qml/SettingsPanel.qml` (opens the program dialog for the menu, lists only the other emulators).
