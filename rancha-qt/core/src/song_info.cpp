@@ -9,6 +9,7 @@
 #include <unordered_set>
 
 #include "rancha/file_kinds.h"
+#include "rancha/lyrics.h"
 
 namespace rancha {
 
@@ -91,6 +92,10 @@ SongInfo toSongInfo(const MusicInfo& m) {
   s.disc = std::max(0, m.tags.disc);
   s.duration = m.durationMs > 0 ? std::round(static_cast<double>(m.durationMs) / 100.0) / 10.0 : 0.0;
   s.hasPicture = m.hasCover;
+  if (m.tags.lyrics.find_first_not_of(" \t\r\n") != std::string::npos) {
+    s.hasLyrics = true;
+    s.syncedLyrics = parseLyrics(m.tags.lyrics).synced;
+  }
   return s;
 }
 
@@ -106,6 +111,7 @@ nlohmann::json songInfoToJson(const SongInfo& s) {
   if (s.disc > 0) j["disc"] = s.disc;
   if (s.duration > 0) j["duration"] = s.duration;
   if (s.hasPicture) j["hasPicture"] = true;
+  if (s.hasLyrics) j["lyrics"] = s.syncedLyrics ? 2 : 1;
   return j;
 }
 
@@ -128,6 +134,10 @@ SongInfo songInfoFromJson(const nlohmann::json& j) {
     s.duration = std::isfinite(d) && d > 0 ? d : 0.0;
   }
   if (const auto it = j.find("hasPicture"); it != j.end() && it->is_boolean()) s.hasPicture = it->get<bool>();
+  if (const auto it = j.find("lyrics"); it != j.end() && it->is_number_integer() && it->get<int>() > 0) {
+    s.hasLyrics = true;
+    s.syncedLyrics = it->get<int>() == 2;
+  }
   return s;
 }
 
@@ -152,6 +162,7 @@ SongInfoCache::SongInfoCache(std::filesystem::path file, Reader read, Stamper st
   if (!data || !data->is_object()) return;
   const auto version = data->find("version");
   if (version == data->end() || !version->is_number_integer() || version->get<int>() != kVersion) return;
+  if (!data->contains("lyricTags")) return;  // older cache: no lyric flags, read the tags again
   const auto songs = data->find("songs");
   if (songs == data->end() || !songs->is_object()) return;
   for (const auto& [id, entry] : songs->items()) {
@@ -195,7 +206,7 @@ bool SongInfoCache::save() {
   if (!dirty_) return true;
   nlohmann::json songs = nlohmann::json::object();
   for (const auto& [id, e] : entries_) songs[id] = {{"stamp", e.stamp}, {"info", songInfoToJson(e.info)}};
-  if (!writeJsonFile(file_, {{"version", kVersion}, {"songs", songs}})) return false;
+  if (!writeJsonFile(file_, {{"version", kVersion}, {"lyricTags", true}, {"songs", songs}})) return false;
   dirty_ = false;
   return true;
 }

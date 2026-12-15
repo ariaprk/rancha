@@ -9,7 +9,15 @@ import Rancha
 // and a check mark for on/off rows. It grows out of the clicked corner and stays 8 px inside the window.
 // Put RMenuItem and RMenuSeparator inside it. The width follows the widest row, at least 210 px.
 Menu {
-  onAboutToShow: SoundBridge.play("open")
+  onAboutToShow: { SoundBridge.play("open"); measure() }
+  // the widest visible row sets the width, so a row with a hint ("Middle click") is not cut off
+  property real widest: 0
+  function measure() {
+    let w = 0
+    for (let i = 0; i < count; ++i) { const it = itemAt(i); if (it && it.visible) w = Math.max(w, it.implicitWidth) }
+    widest = w
+  }
+  width: Math.min(460, Math.max(210, widest + leftPadding + rightPadding))
   onAboutToHide: SoundBridge.play("close")
   id: root
   padding: 6

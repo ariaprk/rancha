@@ -418,7 +418,7 @@ Popup {
           Text {
             anchors.centerIn: parent
             visible: root.covers !== null && root.covers.length === 0 && !root.searching
-            text: qsTr("No album found.")
+            text: qsTr("No cover found for this title and artist.")
             color: ThemeBridge.textDim
             font.pixelSize: 12
           }

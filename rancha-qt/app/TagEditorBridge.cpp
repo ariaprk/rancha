@@ -216,7 +216,7 @@ int TagEditorBridge::searchCovers(const QString& artist, const QString& album, c
         out << QVariantMap{{"releaseId", q(c.releaseId)}, {"title", q(c.title)},     {"artist", q(c.artist)},
                            {"date", q(c.date)},           {"country", q(c.country)}, {"thumbUrl", q(c.thumbUrl)},
                            {"imageUrl", q(c.imageUrl)},   {"fullUrl", q(c.fullUrl)}};
-      emit searchDone(ticket, out, out.isEmpty() ? tr("No album found.") : QString());
+      emit searchDone(ticket, out, out.isEmpty() ? tr("No cover found for this title and artist.") : QString());
     });
   });
   return ticket;

@@ -149,18 +149,27 @@ void SongListModel::reload() {
   emit viewChanged();
 }
 
-// Only a .lrc next to the song counts here: embedded lyrics would need TagLib for every song on every reload.
-// The now-playing pane also looks in the tags (LyricsBridge).
+// Lyrics count when any of these has them: a .lrc next to the song, the lyrics in the tags (read once
+// with the other tags and kept in the song info cache), or the app's own copy of found lyrics.
 void SongListModel::refreshLyricFlags(rancha::SongRow& row) const {
   row.hasLyrics = row.syncedLyrics = false;
   if (row.missing) return;
-  const auto file = rancha::pathFromUtf8(rancha::lyricFileFor(row.path));
-  std::error_code ec;
-  if (!std::filesystem::is_regular_file(file, ec)) return;
-  const std::string text = readSmallFile(file);
-  if (text.find_first_not_of(" \t\r\n") == std::string::npos) return;
-  row.hasLyrics = true;
-  row.syncedLyrics = rancha::parseLyrics(text).synced;
+  const auto fromFile = [&row](const std::filesystem::path& file) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec)) return false;
+    const std::string text = readSmallFile(file);
+    if (text.find_first_not_of(" \t\r\n") == std::string::npos) return false;
+    row.hasLyrics = true;
+    row.syncedLyrics = rancha::parseLyrics(text).synced;
+    return true;
+  };
+  if (fromFile(rancha::pathFromUtf8(rancha::lyricFileFor(row.path)))) return;
+  if (row.info.hasLyrics) {
+    row.hasLyrics = true;
+    row.syncedLyrics = row.info.syncedLyrics;
+    return;
+  }
+  fromFile(rancha::dataPaths().lyrics() / (row.itemId + ".lrc"));
 }
 
 void SongListModel::rebuildView() {

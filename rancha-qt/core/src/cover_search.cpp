@@ -2,6 +2,8 @@
 // Cover Art Archive API descriptions.
 #include "rancha/cover_search.h"
 
+#include <unordered_set>
+
 #include <algorithm>
 #include <cctype>
 
@@ -74,8 +76,14 @@ std::string luceneQuote(const std::string& text) {
 
 std::string coverSearchUrl(const std::string& artist, const std::string& album, const std::string& title) {
   const std::string a = trimmed(artist);
-  std::string r = trimmed(album);
-  if (r.empty()) r = trimmed(title);
+  const std::string t = trimmed(title);
+  const std::string r = trimmed(album);
+  if (!t.empty()) {
+    // The song itself: every release that has this recording, so a wrong or empty album tag does not matter.
+    std::string query = "recording:\"" + luceneQuote(t) + "\"";
+    if (!a.empty()) query += " AND artist:\"" + luceneQuote(a) + "\"";
+    return "https://musicbrainz.org/ws/2/recording/?fmt=json&limit=25&query=" + urlEncode(query);
+  }
   if (r.empty()) return {};
   std::string query = "release:\"" + luceneQuote(r) + "\"";
   if (!a.empty()) query += " AND artist:\"" + luceneQuote(a) + "\"";
@@ -86,24 +94,40 @@ std::vector<CoverCandidate> parseCoverSearch(const std::string& body) {
   std::vector<CoverCandidate> out;
   const json j = json::parse(body, nullptr, false);
   if (j.is_discarded() || !j.is_object()) return out;
-  const auto it = j.find("releases");
-  if (it == j.end() || !it->is_array()) return out;
-  for (const auto& release : *it) {
-    if (!release.is_object()) continue;
+  std::unordered_set<std::string> seen;  // release ids and release-group ids already shown
+  const auto add = [&](const json& release, const json* recording) {
+    if (!release.is_object() || out.size() >= 24) return;
     const std::string id = lower(jsonString(release, "id"));
-    if (!validId(id)) continue;
+    if (!validId(id) || !seen.insert(id).second) return;
+    // The release group (the album over all its editions) has a chosen front cover more often than one edition.
+    std::string group;
+    if (const auto g = release.find("release-group"); g != release.end() && g->is_object()) {
+      group = lower(jsonString(*g, "id"));
+      if (!validId(group)) group.clear();
+      else if (!seen.insert("g:" + group).second) return;  // this album is already in the list
+    }
     CoverCandidate c;
     c.releaseId = id;
     c.title = jsonString(release, "title");
     c.artist = creditText(release);
+    if (c.artist.empty() && recording) c.artist = creditText(*recording);
     c.date = jsonString(release, "date");
     c.country = jsonString(release, "country");
-    const std::string base = "https://coverartarchive.org/release/" + id;
+    const std::string base = group.empty() ? "https://coverartarchive.org/release/" + id
+                                           : "https://coverartarchive.org/release-group/" + group;
     c.thumbUrl = base + "/front-250";
     c.imageUrl = base + "/front-500";
     c.fullUrl = base + "/front";
     out.push_back(std::move(c));
-  }
+  };
+  if (const auto it = j.find("releases"); it != j.end() && it->is_array())
+    for (const auto& release : *it) add(release, nullptr);
+  if (const auto it = j.find("recordings"); it != j.end() && it->is_array())
+    for (const auto& recording : *it) {
+      if (!recording.is_object()) continue;
+      if (const auto rel = recording.find("releases"); rel != recording.end() && rel->is_array())
+        for (const auto& release : *rel) add(release, &recording);
+    }
   return out;
 }
 

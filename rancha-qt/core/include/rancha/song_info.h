@@ -27,6 +27,8 @@ struct SongInfo {
   int disc = 0;
   double duration = 0;  // seconds, 0 = unknown
   bool hasPicture = false;
+  bool hasLyrics = false;     // the tags hold lyrics
+  bool syncedLyrics = false;  // ... with line times
   bool operator==(const SongInfo&) const = default;
 };
 

@@ -864,3 +864,11 @@ part. (There is no R10d.) Epic stays postponed.
 - Full-screen lyrics (`LyricShowcase.qml`): the cover column no longer fills the width (fillWidth false, about a third of the width, capped by the height), and the lyrics get the rest (at least 240 px).
 - Queue menu: "Use the queue" lost its dim hint text and is a plain check row like Shuffle and Repeat.
 - VERIFIED: build rc=0, core_tests 3013 checks, 0 failed. NOT VERIFIED: the screen by eye (full-screen lyrics layout, button row, menu widths).
+
+### R11 fifth round (2026-12-15)
+
+- Lyrics column: a song counts as having lyrics when a `.lrc` sits next to it, when its tags hold lyrics (now read once with the other tags and kept in the song info cache as `lyrics: 1 or 2`), or when the app saved found lyrics for it. The cache file gains `lyricTags: true`; an older cache is read again once.
+- Cover search (tag editor): with a title it searches MusicBrainz recordings by the typed title and artist (the album tag no longer matters) and shows one picture per album (release group cover), up to 24; only an album falls back to the album search. Message: "No cover found for this title and artist."
+- Menus (`RMenu.qml`): the width follows the widest visible row (210 to 460 px), so "Add to queue" with its "Middle click" hint is not cut off.
+- Full-screen lyrics: seek bar with times, shuffle / previous / play-pause / next at the bottom, and a small quiet sync pill (minus / offset / plus, 0.1 s steps, click the offset to reset) that brightens under the pointer.
+- VERIFIED: build rc=0, core_tests 3022 checks, 0 failed, qmllint no errors on LyricShowcase.qml and RMenu.qml. NOT VERIFIED: the screen by eye, and a real MusicBrainz search.

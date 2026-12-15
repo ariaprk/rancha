@@ -13,16 +13,39 @@ void testCoverSearch() {
   // The search URL: nothing without an album or title, the title stands in for a missing album.
   CHECK(rancha::coverSearchUrl("Artist", "", "").empty());
   CHECK(rancha::coverSearchUrl("Artist", "  ", " ").empty());
-  const std::string prefix = "https://musicbrainz.org/ws/2/release/?fmt=json&limit=12&query=";
-  const std::string withAlbum = rancha::coverSearchUrl("The Band", "Abbey Road", "Something");
-  CHECK(withAlbum.rfind(prefix, 0) == 0);
-  CHECK(withAlbum.find("Abbey") != std::string::npos);
-  CHECK(withAlbum.find("Something") == std::string::npos);
-  CHECK(withAlbum.find(' ') == std::string::npos);  // encoded
+  // With a title: the song's own search (recordings), so a wrong or empty album tag does not matter.
+  const std::string rec = "https://musicbrainz.org/ws/2/recording/?fmt=json&limit=25&query=";
+  const std::string rel = "https://musicbrainz.org/ws/2/release/?fmt=json&limit=12&query=";
+  const std::string withTitle = rancha::coverSearchUrl("The Band", "Abbey Road", "Something");
+  CHECK(withTitle.rfind(rec, 0) == 0);
+  CHECK(withTitle.find("Something") != std::string::npos);
+  CHECK(withTitle.find("Abbey") == std::string::npos);
+  CHECK(withTitle.find("artist") != std::string::npos);
+  CHECK(withTitle.find(' ') == std::string::npos);  // encoded
+  // Only an album: the album search.
+  const std::string albumOnly = rancha::coverSearchUrl("The Band", "Abbey Road", "");
+  CHECK(albumOnly.rfind(rel, 0) == 0);
+  CHECK(albumOnly.find("Abbey") != std::string::npos);
   const std::string single = rancha::coverSearchUrl("", "", "Lonely");
-  CHECK(single.rfind(prefix, 0) == 0);
+  CHECK(single.rfind(rec, 0) == 0);
   CHECK(single.find("Lonely") != std::string::npos);
   CHECK(single.find("artist") == std::string::npos);
+  // A recording answer: its releases, one picture per album (release group), the recording's artist as a fallback.
+  {
+    const std::string g = "11111111-2222-3333-4444-555555555555";
+    const std::string body = std::string(R"({"recordings":[{"artist-credit":[{"name":"Rec Artist"}],"releases":[)") +
+        R"({"id":"aaaaaaaa-0000-0000-0000-000000000001","title":"First","release-group":{"id":")" + g + R"("}},)" +
+        R"({"id":"aaaaaaaa-0000-0000-0000-000000000002","title":"Same album","release-group":{"id":")" + g + R"("}},)" +
+        R"({"id":"aaaaaaaa-0000-0000-0000-000000000003","title":"Other"}]}]})";
+    const auto found = rancha::parseCoverSearch(body);
+    CHECK(found.size() == 2);
+    if (found.size() == 2) {
+      CHECK(found[0].title == "First");
+      CHECK(found[0].imageUrl == "https://coverartarchive.org/release-group/" + g + "/front-500");
+      CHECK(found[1].imageUrl == "https://coverartarchive.org/release/aaaaaaaa-0000-0000-0000-000000000003/front-500");
+      CHECK(found[0].artist == "Rec Artist");
+    }
+  }
 
   // Replies.
   CHECK(rancha::parseCoverSearch("").empty());
