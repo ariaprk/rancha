@@ -1,5 +1,6 @@
 #include "SongListModel.h"
 
+#include <unordered_set>
 #include <QFile>
 
 #include <algorithm>
@@ -481,4 +482,100 @@ void SongListModel::refreshSong(const QString& itemId) {
   rebuildView();
   endResetModel();
   emit viewChanged();
+}
+
+int SongListModel::rescanTags(const QStringList& itemIds) {
+  std::unordered_set<std::string> wanted;
+  for (const auto& id : itemIds) wanted.insert(id.toStdString());
+  int read = 0;
+  for (auto& r : rows_) {
+    if (!wanted.empty() && wanted.count(r.itemId) == 0) continue;
+    std::error_code ec;
+    r.missing = !std::filesystem::exists(rancha::pathFromUtf8(r.path), ec);
+    if (infoCache_) {
+      infoCache_->forget(r.itemId);
+      r.info = {};
+      if (!r.missing)
+        if (auto info = infoCache_->lookup(r.itemId, r.path)) r.info = *info;
+    }
+    refreshLyricFlags(r);
+    ++read;
+  }
+  if (infoCache_) infoCache_->save();
+  beginResetModel();
+  rebuildView();
+  endResetModel();
+  emit viewChanged();
+  return read;
+}
+
+QStringList SongListModel::songFolders(const QStringList& itemIds) const {
+  std::unordered_set<std::string> wanted;
+  for (const auto& id : itemIds) wanted.insert(id.toStdString());
+  QStringList folders;
+  std::unordered_set<std::string> seen;
+  for (const auto& r : rows_) {
+    if (!wanted.empty() && wanted.count(r.itemId) == 0) continue;
+    const std::filesystem::path parent = rancha::pathFromUtf8(r.path).parent_path();
+    std::error_code ec;
+    if (parent.empty() || !std::filesystem::is_directory(parent, ec)) continue;
+    const QString folder = QString::fromStdU16String(parent.u16string());
+    if (seen.insert(folder.toStdString()).second) folders << folder;
+  }
+  return folders;
+}
+
+int SongListModel::refreshChanged() {
+  if (!infoCache_) return 0;
+  int changed = 0;
+  for (auto& r : rows_) {
+    std::error_code ec;
+    const bool missing = !std::filesystem::exists(rancha::pathFromUtf8(r.path), ec);
+    rancha::SongInfo info;
+    if (!missing)
+      if (auto found = infoCache_->lookup(r.itemId, r.path)) info = *found;  // reads only a changed file
+    const bool same = missing == r.missing && info.title == r.info.title && info.artist == r.info.artist &&
+                      info.album == r.info.album && info.duration == r.info.duration &&
+                      info.hasLyrics == r.info.hasLyrics && info.syncedLyrics == r.info.syncedLyrics &&
+                      info.wordSynced == r.info.wordSynced && info.hasPicture == r.info.hasPicture;
+    if (same) continue;
+    r.missing = missing;
+    r.info = missing ? rancha::SongInfo{} : info;
+    refreshLyricFlags(r);
+    ++changed;
+  }
+  if (changed > 0) {
+    infoCache_->save();
+    beginResetModel();
+    rebuildView();
+    endResetModel();
+    emit viewChanged();
+  } else if (!view_.empty()) {
+    // Lyrics saved next to the songs (the lyric cache) can change too: repaint the marks.
+    for (auto& r : rows_) refreshLyricFlags(r);
+    emit dataChanged(index(0, 0), index(rowCount() - 1, 0));
+  }
+  return changed;
+}
+
+QStringList SongListModel::songsUnder(const QStringList& paths) const {
+  std::vector<std::string> roots;
+  for (const auto& p : paths) {
+    std::string r = p.toStdString();
+    while (r.size() > 1 && (r.back() == '/' || r.back() == '\\')) r.pop_back();
+    if (!r.empty()) roots.push_back(std::move(r));
+  }
+  QStringList ids;
+  for (const auto& row : rows_) {
+    for (const auto& r : roots) {
+      const bool same = row.path == r;
+      const bool inside = row.path.size() > r.size() && row.path.compare(0, r.size(), r) == 0 &&
+                          (row.path[r.size()] == '/' || row.path[r.size()] == '\\');
+      if (same || inside) {
+        ids << QString::fromStdString(row.itemId);
+        break;
+      }
+    }
+  }
+  return ids;
 }

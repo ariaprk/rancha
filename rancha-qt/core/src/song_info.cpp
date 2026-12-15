@@ -15,6 +15,7 @@ namespace rancha {
 
 namespace {
 
+constexpr int kLyricTags = 2;     // 2: lyrics under LYRICS:<desc> / UNSYNCEDLYRICS are found too
 constexpr int kVersion = 1;       // the Electron app's VERSION
 constexpr std::size_t kMaxText = 300;  // JavaScript's text.slice(0, 300): UTF-16 code units
 
@@ -165,7 +166,10 @@ SongInfoCache::SongInfoCache(std::filesystem::path file, Reader read, Stamper st
   if (!data || !data->is_object()) return;
   const auto version = data->find("version");
   if (version == data->end() || !version->is_number_integer() || version->get<int>() != kVersion) return;
-  if (!data->contains("lyricTags")) return;  // older cache: no lyric flags, read the tags again
+  // Older cache (no lyric flags, or flags from before other lyric keys were read): read the tags again.
+  const auto lyricTags = data->find("lyricTags");
+  if (lyricTags == data->end() || !lyricTags->is_number_integer() || lyricTags->get<int>() < kLyricTags)
+    return;
   const auto songs = data->find("songs");
   if (songs == data->end() || !songs->is_object()) return;
   for (const auto& [id, entry] : songs->items()) {
@@ -209,7 +213,7 @@ bool SongInfoCache::save() {
   if (!dirty_) return true;
   nlohmann::json songs = nlohmann::json::object();
   for (const auto& [id, e] : entries_) songs[id] = {{"stamp", e.stamp}, {"info", songInfoToJson(e.info)}};
-  if (!writeJsonFile(file_, {{"version", kVersion}, {"lyricTags", true}, {"songs", songs}})) return false;
+  if (!writeJsonFile(file_, {{"version", kVersion}, {"lyricTags", kLyricTags}, {"songs", songs}})) return false;
   dirty_ = false;
   return true;
 }

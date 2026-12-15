@@ -137,10 +137,13 @@ void testSongInfo() {
     CHECK(SongInfoCache(file, reader, stamper).size() == 0);
     writeText(file, "{not json");
     CHECK(SongInfoCache(file, reader, stamper).size() == 0);
-    writeText(file, R"({"version": 1, "lyricTags": true, "songs": {"x": {"stamp": 5, "info": {}}, "y": {"stamp": "1-1", "info": {}}}})");
+    writeText(file, R"({"version": 1, "lyricTags": 2, "songs": {"x": {"stamp": 5, "info": {}}, "y": {"stamp": "1-1", "info": {}}}})");
     CHECK(SongInfoCache(file, reader, stamper).size() == 1);
     // A cache from before the lyric flags: read the tags again.
     writeText(file, R"({"version": 1, "songs": {"y": {"stamp": "1-1", "info": {}}}})");
+    CHECK(SongInfoCache(file, reader, stamper).size() == 0);
+    // Lyric flags from before LYRICS:<desc> / UNSYNCEDLYRICS were read: read the tags again.
+    writeText(file, R"({"version": 1, "lyricTags": true, "songs": {"y": {"stamp": "1-1", "info": {}}}})");
     CHECK(SongInfoCache(file, reader, stamper).size() == 0);
 
     // fileStamp on a real file: "<ms>-<size>".

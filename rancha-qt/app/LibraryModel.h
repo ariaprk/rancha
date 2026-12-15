@@ -233,6 +233,10 @@ class LibraryModel : public QAbstractListModel {
   void locationChanged();
   void sortModeChanged();
   void dataReset();
+  // A folder import finished (after dataReset) / files were added: the music page puts these songs
+  // in the open playlist (also songs that were in the library already).
+  void folderImported(const QString& folder);
+  void filesImported(const QStringList& paths);
   void queryChanged();
   void viewChanged();
   void statusChanged();

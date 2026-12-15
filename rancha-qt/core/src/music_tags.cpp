@@ -103,6 +103,31 @@ unsigned int frontIndex(const TagLib::List<TagLib::VariantMap>& pics) {
   return 0;
 }
 
+
+// Lyrics under another key: an ID3 USLT frame with a description ("LYRICS:<desc>"), or
+// UNSYNCEDLYRICS / SYNCEDLYRICS in Vorbis comments and APE tags. Timed text beats plain text,
+// then the longer text wins.
+std::string otherLyrics(const TagLib::PropertyMap& map) {
+  std::string best;
+  bool bestTimed = false;
+  for (auto it = map.begin(); it != map.end(); ++it) {
+    const std::string key = utf8(it->first.upper());
+    const bool lyricKey = key.rfind("LYRICS", 0) == 0 || key.rfind("UNSYNCEDLYRICS", 0) == 0 ||
+                          key.rfind("SYNCEDLYRICS", 0) == 0;
+    if (!lyricKey) continue;
+    for (const auto& v : it->second) {
+      std::string text = utf8(v);
+      if (text.find_first_not_of(" \t\r\n") == std::string::npos) continue;
+      const bool timed = text.find("[0") != std::string::npos || text.find("[1") != std::string::npos;
+      if ((timed && !bestTimed) || (timed == bestTimed && text.size() > best.size())) {
+        best = std::move(text);
+        bestTimed = timed;
+      }
+    }
+  }
+  return best;
+}
+
 }  // namespace
 
 std::pair<int, int> parseNumberPair(const std::string& s) {
@@ -145,6 +170,7 @@ MusicInfo readMusicInfo(const std::string& path) {
   t.genre = joined(p, "GENRE");
   t.comment = first(p, "COMMENT");
   t.lyrics = first(p, "LYRICS");
+  if (t.lyrics.find_first_not_of(" \t\r\n") == std::string::npos) t.lyrics = otherLyrics(p);
   t.year = yearOf(first(p, "DATE"));
   if (t.year == 0) t.year = yearOf(first(p, "ORIGINALDATE"));
   auto [track, trackTotal] = parseNumberPair(first(p, "TRACKNUMBER"));

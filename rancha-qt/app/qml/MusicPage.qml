@@ -93,9 +93,38 @@ Item {
     if (song && song.path && song.path !== LyricsBridge.path) LyricsBridge.load(song)
     lyricEditor.start()
   }
+  // There is no "all songs" view: the user makes playlists and adds folders to them (as on the other
+  // pages). With no playlist open, the first one opens; with none at all, the list is empty.
   function showPlaylist() {
-    const id = PlaylistModel.currentId
-    SongListModel.showPlaylist(id, id === "" ? [] : PlaylistModel.songsOf(id))
+    let id = PlaylistModel.currentId
+    if (id === "") {
+      const all = PlaylistModel.all()
+      if (all.length > 0) { PlaylistModel.select(all[0].id); id = PlaylistModel.currentId }
+    }
+    SongListModel.showPlaylist(id === "" ? "-" : id, id === "" ? [] : PlaylistModel.songsOf(id))
+  }
+  // Songs just added (Add folder, Add songs, files dropped on the window) go into the open playlist;
+  // with no playlist yet, one named after the folder is made. Songs already in the library count too.
+  function addImported(paths) {
+    if (!page.visible || !paths || paths.length === 0) return
+    SongListModel.reload()
+    const ids = SongListModel.songsUnder(paths)
+    if (ids.length === 0) return
+    let id = PlaylistModel.currentId
+    if (id === "") {
+      const name = String(paths[0]).replace(/[\\/]+$/, "").split(/[\\/]/).pop()
+      id = PlaylistModel.create(paths.length === 1 && name ? name : "")
+      PlaylistModel.select(id)
+    }
+    const have = PlaylistModel.songsOf(id)
+    const fresh = ids.filter(i => have.indexOf(i) < 0)
+    if (fresh.length > 0) PlaylistModel.addSongs(id, fresh)
+    page.showPlaylist()
+  }
+  Connections {
+    target: LibraryModel
+    function onFolderImported(folder) { page.addImported([folder]) }
+    function onFilesImported(paths) { page.addImported(paths) }
   }
   function tabIndex(id) { return PlaylistModel.all().findIndex(p => p.id === id) }
 
@@ -185,7 +214,6 @@ Item {
         Row {
           id: tabRow
           spacing: 6
-          MusicPlaylistTab { tabId: ""; label: "Library"; count: SongListModel.totalCount }
           Repeater {
             model: PlaylistModel
             delegate: MusicPlaylistTab {
@@ -435,7 +463,7 @@ Item {
             Text {
               Layout.fillWidth: true
               elide: Text.ElideRight
-              text: (PlaylistModel.currentId === "" ? "Library" : PlaylistModel.currentName) + "  •  " + SongListModel.count
+              text: (PlaylistModel.currentId === "" ? "No playlist" : PlaylistModel.currentName) + "  •  " + SongListModel.count
                     + (SongListModel.count === 1 ? " song" : " songs")
               color: ThemeBridge.text
               font.family: ThemeBridge.fontBold
@@ -974,6 +1002,16 @@ Item {
     }
   }
 
+  // Automatic refresh: songs changed on disk while Rancha was in the background are read again.
+  Connections {
+    target: Qt.application
+    function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive && page.visible) SongListModel.refreshChanged() }
+  }
+  Connections {
+    target: page
+    function onVisibleChanged() { if (page.visible) SongListModel.refreshChanged() }
+  }
+
   RMenu {
     id: tabMenu
     property string tabId
@@ -983,11 +1021,31 @@ Item {
       text: "Add to queue"
       onTriggered: MusicPlayer.enqueue(PlaylistModel.songsOf(tabMenu.tabId).map(i => SongListModel.songById(i)).filter(s => s && s.path))
     }
-    RMenuItem { text: "Rename…"; onTriggered: renameDialog.ask(tabMenu.tabId, tabMenu.tabName) }
-    RMenuItem { text: "Move left"; onTriggered: { const i = page.tabIndex(tabMenu.tabId); PlaylistModel.moveTab(i, i - 1) } }
-    RMenuItem { text: "Move right"; onTriggered: { const i = page.tabIndex(tabMenu.tabId); PlaylistModel.moveTab(i, i + 1) } }
+    RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Rename…"; onTriggered: renameDialog.ask(tabMenu.tabId, tabMenu.tabName) }
+    RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Move left"; onTriggered: { const i = page.tabIndex(tabMenu.tabId); PlaylistModel.moveTab(i, i - 1) } }
+    RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Move right"; onTriggered: { const i = page.tabIndex(tabMenu.tabId); PlaylistModel.moveTab(i, i + 1) } }
     RMenuSeparator {}
-    RMenuItem { text: "Delete playlist"; danger: true; onTriggered: PlaylistModel.remove(tabMenu.tabId) }
+    // Rescan: the Library means every song, a playlist only its own songs.
+    RMenuItem {
+      text: "Rescan folder"
+      onTriggered: {
+        const ids = tabMenu.tabId === "" ? [] : PlaylistModel.songsOf(tabMenu.tabId)
+        SongListModel.rescanTags(ids)  // gone files are marked missing
+        const folders = SongListModel.songFolders(ids)
+        PlaylistModel.select(tabMenu.tabId); page.showPlaylist()
+        if (folders.length > 0) LibraryModel.addFolders(folders, "music")  // new files: the import preview
+        else LibraryModel.showStatus("No folders to rescan")
+      }
+    }
+    RMenuItem {
+      text: "Rescan tags"
+      onTriggered: {
+        const n = SongListModel.rescanTags(tabMenu.tabId === "" ? [] : PlaylistModel.songsOf(tabMenu.tabId))
+        LibraryModel.showStatus("Tags read again: " + n + (n === 1 ? " song" : " songs"))
+      }
+    }
+    RMenuSeparator { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0 }
+    RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Delete playlist"; danger: true; onTriggered: PlaylistModel.remove(tabMenu.tabId) }
   }
 
   Popup {

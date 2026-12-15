@@ -103,6 +103,17 @@ class SongListModel : public QAbstractListModel {
   Q_INVOKABLE void recordPlay(const QString& itemId);            // MusicPlayer: the song was heard long enough
   // The tags or the lyrics of one song changed (tag editor, lyric editor, a download): read it again.
   Q_INVOKABLE void refreshSong(const QString& itemId);
+  // "Rescan tags" in a playlist's menu: read the tags (lyrics too) of these songs again;
+  // an empty list means every song. Returns how many songs were read.
+  Q_INVOKABLE int rescanTags(const QStringList& itemIds);
+  // "Rescan folder": the folders these songs live in (an empty list means every song), without repeats.
+  Q_INVOKABLE QStringList songFolders(const QStringList& itemIds) const;
+  // Automatic refresh (the window or the music page shown again): songs whose file changed on disk
+  // (another tag editor, a new file in place of the old one) or went missing are read again.
+  // Only a stat per song; the tags are read only for changed files. Returns how many changed.
+  Q_INVOKABLE int refreshChanged();
+  // The songs at these paths or inside these folders (Add folder / Add songs into a playlist).
+  Q_INVOKABLE QStringList songsUnder(const QStringList& paths) const;
 
  signals:
   void viewChanged();

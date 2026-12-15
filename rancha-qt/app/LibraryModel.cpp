@@ -26,6 +26,8 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
   };
   folderImport_ = new FolderImport(std::move(hooks), this);
   connect(folderImport_, &FolderImport::imported, this, &LibraryModel::setStatus);
+  connect(folderImport_, &FolderImport::imported, this,
+          [this] { emit folderImported(folderImport_->folderPath()); });  // before the queue moves on
 
   // "Add Steam games" (R10c): each game points at steam://rungameid/<id>; the cover Steam keeps is copied in.
   SteamImport::Hooks steamHooks;

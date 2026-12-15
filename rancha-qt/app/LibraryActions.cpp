@@ -1,6 +1,7 @@
 // LibraryModel, part two: the changes (adding, editing, covers, move, delete, multi-select, bulk changes).
 // Port of the Electron app's App.tsx handlers (handleAdd, handleSaved, confirmMove, confirmDelete, reorder, setDone)
 // and of ipc.ts importPaths. The rules themselves live in the core (ItemRepository, selection.h, crop_math.h).
+#include <QTimer>
 #include <QBuffer>
 #include <QClipboard>
 #include <QDateTime>
@@ -614,11 +615,20 @@ void LibraryModel::addFolders(const QStringList& paths, const QString& content) 
     if (!p.trimmed().isEmpty()) clean << p;
   if (clean.isEmpty()) return;
   std::optional<std::string> parentId;
-  if (viewType_ == rancha::ViewType::Folder && !currentId_.empty() && find(currentId_)) parentId = currentId_;
+  // Songs live in playlists, never inside a folder that happens to be open on another page.
+  if (content != QLatin1String("music") && viewType_ == rancha::ViewType::Folder && !currentId_.empty() &&
+      find(currentId_))
+    parentId = currentId_;
   folderImport_->start(parentId, nameOrHome(parentId), clean, content);
 }
 
 void LibraryModel::addFiles(const QList<QUrl>& files) {
+  QStringList localFiles;
+  for (const auto& f : files) {
+    const QString p = localPath(f);
+    if (!p.isEmpty()) localFiles << p;
+  }
+  QTimer::singleShot(0, this, [this, localFiles] { emit filesImported(localFiles); });  // after the import
   QStringList folders;
   std::vector<rancha::NewItem> toAdd;
   int unsupported = 0;
