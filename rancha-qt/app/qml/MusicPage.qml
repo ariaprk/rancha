@@ -137,6 +137,7 @@ Item {
   Connections {
     target: PlaylistModel
     function onCountChanged() { watchRefresh.restart() }
+    function onDataChanged() { watchRefresh.restart() }  // songs added or removed
   }
   function addWatched(paths) {
     const targets = page.pendingWatch

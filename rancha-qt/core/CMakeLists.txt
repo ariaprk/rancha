@@ -9,6 +9,7 @@ add_library(rancha_core STATIC
   src/big_picture.cpp
   src/gamepad_math.cpp
   src/file_kinds.cpp
+  src/folder_watch.cpp
   src/launch.cpp
   src/emulators.cpp
   src/wine.cpp

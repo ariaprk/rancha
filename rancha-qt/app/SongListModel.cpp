@@ -1,4 +1,9 @@
 #include "SongListModel.h"
+#include <algorithm>
+#include <unordered_set>
+#include <vector>
+
+#include "rancha/folder_watch.h"
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -11,10 +16,8 @@
 #include "rancha/file_kinds.h"
 #include "rancha/item.h"
 
-#include <unordered_set>
 #include <QFile>
 
-#include <algorithm>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -27,8 +30,6 @@
 #include "SettingsAccess.h"
 #include "rancha/data_paths.h"
 #include "rancha/database.h"
-#include "rancha/file_kinds.h"
-#include "rancha/item.h"
 #include "rancha/item_repository.h"
 #include "rancha/lyrics.h"
 #include "rancha/settings.h"
@@ -629,35 +630,52 @@ void SongListModel::watchFolders(const QStringList& roots) {
 void SongListModel::scanWatched() {
   const QStringList dirty = dirtyDirs_;
   dirtyDirs_.clear();
-  QSet<QString> known;
-  for (const auto& row : rows_)
-    known.insert(QDir::cleanPath(QDir::fromNativeSeparators(QString::fromStdString(row.path))));
-  const QDateTime settled = QDateTime::currentDateTime().addSecs(-3);
+  auto clean = [](const std::string& p) {
+    return QDir::cleanPath(QDir::fromNativeSeparators(QString::fromStdString(p))).toStdString();
+  };
+  std::unordered_set<std::string> known;
+  QStringList gone;  // songs gone from a changed folder: marked missing, as Rescan folder does
+  for (const auto& row : rows_) {
+    const std::string p = clean(row.path);
+    known.insert(p);
+    for (const QString& dir : dirty) {
+      if (rancha::isUnderFolder(p, dir.toStdString())) {
+        if (!QFileInfo::exists(QString::fromStdString(p))) gone << QString::fromStdString(row.itemId);
+        break;
+      }
+    }
+  }
+  constexpr std::size_t kMaxNew = 2000;
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
   QStringList roots;
   QVariantList files;
-  QSet<QString> seen;
   bool again = false;
   for (const QString& dir : dirty) {
     const QString root = watchRootOf_.value(dir);
     if (root.isEmpty() || !QDir(dir).exists()) continue;
-    bool found = false;
+    const std::size_t have = static_cast<std::size_t>(files.size());
+    const std::size_t room = have >= kMaxNew ? 0 : kMaxNew - have;  // no std::min: windows.h max/min macros
+    if (room == 0) break;
+    std::vector<rancha::WatchCandidate> cands;
     QDirIterator it(dir, QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext() && files.size() < 2000) {
-      const QString f = QDir::cleanPath(it.next());
-      if (known.contains(f) || seen.contains(f)) continue;
-      const auto kind = rancha::detectKind(f.toStdString());
-      if (!kind || *kind != rancha::ItemKind::Audio) continue;
-      if (QFileInfo(f).lastModified() > settled) {  // still being copied: look again soon
-        again = true;
-        if (!dirtyDirs_.contains(dir)) dirtyDirs_ << dir;
-        continue;
-      }
-      seen.insert(f);
-      files << QUrl::fromLocalFile(f);
-      found = true;
+    while (it.hasNext() && cands.size() < 20000) {
+      it.next();
+      const QFileInfo fi = it.fileInfo();
+      cands.push_back({QDir::cleanPath(fi.filePath()).toStdString(),
+                       now - fi.lastModified().toMSecsSinceEpoch()});
     }
-    if (found && !roots.contains(root)) roots << root;
+    const rancha::WatchPick pick = rancha::pickNewSongs(cands, known, 3000, room);
+    if (pick.waiting) {  // still being copied: look again soon
+      again = true;
+      if (!dirtyDirs_.contains(dir)) dirtyDirs_ << dir;
+    }
+    for (const auto& f : pick.ready) {
+      known.insert(f);
+      files << QUrl::fromLocalFile(QString::fromStdString(f));
+    }
+    if (!pick.ready.empty() && !roots.contains(root)) roots << root;
   }
+  if (!gone.isEmpty()) rescanTags(gone);
   watchFolders(watchRoots_);  // new folders inside are watched too
   if (again) watchTimer_->start();
   if (!files.isEmpty()) emit newSongsFound(roots, files);

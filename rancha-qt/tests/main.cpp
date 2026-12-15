@@ -47,6 +47,7 @@ void testCoverStore();
 void testDatabase();
 void testDataPaths();
 void testSettings();
+void testFolderWatch();
 void testItemRepository();
 void testBackup();
 void testReaderMath();
@@ -102,6 +103,7 @@ int main() {
   testDatabase();
   testDataPaths();
   testSettings();
+  testFolderWatch();
   testItemRepository();
   testBackup();
   testReaderMath();
