@@ -104,7 +104,7 @@ void testMusicFields() {
   CHECK(d.musicGapless);
   CHECK(d.musicCrossfade == 0);
   CHECK(d.musicLyricSources == (std::vector<std::string>{"local", "lrclib", "lrcmux", "lyricsovh"}));
-  CHECK(d.musicLyricsAutoFetch && d.musicWatchFolders);
+  CHECK(!d.musicLyricsAutoFetch && d.musicWatchFolders);
   const Settings m = sanitizeSettings(json{{"musicReplayGain", "album"}, {"musicGapless", false}, {"musicCrossfade", 20},
                                            {"musicLyricSources", {"lrclib", "nope", "local", "lrclib", 3}},
                                            {"musicLyricsAutoFetch", false}, {"musicWatchFolders", false}});

@@ -174,7 +174,7 @@ void LyricsBridge::startLoad(const QString& path, const QString& itemId, const r
     return;
   }
   if (loadLocal()) return;
-  bool autoFetch = true;
+  bool autoFetch = false;
   if (auto* store = sharedSettingsStoreOrNull()) autoFetch = store->get().musicLyricsAutoFetch;
   if (autoFetch) {
     search();

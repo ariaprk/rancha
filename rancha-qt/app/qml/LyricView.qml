@@ -12,6 +12,16 @@ Item {
   property int fontPx: 15
   property real fade: 0.14       // part of the height that fades out at each edge
   readonly property bool timed: mode !== "plain"
+  // the time the lyrics see (with the sync nudge), for the dots shown in instrumental breaks
+  readonly property real nowMs: MusicPlayer.position * 1000 + LyricsBridge.offsetMs
+  readonly property int gapMinMs: 3000  // shorter pauses keep the plain empty line
+  function lineEnd(i) {
+    const lines = LyricsBridge.lines
+    if (i + 1 < lines.length) return lines[i + 1].start
+    return lines[i].end > lines[i].start ? lines[i].end : lines[i].start
+  }
+  function isGapText(t) { return (t || "").replace(/[\s\u266A\u266B\u2669\u266C.…-]/g, "") === "" }
+  function gapProgress(start, end) { return end > start ? Math.max(0, Math.min(1, (nowMs - start) / (end - start))) : 0 }
   signal menuRequested()         // right-click: the page shows its lyric menu
 
   function wordHtml(words, upTo) {
@@ -33,7 +43,6 @@ Item {
     highlightMoveVelocity: -1
     currentIndex: root.timed ? Math.max(0, LyricsBridge.currentLine) : -1
     // room above the first line (out of the fade) and below the last one (so it can reach the middle)
-    header: Item { width: 1; height: list.height * root.fade }
     footer: Item { width: 1; height: list.height * 0.45 }
     ScrollBar.vertical: ScrollBar {}
     // a new song: the lines fade in
@@ -45,6 +54,20 @@ Item {
       maskThresholdMin: 0.0
       maskSpreadAtMin: 1.0
     }
+    header: Item {
+      readonly property real firstStart: list.count > 0 ? LyricsBridge.lines[0].start : 0
+      readonly property bool show: root.timed && LyricsBridge.currentLine < 0 && firstStart >= root.gapMinMs
+                                   && root.nowMs < firstStart
+      width: list.width
+      height: list.height * root.fade + (show ? introDots.implicitHeight + 16 : 0)  // the top fade space, then the intro dots
+      LyricGapDots {
+        id: introDots
+        anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+        visible: parent.show
+        dotSize: Math.max(7, root.fontPx * 0.55)
+        progress: root.gapProgress(0, parent.firstStart)
+      }
+    }
     delegate: Item {
       id: lyricLine
       required property var modelData
@@ -52,11 +75,22 @@ Item {
       readonly property bool current: root.timed && index === LyricsBridge.currentLine
       readonly property bool past: root.timed && index < LyricsBridge.currentLine
       readonly property bool byWord: current && root.mode === "word" && !!modelData.words && modelData.words.length > 0
+      readonly property real gapEnd: root.timed ? root.lineEnd(index) : 0
+      readonly property bool gap: root.timed && root.isGapText(modelData.text) && gapEnd - modelData.start >= root.gapMinMs
       width: list.width
-      height: lineText.implicitHeight + 8
+      height: gap ? gapDots.implicitHeight + 16 : lineText.implicitHeight + 8
       Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+      LyricGapDots {
+        id: gapDots
+        anchors.centerIn: parent
+        visible: lyricLine.gap
+        dotSize: Math.max(7, root.fontPx * 0.55)
+        progress: lyricLine.past ? 1 : lyricLine.current ? root.gapProgress(lyricLine.modelData.start, lyricLine.gapEnd) : 0
+        opacity: lyricLine.current ? 1 : 0.5
+      }
       Text {
         id: lineText
+        visible: !lyricLine.gap
         anchors.centerIn: parent
         width: parent.width - 16
         horizontalAlignment: Text.AlignHCenter
@@ -106,7 +140,7 @@ Item {
     visible: list.count === 0 && MusicPlayer.loaded && LyricsBridge.status !== "loading"
     color: ThemeBridge.textDim
     font.pixelSize: 13
-    text: "No lyrics yet. Right-click here to search the sources or write them with the editor."
+    text: "No lyrics found"
   }
 
   MouseArea {  // right-click anywhere on the lyrics: the lyric menu (left clicks and the wheel go through)

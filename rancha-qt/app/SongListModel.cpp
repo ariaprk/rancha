@@ -152,7 +152,7 @@ void SongListModel::reload() {
 // Lyrics count when any of these has them: a .lrc next to the song, the lyrics in the tags (read once
 // with the other tags and kept in the song info cache), or the app's own copy of found lyrics.
 void SongListModel::refreshLyricFlags(rancha::SongRow& row) const {
-  row.hasLyrics = row.syncedLyrics = false;
+  row.hasLyrics = row.syncedLyrics = row.wordSynced = false;
   if (row.missing) return;
   const auto fromFile = [&row](const std::filesystem::path& file) {
     std::error_code ec;
@@ -160,13 +160,16 @@ void SongListModel::refreshLyricFlags(rancha::SongRow& row) const {
     const std::string text = readSmallFile(file);
     if (text.find_first_not_of(" \t\r\n") == std::string::npos) return false;
     row.hasLyrics = true;
-    row.syncedLyrics = rancha::parseLyrics(text).synced;
+    const auto parsed = rancha::parseLyrics(text);
+    row.syncedLyrics = parsed.synced;
+    row.wordSynced = parsed.wordSynced;
     return true;
   };
   if (fromFile(rancha::pathFromUtf8(rancha::lyricFileFor(row.path)))) return;
   if (row.info.hasLyrics) {
     row.hasLyrics = true;
     row.syncedLyrics = row.info.syncedLyrics;
+    row.wordSynced = row.info.wordSynced;
     return;
   }
   fromFile(rancha::dataPaths().lyrics() / (row.itemId + ".lrc"));

@@ -75,7 +75,9 @@ void testMusicList() {
     r.hasLyrics = true;
     CHECK(songColumnText(r, "lyrics") == "Plain");
     r.syncedLyrics = true;
-    CHECK(songColumnText(r, "lyrics") == "Synced");
+    CHECK(songColumnText(r, "lyrics") == "Line");
+    r.wordSynced = true;  // word times beat line times
+    CHECK(songColumnText(r, "lyrics") == "Word");
     SongRow none;
     CHECK(songColumnText(none, "track").empty());
     CHECK(songColumnText(none, "rating").empty());

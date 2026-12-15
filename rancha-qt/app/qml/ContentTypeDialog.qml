@@ -55,6 +55,9 @@ Popup {
   FolderDialog {
     id: picker
     title: "Choose the folder to add"
+    // a picker declared inside a Popup finds no window by itself and Qt then shows its own plain fallback;
+    // giving it the app window lets the desktop (portal) picker open over it
+    parentWindow: root.parent ? root.parent.Window.window : null
     onAccepted: LibraryModel.addFolder(selectedFolder, root.chosen)
   }
 

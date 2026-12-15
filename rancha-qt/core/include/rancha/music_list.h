@@ -26,6 +26,7 @@ struct SongRow {
   std::int64_t addedMs = 0;       // when it was added to the library
   bool hasLyrics = false;         // a .lrc next to it or lyrics in its tags
   bool syncedLyrics = false;      // ... and they have times
+  bool wordSynced = false;        // ... and word times
   SongStats stats;
   bool missing = false;  // the file was not found
 };

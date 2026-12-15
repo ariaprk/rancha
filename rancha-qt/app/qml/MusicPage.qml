@@ -104,6 +104,10 @@ Item {
     target: PlaylistModel
     function onCurrentChanged() { page.selection = []; page.showPlaylist() }
   }
+  Connections {  // a folder or files added to the library (Add folder, drops): show the new songs at once
+    target: LibraryModel
+    function onDataReset() { SongListModel.reload() }
+  }
   Connections {
     target: SongListModel
     function onViewChanged() { page.selection = page.selection.filter(r => r < SongListModel.count) }
@@ -146,6 +150,7 @@ Item {
     radius: 15
     color: ThemeBridge.accentColor
     Drag.keys: ["rancha/songs"]
+    Drag.source: dragProxy
     Drag.hotSpot.x: 12
     Drag.hotSpot.y: 15
     Text {
@@ -369,7 +374,7 @@ Item {
               anchors.fill: parent
               keys: ["rancha/songs"]
               onDropped: (drop) => {
-                const songs = drop.source && drop.source.songs ? drop.source.songs : []
+                const songs = (drop.source && drop.source.songs) ? drop.source.songs : dragProxy.songs
                 if (songs.length) MusicPlayer.enqueue(songs)
                 drop.accept()
               }
@@ -589,8 +594,15 @@ Item {
                       asynchronous: true
                       source: visible && songRow.hasCover ? "image://rancha-songcover/" + encodeURIComponent(songRow.path) : ""
                     }
+                    LyricKindIcon {  // word / line / plain as a small drawn mark instead of a word
+                      visible: cell.column === "lyrics" && kind !== ""
+                      kind: cell.column === "lyrics" ? cell.modelData : ""
+                      accent: songRow.playing ? ThemeBridge.accentColor : ThemeBridge.accentColor
+                      anchors.verticalCenter: parent.verticalCenter
+                      x: 10
+                    }
                     Text {
-                      visible: cell.column !== "cover"
+                      visible: cell.column !== "cover" && cell.column !== "lyrics"
                       anchors.verticalCenter: parent.verticalCenter
                       x: 10
                       width: parent.width - 16
@@ -631,8 +643,8 @@ Item {
                 onDoubleClicked: (mouse) => { if (mouse.button === Qt.LeftButton) page.playFrom(songRow.index) }
                 drag.onActiveChanged: {
                   if (drag.active) dragProxy.songs = page.selectedSongs()
-                  dragProxy.Drag.active = drag.active
-                  if (!drag.active) dragProxy.Drag.drop()
+                  if (drag.active) dragProxy.Drag.active = true
+                  else dragProxy.Drag.drop()  // drop() itself ends the drag; turning Drag.active off first cancelled the drop
                 }
               }
             }
@@ -811,7 +823,7 @@ Item {
                 text: LyricsBridge.status === "loading" ? "Looking for lyrics…"
                       : LyricsBridge.status === "found"
                         ? LyricsBridge.sourceName
-                      : LyricsBridge.status === "instrumental" ? "Instrumental" : "No lyrics"
+                      : LyricsBridge.status === "instrumental" ? "Instrumental" : "No lyrics found"
               }
             }
           }
@@ -850,6 +862,7 @@ Item {
               RButton { text: "+0.1"; small: true; tip: "Lyrics a little sooner"; onClicked: LyricsBridge.nudge(100) }
             }
             Item { Layout.fillWidth: true }
+            RButton { icon: "search"; small: true; tip: "Find lyrics online"; enabled: LyricsBridge.status !== "loading"; onClicked: LyricsBridge.search() }
             RButton { icon: "expand"; small: true; tip: "Full-screen lyrics"; onClicked: lyricShowcase.open() }
             RButton { icon: "sliders"; small: true; tip: "Lyric options (or right-click the lyrics)"; onClicked: lyricMenu.popup() }
           }

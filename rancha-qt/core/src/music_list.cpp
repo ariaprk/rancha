@@ -66,7 +66,7 @@ double numberOf(const SongRow& r, std::string_view c) {
   if (c == "rating") return r.stats.rating > 0 ? r.stats.rating : -1;
   if (c == "plays") return r.stats.playCount > 0 ? r.stats.playCount : -1;
   if (c == "lastPlayed") return r.stats.lastPlayedMs > 0 ? static_cast<double>(r.stats.lastPlayedMs) : -1;
-  if (c == "lyrics") return r.syncedLyrics ? 2 : r.hasLyrics ? 1 : -1;
+  if (c == "lyrics") return r.wordSynced ? 3 : r.syncedLyrics ? 2 : r.hasLyrics ? 1 : -1;
   return -1;
 }
 
@@ -111,7 +111,7 @@ std::string songColumnText(const SongRow& row, std::string_view c) {
   if (c == "fileName") return row.fileName.empty() ? baseName(row.path) : row.fileName;
   if (c == "added") return dateText(row.addedMs);
   if (c == "tags") return joinTags(row.tags);
-  if (c == "lyrics") return row.syncedLyrics ? "Synced" : row.hasLyrics ? "Plain" : "";
+  if (c == "lyrics") return row.wordSynced ? "Word" : row.syncedLyrics ? "Line" : row.hasLyrics ? "Plain" : "";
   if (c == "rating") {
     std::string stars;
     for (int i = 0; i < clampRating(row.stats.rating); ++i) stars += "★";

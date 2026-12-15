@@ -102,7 +102,7 @@ struct Settings {
   bool musicGapless = true;
   int musicCrossfade = 0;  // seconds, 0..12; 0 = off (gapless instead)
   std::vector<std::string> musicLyricSources{"local", "lrclib", "lrcmux", "lyricsovh"};  // order = priority
-  bool musicLyricsAutoFetch = true;  // look online when a song has no lyrics
+  bool musicLyricsAutoFetch = false;  // look online when a song has no lyrics
   bool musicWatchFolders = true;     // songs added to imported folders show up on their own
   bool operator==(const Settings&) const = default;
 };

@@ -127,6 +127,8 @@ qt_add_qml_module(rancha
     qml/MusicPlaylistTab.qml
     qml/MusicTransportButton.qml
     qml/LyricModeButton.qml
+    qml/LyricKindIcon.qml
+    qml/LyricGapDots.qml
     qml/LyricEditorDialog.qml
     qml/LyricView.qml
     qml/LyricShowcase.qml

@@ -41,9 +41,12 @@ Popup {
     return found
   }
 
+  property string originalText: ""
+  readonly property bool dirty: editor.text !== originalText
   function start() {
     error = ""
     wordLine = -1
+    originalText = LyricsBridge.text
     editor.text = LyricsBridge.text
     mode = LyricsBridge.wordSynced ? "word" : LyricsBridge.synced || editor.text === "" ? "line" : "plain"
     reparse()
@@ -122,6 +125,8 @@ Popup {
   // hand-edited lyrics: ask each time whether they go to a .lrc file or into the tags
   // (lyrics found online always go into the tags, see LyricsBridge::keepFound)
   function save() { saveAsk.open() }
+  function cancel() { editor.text = originalText; reparse(); close() }
+  Shortcut { sequence: "Ctrl+S"; enabled: root.opened && root.dirty; onActivated: root.save() }
   function saveTo(tags) {
     intoTags = tags  // the last choice is the highlighted one next time
     const e = LyricsBridge.save(editor.text, tags)
@@ -326,6 +331,20 @@ Popup {
       color: "#e5484d"
       font.pixelSize: 12
       wrapMode: Text.Wrap
+    }
+
+    // Save writes (asking .lrc or tags); Cancel throws every edit away and leaves the lyrics as they were
+    RowLayout {
+      Layout.fillWidth: true
+      spacing: 8
+      Text {
+        Layout.fillWidth: true
+        text: root.dirty ? "Unsaved changes" : ""
+        color: ThemeBridge.textDim
+        font.pixelSize: 12
+      }
+      RButton { text: "Cancel"; tip: "Close without changing the lyrics (Esc)"; onClicked: root.cancel() }
+      RButton { text: "Save"; primary: true; tip: "Ctrl+S"; enabled: root.dirty; onClicked: root.save() }
     }
 
   }

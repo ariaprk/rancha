@@ -29,6 +29,7 @@ struct SongInfo {
   bool hasPicture = false;
   bool hasLyrics = false;     // the tags hold lyrics
   bool syncedLyrics = false;  // ... with line times
+  bool wordSynced = false;    // ... and word times (beats line times)
   bool operator==(const SongInfo&) const = default;
 };
 

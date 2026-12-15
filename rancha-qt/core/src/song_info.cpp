@@ -94,7 +94,9 @@ SongInfo toSongInfo(const MusicInfo& m) {
   s.hasPicture = m.hasCover;
   if (m.tags.lyrics.find_first_not_of(" \t\r\n") != std::string::npos) {
     s.hasLyrics = true;
-    s.syncedLyrics = parseLyrics(m.tags.lyrics).synced;
+    const auto parsed = parseLyrics(m.tags.lyrics);
+    s.syncedLyrics = parsed.synced;
+    s.wordSynced = parsed.wordSynced;
   }
   return s;
 }
@@ -111,7 +113,7 @@ nlohmann::json songInfoToJson(const SongInfo& s) {
   if (s.disc > 0) j["disc"] = s.disc;
   if (s.duration > 0) j["duration"] = s.duration;
   if (s.hasPicture) j["hasPicture"] = true;
-  if (s.hasLyrics) j["lyrics"] = s.syncedLyrics ? 2 : 1;
+  if (s.hasLyrics) j["lyrics"] = s.wordSynced ? 3 : s.syncedLyrics ? 2 : 1;
   return j;
 }
 
@@ -136,7 +138,8 @@ SongInfo songInfoFromJson(const nlohmann::json& j) {
   if (const auto it = j.find("hasPicture"); it != j.end() && it->is_boolean()) s.hasPicture = it->get<bool>();
   if (const auto it = j.find("lyrics"); it != j.end() && it->is_number_integer() && it->get<int>() > 0) {
     s.hasLyrics = true;
-    s.syncedLyrics = it->get<int>() == 2;
+    s.syncedLyrics = it->get<int>() >= 2;
+    s.wordSynced = it->get<int>() == 3;
   }
   return s;
 }
