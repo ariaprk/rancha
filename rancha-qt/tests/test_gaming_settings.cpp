@@ -47,7 +47,7 @@ void testSanitize() {
     "showValveProton": true,
     "customBuilds": [" /opt/w/bin/wine ", "/opt/w/bin/wine", "", 5, "   "],
     "defaults": {
-      "esync": false, "fsrStrength": 9, "args": "-dx11", "useUmu": "no",
+      "esync": false, "fsrStrength": 9, "args": "-dx11", "verbs": "vcrun2022 d3dx9", "useUmu": "no",
       "env": [{"key": " DXVK_HUD ", "value": "fps"}, {"key": "1BAD", "value": "x"}, {"key": "OK", "value": 3},
               "junk", {"key": "A=B", "value": "y"}, {"key": "DXVK_HUD", "value": "second"}]
     },
@@ -68,6 +68,7 @@ void testSanitize() {
   CHECK(s.defaults.fsync);
   CHECK(s.defaults.fsrStrength == 5);
   CHECK(s.defaults.args == "-dx11");
+  CHECK(s.defaults.verbs == "vcrun2022 d3dx9");
   CHECK(s.defaults.useUmu);  // "no" is not a boolean
   CHECK(s.defaults.env.size() == 1);
   CHECK(s.defaults.env.size() == 1 && s.defaults.env[0].first == "DXVK_HUD" && s.defaults.env[0].second == "fps");

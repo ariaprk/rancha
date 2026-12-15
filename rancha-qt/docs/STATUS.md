@@ -769,3 +769,31 @@ part. (There is no R10d.) Epic stays postponed.
 - Checked: Linux build, core_tests, ctest, offscreen run (0 QML errors; the log shows the four files as "Inter"),
   qmllint 193; MinGW build + wine core_tests (2211 checks, 0 failed), app-check main.cpp, SoundBridge.cpp,
   SteamImport.cpp. The CI builds Windows with MSVC 2022 + Qt 6.8 (windows-2022): no new API above Qt 6.8 is used.
+
+## R10 Irori ideas: wrappers, frame limit, launch diagnosis, anti-cheat, system info, ROM thumbnails, winetricks (2026-12-15) - built and tested; not yet looked at in the running app
+- Wrapper chain per game (all off by default, none forced): gamescope -> the user's wrappers -> MangoHud -> GameMode
+  (gamemoderun, new) -> umu. A tool that is not installed is skipped with a note in the log. MangoHud owns the HUD
+  when on (no DXVK_HUD then).
+- One frame limit per start: one FPS value, applied by exactly one of gamescope -r, MangoHud fps_limit or
+  DXVK_FRAME_RATE (auto = gamescope, else MangoHud, else DXVK).
+- "Why didn't it start?": the game's last log, the DLLs its exe imports (PE imports), anti-cheat and sync settings ->
+  ranked fixes (LaunchFixList.qml); env / wrapper-off / winetricks fixes can be used from the game's editor.
+- Anti-cheat: AreWeAntiCheatYet list fetched at runtime (User-Agent "Rancha"), cached on disk, shown in the game's
+  editor for Wine games. Not bundled.
+- System info (CPU, RAM, GPU, Vulkan, tool versions) in Settings > Linux gaming and at the top of each game log.
+- ROM thumbnails from libretro-thumbnails (box art, title screen, snap: a picture of that game, not a console logo),
+  buttons in the editor for RetroArch items, through the usual crop step. Never downloads BIOS files.
+- Winetricks per prefix: per-game verbs (WineOptions::verbs, saved in gaming.json), validated (lowercase, digits,
+  _ . = -, no leading "-", <= 64 chars, <= 32 verbs). Before the game starts, the verbs missing from the prefix's
+  winetricks.log run once: "umu-run winetricks -q ..." when umu is used, else "winetricks -q ..." with WINE /
+  WINESERVER / WINEPREFIX of the game's own build (Proton: files/bin or dist/bin). A failure is told and the game
+  still starts. protontricks is not used (Steam prefixes only).
+- Checked: Linux build, core_tests (2546 checks, 0 failed), ctest, offscreen run (0 QML errors), qmllint 193 (no new
+  warnings); MinGW build + wine core_tests (2431 checks, 0 failed); app-check GameRunner, LibraryActions,
+  GamingBridge, GamingAccess, AntiCheatBridge, RomThumbBridge.
+
+## Settings > Emulators: console marks, bigger tiles; editor keeps the last typed text (2026-12-15) - built, tests and lint pass; not yet looked at in the running app
+- Each console tile shows the console's mark in the middle and its full name (up to two lines) at the bottom. Tiles are 208x142 instead of 196x62, so long names fit.
+- `app/qml/ConsoleLogo.qml`: Rancha draws the marks itself from text, colours and simple shapes. No logo file or artwork is copied from anywhere, Irori included. A console with no mark of its own gets its initials on a grey chip.
+- `ItemEditorDialog.qml` `save()`: focus moves away before saving. A text field only hands over its text when it loses focus, and the Save button doesn't take focus, so what was typed last (for example the Winetricks verbs) was being dropped.
+- Update: the user asked for the real logos. 45 consoles now show the logo from the Carbon EmulationStation theme (`app/assets/consoles/<id>.svg`, source and licence in `CREDITS.txt`: CC BY-NC-SA 2.0, the logos themselves are the console makers' trademarks). The rest (Wii U, Switch, Pokémon mini, PS3, NAOMI, CD-i, MSX) keep the drawn mark. Most logos sit on a dark chip; the few drawn in dark colours sit on a light one. Rancha is proprietary and this licence is NonCommercial and ShareAlike, so it needs checking with Aria before a release.

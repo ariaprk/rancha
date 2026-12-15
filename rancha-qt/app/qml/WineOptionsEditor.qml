@@ -39,6 +39,38 @@ ColumnLayout {
   }
   Component.onCompleted: loadRows()
 
+  // gamescope, MangoHud, GameMode and the frame limit live in options.wrappers.
+  property var tools: GamingBridge.wrapperTools  // {gamescope, mangohud, gamemode}: "" = not installed
+  function wrappers(): var { return options && options.wrappers ? options.wrappers : ({}) }
+  function wflag(name: string): bool {
+    const w = wrappers()
+    // gamescope full screen is on until it is turned off, like in gaming.json.
+    return w[name] === undefined ? name === "gamescopeFullscreen" : w[name] === true
+  }
+  function wnumber(name: string): int { const w = wrappers(); return w[name] !== undefined ? Number(w[name]) : 0 }
+  function wtext(name: string): string { const w = wrappers(); return w[name] !== undefined ? String(w[name]) : "" }
+  function wpatch(name: string, value: var) {
+    const next = Object.assign({}, wrappers())
+    next[name] = value
+    patch("wrappers", next)
+  }
+  function limiterIs(id: string): bool { const now = wtext("limiter"); return (now === "" ? "auto" : now) === id }
+  function pickLimiter(id: string) { if (!limiterIs(id)) wpatch("limiter", id) }
+
+  component SizeField: RTextField {
+    id: sizeField
+    property int value: 0
+    signal picked(int value)
+    Layout.preferredWidth: 80
+    maximumLength: 5
+    validator: IntValidator { bottom: 0; top: 16384 }
+    text: sizeField.value > 0 ? String(sizeField.value) : ""
+    onEditingFinished: {
+      const next = sizeField.text === "" ? 0 : Math.min(16384, Math.max(0, parseInt(sizeField.text, 10) || 0))
+      if (next !== sizeField.value) sizeField.picked(next)
+    }
+  }
+
   component Heading: Text {
     Layout.fillWidth: true
     Layout.topMargin: 12
@@ -116,6 +148,94 @@ ColumnLayout {
     onToggled: (value) => editor.patch("useUmu", value)
   }
 
+  Heading { text: "Wrappers" }
+  Note { text: "Programs the game starts through, outermost first: gamescope, your own wrappers, MangoHud, GameMode. Each one is optional; one that isn't installed is skipped and the game still starts." }
+  ToggleRow {
+    name: "gamescope"
+    note: editor.tools.gamescope !== "" ? "Runs the game in its own compositor window: a fixed size, upscaling and a frame limit that work for every game." : "Not installed (install gamescope from your distribution to use it)."
+    checked: editor.wflag("gamescope")
+    onToggled: (value) => editor.wpatch("gamescope", value)
+  }
+  GridLayout {
+    visible: editor.wflag("gamescope")
+    Layout.fillWidth: true
+    Layout.leftMargin: 12
+    columns: 4
+    columnSpacing: 6
+    rowSpacing: 4
+    Text { text: "Window"; color: ThemeBridge.textDim; font.pixelSize: 12 }
+    SizeField { placeholderText: "width"; value: editor.wnumber("gamescopeWidth"); onPicked: (v) => editor.wpatch("gamescopeWidth", v) }
+    Text { text: "×"; color: ThemeBridge.textDim; font.pixelSize: 12 }
+    SizeField { placeholderText: "height"; value: editor.wnumber("gamescopeHeight"); onPicked: (v) => editor.wpatch("gamescopeHeight", v) }
+    Text { text: "Game renders at"; color: ThemeBridge.textDim; font.pixelSize: 12 }
+    SizeField { placeholderText: "width"; value: editor.wnumber("gamescopeGameWidth"); onPicked: (v) => editor.wpatch("gamescopeGameWidth", v) }
+    Text { text: "×"; color: ThemeBridge.textDim; font.pixelSize: 12 }
+    SizeField { placeholderText: "height"; value: editor.wnumber("gamescopeGameHeight"); onPicked: (v) => editor.wpatch("gamescopeGameHeight", v) }
+  }
+  Note {
+    visible: editor.wflag("gamescope")
+    Layout.leftMargin: 12
+    text: "Empty = gamescope decides. With Wine's FSR on (above), gamescope does the upscaling instead, so the picture is never upscaled twice."
+  }
+  ToggleRow {
+    visible: editor.wflag("gamescope")
+    name: "gamescope fullscreen"
+    note: "Starts gamescope full screen (-f)."
+    checked: editor.wflag("gamescopeFullscreen")
+    onToggled: (value) => editor.wpatch("gamescopeFullscreen", value)
+  }
+  RTextField {
+    visible: editor.wflag("gamescope")
+    Layout.fillWidth: true
+    Layout.leftMargin: 12
+    placeholderText: "more gamescope options, for example  --adaptive-sync"
+    text: editor.wtext("gamescopeArgs")
+    onEditingFinished: if (text !== editor.wtext("gamescopeArgs")) editor.wpatch("gamescopeArgs", text)
+  }
+  ToggleRow {
+    name: "MangoHud"
+    note: editor.tools.mangohud !== "" ? "An overlay with FPS, frame times, CPU and GPU load. It replaces DXVK's \"Show FPS\" counter, so only one overlay shows." : "Not installed (install MangoHud from your distribution to use it)."
+    checked: editor.wflag("mangohud")
+    onToggled: (value) => editor.wpatch("mangohud", value)
+  }
+  ToggleRow {
+    name: "GameMode"
+    note: editor.tools.gamemode !== "" ? "Feral GameMode: asks the system for full CPU speed and priority while the game runs." : "Not installed (install gamemode from your distribution to use it)."
+    checked: editor.wflag("gamemode")
+    onToggled: (value) => editor.wpatch("gamemode", value)
+  }
+  RTextField {
+    Layout.fillWidth: true
+    Layout.topMargin: 4
+    placeholderText: "your own wrapper, for example  obs-gamecapture"
+    text: editor.wtext("wrappers")
+    onEditingFinished: if (text !== editor.wtext("wrappers")) editor.wpatch("wrappers", text)
+  }
+  Note { text: "Runs inside gamescope and outside MangoHud, split like a command line." }
+
+  Heading { text: "Frame limit" }
+  RowLayout {
+    Layout.fillWidth: true
+    spacing: 6
+    RTextField {
+      Layout.preferredWidth: 90
+      placeholderText: "off"
+      maximumLength: 4
+      validator: IntValidator { bottom: 0; top: 1000 }
+      text: editor.wnumber("fpsLimit") > 0 ? String(editor.wnumber("fpsLimit")) : ""
+      onEditingFinished: {
+        const next = text === "" ? 0 : Math.min(1000, Math.max(0, parseInt(text, 10) || 0))
+        if (next !== editor.wnumber("fpsLimit")) editor.wpatch("fpsLimit", next)
+      }
+    }
+    Text { text: "frames a second, by"; color: ThemeBridge.textDim; font.pixelSize: 12 }
+    Chip { label: "Automatic"; selected: editor.limiterIs("auto"); onClicked: editor.pickLimiter("auto") }
+    Chip { label: "gamescope"; selected: editor.limiterIs("gamescope"); onClicked: editor.pickLimiter("gamescope") }
+    Chip { label: "MangoHud"; selected: editor.limiterIs("mangohud"); onClicked: editor.pickLimiter("mangohud") }
+    Chip { label: "DXVK"; selected: editor.limiterIs("dxvk"); onClicked: editor.pickLimiter("dxvk") }
+  }
+  Note { text: "One limiter applies the limit, never two. Automatic: gamescope when the game runs in it, else MangoHud when it shows, else DXVK. A limiter that can't apply to this game falls back to Automatic." }
+
   Heading { text: "Environment variables" }
   Note { text: "Set when the game starts; yours win over the ones Rancha sets. A name is a letter or _ first, then letters, digits and _ (a name in red is not used)." }
   Repeater {
@@ -174,4 +294,13 @@ ColumnLayout {
     onEditingFinished: if (text !== ((editor.options && editor.options.args) || "")) editor.patch("args", text)
   }
   Note { text: "Added after the game's program, split like a command line (put quotes around a part that has spaces)." }
+
+  Heading { text: "Winetricks verbs" }
+  RTextField {
+    Layout.fillWidth: true
+    placeholderText: "for example  vcrun2022 d3dx9 corefonts"
+    text: editor.options && editor.options.verbs ? editor.options.verbs : ""
+    onEditingFinished: if (text !== ((editor.options && editor.options.verbs) || "")) editor.patch("verbs", text)
+  }
+  Note { text: "Installed once in the game's prefix before it starts, with the game's own Wine/Proton (through umu when it is on). Verbs already in the prefix's winetricks.log are skipped. Needs winetricks, or umu for Proton." }
 }

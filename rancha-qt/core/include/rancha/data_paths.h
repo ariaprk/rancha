@@ -27,6 +27,10 @@ struct DataPaths {
   std::filesystem::path bios() const { return root / "bios"; }  // one folder per console (R10h)
   /// Qt app only (R10, Linux gaming): the Electron app never had these settings.
   std::filesystem::path gaming() const { return root / "gaming.json"; }
+  /// Qt app only: the output of each Wine/Proton game's last start, one <game id>.log each (R10).
+  std::filesystem::path gameLogs() const { return root / "game-logs"; }
+  /// Qt app only: the cached AreWeAntiCheatYet games.json, downloaded at runtime (R10).
+  std::filesystem::path antiCheatCache() const { return root / "anticheat.json"; }
 };
 
 /// The folder Electron calls "appData". Empty when the system gives no usable answer

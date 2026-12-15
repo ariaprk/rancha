@@ -287,9 +287,11 @@ ColumnLayout {
     property bool marked: false
     property string mark: "Added"
     property bool update: false  // an emulator Rancha downloaded for it has a newer version: a small dot
+    property string consoleId: ""  // set for a console's tile: its mark in the middle, its name at the bottom
+    readonly property bool hasLogo: choice.consoleId !== ""
     signal chosen()
-    implicitWidth: 196
-    implicitHeight: 62
+    implicitWidth: choice.hasLogo ? 208 : 196
+    implicitHeight: choice.hasLogo ? 142 : 62
     radius: ThemeBridge.radiusSmall
     color: choice.current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.16)
                           : choiceArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
@@ -304,7 +306,60 @@ ColumnLayout {
       opacity: 0.12
       visible: choice.marked
     }
+    // A console's tile: its mark centred, then its whole name (up to two lines) and how it plays at the bottom.
     ColumnLayout {
+      visible: choice.hasLogo
+      anchors.fill: parent
+      anchors.margins: 8
+      anchors.topMargin: 12
+      spacing: 3
+      ConsoleLogo {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.preferredWidth: 156
+        Layout.preferredHeight: 60
+        consoleId: choice.consoleId
+        name: choice.title
+      }
+      Item { Layout.fillHeight: true }
+      Text {
+        Layout.fillWidth: true
+        horizontalAlignment: Text.AlignHCenter
+        text: choice.title
+        color: ThemeBridge.text
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+        wrapMode: Text.WordWrap
+        maximumLineCount: 2
+        elide: Text.ElideRight
+      }
+      RowLayout {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.maximumWidth: parent.width
+        spacing: 6
+        Badge {
+          visible: choice.marked
+          label: choice.mark
+          strong: true
+        }
+        Rectangle {
+          visible: choice.update
+          implicitWidth: 8
+          implicitHeight: 8
+          radius: 4
+          color: ThemeBridge.accentColor
+        }
+        Text {
+          Layout.fillWidth: true
+          Layout.maximumWidth: implicitWidth
+          text: choice.update ? "Update available" : choice.subtitle
+          color: ThemeBridge.textDim
+          font.pixelSize: 11
+          elide: Text.ElideRight
+        }
+      }
+    }
+    ColumnLayout {
+      visible: !choice.hasLogo
       anchors.fill: parent
       anchors.margins: 10
       spacing: 2
@@ -530,6 +585,7 @@ ColumnLayout {
           id: readyTile
           required property var modelData
           title: readyTile.modelData.name
+          consoleId: readyTile.modelData.id
           subtitle: downloads.waysText(readyTile.modelData)
           current: downloads.consoleId === readyTile.modelData.id
           marked: true
@@ -573,6 +629,7 @@ ColumnLayout {
               id: consoleTile
               required property var modelData
               title: consoleTile.modelData.name
+              consoleId: consoleTile.modelData.id
               subtitle: downloads.waysText(consoleTile.modelData)
               current: downloads.consoleId === consoleTile.modelData.id
               update: downloads.consoleHasUpdate(consoleTile.modelData)

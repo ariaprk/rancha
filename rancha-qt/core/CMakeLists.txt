@@ -12,6 +12,12 @@ add_library(rancha_core STATIC
   src/launch.cpp
   src/emulators.cpp
   src/wine.cpp
+  src/launch_wrappers.cpp
+  src/system_info.cpp
+  src/winetricks.cpp
+  src/rom_thumbnails.cpp
+  src/anticheat.cpp
+  src/launch_diagnosis.cpp
   src/gaming_settings.cpp
   src/wine_downloads.cpp
   src/emulator_downloads.cpp

@@ -3,6 +3,8 @@
 #include <QByteArray>
 #include <QDebug>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QUrl>
@@ -12,6 +14,8 @@
 #include <nlohmann/json.hpp>
 
 #include "GamingAccess.h"
+#include "rancha/launch_diagnosis.h"
+#include "rancha/winetricks.h"
 #include "rancha/file_kinds.h"  // kPlatform
 
 namespace {
@@ -32,6 +36,24 @@ nlohmann::json fromQml(const QVariant& value) {
   return nlohmann::json::parse(text.toStdString(), nullptr, false);
 }
 
+// gamescope, the user's wrappers, MangoHud, GameMode and the frame limit, keyed like gaming.json.
+QVariantMap wrappersMap(const rancha::WrapperOptions& w) {
+  return QVariantMap{
+      {QStringLiteral("gamescope"), w.gamescope},
+      {QStringLiteral("gamescopeWidth"), w.gamescopeWidth},
+      {QStringLiteral("gamescopeHeight"), w.gamescopeHeight},
+      {QStringLiteral("gamescopeGameWidth"), w.gamescopeGameWidth},
+      {QStringLiteral("gamescopeGameHeight"), w.gamescopeGameHeight},
+      {QStringLiteral("gamescopeFullscreen"), w.gamescopeFullscreen},
+      {QStringLiteral("gamescopeArgs"), qt(w.gamescopeArgs)},
+      {QStringLiteral("mangohud"), w.mangohud},
+      {QStringLiteral("gamemode"), w.gamemode},
+      {QStringLiteral("wrappers"), qt(w.wrappers)},
+      {QStringLiteral("fpsLimit"), w.fpsLimit},
+      {QStringLiteral("limiter"), QString::fromLatin1(rancha::fpsLimiterName(w.limiter))},
+  };
+}
+
 QVariantMap optionsMap(const rancha::WineOptions& options) {
   QVariantList env;
   for (const auto& [key, value] : options.env) {
@@ -47,6 +69,8 @@ QVariantMap optionsMap(const rancha::WineOptions& options) {
       {QStringLiteral("useUmu"), options.useUmu},
       {QStringLiteral("env"), env},
       {QStringLiteral("args"), qt(options.args)},
+      {QStringLiteral("verbs"), qt(options.verbs)},
+      {QStringLiteral("wrappers"), wrappersMap(options.wrappers)},
   };
 }
 
@@ -116,6 +140,10 @@ void GamingBridge::rescan() {
   const rancha::WineFs fs = rancha::realWineFs();
   builds_ = installedWineBuilds(host, current(), fs);
   umuRun_ = qt(installedUmuRun(host, fs));
+  const rancha::WrapperTools tools = installedWrapperTools();
+  wrapperTools_ = QVariantMap{{QStringLiteral("gamescope"), qt(tools.gamescope)},
+                              {QStringLiteral("mangohud"), qt(tools.mangohud)},
+                              {QStringLiteral("gamemode"), qt(tools.gamemode)}};
   scanned_ = true;
   scannedGeneration_ = toolsGeneration();
   emit buildsChanged();
@@ -314,4 +342,104 @@ bool GamingBridge::folderExists(const QString& path) const { return !path.isEmpt
 
 void GamingBridge::openFolder(const QString& path) const {
   if (folderExists(path)) QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+
+QStringList GamingBridge::systemInfo(bool refresh) const {
+  QStringList out;
+  for (const std::string& line : rancha::systemInfoLines(currentSystemInfo(refresh))) out << QString::fromStdString(line);
+  return out;
+}
+
+QVariantList GamingBridge::diagnose(const QString& id, const QString& exe) const {
+  const std::string gameId = id.toStdString();
+  rancha::GamingStore* store = sharedGamingStoreOrNull();
+  const rancha::GamingSettings gaming = store ? store->get() : rancha::GamingSettings{};
+  const rancha::GameGaming game = rancha::gameGaming(gaming, gameId);
+  const rancha::WineHost host = currentWineHost();
+  const std::vector<rancha::WineBuild> builds = installedWineBuilds(host, gaming, rancha::realWineFs());
+  const rancha::WineBuild* build = rancha::pickBuild(builds, game.build, gaming.defaultBuild);
+
+  rancha::DiagnosisInput input;
+  input.proton = build && build->kind == rancha::WineKind::Proton;
+  input.gamescope = game.options.wrappers.gamescope;
+  input.mangohud = game.options.wrappers.mangohud;
+  input.gamemode = game.options.wrappers.gamemode;
+  // The log (its last 4 MiB), the .exe (at most 256 MiB, enough for the import table of any game) and its folder.
+  const std::string log = gameLogPath(gameId);
+  if (!log.empty()) {
+    QFile file(QString::fromStdString(log));
+    if (file.open(QIODevice::ReadOnly)) {
+      const qint64 keep = 4 << 20;
+      if (file.size() > keep) file.seek(file.size() - keep);
+      input.log = file.readAll().toStdString();
+    }
+  }
+  const QFileInfo exeInfo(exe);
+  if (exeInfo.isFile()) {
+    QFile file(exe);
+    if (file.open(QIODevice::ReadOnly)) {
+      const QByteArray bytes = file.read(256 << 20);
+      input.importedDlls = rancha::peImportedDlls(std::vector<std::uint8_t>(bytes.begin(), bytes.end()));
+    }
+    const QStringList names = exeInfo.dir().entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+    for (int i = 0; i < names.size() && i < 2000; ++i) input.gameFiles.push_back(names[i].toStdString());
+  }
+
+  QVariantList out;
+  for (const rancha::LaunchFix& fix : rancha::diagnoseLaunch(input)) {
+    QVariantMap m;
+    using Kind = rancha::LaunchFix::Kind;
+    m[QStringLiteral("kind")] = fix.kind == Kind::Winetricks   ? QStringLiteral("winetricks")
+                                : fix.kind == Kind::Env        ? QStringLiteral("env")
+                                : fix.kind == Kind::WrapperOff ? QStringLiteral("wrapperOff")
+                                                               : QStringLiteral("info");
+    m[QStringLiteral("value")] = QString::fromStdString(fix.value);
+    m[QStringLiteral("title")] = QString::fromStdString(fix.title);
+    m[QStringLiteral("detail")] = QString::fromStdString(fix.detail);
+    out << m;
+  }
+  return out;
+}
+
+QString GamingBridge::applyFix(const QString& id, const QString& kind, const QString& value) {
+  rancha::GamingStore* store = sharedGamingStoreOrNull();
+  if (!store) return QStringLiteral("The settings file cannot be used.");
+  const std::string gameId = id.toStdString();
+  rancha::GameGaming game = rancha::gameGaming(store->get(), gameId);
+  const std::string v = value.toStdString();
+  if (kind == QStringLiteral("env")) {
+    const std::size_t eq = v.find('=');
+    if (eq == std::string::npos || eq == 0) return QStringLiteral("Not a variable: ") + value;
+    const std::string name = v.substr(0, eq);
+    auto& env = game.options.env;
+    const auto same = [&](const auto& pair) { return pair.first == name; };
+    env.erase(std::remove_if(env.begin(), env.end(), same), env.end());
+    env.emplace_back(name, v.substr(eq + 1));
+  } else if (kind == QStringLiteral("wrapperOff")) {
+    if (v == "gamescope") game.options.wrappers.gamescope = false;
+    else if (v == "mangohud") game.options.wrappers.mangohud = false;
+    else if (v == "gamemode") game.options.wrappers.gamemode = false;
+    else return QStringLiteral("Unknown wrapper: ") + value;
+  } else if (kind == QStringLiteral("winetricks")) {
+    // Added to the game's verbs; they are installed in its prefix before its next start (once, see winetricks.log).
+    const std::vector<std::string> add = rancha::splitVerbs(v);
+    if (add.empty()) return QStringLiteral("Not a winetricks verb: ") + value;
+    std::vector<std::string> verbs = rancha::splitVerbs(game.options.verbs);
+    for (const std::string& verb : add) {
+      if (std::find(verbs.begin(), verbs.end(), verb) == verbs.end()) verbs.push_back(verb);
+    }
+    if (verbs.size() > rancha::kMaxVerbs) return QStringLiteral("This game already has too many winetricks verbs.");
+    std::string joined;
+    for (const std::string& verb : verbs) joined += (joined.empty() ? "" : " ") + verb;
+    game.options.verbs = joined;
+  } else {
+    return QStringLiteral("This fix is not applied here.");
+  }
+  try {
+    store->setGame(gameId, game);
+  } catch (const std::exception& error) {
+    return QString::fromUtf8(error.what());
+  }
+  emit changed();
+  return {};
 }

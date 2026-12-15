@@ -19,6 +19,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -41,6 +42,10 @@
 #include "rancha/launch.h"
 #include "rancha/settings.h"
 #include "rancha/wine.h"
+#include "rancha/winetricks.h"
+
+#include <QFile>
+#include <QStandardPaths>
 
 namespace {
 
@@ -380,7 +385,9 @@ std::string startWithWine(const rancha::Item& item, const std::string& exe) {
     }
   }
 
-  const rancha::WineLaunch launch = rancha::buildWineLaunch(exe, *build, game.options, game.prefix, steamClient, umuRun);
+  const rancha::WineLaunch launch =
+      rancha::buildWineLaunch(exe, *build, game.options, game.prefix, steamClient, umuRun, installedWrapperTools());
+  for (const std::string& note : launch.notes) qInfo("%s", note.c_str());
   // umu-run makes the prefix itself; Wine and Proton want the folder to be there.
   if (!rancha::usesUmu(*build, game.options, umuRun)) {
     std::error_code error;
@@ -399,6 +406,48 @@ std::string startWithWine(const rancha::Item& item, const std::string& exe) {
   job.start = rancha::applyGameOptions(std::move(plan), game.start, rancha::kPlatform, true);
   job.extraEnv = launch.env;
   job.failText = "Could not start " + build->name + ": " + launch.command;
+  // The log of this start: the system info and the command first, then the game's output (R10, "why didn't it
+  // start?").
+  job.logPath = gameLogPath(item.id);
+  if (!job.logPath.empty()) {
+    job.logHeader = rancha::systemInfoLines(currentSystemInfo());
+    job.logHeader.push_back("Build: " + build->name);
+    std::string command = "Command: " + launch.command;
+    for (const std::string& arg : launch.args) command += " " + arg;
+    job.logHeader.push_back(command);
+    for (const std::string& note : launch.notes) job.logHeader.push_back("Note: " + note);
+  }
+
+  // The game's winetricks verbs (its known fixes) that the prefix's winetricks.log does not list yet are installed
+  // first, through the same Wine/Proton (and umu, when it is on) as the game. Nothing runs when all are there.
+  const std::vector<std::string> wanted = rancha::splitVerbs(game.options.verbs);
+  if (!wanted.empty()) {
+    const bool umu = rancha::usesUmu(*build, game.options, umuRun);
+    QFile logFile(QString::fromStdString(rancha::winePrefixFolder(game.prefix, *build, umu) + "/winetricks.log"));
+    std::string doneLog;
+    if (logFile.open(QIODevice::ReadOnly)) doneLog = logFile.read(1 << 20).toStdString();
+    const std::vector<std::string> pending = rancha::pendingVerbs(wanted, doneLog);
+    if (!pending.empty()) {
+      std::string winetricks;
+#ifdef Q_OS_LINUX
+      winetricks = QStandardPaths::findExecutable(QStringLiteral("winetricks")).toStdString();
+#endif
+      try {
+        const rancha::WinetricksRun tricks = rancha::buildWinetricksRun(pending, *build, game.options, game.prefix,
+                                                                        steamClient, winetricks, umuRun, fs);
+        job.setup.push_back(tricks.command);
+        job.setup.insert(job.setup.end(), tricks.args.begin(), tricks.args.end());
+        job.setupEnv = tricks.env;
+        job.setupName = "winetricks";
+        std::string line = "Winetricks first: " + tricks.command;
+        for (const std::string& arg : tricks.args) line += " " + arg;
+        if (!job.logPath.empty()) job.logHeader.push_back(line);
+      } catch (const rancha::LaunchError& error) {
+        qWarning("winetricks skipped: %s", error.what());
+        if (!job.logPath.empty()) job.logHeader.push_back(std::string("Note: winetricks skipped: ") + error.what());
+      }
+    }
+  }
   return GameRunner::instance().run(std::move(job));
 }
 

@@ -2,6 +2,9 @@
 
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -59,6 +62,34 @@ GameRunner::GameRunner(QObject* parent) : QObject(parent) {
 
 std::string GameRunner::run(Job job) {
   if (job.start.plan.type == rancha::LaunchPlan::Type::Error) return job.start.plan.message;
+  if (!job.setup.empty()) {
+    // The setup step first (winetricks); a failure is told, and the game still starts, as it may run without it.
+    auto* setup = new QProcess(this);
+    setup->setProgram(q(job.setup.front()));
+    setup->setArguments(qtArgs(job.setup, 1));
+    setup->setProcessEnvironment(environmentWith(job.setupEnv));
+    setup->setProcessChannelMode(QProcess::ForwardedChannels);
+    const QString name = q(job.setupName.empty() ? job.setup.front() : job.setupName);
+    Job rest = job;
+    rest.setup.clear();
+    rest.setupEnv.clear();
+    connect(setup, &QProcess::finished, this, [this, setup, rest, name](int code, QProcess::ExitStatus status) {
+      setup->deleteLater();
+      if (status != QProcess::NormalExit || code != 0)
+        emit failed(QStringLiteral("%1 did not finish cleanly (exit code %2); the game starts anyway.").arg(name).arg(code));
+      const std::string error = run(rest);
+      if (!error.empty()) emit failed(q(error));
+    });
+    connect(setup, &QProcess::errorOccurred, this, [this, setup, rest, name](QProcess::ProcessError error) {
+      if (error != QProcess::FailedToStart) return;  // a crash still ends in finished()
+      setup->deleteLater();
+      emit failed(QStringLiteral("Could not run %1; the game starts without it.").arg(name));
+      const std::string message = run(rest);
+      if (!message.empty()) emit failed(q(message));
+    });
+    setup->start();
+    return {};
+  }
   if (job.start.before.empty()) return startGame(job);
 
   // The command before the game runs first; the game starts once it has finished, whatever its exit code.
@@ -112,6 +143,19 @@ std::string GameRunner::startNormal(const Job& job, qint64* pid) {
   process.setArguments(qtArgs(plan.args));
   process.setWorkingDirectory(q(plan.cwd));
   process.setProcessEnvironment(environmentWith(job.extraEnv));
+  if (!job.logPath.empty()) {
+    // The header first (replacing the last start's log), then the game's stdout and stderr after it.
+    const QString path = q(job.logPath);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile log(path);
+    if (log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+      for (const std::string& line : job.logHeader) log.write(QByteArray::fromStdString(line + "\n"));
+      log.write("----\n");
+      log.close();
+      process.setStandardOutputFile(path, QIODevice::Append);
+      process.setStandardErrorFile(path, QIODevice::Append);
+    }
+  }
   if (!process.startDetached(pid)) return job.failText.empty() ? "The program could not be started." : job.failText;
 #ifdef Q_OS_WIN
   if (job.start.priority != rancha::ProcessPriority::Normal && *pid > 0) {

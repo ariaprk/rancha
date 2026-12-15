@@ -26,6 +26,7 @@ class GamingBridge : public QObject {
   Q_PROPERTY(QVariantList builds READ builds NOTIFY buildsChanged)
   Q_PROPERTY(QString recommended READ recommended NOTIFY buildsChanged)  // its program, "" = none
   Q_PROPERTY(QString umuRun READ umuRun NOTIFY buildsChanged)            // "" = not installed
+  Q_PROPERTY(QVariantMap wrapperTools READ wrapperTools NOTIFY buildsChanged)  // {gamescope, mangohud, gamemode}
 
   Q_PROPERTY(QString defaultBuild READ defaultBuild WRITE setDefaultBuild NOTIFY changed)  // "" = automatic
   Q_PROPERTY(bool useUmu READ useUmu WRITE setUseUmu NOTIFY changed)
@@ -51,6 +52,7 @@ class GamingBridge : public QObject {
   QVariantList builds() const;
   QString recommended() const;
   QString umuRun() const { return umuRun_; }
+  QVariantMap wrapperTools() const { return wrapperTools_; }
 
   QString defaultBuild() const;
   bool useUmu() const;
@@ -90,6 +92,14 @@ class GamingBridge : public QObject {
   Q_INVOKABLE bool isEnvName(const QString& key) const;
   Q_INVOKABLE bool folderExists(const QString& path) const;
   Q_INVOKABLE void openFolder(const QString& path) const;
+  /// OS, kernel, CPU, RAM, GPUs, Vulkan and tool versions, one "Name: value" line each (Settings > Linux gaming).
+  /// refresh = true reads them again (vulkaninfo and the --version calls take a moment).
+  Q_INVOKABLE QStringList systemInfo(bool refresh = false) const;
+  /// "Why didn't the game start?": fixes for the game, most likely first ({kind: winetricks|env|wrapperOff|info,
+  /// value, title, detail}), from its last log, the DLLs its .exe imports and the files next to it.
+  Q_INVOKABLE QVariantList diagnose(const QString& id, const QString& exe) const;
+  /// Applies an env or wrapperOff fix to the game's own options; "" = done, else the error.
+  Q_INVOKABLE QString applyFix(const QString& id, const QString& kind, const QString& value);
 
  signals:
   void changed();
@@ -99,6 +109,10 @@ class GamingBridge : public QObject {
   QString commit(const rancha::GamingSettings& next);
   std::vector<rancha::WineBuild> builds_;
   QString umuRun_;
+  // gamescope, MangoHud and gamemoderun found on PATH: their paths, "" = not installed.
+  QVariantMap wrapperTools_{{QStringLiteral("gamescope"), QString()},
+                            {QStringLiteral("mangohud"), QString()},
+                            {QStringLiteral("gamemode"), QString()}};
   bool scanned_ = false;
   int scannedGeneration_ = 0;  // toolsGeneration() at the last scan
 };

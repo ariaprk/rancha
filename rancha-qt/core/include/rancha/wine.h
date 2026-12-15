@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "rancha/emulators.h"  // LaunchError
+#include "rancha/launch_wrappers.h"
 #include "rancha/settings.h"   // Range
 
 namespace rancha {
@@ -125,6 +126,8 @@ struct WineOptions {
   bool useUmu = true;   // run Proton through umu-run when it is installed; never required, can be turned off
   std::vector<std::pair<std::string, std::string>> env;  // the user's own variables; they win over Rancha's
   std::string args;     // extra arguments for the game, split like a command line
+  std::string verbs;    // winetricks verbs installed in the prefix before the game starts ("vcrun2022 d3dx9")
+  WrapperOptions wrappers;  // gamescope, the user's wrappers, MangoHud, GameMode and the frame limit (all off)
   bool operator==(const WineOptions&) const = default;
 };
 
@@ -150,10 +153,13 @@ struct WineLaunch {
   std::vector<std::string> args;
   std::string cwd;
   EnvVars env;  // added to the environment Rancha itself runs with
+  std::vector<std::string> notes;  // wrappers that were skipped and why, for the game's log
   bool operator==(const WineLaunch&) const = default;
 };
 /// How to start a Windows game. Throws LaunchError when the program, the build or the prefix is missing.
+/// `tools` = gamescope, MangoHud and GameMode found on this computer (none = the game runs without them).
 WineLaunch buildWineLaunch(const std::string& exe, const WineBuild& build, const WineOptions& options,
-                           const std::string& prefix, const std::string& steamClient, const std::string& umuRun);
+                           const std::string& prefix, const std::string& steamClient, const std::string& umuRun,
+                           const WrapperTools& tools = {});
 
 }  // namespace rancha

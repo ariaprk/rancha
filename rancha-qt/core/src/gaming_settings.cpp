@@ -97,6 +97,24 @@ WineOptions optionsFrom(const json* raw, const WineOptions& base) {
     }
   }
   if (const auto args = text(field(*raw, "args"), kMaxArgs)) options.args = *args;
+  if (const auto verbs = text(field(*raw, "verbs"), kMaxArgs)) options.verbs = *verbs;
+  if (const json* w = field(*raw, "wrappers"); w && w->is_object()) {
+    WrapperOptions& out = options.wrappers;
+    const WrapperOptions& was = base.wrappers;
+    constexpr Range size{0, kMaxGamescopeSize};
+    out.gamescope = flag(field(*w, "gamescope"), was.gamescope);
+    out.gamescopeWidth = whole(field(*w, "gamescopeWidth"), size, was.gamescopeWidth);
+    out.gamescopeHeight = whole(field(*w, "gamescopeHeight"), size, was.gamescopeHeight);
+    out.gamescopeGameWidth = whole(field(*w, "gamescopeGameWidth"), size, was.gamescopeGameWidth);
+    out.gamescopeGameHeight = whole(field(*w, "gamescopeGameHeight"), size, was.gamescopeGameHeight);
+    out.gamescopeFullscreen = flag(field(*w, "gamescopeFullscreen"), was.gamescopeFullscreen);
+    if (const auto v = text(field(*w, "gamescopeArgs"), kMaxArgs)) out.gamescopeArgs = *v;
+    out.mangohud = flag(field(*w, "mangohud"), was.mangohud);
+    out.gamemode = flag(field(*w, "gamemode"), was.gamemode);
+    if (const auto v = text(field(*w, "wrappers"), kMaxArgs)) out.wrappers = *v;
+    out.fpsLimit = whole(field(*w, "fpsLimit"), Range{0, kMaxFpsLimit}, was.fpsLimit);
+    if (const auto v = text(field(*w, "limiter"), 32)) out.limiter = fpsLimiterFromName(*v);
+  }
   return options;
 }
 
@@ -118,6 +136,22 @@ ordered_json optionsJson(const WineOptions& options) {
   }
   out["env"] = std::move(env);
   out["args"] = options.args;
+  out["verbs"] = options.verbs;
+  const WrapperOptions& w = options.wrappers;
+  ordered_json wrappers;
+  wrappers["gamescope"] = w.gamescope;
+  wrappers["gamescopeWidth"] = w.gamescopeWidth;
+  wrappers["gamescopeHeight"] = w.gamescopeHeight;
+  wrappers["gamescopeGameWidth"] = w.gamescopeGameWidth;
+  wrappers["gamescopeGameHeight"] = w.gamescopeGameHeight;
+  wrappers["gamescopeFullscreen"] = w.gamescopeFullscreen;
+  wrappers["gamescopeArgs"] = w.gamescopeArgs;
+  wrappers["mangohud"] = w.mangohud;
+  wrappers["gamemode"] = w.gamemode;
+  wrappers["wrappers"] = w.wrappers;
+  wrappers["fpsLimit"] = w.fpsLimit;
+  wrappers["limiter"] = fpsLimiterName(w.limiter);
+  out["wrappers"] = std::move(wrappers);
   return out;
 }
 

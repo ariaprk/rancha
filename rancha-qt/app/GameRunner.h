@@ -23,6 +23,15 @@ class GameRunner : public QObject {
     rancha::GameStart start;   // from applyGameOptions
     rancha::EnvVars extraEnv;  // added to Rancha's own environment (the game's and the Wine launch's variables)
     std::string failText;      // shown when the program cannot be started ("" = a plain text)
+    // Wine/Proton games: the program's output goes to this file (replaced at each start), after the header lines
+    // (the system info and the launch command). "" = the output is not kept.
+    std::string logPath;
+    std::vector<std::string> logHeader;
+    // Run before everything else (the winetricks verbs the prefix still lacks): the command and its arguments, and
+    // its own variables. The rest of the job follows once it has finished, also when it failed. Empty = none.
+    std::vector<std::string> setup;
+    rancha::EnvVars setupEnv;
+    std::string setupName;  // shown when it fails ("winetricks")
   };
 
   static GameRunner& instance();

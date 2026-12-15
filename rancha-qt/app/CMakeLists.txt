@@ -54,6 +54,10 @@ qt_add_executable(rancha
   SoundBridge.cpp
   OnlineArtBridge.h
   OnlineArtBridge.cpp
+  AntiCheatBridge.h
+  AntiCheatBridge.cpp
+  RomThumbBridge.h
+  RomThumbBridge.cpp
   AutoCoverProvider.h
   AutoCoverProvider.cpp
 )
@@ -98,6 +102,8 @@ qt_add_qml_module(rancha
     qml/SettingsCard.qml
     qml/ToggleRow.qml
     qml/WineOptionsEditor.qml
+    qml/LaunchFixList.qml
+    qml/ConsoleLogo.qml
     qml/GameStartEditor.qml
     qml/GameSettings.qml
     qml/LinuxGamingSettings.qml
@@ -114,6 +120,51 @@ qt_add_qml_module(rancha
     assets/icons/music.png
     assets/icons/play.png
     assets/icons/video-game.png
+    assets/consoles/32x.svg
+    assets/consoles/3do.svg
+    assets/consoles/amiga.svg
+    assets/consoles/amstradcpc.svg
+    assets/consoles/arcade.svg
+    assets/consoles/atari2600.svg
+    assets/consoles/atari5200.svg
+    assets/consoles/atari7800.svg
+    assets/consoles/atari800.svg
+    assets/consoles/atarist.svg
+    assets/consoles/c64.svg
+    assets/consoles/coleco.svg
+    assets/consoles/dreamcast.svg
+    assets/consoles/gamecube.svg
+    assets/consoles/gamegear.svg
+    assets/consoles/gb.svg
+    assets/consoles/gba.svg
+    assets/consoles/gbc.svg
+    assets/consoles/genesis.svg
+    assets/consoles/intellivision.svg
+    assets/consoles/jaguar.svg
+    assets/consoles/lynx.svg
+    assets/consoles/n64.svg
+    assets/consoles/nds.svg
+    assets/consoles/neogeocd.svg
+    assets/consoles/nes.svg
+    assets/consoles/ngp.svg
+    assets/consoles/odyssey2.svg
+    assets/consoles/pce.svg
+    assets/consoles/pcecd.svg
+    assets/consoles/pcfx.svg
+    assets/consoles/ps2.svg
+    assets/consoles/psp.svg
+    assets/consoles/psx.svg
+    assets/consoles/saturn.svg
+    assets/consoles/segacd.svg
+    assets/consoles/sg1000.svg
+    assets/consoles/sms.svg
+    assets/consoles/snes.svg
+    assets/consoles/vectrex.svg
+    assets/consoles/virtualboy.svg
+    assets/consoles/wii.svg
+    assets/consoles/wonderswan.svg
+    assets/consoles/x68000.svg
+    assets/consoles/zxspectrum.svg
 )
 
 if(WIN32)

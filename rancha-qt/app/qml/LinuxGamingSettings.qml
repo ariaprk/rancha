@@ -20,9 +20,16 @@ ColumnLayout {
     { id: "downloads", label: "Downloads", icon: "save" },
     { id: "umu", label: "umu-launcher", icon: "play" },
     { id: "prefixes", label: "Prefixes", icon: "folder" },
-    { id: "options", label: "Game options", icon: "sliders" }
+    { id: "options", label: "Game options", icon: "sliders" },
+    { id: "system", label: "System", icon: "info" }
   ]
-  function pick(id) { error = ""; section = id }
+  // Read when the System section is first opened (vulkaninfo and the --version calls take a moment).
+  property var systemLines: []
+  function pick(id) {
+    error = ""
+    section = id
+    if (id === "system" && systemLines.length === 0) systemLines = GamingBridge.systemInfo(false)
+  }
 
   readonly property bool umuFound: GamingBridge.umuRun !== ""
   readonly property string prefixesShown: GamingBridge.prefixesFolder !== "" ? GamingBridge.prefixesFolder
@@ -325,6 +332,29 @@ ColumnLayout {
       options: GamingBridge.defaults
       umuAllowed: GamingBridge.useUmu && gaming.umuFound
       onEdited: (next) => gaming.error = GamingBridge.setDefaults(next)
+    }
+  }
+
+  // ===== System =====
+  SettingsCard {
+    visible: gaming.section === "system"
+    title: "System"
+    note: "What this PC has for games. The same lines are written at the top of each game's log; select them to copy."
+
+    RowLayout {
+      Layout.fillWidth: true
+      Item { Layout.fillWidth: true }
+      RButton { small: true; icon: "refresh"; text: "Read again"; onClicked: gaming.systemLines = GamingBridge.systemInfo(true) }
+    }
+    TextEdit {
+      Layout.fillWidth: true
+      readOnly: true
+      selectByMouse: true
+      text: gaming.systemLines.join("\n")
+      color: ThemeBridge.text
+      selectionColor: ThemeBridge.accent
+      font.pixelSize: 12
+      wrapMode: TextEdit.WrapAnywhere
     }
   }
 

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <system_error>
 
 #include "rancha/file_kinds.h"  // pathFromUtf8, utf8Of
@@ -461,7 +462,8 @@ EnvVars wineEnv(const WineBuild& build, const WineOptions& options, const std::s
 }
 
 WineLaunch buildWineLaunch(const std::string& exe, const WineBuild& build, const WineOptions& options,
-                           const std::string& prefix, const std::string& steamClient, const std::string& umuRun) {
+                           const std::string& prefix, const std::string& steamClient, const std::string& umuRun,
+                           const WrapperTools& tools) {
   if (trim(exe).empty()) throw LaunchError("This game has no program to start.");
   if (build.bin.empty()) {
     throw LaunchError("Choose a Wine or Proton version for this game first (Settings > Linux gaming).");
@@ -475,6 +477,20 @@ WineLaunch buildWineLaunch(const std::string& exe, const WineBuild& build, const
   for (std::string& word : tokenize(options.args)) launch.args.push_back(std::move(word));
   launch.cwd = parentOf(exe);
   launch.env = wineEnv(build, options, prefix, steamClient, umu);
+
+  // gamescope, the user's wrappers, MangoHud and GameMode around the command; the user's own variables stay theirs.
+  std::set<std::string> userKeys;
+  for (const auto& pair : options.env) {
+    const std::string key = trim(pair.first);
+    if (!key.empty()) userKeys.insert(lower(key) == "winedlloverrides" ? "WINEDLLOVERRIDES" : key);
+  }
+  WrappedLaunch inner{std::move(launch.command), std::move(launch.args), std::move(launch.env), {}};
+  WrappedLaunch wrapped =
+      wrapLaunch(std::move(inner), userKeys, options.wrappers, tools, true, options.fsr, options.fsrStrength);
+  launch.command = std::move(wrapped.command);
+  launch.args = std::move(wrapped.args);
+  launch.env = std::move(wrapped.env);
+  launch.notes = std::move(wrapped.notes);
   return launch;
 }
 

@@ -49,6 +49,37 @@ Popup {
   property var wineOptions: ({})
   property bool wineOwn: false       // the game already has its own choices
   property bool wineTouched: false
+  // "Why didn't it start?": the fixes found by the Look button, and using one (it changes wineOptions like an edit).
+  property var fixes: []
+  // AreWeAntiCheatYet entry for a Windows game, {} when not listed (re-read when the cached list changes).
+  readonly property var antiCheat: AntiCheatBridge.revision >= 0 && GamingBridge.runsWithWine(root.target)
+      ? AntiCheatBridge.lookup(root.itemName, "") : ({})
+  function useFix(fix) {
+    const next = Object.assign({}, wineOptions)
+    if (fix.kind === "env") {
+      const at = fix.value.indexOf("=")
+      if (at <= 0) return
+      const key = fix.value.slice(0, at)
+      const env = (next.env || []).filter(e => e.key !== key)
+      env.push({ key: key, value: fix.value.slice(at + 1) })
+      next.env = env
+    } else if (fix.kind === "wrapperOff") {
+      const wrappers = Object.assign({}, next.wrappers || {})
+      wrappers[fix.value] = false
+      next.wrappers = wrappers
+    } else if (fix.kind === "winetricks") {
+      // Added to the game's verbs; installed in its prefix before its next start.
+      const have = (next.verbs || "").split(/[\s,]+/).filter(v => v !== "")
+      for (const verb of fix.value.split(/[\s,]+/))
+        if (verb !== "" && have.indexOf(verb) < 0) have.push(verb)
+      next.verbs = have.join(" ")
+    } else {
+      return
+    }
+    wineOptions = next
+    wineTouched = true
+    fixes = fixes.filter(f => !(f.kind === fix.kind && f.value === fix.value))
+  }
   // ---- How the game is started (R10e, every platform): saved the same way, and only when changed here.
   property var startOptions: ({})
   property bool startTouched: false
@@ -164,6 +195,9 @@ Popup {
   function splitTags(text) { return text.split(",").map(t => t.trim()).filter(t => t !== "") }
 
   function save() {
+    // A text field still being typed in only hands its text over when it loses focus (editingFinished), and the
+    // Save button does not take focus: move it away first, so what was typed last is saved too.
+    root.contentItem.forceActiveFocus()
     if (itemName.trim() === "") { error = "Please enter a name."; return }
     // A console game never gets an emulator by default: the user must choose it.
     if (rom && emulator === "") {
@@ -230,6 +264,22 @@ Popup {
   OnlineArtDialog {
     id: onlineArt
     onPicked: (picture) => root.takePicture(picture, onlineArt.kind === "wallpaper" ? "wallpaper" : "cover")
+  }
+  // ROM covers (R10): a picture of this game from libretro-thumbnails, found by the ROM's file name; it goes to the
+  // crop step like a chosen file. 0 = no search running.
+  property int romThumbTicket: 0
+  function findRomThumb(kind) {
+    error = ""
+    romThumbTicket = RomThumbBridge.find(core, target.trim(), kind)
+  }
+  Connections {
+    target: RomThumbBridge
+    function onFound(ticket, url, message) {
+      if (ticket !== root.romThumbTicket) return
+      root.romThumbTicket = 0
+      if (message !== "") { root.error = message; return }
+      root.takePicture(LibraryModel.openPicture(url), "cover")
+    }
   }
   property string pictureShape: "cover"
   FileDialog {
@@ -344,6 +394,15 @@ Popup {
         }
         RButton { Layout.fillWidth: true; Layout.topMargin: 4; icon: "image"; text: "Choose image…"; onClicked: { root.pictureShape = "cover"; picturePicker.open() } }
         RButton { Layout.fillWidth: true; icon: "search"; text: "Find online…"; onClicked: onlineArt.start("cover", root.kind, root.itemName.trim()) }
+        // ROM covers (R10): box art, title screen or in-game snap of this game (libretro-thumbnails).
+        RowLayout {
+          visible: root.isRetroArch && root.target.trim() !== "" && RomThumbBridge.available(root.core)
+          Layout.fillWidth: true
+          spacing: 4
+          RButton { Layout.fillWidth: true; small: true; enabled: root.romThumbTicket === 0; text: "Box art"; onClicked: root.findRomThumb("boxart") }
+          RButton { Layout.fillWidth: true; small: true; enabled: root.romThumbTicket === 0; text: "Title"; onClicked: root.findRomThumb("title") }
+          RButton { Layout.fillWidth: true; small: true; enabled: root.romThumbTicket === 0; text: "Snap"; onClicked: root.findRomThumb("snap") }
+        }
         Hint { text: "or paste (Ctrl+V) / drop a picture on the cover"; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter }
         RButton { Layout.fillWidth: true; visible: root.coverFile !== ""; icon: "close"; text: "Remove image"; onClicked: { root.coverFile = ""; root.coverUrl = "" } }
         ColumnLayout {
@@ -516,6 +575,71 @@ Popup {
               options: root.wineOptions
               umuAllowed: GamingBridge.useUmu && GamingBridge.umuRun !== ""
               onEdited: (next) => { root.wineOptions = next; root.wineTouched = true }
+            }
+
+            // ---- Anti-cheat (R10): AreWeAntiCheatYet's word on this game, by name. Only shown when it is listed.
+            Rectangle {
+              id: acBox
+              readonly property var info: root.antiCheat
+              visible: info.status !== undefined
+              Layout.fillWidth: true
+              Layout.topMargin: 6
+              implicitHeight: acColumn.implicitHeight + 16
+              radius: 8
+              color: "transparent"
+              border.width: 1
+              border.color: info.blocks === true ? "#e5484d" : ThemeBridge.border
+              ColumnLayout {
+                id: acColumn
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 2
+                Text {
+                  Layout.fillWidth: true
+                  text: acBox.info.blocks === true
+                      ? "Anti-cheat: online play probably won't work on Linux (" + acBox.info.status + ")"
+                      : "Anti-cheat: " + acBox.info.status + " on Linux"
+                  color: ThemeBridge.text
+                  font.pixelSize: 12
+                  font.weight: Font.DemiBold
+                  wrapMode: Text.Wrap
+                }
+                Text {
+                  Layout.fillWidth: true
+                  visible: text !== ""
+                  text: (acBox.info.antiCheats || []).join(", ")
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 11
+                  wrapMode: Text.Wrap
+                }
+                Text {
+                  Layout.fillWidth: true
+                  text: "From AreWeAntiCheatYet, matched by name."
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 11
+                  wrapMode: Text.Wrap
+                }
+              }
+            }
+            // ---- "Why didn't the game start?" (R10): fixes from the last log, the .exe's DLLs and its folder.
+            // An env or wrapper fix changes the options above (saved with the rest); nothing is saved on its own.
+            RowLayout {
+              visible: root.original !== null
+              Layout.fillWidth: true
+              Layout.topMargin: 6
+              spacing: 8
+              FieldLabel { text: "Why didn't it start?" }
+              Item { Layout.fillWidth: true }
+              RButton {
+                small: true
+                icon: "search"
+                text: "Look"
+                onClicked: root.fixes = GamingBridge.diagnose(root.original.id, root.target)
+              }
+            }
+            LaunchFixList {
+              fixes: root.fixes
+              onUse: (fix) => root.useFix(fix)
             }
           }
 

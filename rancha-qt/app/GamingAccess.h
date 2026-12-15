@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "rancha/gaming_settings.h"
+#include "rancha/system_info.h"
 #include "rancha/wine.h"
 
 /// The app's one GamingStore (gaming.json). nullptr when the data folder cannot be used (the defaults are used then).
@@ -21,3 +22,11 @@ void noteToolsChanged();
 int toolsGeneration();
 /// umu-run when it is installed (PATH, Rancha's download, Heroic's copy), "" = not installed.
 std::string installedUmuRun(const rancha::WineHost& host, const rancha::WineFs& fs);
+/// gamescope, MangoHud and gamemoderun on PATH ("" = not installed; always none outside Linux).
+rancha::WrapperTools installedWrapperTools();
+/// OS, kernel, CPU, RAM, GPUs, Vulkan and the gaming tools' versions (Settings > Linux gaming, the top of game logs).
+/// Read once and kept (vulkaninfo and the --version calls take a moment); refresh = true reads it again.
+rancha::SystemInfo currentSystemInfo(bool refresh = false);
+/// The log of a Wine/Proton game's last start: <data folder>/game-logs/<id>.log (the id only gives letters, digits,
+/// '-' and '_' to the name). "" when the id has none of them.
+std::string gameLogPath(const std::string& id);
