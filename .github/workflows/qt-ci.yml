@@ -33,13 +33,27 @@ jobs:
 
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1 zlib1g-dev libarchive-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1 zlib1g-dev libarchive-dev libmpv-dev
 
-      # zlib and libarchive (ZIP/CBZ deflate and RAR/CBR) come from the runner's vcpkg on Windows.
+      # TagLib 2 (music tags, R11; LGPL 2.1 / MPL 1.1). Ubuntu's libtag1-dev is TagLib 1, so build the
+      # official 2.1.1 release (it carries its own utfcpp) and check the archive against a pinned SHA-256.
+      - name: Build TagLib 2 (Linux)
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -A Rancha -o taglib.tar.gz https://github.com/taglib/taglib/releases/download/v2.1.1/taglib-2.1.1.tar.gz
+          echo "3716d31f7c83cbf17b67c8cf44dd82b2a2f17e6780472287a16823e70305ddba  taglib.tar.gz" | sha256sum -c -
+          tar xzf taglib.tar.gz
+          cmake -S taglib-2.1.1 -B taglib-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF
+          cmake --build taglib-build
+          sudo cmake --install taglib-build
+          sudo ldconfig
+
+      # zlib, libarchive (ZIP/CBZ deflate and RAR/CBR) and TagLib 2 (music tags) come from the runner's vcpkg on Windows.
       # "[core]" skips libarchive's default extras (OpenSSL, lzma, zstd, ...) that Rancha does not use.
       - name: Install Windows build libraries
         if: runner.os == 'Windows'
-        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows"'
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows" "taglib:x64-windows"'
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
