@@ -105,7 +105,53 @@ Item {
   }
   // Songs just added (Add folder, Add songs, files dropped on the window) go into the open playlist;
   // with no playlist yet, one named after the folder is made. Songs already in the library count too.
+  // Settings > Music > watch folders: new songs in a playlist's folders join that playlist.
+  property var pendingWatch: null  // the playlists the next filesImported belongs to
+  function refreshWatch() {
+    if (!SettingsBridge.musicWatchFolders) { SongListModel.watchFolders([]); return }
+    const dirs = []
+    for (const pl of PlaylistModel.all())
+      for (const f of SongListModel.songFolders(PlaylistModel.songsOf(pl.id)))
+        if (dirs.indexOf(f) < 0) dirs.push(f)
+    SongListModel.watchFolders(dirs)
+  }
+  Timer { id: watchRefresh; interval: 500; running: true; onTriggered: page.refreshWatch() }
+  Connections {
+    target: SongListModel
+    function onNewSongsFound(roots, files) {
+      if (!SettingsBridge.musicWatchFolders) return
+      const targets = []
+      for (const pl of PlaylistModel.all()) {
+        const folders = SongListModel.songFolders(PlaylistModel.songsOf(pl.id))
+        if (roots.some(r => folders.indexOf(r) >= 0)) targets.push(pl.id)
+      }
+      if (targets.length === 0) return
+      page.pendingWatch = targets
+      LibraryModel.addFiles(files)  // answered by filesImported -> addImported
+    }
+  }
+  Connections {
+    target: SettingsBridge
+    function onChanged() { watchRefresh.restart() }
+  }
+  Connections {
+    target: PlaylistModel
+    function onCountChanged() { watchRefresh.restart() }
+  }
+  function addWatched(paths) {
+    const targets = page.pendingWatch
+    page.pendingWatch = null
+    SongListModel.reload()
+    const ids = SongListModel.songsUnder(paths)
+    for (const id of targets) {
+      const have = PlaylistModel.songsOf(id)
+      const fresh = ids.filter(i => have.indexOf(i) < 0)
+      if (fresh.length > 0) PlaylistModel.addSongs(id, fresh)
+    }
+    if (ids.length > 0) LibraryModel.showStatus(ids.length === 1 ? "1 new song added" : ids.length + " new songs added")
+  }
   function addImported(paths) {
+    if (page.pendingWatch && paths && paths.length > 0) { page.addWatched(paths); return }
     if (!page.visible || !paths || paths.length === 0) return
     SongListModel.reload()
     const ids = SongListModel.songsUnder(paths)
@@ -120,6 +166,7 @@ Item {
     const fresh = ids.filter(i => have.indexOf(i) < 0)
     if (fresh.length > 0) PlaylistModel.addSongs(id, fresh)
     page.showPlaylist()
+    watchRefresh.restart()
   }
   Connections {
     target: LibraryModel

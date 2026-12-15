@@ -1,4 +1,15 @@
 #include "SongListModel.h"
+#include <QDateTime>
+#include <QDir>
+#include <QDirIterator>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QSet>
+#include <QTimer>
+#include <QUrl>
+
+#include "rancha/file_kinds.h"
+#include "rancha/item.h"
 
 #include <unordered_set>
 #include <QFile>
@@ -578,4 +589,76 @@ QStringList SongListModel::songsUnder(const QStringList& paths) const {
     }
   }
   return ids;
+}
+
+// ---- Watching the playlists' folders (Settings > Music > watch folders) ----
+void SongListModel::watchFolders(const QStringList& roots) {
+  if (!watcher_) {
+    watcher_ = new QFileSystemWatcher(this);
+    watchTimer_ = new QTimer(this);
+    watchTimer_->setSingleShot(true);
+    watchTimer_->setInterval(1500);  // a copy of many files settles first
+    connect(watcher_, &QFileSystemWatcher::directoryChanged, this, [this](const QString& dir) {
+      if (!dirtyDirs_.contains(dir)) dirtyDirs_ << dir;
+      watchTimer_->start();
+    });
+    connect(watchTimer_, &QTimer::timeout, this, [this] { scanWatched(); });
+  }
+  const QStringList old = watcher_->directories();
+  if (!old.isEmpty()) watcher_->removePaths(old);
+  watchRoots_ = roots;
+  watchRootOf_.clear();
+  constexpr int kMaxDirs = 4000;
+  QStringList dirs;
+  for (const QString& root : roots) {
+    const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(root));
+    if (clean.isEmpty() || !QDir(clean).exists()) continue;
+    auto add = [&](const QString& d) {
+      if (dirs.size() < kMaxDirs && !watchRootOf_.contains(d)) {
+        watchRootOf_.insert(d, root);
+        dirs << d;
+      }
+    };
+    add(clean);
+    QDirIterator it(clean, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (it.hasNext() && dirs.size() < kMaxDirs) add(QDir::cleanPath(it.next()));
+  }
+  if (!dirs.isEmpty()) watcher_->addPaths(dirs);
+}
+
+void SongListModel::scanWatched() {
+  const QStringList dirty = dirtyDirs_;
+  dirtyDirs_.clear();
+  QSet<QString> known;
+  for (const auto& row : rows_)
+    known.insert(QDir::cleanPath(QDir::fromNativeSeparators(QString::fromStdString(row.path))));
+  const QDateTime settled = QDateTime::currentDateTime().addSecs(-3);
+  QStringList roots;
+  QVariantList files;
+  QSet<QString> seen;
+  bool again = false;
+  for (const QString& dir : dirty) {
+    const QString root = watchRootOf_.value(dir);
+    if (root.isEmpty() || !QDir(dir).exists()) continue;
+    bool found = false;
+    QDirIterator it(dir, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext() && files.size() < 2000) {
+      const QString f = QDir::cleanPath(it.next());
+      if (known.contains(f) || seen.contains(f)) continue;
+      const auto kind = rancha::detectKind(f.toStdString());
+      if (!kind || *kind != rancha::ItemKind::Audio) continue;
+      if (QFileInfo(f).lastModified() > settled) {  // still being copied: look again soon
+        again = true;
+        if (!dirtyDirs_.contains(dir)) dirtyDirs_ << dir;
+        continue;
+      }
+      seen.insert(f);
+      files << QUrl::fromLocalFile(f);
+      found = true;
+    }
+    if (found && !roots.contains(root)) roots << root;
+  }
+  watchFolders(watchRoots_);  // new folders inside are watched too
+  if (again) watchTimer_->start();
+  if (!files.isEmpty()) emit newSongsFound(roots, files);
 }

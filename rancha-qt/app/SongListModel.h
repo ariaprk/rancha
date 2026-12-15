@@ -9,6 +9,9 @@
 // or off), the widths "musicColumnWidths", the sort "musicSort". A playlist (PlaylistModel) can narrow the list to
 // its own songs, in its own order; "" shows the whole library.
 #include <QAbstractListModel>
+#include <QHash>
+#include <QStringList>
+#include <QVariant>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -22,6 +25,9 @@
 
 #include "rancha/music_list.h"
 #include "rancha/song_info.h"
+
+class QFileSystemWatcher;
+class QTimer;
 
 class SongListModel : public QAbstractListModel {
   Q_OBJECT
@@ -114,13 +120,23 @@ class SongListModel : public QAbstractListModel {
   Q_INVOKABLE int refreshChanged();
   // The songs at these paths or inside these folders (Add folder / Add songs into a playlist).
   Q_INVOKABLE QStringList songsUnder(const QStringList& paths) const;
+  // Settings > Music > watch folders: these folders (and the folders inside) are watched; new
+  // songs in them come back as newSongsFound. An empty list stops watching.
+  Q_INVOKABLE void watchFolders(const QStringList& roots);
 
  signals:
   void viewChanged();
   void sortChanged();
   void columnsChanged();
+  void newSongsFound(const QStringList& roots, const QVariantList& files);  // roots as given to watchFolders
 
  private:
+  void scanWatched();
+  QFileSystemWatcher* watcher_ = nullptr;
+  QTimer* watchTimer_ = nullptr;
+  QStringList watchRoots_;
+  QStringList dirtyDirs_;
+  QHash<QString, QString> watchRootOf_;  // watched folder -> its root
   void rebuildView();  // rows_ -> view_ (playlist, search, sort)
   void refreshLyricFlags(rancha::SongRow& row) const;
   void saveColumns();
