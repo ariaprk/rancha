@@ -856,3 +856,11 @@ part. (There is no R10d.) Epic stays postponed.
 - Interface size: a "Restart now to apply" button shows when the size differs from the one the app started with (`SettingsBridge.restartApp`, AppImage aware). The size still applies on start, not live.
 - Pane widths and column widths are remembered; lyrics on and medium size are only first-start defaults.
 - Checked: Linux build, core_tests (3013 checks, 0 failed), qmllint on the two new files (0 errors), offscreen start with no QML warnings. Not checked: the page by eye, real playback, the restart button.
+
+### R11 fourth round (2026-12-15)
+
+- Lyric menu texts shortened so they are not cut off: "Search the lyric sources again" is now "Find lyrics", "Edit the lyrics…" is now "Edit lyrics…".
+- The three lyric kind buttons (plain / by line / word by word, `LyricModeButton`) are back in the lyric bar, shown when lyrics are found; a kind the lyrics lack is shown unavailable. The same choices stay in the right-click menu.
+- Full-screen lyrics (`LyricShowcase.qml`): the cover column no longer fills the width (fillWidth false, about a third of the width, capped by the height), and the lyrics get the rest (at least 240 px).
+- Queue menu: "Use the queue" lost its dim hint text and is a plain check row like Shuffle and Repeat.
+- VERIFIED: build rc=0, core_tests 3013 checks, 0 failed. NOT VERIFIED: the screen by eye (full-screen lyrics layout, button row, menu widths).

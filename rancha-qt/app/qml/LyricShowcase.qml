@@ -32,7 +32,11 @@ Popup {
       anchors.margins: 40
       spacing: 40
       ColumnLayout {
-        Layout.preferredWidth: Math.min(parent.width * 0.42, parent.height - 80)
+        // a nested layout fills by default when a child does; without this the cover column took the
+        // whole width and the lyrics got almost none
+        Layout.fillWidth: false
+        Layout.preferredWidth: Math.min(parent.width * 0.34, parent.height * 0.62)
+        Layout.maximumWidth: Layout.preferredWidth
         Layout.fillHeight: true
         spacing: 12
         Item { Layout.fillHeight: true }
@@ -77,6 +81,8 @@ Popup {
       LyricView {
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.preferredWidth: parent.width * 0.6
+        Layout.minimumWidth: 240
         mode: root.mode
         fontPx: root.fontPx
         fade: 0.2

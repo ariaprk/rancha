@@ -396,7 +396,6 @@ Item {
           RMenuSeparator { visible: queueMenu.onSong; height: visible ? implicitHeight + 6 : 0 }
           RMenuItem {
             text: "Use the queue"
-            hint: SettingsBridge.musicUseQueue ? "Queued songs play first" : "Repeat and shuffle only"
             showCheck: true
             on: SettingsBridge.musicUseQueue
             onTriggered: SettingsBridge.musicUseQueue = !SettingsBridge.musicUseQueue
@@ -822,6 +821,15 @@ Item {
             Layout.fillWidth: true
             visible: page.showLyrics && MusicPlayer.loaded
             spacing: 2
+            // the three lyric kinds, as small buttons (they also stay in the right-click menu)
+            RowLayout {
+              spacing: 3
+              Layout.rightMargin: 8
+              visible: LyricsBridge.status === "found"
+              LyricModeButton { mode: "plain"; on: page.lyricMode === "plain"; tip: "Plain text"; onPicked: page.setLyricMode("plain") }
+              LyricModeButton { mode: "line"; on: page.lyricMode === "line"; available: LyricsBridge.synced; tip: LyricsBridge.synced ? "Synced by line" : "No line sync for this song"; onPicked: if (available) page.setLyricMode("line") }
+              LyricModeButton { mode: "word"; on: page.lyricMode === "word"; available: LyricsBridge.wordSynced; tip: LyricsBridge.wordSynced ? "Synced word by word" : "No word sync for this song"; onPicked: if (available) page.setLyricMode("word") }
+            }
             RowLayout {
               spacing: 2
               visible: LyricsBridge.status === "found" && LyricsBridge.synced
@@ -868,8 +876,8 @@ Item {
             RMenuItem { text: "Large text"; showCheck: true; on: SettingsBridge.musicLyricSize === "large"; onTriggered: SettingsBridge.musicLyricSize = "large" }
             RMenuSeparator {}
             RMenuItem { text: "Full-screen lyrics"; enabled: MusicPlayer.loaded; onTriggered: lyricShowcase.open() }
-            RMenuItem { text: "Search the lyric sources again"; enabled: MusicPlayer.loaded; onTriggered: LyricsBridge.search() }
-            RMenuItem { text: "Edit the lyrics…"; enabled: MusicPlayer.loaded; onTriggered: lyricEditor.start() }
+            RMenuItem { text: "Find lyrics"; enabled: MusicPlayer.loaded; onTriggered: LyricsBridge.search() }
+            RMenuItem { text: "Edit lyrics…"; enabled: MusicPlayer.loaded; onTriggered: lyricEditor.start() }
             RMenuItem { text: "Put the sync back"; enabled: LyricsBridge.offsetMs !== 0; onTriggered: LyricsBridge.offsetMs = 0 }
             RMenuSeparator {}
             RMenuItem { text: "Music settings…"; onTriggered: page.musicSettingsRequested() }
