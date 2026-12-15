@@ -1,0 +1,472 @@
+#include "SongListModel.h"
+
+#include <QFile>
+
+#include <algorithm>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <unordered_map>
+
+#include <nlohmann/json.hpp>
+
+#include "SettingsAccess.h"
+#include "rancha/data_paths.h"
+#include "rancha/database.h"
+#include "rancha/file_kinds.h"
+#include "rancha/item.h"
+#include "rancha/item_repository.h"
+#include "rancha/lyrics.h"
+#include "rancha/settings.h"
+
+namespace {
+
+SongListModel* g_instance = nullptr;
+
+QString q(const std::string& s) { return QString::fromStdString(s); }
+
+// The header names, in kMusicColumns order.
+struct ColumnName {
+  const char* id;
+  const char* name;
+};
+constexpr ColumnName kNames[] = {
+    {"cover", "Cover"},   {"title", "Title"},       {"artist", "Artist"},     {"album", "Album"},
+    {"albumArtist", "Album artist"}, {"year", "Year"}, {"genre", "Genre"},   {"track", "Track"},
+    {"disc", "Disc"},     {"duration", "Length"},   {"fileName", "File name"}, {"added", "Added"},
+    {"tags", "Tags"},     {"lyrics", "Lyrics"},     {"rating", "Rating"},     {"plays", "Plays"},
+    {"lastPlayed", "Last played"},
+};
+
+bool knownColumn(const std::string& id) {
+  return std::any_of(std::begin(rancha::kMusicColumns), std::end(rancha::kMusicColumns),
+                     [&](const char* c) { return id == c; });
+}
+
+// Default widths (px) of columns the user never resized.
+int defaultWidth(const std::string& c) {
+  if (c == "cover") return 44;
+  if (c == "title") return 260;
+  if (c == "artist" || c == "album" || c == "albumArtist") return 180;
+  if (c == "fileName" || c == "tags" || c == "genre") return 150;
+  if (c == "added" || c == "lastPlayed") return 100;
+  if (c == "rating") return 90;
+  if (c == "lyrics") return 70;
+  return 64;  // year, track, disc, duration, plays
+}
+
+std::string readSmallFile(const std::filesystem::path& file) {
+  std::ifstream in(file, std::ios::binary);
+  if (!in) return {};
+  std::string text;
+  text.resize(256 * 1024);  // a .lrc is a few KB; more than this is not a lyric file
+  in.read(text.data(), static_cast<std::streamsize>(text.size()));
+  text.resize(static_cast<std::size_t>(in.gcount()));
+  return text;
+}
+
+}  // namespace
+
+SongListModel* SongListModel::instance() { return g_instance; }
+
+SongListModel::SongListModel(QObject* parent) : QAbstractListModel(parent) {
+  g_instance = this;
+  if (auto* store = sharedSettingsStoreOrNull()) {
+    const rancha::Settings& s = store->get();
+    columns_ = s.musicColumns;
+    widths_ = s.musicColumnWidths;
+    sortColumn_ = s.musicSort.column;
+    sortDesc_ = s.musicSort.desc;
+  } else {
+    columns_ = rancha::Settings{}.musicColumns;
+  }
+  try {
+    const auto paths = rancha::dataPaths();
+    infoCache_ = std::make_unique<rancha::SongInfoCache>(paths.songInfo());
+    stats_ = std::make_unique<rancha::SongStatsStore>(paths.songStats());
+  } catch (const std::exception& e) {
+    error_ = QString::fromUtf8(e.what());
+  }
+  reload();
+}
+
+SongListModel::~SongListModel() {
+  if (infoCache_) infoCache_->save();
+  if (stats_) stats_->save();
+  if (g_instance == this) g_instance = nullptr;
+}
+
+// ---- reading ---------------------------------------------------------------------------------------------------
+
+void SongListModel::reload() {
+  std::vector<rancha::Item> items;
+  try {
+    const auto paths = rancha::dataPaths();
+    rancha::db::Database db(paths.library());
+    rancha::ItemRepository repo(db);
+    items = repo.listItems();
+    error_.clear();
+  } catch (const std::exception& e) {
+    error_ = QString::fromUtf8(e.what());
+  }
+
+  std::vector<rancha::SongRow> rows;
+  std::vector<std::string> keep;
+  for (const auto& item : items) {
+    if (item.kind != rancha::ItemKind::Audio || !item.target || item.target->empty()) continue;
+    rancha::SongRow row;
+    row.itemId = item.id;
+    row.path = *item.target;
+    row.fileName = rancha::baseName(row.path);
+    row.name = item.name;
+    row.tags = item.tags;
+    row.addedMs = item.createdAt;
+    std::error_code ec;
+    row.missing = !std::filesystem::exists(rancha::pathFromUtf8(row.path), ec);
+    if (!row.missing && infoCache_) {
+      if (auto info = infoCache_->lookup(row.itemId, row.path)) row.info = *info;
+    }
+    if (stats_) row.stats = stats_->get(row.itemId);
+    refreshLyricFlags(row);
+    keep.push_back(row.itemId);
+    rows.push_back(std::move(row));
+  }
+  if (infoCache_) {
+    if (error_.isEmpty()) infoCache_->sweep(keep);  // never forget songs because the library could not be read
+    infoCache_->save();
+  }
+  if (stats_ && error_.isEmpty()) {
+    stats_->sweep(keep);
+    stats_->save();
+  }
+
+  beginResetModel();
+  rows_ = std::move(rows);
+  rebuildView();
+  endResetModel();
+  emit viewChanged();
+}
+
+// Only a .lrc next to the song counts here: embedded lyrics would need TagLib for every song on every reload.
+// The now-playing pane also looks in the tags (LyricsBridge).
+void SongListModel::refreshLyricFlags(rancha::SongRow& row) const {
+  row.hasLyrics = row.syncedLyrics = false;
+  if (row.missing) return;
+  const auto file = rancha::pathFromUtf8(rancha::lyricFileFor(row.path));
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(file, ec)) return;
+  const std::string text = readSmallFile(file);
+  if (text.find_first_not_of(" \t\r\n") == std::string::npos) return;
+  row.hasLyrics = true;
+  row.syncedLyrics = rancha::parseLyrics(text).synced;
+}
+
+void SongListModel::rebuildView() {
+  view_.clear();
+  const std::string needle = query_.toStdString();
+  if (playlistId_.isEmpty()) {
+    for (std::size_t i = 0; i < rows_.size(); ++i)
+      if (rancha::songMatches(rows_[i], needle)) view_.push_back(i);
+  } else {
+    // A playlist: its songs, in its order (a song may be in it twice), then sorted when a header is chosen.
+    std::unordered_map<std::string, std::size_t> byId;
+    for (std::size_t i = 0; i < rows_.size(); ++i) byId.emplace(rows_[i].itemId, i);
+    for (const auto& id : playlistItems_)
+      if (auto it = byId.find(id); it != byId.end() && rancha::songMatches(rows_[it->second], needle))
+        view_.push_back(it->second);
+  }
+  if (sortColumn_.empty()) return;  // the playlist's own order
+  // sortedSongOrder sorts a vector of rows; sort the shown subset through it.
+  std::vector<rancha::SongRow> subset;
+  subset.reserve(view_.size());
+  for (std::size_t i : view_) subset.push_back(rows_[i]);
+  const auto order = rancha::sortedSongOrder(subset, sortColumn_, sortDesc_);
+  std::vector<std::size_t> sorted;
+  sorted.reserve(order.size());
+  for (std::size_t k : order) sorted.push_back(view_[k]);
+  view_ = std::move(sorted);
+}
+
+// ---- the list --------------------------------------------------------------------------------------------------
+
+int SongListModel::rowCount(const QModelIndex& parent) const {
+  return parent.isValid() ? 0 : static_cast<int>(view_.size());
+}
+
+QVariant SongListModel::data(const QModelIndex& index, int role) const {
+  if (!index.isValid() || index.row() < 0 || index.row() >= static_cast<int>(view_.size())) return {};
+  const rancha::SongRow& row = rows_[view_[static_cast<std::size_t>(index.row())]];
+  switch (role) {
+    case ItemIdRole: return q(row.itemId);
+    case PathRole: return q(row.path);
+    case Qt::DisplayRole:
+    case TitleRole: return q(rancha::songTitle(row));
+    case ArtistRole: return q(row.info.artist);
+    case AlbumRole: return q(row.info.album);
+    case DurationRole: return row.info.duration;
+    case CellsRole: {
+      QStringList cells;
+      for (const auto& c : columns_) cells << q(rancha::songColumnText(row, c));
+      return cells;
+    }
+    case HasLyricsRole: return row.hasLyrics;
+    case SyncedLyricsRole: return row.syncedLyrics;
+    case RatingRole: return row.stats.rating;
+    case PlayCountRole: return row.stats.playCount;
+    case MissingRole: return row.missing;
+    case HasCoverRole: return row.info.hasPicture;
+    default: return {};
+  }
+}
+
+QHash<int, QByteArray> SongListModel::roleNames() const {
+  return {{ItemIdRole, "itemId"},         {PathRole, "path"},           {TitleRole, "title"},
+          {ArtistRole, "artist"},         {AlbumRole, "album"},         {DurationRole, "duration"},
+          {CellsRole, "cells"},           {HasLyricsRole, "hasLyrics"}, {SyncedLyricsRole, "syncedLyrics"},
+          {RatingRole, "rating"},         {PlayCountRole, "playCount"}, {MissingRole, "missing"},
+          {HasCoverRole, "hasCover"}};
+}
+
+void SongListModel::setQuery(const QString& value) {
+  if (value == query_) return;
+  beginResetModel();
+  query_ = value;
+  rebuildView();
+  endResetModel();
+  emit viewChanged();
+}
+
+// ---- columns and sort ------------------------------------------------------------------------------------------
+
+QStringList SongListModel::columns() const {
+  QStringList out;
+  for (const auto& c : columns_) out << q(c);
+  return out;
+}
+
+QVariantList SongListModel::allColumns() const {
+  QVariantList out;
+  for (const auto& n : kNames) out << QVariantMap{{"id", QString::fromLatin1(n.id)}, {"name", QString::fromLatin1(n.name)}};
+  return out;
+}
+
+QString SongListModel::columnName(const QString& column) const {
+  for (const auto& n : kNames)
+    if (column == QLatin1String(n.id)) return QString::fromLatin1(n.name);
+  return column;
+}
+
+int SongListModel::widthOf(const std::string& column) const {
+  if (auto it = widths_.find(column); it != widths_.end()) return it->second;
+  return defaultWidth(column);
+}
+
+QVariantMap SongListModel::columnWidths() const {
+  QVariantMap out;
+  for (const auto& c : columns_) out.insert(q(c), widthOf(c));
+  return out;
+}
+
+bool SongListModel::columnShown(const QString& column) const {
+  return std::find(columns_.begin(), columns_.end(), column.toStdString()) != columns_.end();
+}
+
+void SongListModel::toggleColumn(const QString& column) {
+  const std::string c = column.toStdString();
+  if (!knownColumn(c)) return;
+  if (auto it = std::find(columns_.begin(), columns_.end(), c); it != columns_.end()) {
+    if (c == "title" || columns_.size() <= 1) return;  // the title always stays
+    columns_.erase(it);
+  } else {
+    // Put it back at its place in the fixed order, among the shown ones.
+    std::vector<std::string> next;
+    for (const char* id : rancha::kMusicColumns)
+      if (c == id || std::find(columns_.begin(), columns_.end(), id) != columns_.end()) next.emplace_back(id);
+    // Keep the user's own order for the others: insert only the new one.
+    const auto pos = std::find(next.begin(), next.end(), c) - next.begin();
+    columns_.insert(columns_.begin() + std::min<std::ptrdiff_t>(pos, static_cast<std::ptrdiff_t>(columns_.size())), c);
+  }
+  saveColumns();
+  if (!view_.empty()) emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1), {CellsRole});
+  emit columnsChanged();
+}
+
+void SongListModel::moveColumn(const QString& column, int toIndex) {
+  const auto it = std::find(columns_.begin(), columns_.end(), column.toStdString());
+  if (it == columns_.end()) return;
+  const std::string c = *it;
+  columns_.erase(it);
+  toIndex = std::clamp(toIndex, 0, static_cast<int>(columns_.size()));
+  columns_.insert(columns_.begin() + toIndex, c);
+  saveColumns();
+  if (!view_.empty()) emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1), {CellsRole});
+  emit columnsChanged();
+}
+
+void SongListModel::setColumnWidth(const QString& column, int width) {
+  const std::string c = column.toStdString();
+  if (!knownColumn(c) || !rancha::isResizableColumn(c)) return;
+  width = std::clamp(width, rancha::kMusicColumnWidthRange.min, rancha::kMusicColumnWidthRange.max);
+  if (widthOf(c) == width) return;
+  widths_[c] = width;
+  saveColumns();
+  emit columnsChanged();
+}
+
+void SongListModel::sortBy(const QString& column) {
+  const std::string c = column.toStdString();
+  if (!c.empty() && (c == "cover" || !knownColumn(c))) return;
+  if (c == sortColumn_) {
+    if (c.empty()) return;
+    sortDesc_ = !sortDesc_;
+  } else {
+    sortColumn_ = c;
+    sortDesc_ = false;
+  }
+  beginResetModel();
+  rebuildView();
+  endResetModel();
+  // The playlist's own order ("") is not a setting: the library always has a column order.
+  if (!sortColumn_.empty())
+    if (auto* store = sharedSettingsStoreOrNull()) {
+      try {
+        store->update(nlohmann::json{{"musicSort", {{"column", sortColumn_}, {"desc", sortDesc_}}}});
+      } catch (const std::exception&) {
+      }
+    }
+  emit sortChanged();
+}
+
+void SongListModel::saveColumns() {
+  auto* store = sharedSettingsStoreOrNull();
+  if (!store) return;
+  nlohmann::json widths = nlohmann::json::object();
+  for (const auto& [k, v] : widths_) widths[k] = v;
+  try {
+    store->update(nlohmann::json{{"musicColumns", columns_}, {"musicColumnWidths", widths}});
+  } catch (const std::exception&) {
+  }
+}
+
+void SongListModel::showPlaylist(const QString& id, const QStringList& itemIds) {
+  beginResetModel();
+  playlistId_ = id;
+  playlistItems_.clear();
+  for (const auto& s : itemIds) playlistItems_.push_back(s.toStdString());
+  if (!id.isEmpty()) {
+    sortColumn_.clear();  // a playlist opens in its own order
+  } else if (sortColumn_.empty()) {
+    if (auto* store = sharedSettingsStoreOrNull()) {
+      sortColumn_ = store->get().musicSort.column;
+      sortDesc_ = store->get().musicSort.desc;
+    } else {
+      sortColumn_ = "title";
+    }
+  }
+  rebuildView();
+  endResetModel();
+  emit viewChanged();
+  emit sortChanged();
+}
+
+// ---- songs for the player --------------------------------------------------------------------------------------
+
+namespace {
+QVariantMap songMap(const rancha::SongRow& row) {
+  return {{"path", q(row.path)},
+          {"itemId", q(row.itemId)},
+          {"title", q(rancha::songTitle(row))},
+          {"artist", q(row.info.artist)},
+          {"album", q(row.info.album)},
+          {"duration", row.info.duration},
+          {"rating", row.stats.rating},
+          {"hasLyrics", row.hasLyrics},
+          {"missing", row.missing}};
+}
+}  // namespace
+
+QVariantMap SongListModel::songAt(int row) const {
+  if (row < 0 || row >= static_cast<int>(view_.size())) return {};
+  return songMap(rows_[view_[static_cast<std::size_t>(row)]]);
+}
+
+QVariantMap SongListModel::songById(const QString& itemId) const {
+  const std::string id = itemId.toStdString();
+  for (const auto& r : rows_)
+    if (r.itemId == id) return songMap(r);
+  return {};
+}
+
+QVariantList SongListModel::songsAt(const QVariantList& rows) const {
+  QVariantList out;
+  for (const QVariant& v : rows) {
+    const QVariantMap m = songAt(v.toInt());
+    if (!m.isEmpty() && !m.value("missing").toBool()) out << m;
+  }
+  return out;
+}
+
+QVariantList SongListModel::allShown() const {
+  QVariantList out;
+  for (std::size_t i : view_)
+    if (!rows_[i].missing) out << songMap(rows_[i]);
+  return out;
+}
+
+int SongListModel::rowOfItem(const QString& itemId) const {
+  const std::string id = itemId.toStdString();
+  for (std::size_t r = 0; r < view_.size(); ++r)
+    if (rows_[view_[r]].itemId == id) return static_cast<int>(r);
+  return -1;
+}
+
+// ---- changes ---------------------------------------------------------------------------------------------------
+
+void SongListModel::emitRowChanged(const std::string& itemId) {
+  for (std::size_t r = 0; r < view_.size(); ++r)
+    if (rows_[view_[r]].itemId == itemId) emit dataChanged(index(static_cast<int>(r)), index(static_cast<int>(r)));
+}
+
+void SongListModel::setRating(const QString& itemId, int stars) {
+  if (!stats_) return;
+  const std::string id = itemId.toStdString();
+  stats_->setRating(id, stars);
+  stats_->save();
+  for (auto& r : rows_)
+    if (r.itemId == id) r.stats = stats_->get(id);
+  emitRowChanged(id);
+}
+
+void SongListModel::recordPlay(const QString& itemId) {
+  if (!stats_ || itemId.isEmpty()) return;
+  const std::string id = itemId.toStdString();
+  stats_->recordPlay(id, rancha::db::nowMs());
+  stats_->save();
+  for (auto& r : rows_)
+    if (r.itemId == id) r.stats = stats_->get(id);
+  emitRowChanged(id);
+}
+
+void SongListModel::refreshSong(const QString& itemId) {
+  const std::string id = itemId.toStdString();
+  for (auto& r : rows_) {
+    if (r.itemId != id) continue;
+    if (infoCache_) {
+      infoCache_->forget(id);
+      std::error_code ec;
+      r.missing = !std::filesystem::exists(rancha::pathFromUtf8(r.path), ec);
+      r.info = {};
+      if (!r.missing)
+        if (auto info = infoCache_->lookup(id, r.path)) r.info = *info;
+      infoCache_->save();
+    }
+    refreshLyricFlags(r);
+  }
+  // A changed tag may move the song in the sorted list.
+  beginResetModel();
+  rebuildView();
+  endResetModel();
+  emit viewChanged();
+}

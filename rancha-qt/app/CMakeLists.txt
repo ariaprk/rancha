@@ -60,6 +60,18 @@ qt_add_executable(rancha
   RomThumbBridge.cpp
   AutoCoverProvider.h
   AutoCoverProvider.cpp
+  MusicPlayer.h
+  MusicPlayer.cpp
+  MusicCoverProvider.h
+  MusicCoverProvider.cpp
+  SongListModel.h
+  SongListModel.cpp
+  LyricsBridge.h
+  LyricsBridge.cpp
+  TagEditorBridge.h
+  TagEditorBridge.cpp
+  PlaylistModel.h
+  PlaylistModel.cpp
 )
 
 qt_add_qml_module(rancha
@@ -109,6 +121,14 @@ qt_add_qml_module(rancha
     qml/LinuxGamingSettings.qml
     qml/ToolDownloads.qml
     qml/EmulatorDownloads.qml
+    qml/TagEditorDialog.qml
+    qml/MusicPage.qml
+    qml/MusicLayoutDialog.qml
+    qml/MusicPlaylistTab.qml
+    qml/MusicTransportButton.qml
+    qml/LyricModeButton.qml
+    qml/LyricEditorDialog.qml
+    qml/MiniPlayer.qml
   RESOURCES
     assets/fonts/inter-400.ttf
     assets/fonts/inter-500.ttf
@@ -200,6 +220,23 @@ if(RANCHA_WITH_GAMEPAD)
   endif()
 endif()
 
+# libmpv for the music player (R11; LGPL when mpv is built without its GPL-only parts, linked dynamically).
+# Optional: without it the music page still opens and MusicPlayer reports `available: false`.
+option(RANCHA_WITH_MPV "Build the music player (needs libmpv)" ON)
+if(RANCHA_WITH_MPV)
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(MPV QUIET IMPORTED_TARGET mpv)
+  endif()
+  if(TARGET PkgConfig::MPV)
+    target_link_libraries(rancha PRIVATE PkgConfig::MPV)
+    target_compile_definitions(rancha PRIVATE RANCHA_HAVE_MPV=1)
+    message(STATUS "Rancha: music player with libmpv ${MPV_VERSION}")
+  else()
+    message(STATUS "Rancha: libmpv not found; the music player is disabled")
+  endif()
+endif()
+
 # The app's sounds. Rancha's own sound pack (app/sounds/marimba, made by app/sounds/make_marimba.py)
 # is in the resources as :/sounds/marimba/. Qt Multimedia plays them; optional: without it the app is
 # silent and SoundBridge reports `available: false`.
@@ -225,3 +262,16 @@ endif()
 
 # On Windows this is a window program (no black console box); on macOS a plain program, not a bundle.
 set_target_properties(rancha PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE FALSE)
+
+# MPRIS 2 (R11): media keys and the desktop's media controls on Linux, over Qt DBus. Optional.
+if(UNIX AND NOT APPLE)
+  find_package(Qt6 QUIET COMPONENTS DBus)
+  if(TARGET Qt6::DBus)
+    target_sources(rancha PRIVATE Mpris.h Mpris.cpp)
+    target_link_libraries(rancha PRIVATE Qt6::DBus)
+    target_compile_definitions(rancha PRIVATE RANCHA_MPRIS=1)
+    message(STATUS "Rancha: MPRIS media controls on")
+  else()
+    message(STATUS "Rancha: Qt DBus not found; no MPRIS media controls")
+  endif()
+endif()

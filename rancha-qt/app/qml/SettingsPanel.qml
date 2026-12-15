@@ -51,7 +51,7 @@ Popup {
     { id: "appearance", label: "Appearance", icon: "palette", note: "Colors, shapes and effects." },
     { id: "size", label: "Size and motion", icon: "sliders", note: "How big things are, and how they move and sound." },
     { id: "reader", label: "Comic reader", icon: "book", note: "How comics, manga and PDFs open." },
-    { id: "music", label: "Music", icon: "note", note: "The small player and what plays next." },
+    { id: "music", label: "Music", icon: "note", note: "Playback, lyrics, folders and the small player." },
     { id: "emulators", label: "Emulators", icon: "gamepad", note: "The programs that run your console games." },
     { id: "games", label: "Games", icon: "play", note: "How games and apps are started." }
   ].concat(GamingBridge.available ? [{ id: "gaming", label: "Linux gaming", icon: "wine", note: "Wine and Proton for Windows games." }] : [])
@@ -516,6 +516,127 @@ Popup {
                 name: "Continue with the next song"
                 checked: SettingsBridge.musicAutoplayNext
                 onToggled: (value) => SettingsBridge.musicAutoplayNext = value
+              }
+            }
+
+            // ===== Music: playback (R11, Qt app only) =====
+            SettingsCard {
+              visible: root.tab === "music"
+              title: "Playback"
+              Choices {
+                name: "Even out loudness (ReplayGain)"
+                note: "Uses the ReplayGain values saved in the songs. Songs without them play as they are."
+                options: [{ v: "track", l: "Per song" }, { v: "album", l: "Per album" }, { v: "off", l: "Off" }]
+                value: SettingsBridge.musicReplayGain
+                onPicked: (value) => SettingsBridge.musicReplayGain = value
+              }
+              ToggleRow {
+                Layout.topMargin: 4
+                name: "No gap between songs"
+                note: "The next song starts the moment the last one ends (gapless). Used when crossfade is off."
+                checked: SettingsBridge.musicGapless
+                onToggled: (value) => SettingsBridge.musicGapless = value
+              }
+              SliderRow {
+                Layout.topMargin: 4
+                name: "Crossfade"
+                note: "The end of a song fades into the start of the next. Never longer than half of a short song."
+                shown: SettingsBridge.musicCrossfade === 0 ? "Off" : SettingsBridge.musicCrossfade + " s"
+                from: 0
+                to: 12
+                step: 1
+                value: SettingsBridge.musicCrossfade
+                onMoved: (value) => SettingsBridge.musicCrossfade = Math.round(value)
+              }
+            }
+
+            // ===== Music: lyrics, the sources and their order =====
+            SettingsCard {
+              id: lyricCard
+              visible: root.tab === "music"
+              title: "Lyrics"
+
+              // Switched-on sources in the user's order, then the switched-off ones in the default order.
+              function rows() {
+                const on = SettingsBridge.musicLyricSources
+                const all = SettingsBridge.lyricSourceChoices
+                const list = []
+                for (const id of on) {
+                  const c = all.find(x => x.id === id)
+                  if (c) list.push({ id: c.id, name: c.name, on: true, pos: list.length })
+                }
+                for (const c of all)
+                  if (on.indexOf(c.id) < 0) list.push({ id: c.id, name: c.name, on: false, pos: -1 })
+                return list
+              }
+              function setOn(id, value) {
+                const list = SettingsBridge.musicLyricSources.slice()
+                const i = list.indexOf(id)
+                if (value && i < 0) list.push(id)
+                else if (!value && i >= 0) list.splice(i, 1)
+                SettingsBridge.musicLyricSources = list
+              }
+              function move(id, delta) {
+                const list = SettingsBridge.musicLyricSources.slice()
+                const i = list.indexOf(id)
+                const j = i + delta
+                if (i < 0 || j < 0 || j >= list.length) return
+                list[i] = list[j]
+                list[j] = id
+                SettingsBridge.musicLyricSources = list
+              }
+
+              ToggleRow {
+                name: "Look for lyrics online"
+                note: "When a song has no lyrics of its own. Only the artist, title, album and length are sent."
+                checked: SettingsBridge.musicLyricsAutoFetch
+                onToggled: (value) => SettingsBridge.musicLyricsAutoFetch = value
+              }
+              Label { Layout.topMargin: 8; text: "Where to look, in this order" }
+              Note { text: "The first source that has the song wins. \"Local file\" is a .lrc next to the song or lyrics inside its tags." }
+              Repeater {
+                model: lyricCard.rows()
+                delegate: RowLayout {
+                  required property var modelData
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Text {
+                    Layout.preferredWidth: 18
+                    text: modelData.on ? (modelData.pos + 1) + "." : ""
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 13
+                  }
+                  ToggleRow {
+                    Layout.fillWidth: true
+                    name: modelData.name
+                    checked: modelData.on
+                    onToggled: (value) => lyricCard.setOn(modelData.id, value)
+                  }
+                  RButton {
+                    text: "↑"
+                    tip: "Look here earlier"
+                    enabled: modelData.on && modelData.pos > 0
+                    onClicked: lyricCard.move(modelData.id, -1)
+                  }
+                  RButton {
+                    text: "↓"
+                    tip: "Look here later"
+                    enabled: modelData.on && modelData.pos < SettingsBridge.musicLyricSources.length - 1
+                    onClicked: lyricCard.move(modelData.id, 1)
+                  }
+                }
+              }
+            }
+
+            // ===== Music: library and look =====
+            SettingsCard {
+              visible: root.tab === "music"
+              title: "Library and look"
+              ToggleRow {
+                name: "Watch music folders"
+                note: "Songs added to a folder you imported show up on their own, and removed ones go away."
+                checked: SettingsBridge.musicWatchFolders
+                onToggled: (value) => SettingsBridge.musicWatchFolders = value
               }
             }
 

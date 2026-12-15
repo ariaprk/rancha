@@ -1,0 +1,186 @@
+#include "PlaylistModel.h"
+
+#include <QDateTime>
+#include <QRandomGenerator>
+
+#include <algorithm>
+
+#include "rancha/data_paths.h"
+
+namespace {
+
+std::vector<std::string> toStd(const QStringList& ids) {
+  std::vector<std::string> out;
+  out.reserve(ids.size());
+  for (const QString& id : ids) {
+    const QString t = id.trimmed();
+    if (!t.isEmpty()) out.push_back(t.toStdString());
+  }
+  return out;
+}
+
+}  // namespace
+
+PlaylistModel::PlaylistModel(QObject* parent) : QAbstractListModel(parent) {
+  file_ = rancha::dataPaths().playlists();
+  lists_ = rancha::loadPlaylists(file_);
+}
+
+int PlaylistModel::rowCount(const QModelIndex& parent) const {
+  return parent.isValid() ? 0 : static_cast<int>(lists_.size());
+}
+
+QVariant PlaylistModel::data(const QModelIndex& index, int role) const {
+  if (!index.isValid() || index.row() < 0 || index.row() >= count()) return {};
+  const rancha::Playlist& p = lists_[static_cast<size_t>(index.row())];
+  switch (role) {
+    case IdRole: return QString::fromStdString(p.id);
+    case Qt::DisplayRole:
+    case NameRole: return QString::fromStdString(p.name);
+    case SongCountRole: return static_cast<int>(p.items.size());
+    default: return {};
+  }
+}
+
+QHash<int, QByteArray> PlaylistModel::roleNames() const {
+  return {{IdRole, "playlistId"}, {NameRole, "name"}, {SongCountRole, "songCount"}};
+}
+
+QString PlaylistModel::currentName() const {
+  const int i = indexOf(currentId_);
+  return i < 0 ? QString() : QString::fromStdString(lists_[static_cast<size_t>(i)].name);
+}
+
+int PlaylistModel::indexOf(const QString& id) const {
+  if (id.isEmpty()) return -1;
+  return rancha::findPlaylist(lists_, id.toStdString());
+}
+
+void PlaylistModel::save() {
+  const QString was = error_;
+  error_ = rancha::savePlaylists(file_, lists_) ? QString() : tr("Could not save the playlists");
+  if (error_ != was) emit errorChanged();
+}
+
+void PlaylistModel::showCurrent() { emit currentChanged(); }
+
+void PlaylistModel::select(const QString& id) {
+  const QString next = indexOf(id) < 0 ? QString() : id;
+  if (next == currentId_) return;
+  currentId_ = next;
+  showCurrent();
+}
+
+QString PlaylistModel::create(const QString& name, const QStringList& itemIds) {
+  const std::uint64_t seed =
+      (static_cast<std::uint64_t>(QDateTime::currentMSecsSinceEpoch()) << 8) ^ QRandomGenerator::global()->generate();
+  rancha::Playlist p;
+  p.id = rancha::newPlaylistId(lists_, seed);
+  p.name = rancha::uniquePlaylistName(lists_, name.trimmed().isEmpty() ? std::string("Playlist") : name.toStdString());
+  p.items = toStd(itemIds);
+  const int row = count();
+  beginInsertRows({}, row, row);
+  lists_.push_back(std::move(p));
+  endInsertRows();
+  emit countChanged();
+  save();
+  return QString::fromStdString(lists_.back().id);
+}
+
+void PlaylistModel::rename(const QString& id, const QString& name) {
+  const int i = indexOf(id);
+  if (i < 0) return;
+  const std::string wanted = name.trimmed().toStdString();
+  if (wanted.empty() || wanted == lists_[static_cast<size_t>(i)].name) return;
+  // Unique among the others (renaming to its own name in other letter case is fine).
+  std::vector<rancha::Playlist> others = lists_;
+  others.erase(others.begin() + i);
+  lists_[static_cast<size_t>(i)].name = rancha::uniquePlaylistName(others, wanted);
+  emit dataChanged(index(i), index(i), {NameRole, Qt::DisplayRole});
+  if (id == currentId_) showCurrent();
+  save();
+}
+
+void PlaylistModel::remove(const QString& id) {
+  const int i = indexOf(id);
+  if (i < 0) return;
+  beginRemoveRows({}, i, i);
+  lists_.erase(lists_.begin() + i);
+  endRemoveRows();
+  emit countChanged();
+  if (id == currentId_) {
+    currentId_.clear();
+    showCurrent();
+  }
+  save();
+}
+
+void PlaylistModel::moveTab(int from, int to) {
+  const int n = count();
+  if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
+  // beginMoveRows wants the row the item lands before.
+  if (!beginMoveRows({}, from, from, {}, to > from ? to + 1 : to)) return;
+  rancha::Playlist p = std::move(lists_[static_cast<size_t>(from)]);
+  lists_.erase(lists_.begin() + from);
+  lists_.insert(lists_.begin() + to, std::move(p));
+  endMoveRows();
+  save();
+}
+
+void PlaylistModel::addSongs(const QString& id, const QStringList& itemIds, int at) {
+  const int i = indexOf(id);
+  if (i < 0) return;
+  const auto ids = toStd(itemIds);
+  if (ids.empty()) return;
+  rancha::insertSongs(lists_[static_cast<size_t>(i)], ids, at);
+  emit dataChanged(index(i), index(i), {SongCountRole});
+  if (id == currentId_) showCurrent();
+  save();
+}
+
+void PlaylistModel::removeSongsAt(const QString& id, const QVariantList& indexes) {
+  const int i = indexOf(id);
+  if (i < 0 || indexes.isEmpty()) return;
+  std::vector<int> rows;
+  for (const QVariant& v : indexes) rows.push_back(v.toInt());
+  rancha::removeSongsAt(lists_[static_cast<size_t>(i)], rows);
+  emit dataChanged(index(i), index(i), {SongCountRole});
+  if (id == currentId_) showCurrent();
+  save();
+}
+
+void PlaylistModel::removeSongs(const QString& id, const QStringList& itemIds) {
+  const int i = indexOf(id);
+  if (i < 0) return;
+  if (rancha::forgetSongs(lists_[static_cast<size_t>(i)], toStd(itemIds)) == 0) return;
+  emit dataChanged(index(i), index(i), {SongCountRole});
+  if (id == currentId_) showCurrent();
+  save();
+}
+
+void PlaylistModel::moveSong(const QString& id, int from, int to) {
+  const int i = indexOf(id);
+  if (i < 0) return;
+  const auto before = lists_[static_cast<size_t>(i)].items;
+  rancha::moveSong(lists_[static_cast<size_t>(i)], from, to);
+  if (before == lists_[static_cast<size_t>(i)].items) return;
+  if (id == currentId_) showCurrent();
+  save();
+}
+
+QStringList PlaylistModel::songsOf(const QString& id) const {
+  QStringList out;
+  const int i = indexOf(id);
+  if (i < 0) return out;
+  for (const std::string& s : lists_[static_cast<size_t>(i)].items) out << QString::fromStdString(s);
+  return out;
+}
+
+QVariantList PlaylistModel::all() const {
+  QVariantList out;
+  for (const rancha::Playlist& p : lists_)
+    out << QVariantMap{{"id", QString::fromStdString(p.id)},
+                       {"name", QString::fromStdString(p.name)},
+                       {"count", static_cast<int>(p.items.size())}};
+  return out;
+}

@@ -15,6 +15,15 @@ add_library(rancha_core STATIC
   src/launch_wrappers.cpp
   src/system_info.cpp
   src/winetricks.cpp
+  src/lyrics.cpp
+  src/lyric_sources.cpp
+  src/music_tags.cpp
+  src/playback.cpp
+  src/play_queue.cpp
+  src/song_info.cpp
+  src/music_list.cpp
+  src/cover_search.cpp
+  src/playlists.cpp
   src/rom_thumbnails.cpp
   src/anticheat.cpp
   src/launch_diagnosis.cpp
@@ -65,6 +74,16 @@ find_package(ZLIB REQUIRED)
 target_link_libraries(rancha_core PUBLIC ZLIB::ZLIB)
 find_package(LibArchive REQUIRED)
 target_link_libraries(rancha_core PUBLIC LibArchive::LibArchive)
+
+# TagLib 2 (music tags, embedded lyrics and covers, R11). Arch: package "taglib".
+find_package(TagLib 2 CONFIG QUIET)
+if(TARGET TagLib::tag)
+  target_link_libraries(rancha_core PUBLIC TagLib::tag)
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib>=2)
+  target_link_libraries(rancha_core PUBLIC PkgConfig::TAGLIB)
+endif()
 
 # SQLite (public domain). Linux uses the system library when it is installed (Arch: package "sqlite").
 # Otherwise (Windows, or RANCHA_BUNDLED_SQLITE=ON) the amalgamation in third_party/sqlite is compiled in.

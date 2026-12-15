@@ -19,9 +19,11 @@
 namespace rancha {
 
 /// The columns the Music section's song list can show, always in this order.
-inline constexpr std::array<const char*, 13> kMusicColumns{
-    "cover", "title", "artist", "album", "albumArtist", "year", "genre",
-    "track", "disc", "duration", "fileName", "added", "tags"};
+/// The first 13 are the Electron app's; "lyrics", "rating", "plays" and "lastPlayed" are Qt app only (R11; the
+/// Electron app drops them from the list when it saves, which only hides them again).
+inline constexpr std::array<const char*, 17> kMusicColumns{
+    "cover", "title", "artist", "album", "albumArtist", "year", "genre", "track", "disc",
+    "duration", "fileName", "added", "tags", "lyrics", "rating", "plays", "lastPlayed"};
 
 struct Range {
   int min;
@@ -32,6 +34,7 @@ inline constexpr Range kUiScaleRange{80, 140};
 inline constexpr Range kMusicQueueRange{180, 560};
 inline constexpr Range kMusicNowRange{260, 640};
 inline constexpr Range kMusicColumnWidthRange{40, 800};
+inline constexpr Range kMusicRowHeightRange{24, 96};
 inline constexpr std::size_t kMaxEmulators = 30;
 
 /// All columns but the picture and the title can be made wider or narrower.
@@ -84,11 +87,20 @@ struct Settings {
   std::string musicRepeat = "off";  // off | all | one
   bool musicAutoplayNext = true;
   bool musicShowQueue = true;
-  std::vector<std::string> musicColumns{"cover", "title", "artist", "album", "duration"};
+  std::vector<std::string> musicColumns{"cover", "title", "artist", "album", "duration", "lyrics"};
   MusicSort musicSort;
   std::map<std::string, int> musicColumnWidths;  // only columns the user resized
   int musicQueueWidth = 260;
   int musicNowWidth = 360;
+  int musicRowHeight = 34;      // height of a song row; covers in rows grow with it
+  bool musicRowStripes = true;  // every other row slightly tinted
+  // Qt app only (R11); the Electron app does not know these fields.
+  std::string musicReplayGain = "track";  // off | track | album
+  bool musicGapless = true;
+  int musicCrossfade = 0;  // seconds, 0..12; 0 = off (gapless instead)
+  std::vector<std::string> musicLyricSources{"local", "lrclib", "lrcmux", "lyricsovh"};  // order = priority
+  bool musicLyricsAutoFetch = true;  // look online when a song has no lyrics
+  bool musicWatchFolders = true;     // songs added to imported folders show up on their own
   bool operator==(const Settings&) const = default;
 };
 

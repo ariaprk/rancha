@@ -6,6 +6,7 @@
 
 #include "SettingsAccess.h"
 #include "rancha/emulators.h"
+#include "rancha/lyric_sources.h"
 
 namespace {
 
@@ -45,6 +46,36 @@ void SettingsBridge::setReaderDirection(const QString& value) { save("readerDire
 void SettingsBridge::setMusicOverlay(const QString& value) { save("musicOverlay", value.toStdString()); }
 void SettingsBridge::setMusicCorner(const QString& value) { save("musicCorner", value.toStdString()); }
 void SettingsBridge::setMusicAutoplayNext(bool value) { save("musicAutoplayNext", value); }
+void SettingsBridge::setMusicReplayGain(const QString& value) { save("musicReplayGain", value.toStdString()); }
+void SettingsBridge::setMusicGapless(bool value) { save("musicGapless", value); }
+void SettingsBridge::setMusicCrossfade(int value) { save("musicCrossfade", value); }
+void SettingsBridge::setMusicLyricsAutoFetch(bool value) { save("musicLyricsAutoFetch", value); }
+void SettingsBridge::setMusicWatchFolders(bool value) { save("musicWatchFolders", value); }
+void SettingsBridge::setMusicRowHeight(int value) { save("musicRowHeight", value); }
+void SettingsBridge::setMusicRowStripes(bool value) { save("musicRowStripes", value); }
+
+QStringList SettingsBridge::musicLyricSources() const {
+  QStringList ids;
+  for (const auto& id : settings_.musicLyricSources) ids.append(QString::fromStdString(id));
+  return ids;
+}
+
+void SettingsBridge::setMusicLyricSources(const QStringList& value) {
+  nlohmann::json array = nlohmann::json::array();
+  for (const QString& id : value) array.push_back(id.toStdString());
+  save("musicLyricSources", array);  // the store keeps known ids only, each once
+}
+
+QVariantList SettingsBridge::lyricSourceChoices() const {
+  QVariantList list;
+  for (const auto& id : rancha::defaultLyricSourceOrder()) {
+    QVariantMap m;
+    m[QStringLiteral("id")] = QString::fromStdString(id);
+    m[QStringLiteral("name")] = QString::fromStdString(rancha::lyricSourceName(id));
+    list.append(m);
+  }
+  return list;
+}
 void SettingsBridge::setSteamGridDbKey(const QString& value) { save("steamGridDbKey", value.toStdString()); }
 void SettingsBridge::setTmdbKey(const QString& value) { save("tmdbKey", value.toStdString()); }
 

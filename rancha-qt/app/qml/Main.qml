@@ -912,8 +912,22 @@ ApplicationWindow {
         Item { Layout.fillWidth: true }
       }
 
+      // The Music section (R11) shows its own page (playlists, queue, song list, now playing) instead of cards.
+      MusicPage {
+        id: musicPage
+        visible: topBar.addVisible && topBar.addSection === "music"
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onAddFolderRequested: contentDialog.ask("music")
+        onAddFilesRequested: {
+          filesPicker.nameFilters = window.sectionFileFilters("music")
+          filesPicker.open()
+        }
+      }
+
       // the items of the open folder
       Item {
+        visible: !musicPage.visible
         Layout.fillWidth: true
         Layout.fillHeight: true
         // The clip is here, around the margins of the grid, not on the grid itself: a hovered or selected card in the

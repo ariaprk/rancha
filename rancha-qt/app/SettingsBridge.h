@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
@@ -33,6 +34,18 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(QString musicOverlay READ musicOverlay WRITE setMusicOverlay NOTIFY changed)      // hidden | compact | expanded
   Q_PROPERTY(QString musicCorner READ musicCorner WRITE setMusicCorner NOTIFY changed)          // top-left...
   Q_PROPERTY(bool musicAutoplayNext READ musicAutoplayNext WRITE setMusicAutoplayNext NOTIFY changed)
+  // R11 (Qt app only): playback, lyrics, folders and the look of the Music page.
+  Q_PROPERTY(QString musicReplayGain READ musicReplayGain WRITE setMusicReplayGain NOTIFY changed)  // off | track | album
+  Q_PROPERTY(bool musicGapless READ musicGapless WRITE setMusicGapless NOTIFY changed)
+  Q_PROPERTY(int musicCrossfade READ musicCrossfade WRITE setMusicCrossfade NOTIFY changed)  // seconds 0..12, 0 = off
+  // Lyric sources switched on, in priority order (ids from lyricSourceChoices).
+  Q_PROPERTY(QStringList musicLyricSources READ musicLyricSources WRITE setMusicLyricSources NOTIFY changed)
+  Q_PROPERTY(bool musicLyricsAutoFetch READ musicLyricsAutoFetch WRITE setMusicLyricsAutoFetch NOTIFY changed)
+  Q_PROPERTY(bool musicWatchFolders READ musicWatchFolders WRITE setMusicWatchFolders NOTIFY changed)
+  Q_PROPERTY(int musicRowHeight READ musicRowHeight WRITE setMusicRowHeight NOTIFY changed)
+  Q_PROPERTY(bool musicRowStripes READ musicRowStripes WRITE setMusicRowStripes NOTIFY changed)
+  // Every lyric source the app knows: [{id, name}], in the default order.
+  Q_PROPERTY(QVariantList lyricSourceChoices READ lyricSourceChoices CONSTANT)
 
   Q_PROPERTY(QString steamGridDbKey READ steamGridDbKey WRITE setSteamGridDbKey NOTIFY changed)
   Q_PROPERTY(QString tmdbKey READ tmdbKey WRITE setTmdbKey NOTIFY changed)
@@ -64,6 +77,15 @@ class SettingsBridge : public QObject {
   QString musicOverlay() const { return QString::fromStdString(settings_.musicOverlay); }
   QString musicCorner() const { return QString::fromStdString(settings_.musicCorner); }
   bool musicAutoplayNext() const { return settings_.musicAutoplayNext; }
+  QString musicReplayGain() const { return QString::fromStdString(settings_.musicReplayGain); }
+  bool musicGapless() const { return settings_.musicGapless; }
+  int musicCrossfade() const { return settings_.musicCrossfade; }
+  QStringList musicLyricSources() const;
+  bool musicLyricsAutoFetch() const { return settings_.musicLyricsAutoFetch; }
+  bool musicWatchFolders() const { return settings_.musicWatchFolders; }
+  int musicRowHeight() const { return settings_.musicRowHeight; }
+  bool musicRowStripes() const { return settings_.musicRowStripes; }
+  QVariantList lyricSourceChoices() const;
   QString steamGridDbKey() const { return QString::fromStdString(settings_.steamGridDbKey); }
   QString tmdbKey() const { return QString::fromStdString(settings_.tmdbKey); }
 
@@ -79,6 +101,14 @@ class SettingsBridge : public QObject {
   void setMusicOverlay(const QString& value);
   void setMusicCorner(const QString& value);
   void setMusicAutoplayNext(bool value);
+  void setMusicReplayGain(const QString& value);
+  void setMusicGapless(bool value);
+  void setMusicCrossfade(int value);
+  void setMusicLyricSources(const QStringList& value);
+  void setMusicLyricsAutoFetch(bool value);
+  void setMusicWatchFolders(bool value);
+  void setMusicRowHeight(int value);
+  void setMusicRowStripes(bool value);
   void setSteamGridDbKey(const QString& value);
   void setTmdbKey(const QString& value);
 

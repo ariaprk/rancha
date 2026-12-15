@@ -797,3 +797,42 @@ part. (There is no R10d.) Epic stays postponed.
 - `app/qml/ConsoleLogo.qml`: Rancha draws the marks itself from text, colours and simple shapes. No logo file or artwork is copied from anywhere, Irori included. A console with no mark of its own gets its initials on a grey chip.
 - `ItemEditorDialog.qml` `save()`: focus moves away before saving. A text field only hands over its text when it loses focus, and the Save button doesn't take focus, so what was typed last (for example the Winetricks verbs) was being dropped.
 - Update: the user asked for the real logos. 45 consoles now show the logo from the Carbon EmulationStation theme (`app/assets/consoles/<id>.svg`, source and licence in `CREDITS.txt`: CC BY-NC-SA 2.0, the logos themselves are the console makers' trademarks). The rest (Wii U, Switch, Pokémon mini, PS3, NAOMI, CD-i, MSX) keep the drawn mark. Most logos sit on a dark chip; the few drawn in dark colours sit on a light one. Rancha is proprietary and this licence is NonCommercial and ShareAlike, so it needs checking with Aria before a release.
+
+## R11 Music: Tauon-style music page, lyrics, tag editor, playlists, mini player, MPRIS (2026-12-15) - built, tests and lint pass; not yet looked at in the running app
+- Layout ideas from Tauon Music Box (no code or design files taken): playlist tabs on top (drop songs on a tab, Add
+  folder / songs, new playlist), queue on the left, the song list in the middle (sortable, resizable, movable columns;
+  right-click a header to show / hide columns; lyrics column; middle-click = queue; instant search; right-click menu
+  with Edit tags / Edit lyrics / rating), now playing on the right (cover, title, artist, synced and word-by-word
+  lyrics), transport / seek / volume at the bottom. The three panes are a SplitView.
+- Core (tested without Qt): `music_tags` (TagLib), `song_info` (song-info.json cache), `music_list` (columns, sort,
+  search, .lrc lookup), `play_queue` (index based, duplicates allowed), `playback`, `lyrics` (LRC, enhanced
+  `<mm:ss.xx>` word times), `lyric_sources` (LRCLIB, lrcmux, lyrics.ovh; order and on/off in Settings > Music),
+  `cover_search` (MusicBrainz + Cover Art Archive), `playlists` (playlists.json, atomic save).
+- App: `MusicPlayer` (libmpv, gapless, ReplayGain, crossfade setting), `SongListModel`, `PlaylistModel`,
+  `LyricsBridge`, `TagEditorBridge`, `MusicCoverProvider`; QML `MusicPage`, `MusicPlaylistTab`,
+  `MusicTransportButton`, `TagEditorDialog`, `LyricEditorDialog` (synced: Ctrl+Enter stamps a line, Ctrl+Shift+Enter
+  a word; plain mode; shift all times; save to .lrc or tags), `MiniPlayer` (always-on-top window).
+- `Mpris.h/.cpp`: MPRIS 2 on the session bus (Linux, only when Qt DBus is found; RANCHA_MPRIS), written from the
+  freedesktop.org specification.
+- `Main.qml`: the Music section shows MusicPage instead of the card grid.
+- Network: only artist, title, album and duration are sent; User-Agent "Rancha".
+- Checked: Linux build (0 warnings), core_tests (3006 checks, 0 failed), offscreen run (0 QML errors), qmllint on the
+  five new QML files (0 warnings). Not checked: the page by eye, real playback, MPRIS with a real desktop, MinGW build.
+- Not done: SMTC (Windows media controls).
+
+### R11 fixes after the first test (2026-12-15)
+
+- Lyrics found online are written into the song's tag at once (only when the tag has none) and into the
+  lyrics cache, so they are still there after changing songs.
+- Queue: only songs the user adds show in the Queue pane; when it is empty, playback goes on from the
+  current list (in order, or random with shuffle) without filling the queue.
+- The blurred cover background is removed, with its setting.
+- Column headers: a 14 px grip on each divider with the resize cursor.
+- The big cover follows the right pane's size.
+- Header right-click menu: "Edit…" opens `MusicLayoutDialog` (row height 24–96 px with presets, cover in
+  each row, striped rows, reset). New settings `musicRowHeight` (34) and `musicRowStripes` (true), with tests.
+- Seek bar: the player position is not applied while the bar is held, nor for a short time after a seek.
+- Lyric editor: three modes (plain, synced by line, synced word by word) with `LyricModeButton`.
+- Lyric search order like Tauon: plain words found early are held while LRCLIB/lrcmux are asked for synced ones; lyrics found online replace the tag. Hand edits ask: .lrc file or tags.
+- Per-song sync nudge (±0.1 s, not saved, reset on each song). Header grips resize only while held. Wider pane handles with resize cursor; lyric text grows with the right pane.
+- Checked: Linux build, core_tests (3010 checks, 0 failed). Not checked: the page by eye and real playback.

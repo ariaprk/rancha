@@ -5,6 +5,11 @@
 #include <QQuickStyle>
 
 #include "AutoCoverProvider.h"
+#include "MusicCoverProvider.h"
+#include "MusicPlayer.h"
+#ifdef RANCHA_MPRIS
+#include "Mpris.h"
+#endif
 #include "PageImageProvider.h"
 #include "ThemeBridge.h"
 
@@ -94,9 +99,15 @@ int main(int argc, char* argv[]) {
   engine.addImageProvider(QStringLiteral("rancha-pages"), new PageImageProvider);
   // Automatic covers (R8): "image://rancha-autocover/<name>/<target>", the first page of a book without a cover.
   engine.addImageProvider(QStringLiteral("rancha-autocover"), new AutoCoverProvider);
+  // Song covers (R11): "image://rancha-songcover/<url-encoded path>[#version]", the picture embedded in a song file.
+  engine.addImageProvider(QStringLiteral("rancha-songcover"), new MusicCoverProvider);
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.loadFromModule("Rancha", "Main");
+#ifdef RANCHA_MPRIS
+  // Media keys (R11). The music page made the MusicPlayer singleton while Main loaded.
+  if (MusicPlayer* player = MusicPlayer::instance()) new Mpris(player, &app);
+#endif
 
   // TEMPORARY input smoke test (RANCHA_INPUT_TEST=1); removed before a build goes out.
   if (qEnvironmentVariableIsSet("RANCHA_INPUT_TEST")) {

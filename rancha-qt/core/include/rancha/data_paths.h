@@ -23,6 +23,12 @@ struct DataPaths {
   std::filesystem::path covers() const { return root / "covers"; }
   std::filesystem::path coverCache() const { return root / "cover-cache"; }
   std::filesystem::path songInfo() const { return root / "song-info.json"; }
+  /// Qt app only (R11): play count, last played and rating of every song.
+  std::filesystem::path songStats() const { return root / "song-stats.json"; }
+  /// Qt app only (R11): lyrics downloaded from the online sources, one <item id>.lrc each.
+  std::filesystem::path lyrics() const { return root / "lyrics"; }
+  /// Qt app only (R11): the playlists of the Music page.
+  std::filesystem::path playlists() const { return root / "playlists.json"; }
   std::filesystem::path backups() const { return root / "backups"; }
   std::filesystem::path bios() const { return root / "bios"; }  // one folder per console (R10h)
   /// Qt app only (R10, Linux gaming): the Electron app never had these settings.

@@ -13,6 +13,7 @@
 #include <stdexcept>
 
 #include "rancha/database.h"  // nowMs()
+#include "rancha/lyric_sources.h"  // cleanLyricSourceOrder()
 #include "rancha/sound_packs.h"
 
 namespace rancha {
@@ -135,6 +136,16 @@ MusicSort musicSortValue(const json* value, const MusicSort& fallback) {
   if (!isKnownColumn(id) || id == "cover") return fallback;  // a picture cannot be sorted
   const json* desc = field(*value, "desc");
   return MusicSort{id, desc && desc->is_boolean() && desc->get<bool>()};
+}
+
+// lyricSourceList(): known lyric source ids, each once, in the user's order. An empty array stays
+// empty (every source switched off); anything that is not an array keeps the fallback.
+std::vector<std::string> lyricSourceList(const json* value, const std::vector<std::string>& fallback) {
+  if (!value || !value->is_array()) return fallback;
+  std::vector<std::string> ids;
+  for (const json& entry : *value)
+    if (entry.is_string()) ids.push_back(entry.get<std::string>());
+  return cleanLyricSourceOrder(ids);
 }
 
 bool isAccent(const std::string& text) {
@@ -324,6 +335,14 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.musicColumnWidths = musicColumnWidthList(f("musicColumnWidths"), base.musicColumnWidths);
   s.musicQueueWidth = number(f("musicQueueWidth"), kMusicQueueRange.min, kMusicQueueRange.max, base.musicQueueWidth);
   s.musicNowWidth = number(f("musicNowWidth"), kMusicNowRange.min, kMusicNowRange.max, base.musicNowWidth);
+  s.musicRowHeight = number(f("musicRowHeight"), kMusicRowHeightRange.min, kMusicRowHeightRange.max, base.musicRowHeight);
+  s.musicRowStripes = boolean(f("musicRowStripes"), base.musicRowStripes);
+  s.musicReplayGain = pick(f("musicReplayGain"), {"off", "track", "album"}, base.musicReplayGain);
+  s.musicGapless = boolean(f("musicGapless"), base.musicGapless);
+  s.musicCrossfade = number(f("musicCrossfade"), 0, 12, base.musicCrossfade);
+  s.musicLyricSources = lyricSourceList(f("musicLyricSources"), base.musicLyricSources);
+  s.musicLyricsAutoFetch = boolean(f("musicLyricsAutoFetch"), base.musicLyricsAutoFetch);
+  s.musicWatchFolders = boolean(f("musicWatchFolders"), base.musicWatchFolders);
   return s;
 }
 
@@ -366,6 +385,14 @@ ordered_json toJson(const Settings& s) {
     if (const auto it = s.musicColumnWidths.find(id); it != s.musicColumnWidths.end()) out["musicColumnWidths"][id] = it->second;
   out["musicQueueWidth"] = s.musicQueueWidth;
   out["musicNowWidth"] = s.musicNowWidth;
+  out["musicRowHeight"] = s.musicRowHeight;
+  out["musicRowStripes"] = s.musicRowStripes;
+  out["musicReplayGain"] = s.musicReplayGain;
+  out["musicGapless"] = s.musicGapless;
+  out["musicCrossfade"] = s.musicCrossfade;
+  out["musicLyricSources"] = s.musicLyricSources;
+  out["musicLyricsAutoFetch"] = s.musicLyricsAutoFetch;
+  out["musicWatchFolders"] = s.musicWatchFolders;
   return out;
 }
 

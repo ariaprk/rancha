@@ -40,7 +40,9 @@ void testDefaultsAndGarbage() {
   CHECK(sanitizeSettings(json::array({1, 2})) == defaults);
   CHECK(sanitizeSettings(json("text")) == defaults);
   CHECK(sanitizeSettings(json::object()) == defaults);
-  CHECK(defaults.musicColumns == (std::vector<std::string>{"cover", "title", "artist", "album", "duration"}));
+  CHECK(defaults.musicColumns == (std::vector<std::string>{"cover", "title", "artist", "album", "duration", "lyrics"}));
+  CHECK(sanitizeSettings(json{{"musicColumns", {"plays", "lyrics", "title"}}}).musicColumns ==
+        (std::vector<std::string>{"title", "lyrics", "plays"}));
   CHECK(defaults.musicSort.column == "title" && !defaults.musicSort.desc);
   // Every field wrong: everything stays at its default.
   const json bad = {{"theme", "purple"}, {"accent", "#12345"}, {"cardSize", "big"}, {"viewMode", 3},
@@ -95,6 +97,32 @@ void testMusicFields() {
                                               {"cover", 50}, {"nope", 100}, {"genre", "wide"}}}})
                           .musicColumnWidths;
   CHECK(widths == (std::map<std::string, int>{{"artist", 40}, {"album", 800}, {"year", 100}}));
+
+  // Playback and lyrics (Qt app only, R11).
+  const Settings d;
+  CHECK(d.musicReplayGain == "track");
+  CHECK(d.musicGapless);
+  CHECK(d.musicCrossfade == 0);
+  CHECK(d.musicLyricSources == (std::vector<std::string>{"local", "lrclib", "lrcmux", "lyricsovh"}));
+  CHECK(d.musicLyricsAutoFetch && d.musicWatchFolders);
+  const Settings m = sanitizeSettings(json{{"musicReplayGain", "album"}, {"musicGapless", false}, {"musicCrossfade", 20},
+                                           {"musicLyricSources", {"lrclib", "nope", "local", "lrclib", 3}},
+                                           {"musicLyricsAutoFetch", false}, {"musicWatchFolders", false}});
+  CHECK(m.musicReplayGain == "album");
+  CHECK(!m.musicGapless);
+  CHECK(m.musicCrossfade == 12);
+  CHECK(m.musicLyricSources == (std::vector<std::string>{"lrclib", "local"}));
+  CHECK(!m.musicLyricsAutoFetch && !m.musicWatchFolders);
+  CHECK(sanitizeSettings(json{{"musicReplayGain", "loud"}}).musicReplayGain == "track");
+  CHECK(d.musicRowHeight == 34 && d.musicRowStripes);
+  CHECK(sanitizeSettings(json{{"musicRowHeight", 500}}).musicRowHeight == 96);
+  CHECK(sanitizeSettings(json{{"musicRowHeight", 3}}).musicRowHeight == 24);
+  CHECK(!sanitizeSettings(json{{"musicRowStripes", false}}).musicRowStripes);
+  CHECK(sanitizeSettings(json{{"musicCrossfade", -4}}).musicCrossfade == 0);
+  CHECK(sanitizeSettings(json{{"musicLyricSources", json::array()}}).musicLyricSources.empty());  // all off
+  CHECK(sanitizeSettings(json{{"musicLyricSources", "lrclib"}}).musicLyricSources == d.musicLyricSources);
+  // Written to the file and read back unchanged.
+  CHECK(sanitizeSettings(json::parse(toJson(m).dump())) == m);
 }
 
 void testEmulators() {
