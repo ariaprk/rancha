@@ -128,6 +128,8 @@ qt_add_qml_module(rancha
     qml/MusicTransportButton.qml
     qml/LyricModeButton.qml
     qml/LyricEditorDialog.qml
+    qml/LyricView.qml
+    qml/LyricShowcase.qml
     qml/MiniPlayer.qml
   RESOURCES
     assets/fonts/inter-400.ttf

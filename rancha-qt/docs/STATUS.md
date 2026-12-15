@@ -835,4 +835,24 @@ part. (There is no R10d.) Epic stays postponed.
 - Lyric editor: three modes (plain, synced by line, synced word by word) with `LyricModeButton`.
 - Lyric search order like Tauon: plain words found early are held while LRCLIB/lrcmux are asked for synced ones; lyrics found online replace the tag. Hand edits ask: .lrc file or tags.
 - Per-song sync nudge (±0.1 s, not saved, reset on each song). Header grips resize only while held. Wider pane handles with resize cursor; lyric text grows with the right pane.
+- Lyric text size in Settings > Music (small/medium/large, `musicLyricSize`), follows the right pane between a floor and a cap; sliders button in the lyric bar opens Settings on the Music tab. With lyrics open the cover shrinks beside the song name and the sync nudge sits in the lyric bar, so lyrics get most of the pane.
 - Checked: Linux build, core_tests (3010 checks, 0 failed). Not checked: the page by eye and real playback.
+
+### R11 second round (2026-12-15)
+
+- Lyric view: the current line is no longer scaled up (it overflowed its box at medium/large); fixed sizes 13/15/17 px like the rest of the text, one step smaller in a narrow pane.
+- Interface size (`uiScale`, 80-140 %) now applies to the whole app, lyrics included, as `QT_SCALE_FACTOR` read in `main.cpp` before start (applies on the next start; a user-set QT_SCALE_FACTOR wins; unset again for games).
+- Queue pane: hide/show button left of the list title (`musicShowQueue`, saved); queue rows show the song cover (note icon when none).
+- Lyrics hidden: cover, title and artist sit lower in the right pane.
+- Checked: Linux build, core_tests (3013 checks, 0 failed). Not checked: the page by eye, the scale on a real start.
+
+### R11 third round (2026-12-15)
+
+- Queue right-click menu anywhere in the pane (empty part too); the queue's own items sit at the end, a little apart, also on a song row: Use the queue, Shuffle, Repeat this song, Repeat the list, Stop after this song, Clear, Hide.
+- "Stop after this song" (`MusicPlayer.stopAfterCurrent`, not saved): no gapless preload, playback stops at the song's end and the flag clears; Next by hand also clears it.
+- Queue rows can be dragged up or down to move them (the landing row is outlined).
+- Lyrics are a new `LyricView.qml` with soft fading top/bottom edges (MultiEffect mask); full-screen lyrics `LyricShowcase.qml` (big cover + lyrics, Esc closes).
+- The lyric bar keeps only the sync nudge, a full-screen button and a menu button; mode (plain/line/word), text size, search, edit, sync reset and Music settings moved to the lyric right-click menu.
+- Interface size: a "Restart now to apply" button shows when the size differs from the one the app started with (`SettingsBridge.restartApp`, AppImage aware). The size still applies on start, not live.
+- Pane widths and column widths are remembered; lyrics on and medium size are only first-start defaults.
+- Checked: Linux build, core_tests (3013 checks, 0 failed), qmllint on the two new files (0 errors), offscreen start with no QML warnings. Not checked: the page by eye, real playback, the restart button.

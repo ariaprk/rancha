@@ -1,5 +1,9 @@
 #include "SettingsBridge.h"
 
+#include <QCoreApplication>
+#include <QProcess>
+#include <QVariant>
+
 #include <QVariantMap>
 
 #include <algorithm>
@@ -47,7 +51,13 @@ void SettingsBridge::setMusicOverlay(const QString& value) { save("musicOverlay"
 void SettingsBridge::setMusicCorner(const QString& value) { save("musicCorner", value.toStdString()); }
 void SettingsBridge::setMusicAutoplayNext(bool value) { save("musicAutoplayNext", value); }
 void SettingsBridge::setMusicReplayGain(const QString& value) { save("musicReplayGain", value.toStdString()); }
+void SettingsBridge::setMusicLyricSize(const QString& value) { save("musicLyricSize", value.toStdString()); }
 void SettingsBridge::setMusicGapless(bool value) { save("musicGapless", value); }
+void SettingsBridge::setMusicShowQueue(bool value) { save("musicShowQueue", value); }
+void SettingsBridge::setMusicShowLyrics(bool value) { save("musicShowLyrics", value); }
+void SettingsBridge::setMusicUseQueue(bool value) { save("musicUseQueue", value); }
+void SettingsBridge::setMusicQueueWidth(int value) { save("musicQueueWidth", value); }
+void SettingsBridge::setMusicNowWidth(int value) { save("musicNowWidth", value); }
 void SettingsBridge::setMusicCrossfade(int value) { save("musicCrossfade", value); }
 void SettingsBridge::setMusicLyricsAutoFetch(bool value) { save("musicLyricsAutoFetch", value); }
 void SettingsBridge::setMusicWatchFolders(bool value) { save("musicWatchFolders", value); }
@@ -164,4 +174,17 @@ void SettingsBridge::removeEmulator(const QString& id) {
                                 [&](const rancha::EmulatorProfile& p) { return p.id == id.toStdString(); }),
                  profiles.end());
   if (profiles.size() != settings_.emulators.size()) saveEmulators(profiles);
+}
+
+int SettingsBridge::uiScaleAtStart() const {
+  const QVariant v = QCoreApplication::instance() ? QCoreApplication::instance()->property("ranchaStartScale")
+                                                  : QVariant();
+  return v.isValid() ? v.toInt() : settings_.uiScale;
+}
+
+void SettingsBridge::restartApp() {
+  // Interface size is Qt's QT_SCALE_FACTOR, read only while the app starts: start a new copy, then quit.
+  QString exe = qEnvironmentVariable("APPIMAGE");  // an AppImage: start the image, not its mounted copy
+  if (exe.isEmpty()) exe = QCoreApplication::applicationFilePath();
+  if (QProcess::startDetached(exe, QCoreApplication::arguments().mid(1))) QCoreApplication::quit();
 }

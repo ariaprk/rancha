@@ -43,6 +43,8 @@ class MusicPlayer : public QObject {
   Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)  // 0..100
   Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY volumeChanged)
   Q_PROPERTY(bool shuffle READ shuffle WRITE setShuffle NOTIFY modeChanged)
+  // "Stop after this song" (queue right-click): the current song ends and nothing follows; off again after
+  Q_PROPERTY(bool stopAfterCurrent READ stopAfterCurrent WRITE setStopAfterCurrent NOTIFY modeChanged)
   Q_PROPERTY(QString repeat READ repeat WRITE setRepeat NOTIFY modeChanged)  // off | all | one
 
   // The song now playing (all "" when none).
@@ -75,6 +77,8 @@ class MusicPlayer : public QObject {
   int volume() const { return volume_; }
   bool muted() const { return muted_; }
   bool shuffle() const { return queue_.shuffle(); }
+  bool stopAfterCurrent() const { return stopAfter_; }
+  void setStopAfterCurrent(bool value);
   QString repeat() const { return QString::fromLatin1(rancha::repeatToText(repeat_)); }
   QString currentPath() const;
   QString currentItemId() const;
@@ -157,6 +161,8 @@ class MusicPlayer : public QObject {
   // What plays next: the user queue first, then the list the song was started from (queue_, in list or
   // shuffle order). The list never shows in the Queue pane.
   const rancha::QueueEntry* cur() const { return hasCur_ ? &cur_ : nullptr; }
+  bool queueOn() const;  // the queue switch (musicUseQueue)
+  bool stopAfter_ = false;
   std::optional<rancha::QueueEntry> peekNextEntry() const;
   bool takeEntry(std::uint64_t id);  // makes that upcoming entry the current one
   bool advanceEntry();               // a song ended: takes peekNextEntry()

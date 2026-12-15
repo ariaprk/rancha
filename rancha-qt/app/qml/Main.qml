@@ -919,6 +919,7 @@ ApplicationWindow {
         Layout.fillWidth: true
         Layout.fillHeight: true
         onAddFolderRequested: contentDialog.ask("music")
+        onMusicSettingsRequested: { lookPanel.pickTab("music"); if (!lookPanel.opened) lookPanel.open() }
         onAddFilesRequested: {
           filesPicker.nameFilters = window.sectionFileFilters("music")
           filesPicker.open()

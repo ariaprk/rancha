@@ -325,7 +325,11 @@ void MusicPlayer::onSongEnded(int deck) {
     onTransition(deck);
     return;
   }
-  if (!advanceEntry()) {  // nothing left to play
+  if (!advanceEntry()) {  // nothing left to play (or "Stop after this song")
+    if (stopAfter_) {
+      stopAfter_ = false;
+      emit modeChanged();
+    }
     stopDeck(deck);
     loaded_ = false;
     paused_ = false;
@@ -599,9 +603,24 @@ void MusicPlayer::setCurFromContext() {
   if (e) cur_ = *e;
 }
 
+// The queue switch (right-click in the queue pane, saved as musicUseQueue). On: queued songs come first, even over
+// repeat-one. Off: the queue waits and only repeat and shuffle pick what comes next.
+bool MusicPlayer::queueOn() const {
+  const rancha::SettingsStore* store = sharedSettingsStoreOrNull();
+  return store ? store->get().musicUseQueue : true;
+}
+
+void MusicPlayer::setStopAfterCurrent(bool value) {
+  if (value == stopAfter_) return;
+  stopAfter_ = value;
+  refreshPreload();  // drop (or bring back) the gapless next song
+  emit modeChanged();
+}
+
 std::optional<rancha::QueueEntry> MusicPlayer::peekNextEntry() const {
+  if (stopAfter_) return std::nullopt;
+  if (queueOn() && !upNext_.empty()) return upNext_.front();
   if (repeat_ == rancha::RepeatMode::One && hasCur_) return cur_;
-  if (!upNext_.empty()) return upNext_.front();
   // The list's current song is the last one played from it, so after queued songs the list goes on from there.
   const int n = queue_.peekNext();
   if (n < 0) return std::nullopt;
@@ -699,8 +718,12 @@ void MusicPlayer::stop() {
 
 void MusicPlayer::next() {
   errorRun_ = 0;
+  if (stopAfter_) {  // a hand-picked next song ends the stop request
+    stopAfter_ = false;
+    emit modeChanged();
+  }
   bool ok = false;
-  if (!upNext_.empty()) {
+  if (queueOn() && !upNext_.empty()) {
     ok = takeEntry(upNext_.front().id);
   } else if (queue_.next() >= 0) {
     setCurFromContext();

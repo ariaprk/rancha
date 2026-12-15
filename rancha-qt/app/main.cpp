@@ -11,6 +11,7 @@
 #include "Mpris.h"
 #endif
 #include "PageImageProvider.h"
+#include "SettingsAccess.h"
 #include "ThemeBridge.h"
 
 // TEMPORARY input smoke test (RANCHA_INPUT_TEST=1); removed before a build goes out.
@@ -51,7 +52,20 @@ int main(int argc, char* argv[]) {
   const bool portalPicker = !qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME");
   if (portalPicker) qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
 #endif
+  // Interface size (Settings > Appearance > Size): one scale for the whole app, lyrics included, as Qt's own
+  // QT_SCALE_FACTOR. It is read before the app starts, so a change applies on the next start. A QT_SCALE_FACTOR
+  // the user set is kept. It is unset again after start so games and emulators do not get it.
+  const bool ownScale = !qEnvironmentVariableIsSet("QT_SCALE_FACTOR");
+  int startScale = -1;  // the size this run uses; -1: the user's own QT_SCALE_FACTOR wins
+  if (ownScale) {
+    const rancha::SettingsStore* store = sharedSettingsStoreOrNull();
+    const int percent = store ? store->get().uiScale : 100;
+    startScale = percent;
+    if (percent != 100) qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.0, 'f', 2));
+  }
   QGuiApplication app(argc, argv);
+  if (ownScale) qunsetenv("QT_SCALE_FACTOR");
+  app.setProperty("ranchaStartScale", startScale);  // Settings offers a restart when the size changed
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
   // The theme is picked while the app starts: unset it again so games and emulators started by Rancha do not get it.
   if (portalPicker) qunsetenv("QT_QPA_PLATFORMTHEME");

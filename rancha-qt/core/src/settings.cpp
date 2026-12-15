@@ -226,7 +226,7 @@ ordered_json emulatorJson(const EmulatorProfile& p) {
 
 // ---- public helpers ----
 
-bool isResizableColumn(std::string_view column) { return column != "cover" && column != "title"; }
+bool isResizableColumn(std::string_view column) { return column != "cover"; }
 
 std::string jsTrim(std::string_view text) {
   std::size_t begin = 0;
@@ -330,6 +330,8 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.musicRepeat = pick(f("musicRepeat"), {"off", "all", "one"}, base.musicRepeat);
   s.musicAutoplayNext = boolean(f("musicAutoplayNext"), base.musicAutoplayNext);
   s.musicShowQueue = boolean(f("musicShowQueue"), base.musicShowQueue);
+  s.musicShowLyrics = boolean(f("musicShowLyrics"), base.musicShowLyrics);
+  s.musicUseQueue = boolean(f("musicUseQueue"), base.musicUseQueue);
   s.musicColumns = musicColumnList(f("musicColumns"), base.musicColumns);
   s.musicSort = musicSortValue(f("musicSort"), base.musicSort);
   s.musicColumnWidths = musicColumnWidthList(f("musicColumnWidths"), base.musicColumnWidths);
@@ -338,6 +340,7 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.musicRowHeight = number(f("musicRowHeight"), kMusicRowHeightRange.min, kMusicRowHeightRange.max, base.musicRowHeight);
   s.musicRowStripes = boolean(f("musicRowStripes"), base.musicRowStripes);
   s.musicReplayGain = pick(f("musicReplayGain"), {"off", "track", "album"}, base.musicReplayGain);
+  s.musicLyricSize = pick(f("musicLyricSize"), {"small", "medium", "large"}, base.musicLyricSize);
   s.musicGapless = boolean(f("musicGapless"), base.musicGapless);
   s.musicCrossfade = number(f("musicCrossfade"), 0, 12, base.musicCrossfade);
   s.musicLyricSources = lyricSourceList(f("musicLyricSources"), base.musicLyricSources);
@@ -378,6 +381,8 @@ ordered_json toJson(const Settings& s) {
   out["musicRepeat"] = s.musicRepeat;
   out["musicAutoplayNext"] = s.musicAutoplayNext;
   out["musicShowQueue"] = s.musicShowQueue;
+  out["musicShowLyrics"] = s.musicShowLyrics;
+  out["musicUseQueue"] = s.musicUseQueue;
   out["musicColumns"] = s.musicColumns;
   out["musicSort"] = ordered_json{{"column", s.musicSort.column}, {"desc", s.musicSort.desc}};
   out["musicColumnWidths"] = ordered_json::object();
@@ -388,6 +393,7 @@ ordered_json toJson(const Settings& s) {
   out["musicRowHeight"] = s.musicRowHeight;
   out["musicRowStripes"] = s.musicRowStripes;
   out["musicReplayGain"] = s.musicReplayGain;
+  out["musicLyricSize"] = s.musicLyricSize;
   out["musicGapless"] = s.musicGapless;
   out["musicCrossfade"] = s.musicCrossfade;
   out["musicLyricSources"] = s.musicLyricSources;

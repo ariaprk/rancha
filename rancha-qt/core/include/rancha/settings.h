@@ -87,6 +87,8 @@ struct Settings {
   std::string musicRepeat = "off";  // off | all | one
   bool musicAutoplayNext = true;
   bool musicShowQueue = true;
+  bool musicShowLyrics = true;  // lyric pane on at first start; the user's later choice is kept
+  bool musicUseQueue = true;    // on: the queue plays next before repeat-one/shuffle; off: only those rules
   std::vector<std::string> musicColumns{"cover", "title", "artist", "album", "duration", "lyrics"};
   MusicSort musicSort;
   std::map<std::string, int> musicColumnWidths;  // only columns the user resized
@@ -96,6 +98,7 @@ struct Settings {
   bool musicRowStripes = true;  // every other row slightly tinted
   // Qt app only (R11); the Electron app does not know these fields.
   std::string musicReplayGain = "track";  // off | track | album
+  std::string musicLyricSize = "medium";  // small | medium | large (scaled to the right pane, capped)
   bool musicGapless = true;
   int musicCrossfade = 0;  // seconds, 0..12; 0 = off (gapless instead)
   std::vector<std::string> musicLyricSources{"local", "lrclib", "lrcmux", "lyricsovh"};  // order = priority

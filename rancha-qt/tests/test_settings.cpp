@@ -96,7 +96,7 @@ void testMusicFields() {
                                              {{"artist", 10}, {"album", 900}, {"year", 99.5}, {"title", 300},
                                               {"cover", 50}, {"nope", 100}, {"genre", "wide"}}}})
                           .musicColumnWidths;
-  CHECK(widths == (std::map<std::string, int>{{"artist", 40}, {"album", 800}, {"year", 100}}));
+  CHECK(widths == (std::map<std::string, int>{{"artist", 40}, {"album", 800}, {"title", 300}, {"year", 100}}));
 
   // Playback and lyrics (Qt app only, R11).
   const Settings d;
@@ -115,6 +115,9 @@ void testMusicFields() {
   CHECK(!m.musicLyricsAutoFetch && !m.musicWatchFolders);
   CHECK(sanitizeSettings(json{{"musicReplayGain", "loud"}}).musicReplayGain == "track");
   CHECK(d.musicRowHeight == 34 && d.musicRowStripes);
+  CHECK(d.musicLyricSize == "medium");
+  CHECK(sanitizeSettings(json{{"musicLyricSize", "large"}}).musicLyricSize == "large");
+  CHECK(sanitizeSettings(json{{"musicLyricSize", "huge"}}).musicLyricSize == "medium");
   CHECK(sanitizeSettings(json{{"musicRowHeight", 500}}).musicRowHeight == 96);
   CHECK(sanitizeSettings(json{{"musicRowHeight", 3}}).musicRowHeight == 24);
   CHECK(!sanitizeSettings(json{{"musicRowStripes", false}}).musicRowStripes);

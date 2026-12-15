@@ -336,12 +336,19 @@ Popup {
                 SliderRow {
                   name: "Interface size"
                   shown: SettingsBridge.uiScale + "%"
-                  note: "Makes everything bigger or smaller. Handy on large or high-resolution screens."
+                  note: "Makes everything bigger or smaller, lyrics included. Handy on large or high-resolution screens. Applies the next time Rancha starts."
                   from: SettingsBridge.uiScaleMin
                   to: SettingsBridge.uiScaleMax
                   step: 5
                   value: SettingsBridge.uiScale
                   onMoved: (value) => SettingsBridge.uiScale = value
+                }
+                RButton {  // the size is read at start, so offer to restart right away
+                  visible: SettingsBridge.uiScaleAtStart >= 0 && SettingsBridge.uiScale !== SettingsBridge.uiScaleAtStart
+                  text: "Restart now to apply"
+                  small: true
+                  primary: true
+                  onClicked: SettingsBridge.restartApp()
                 }
                 SliderRow {
                   Layout.topMargin: 6
@@ -555,6 +562,14 @@ Popup {
               id: lyricCard
               visible: root.tab === "music"
               title: "Lyrics"
+
+              Choices {
+                name: "Lyric text size"
+                note: "Each size follows the width of the right pane a little, but never grows past its own limit."
+                options: [{ v: "small", l: "Small" }, { v: "medium", l: "Medium" }, { v: "large", l: "Large" }]
+                value: SettingsBridge.musicLyricSize
+                onPicked: (value) => SettingsBridge.musicLyricSize = value
+              }
 
               // Switched-on sources in the user's order, then the switched-off ones in the default order.
               function rows() {

@@ -14,8 +14,17 @@ Item {
   id: page
   signal addFolderRequested
   signal addFilesRequested
+  signal musicSettingsRequested  // the gear in the lyric pane: Settings > Music
+  // Lyric text size: Settings > Music (small | medium | large). Fixed sizes close to the rest of the app's text,
+  // as in Tauon; the Interface size setting scales them with everything else. A narrow pane only steps them
+  // down so a long line wraps instead of crowding the edges.
+  function lyricPx(paneWidth) {
+    const s = SettingsBridge.musicLyricSize
+    const px = s === "small" ? 13 : s === "large" ? 17 : 15
+    return paneWidth > 0 && paneWidth < 260 ? Math.max(12, px - 2) : px
+  }
 
-  property bool showLyrics: true
+  readonly property bool showLyrics: SettingsBridge.musicShowLyrics  // saved; on at first start
   // Lyric display mode per song (plain | line | word). A mode the song's lyrics do not have falls back to the
   // next simpler one, and its button is greyed out.
   property var lyricModes: ({})
@@ -118,6 +127,13 @@ Item {
   }
   LyricEditorDialog { id: lyricEditor; onClosed: LyricsBridge.loadCurrent() }
   MiniPlayer { id: miniPlayer }
+  LyricShowcase {  // full-screen lyrics: a big cover and the lyrics, for when you only listen
+    id: lyricShowcase
+    mode: page.lyricMode
+    coverUrl: page.coverUrl
+    fontPx: Math.round(page.lyricPx(0) * 1.5)
+    onMenuRequested: lyricMenu.popup()
+  }
 
   // The songs being dragged (onto a playlist tab or the queue). Internal drag: only this page takes it.
   Rectangle {
@@ -210,6 +226,12 @@ Item {
       Layout.fillWidth: true
       Layout.fillHeight: true
       orientation: Qt.Horizontal
+      // pane widths are remembered: saved once a drag on a pane edge ends, so the Music page opens as it was left
+      onResizingChanged: {
+        if (resizing) return
+        if (queuePane.visible) SettingsBridge.musicQueueWidth = Math.round(queuePane.width)
+        SettingsBridge.musicNowWidth = Math.round(nowPane.width)
+      }
       handle: Rectangle {
         implicitWidth: 10
         color: SplitHandle.pressed || SplitHandle.hovered ? page.accentSoft : "transparent"
@@ -220,7 +242,17 @@ Item {
 
       // ===== left: the queue =====
       Item {
-        SplitView.preferredWidth: 240
+        // hidden with the button left of the list title (saved in Settings), so only the songs show
+        visible: SettingsBridge.musicShowQueue
+        id: queuePane
+        // right-click anywhere in the queue pane (empty part, header): the queue's own menu items
+        MouseArea {
+          anchors.fill: parent
+          z: -1
+          acceptedButtons: Qt.RightButton
+          onClicked: { queueMenu.row = -1; queueMenu.popup() }
+        }
+        SplitView.preferredWidth: SettingsBridge.musicQueueWidth  // remembered; saved when a drag ends
         SplitView.minimumWidth: 160
         ColumnLayout {
           anchors.fill: parent
@@ -244,6 +276,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            property int dropAt: -1  // while a queued song is dragged: the row it lands on
             model: MusicPlayer.queue
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
@@ -251,14 +284,39 @@ Item {
               required property var modelData
               required property int index
               width: queueView.width
-              height: 42
+              height: 46
               radius: ThemeBridge.radiusSmall
               color: modelData.current ? page.accentSoft : qArea.containsMouse ? page.tint : "transparent"
+              border.width: queueView.dropAt === index && !qArea.moving ? 2 : 0
+              border.color: ThemeBridge.accentColor
+              opacity: qArea.moving ? 0.5 : 1
+              // the song's own cover, small; a note icon when it has none
+              Rectangle {
+                id: qCover
+                anchors.left: parent.left
+                anchors.leftMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                width: 38
+                height: 38
+                radius: 4
+                color: page.tint
+                clip: true
+                Icon { anchors.centerIn: parent; name: "note"; size: 16; color: ThemeBridge.textDim; visible: qImage.status !== Image.Ready }
+                Image {
+                  id: qImage
+                  anchors.fill: parent
+                  asynchronous: true
+                  cache: true
+                  fillMode: Image.PreserveAspectCrop
+                  sourceSize: Qt.size(76, 76)
+                  source: qRow.modelData.path ? "image://rancha-songcover/" + encodeURIComponent(qRow.modelData.path) : ""
+                }
+              }
               Column {
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                anchors.topMargin: 4
+                anchors.leftMargin: qCover.width + 12
+                anchors.rightMargin: 8
+                anchors.topMargin: 6
                 Text { width: parent.width; elide: Text.ElideRight; text: qRow.modelData.title; color: ThemeBridge.text; font.pixelSize: 13 }
                 Text { width: parent.width; elide: Text.ElideRight; text: qRow.modelData.artist; color: ThemeBridge.textDim; font.pixelSize: 12 }
               }
@@ -267,6 +325,28 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                preventStealing: true
+                cursorShape: moving ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                // hold and drag a song up or down to move it in the queue (the row it lands on is outlined)
+                property real pressY: 0
+                property bool moving: false
+                onPressed: (mouse) => { pressY = mouse.y; moving = false }
+                onPositionChanged: (mouse) => {
+                  if (!pressed || !(pressedButtons & Qt.LeftButton)) return
+                  if (!moving && Math.abs(mouse.y - pressY) < 6) return
+                  moving = true
+                  const p = mapToItem(queueView.contentItem, mouse.x, mouse.y)
+                  let to = queueView.indexAt(10, p.y)
+                  if (to < 0) to = p.y < 0 ? 0 : queueView.count - 1
+                  queueView.dropAt = to
+                }
+                onReleased: {
+                  if (moving && queueView.dropAt >= 0 && queueView.dropAt !== qRow.index)
+                    MusicPlayer.moveEntry(qRow.index, queueView.dropAt)
+                  moving = false
+                  queueView.dropAt = -1
+                }
+                onCanceled: { moving = false; queueView.dropAt = -1 }
                 onDoubleClicked: MusicPlayer.playAt(qRow.index)
                 onClicked: (mouse) => {
                   if (mouse.button === Qt.MiddleButton) MusicPlayer.removeAt(qRow.index)
@@ -306,12 +386,28 @@ Item {
         }
         RMenu {
           id: queueMenu
-          property int row: -1
-          RMenuItem { text: "Play"; onTriggered: MusicPlayer.playAt(queueMenu.row) }
-          RMenuItem { text: "Move up"; enabled: queueMenu.row > 0; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row - 1) }
-          RMenuItem { text: "Move down"; enabled: queueMenu.row < MusicPlayer.queue.length - 1; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row + 1) }
+          property int row: -1  // -1: opened on the empty part of the pane, so only the queue's own items show
+          readonly property bool onSong: row >= 0
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Play"; onTriggered: MusicPlayer.playAt(queueMenu.row) }
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move up"; enabled: queueMenu.row > 0; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row - 1) }
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move down"; enabled: queueMenu.row < MusicPlayer.queue.length - 1; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row + 1) }
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Remove"; hint: "Middle click"; danger: true; onTriggered: MusicPlayer.removeAt(queueMenu.row) }
+          // the queue's own items: always at the end, a little apart from the song's items
+          RMenuSeparator { visible: queueMenu.onSong; height: visible ? implicitHeight + 6 : 0 }
+          RMenuItem {
+            text: "Use the queue"
+            hint: SettingsBridge.musicUseQueue ? "Queued songs play first" : "Repeat and shuffle only"
+            showCheck: true
+            on: SettingsBridge.musicUseQueue
+            onTriggered: SettingsBridge.musicUseQueue = !SettingsBridge.musicUseQueue
+          }
+          RMenuItem { text: "Shuffle"; showCheck: true; on: MusicPlayer.shuffle; onTriggered: MusicPlayer.shuffle = !MusicPlayer.shuffle }
+          RMenuItem { text: "Repeat this song"; showCheck: true; on: MusicPlayer.repeat === "one"; onTriggered: MusicPlayer.repeat = MusicPlayer.repeat === "one" ? "off" : "one" }
+          RMenuItem { text: "Repeat the list"; showCheck: true; on: MusicPlayer.repeat === "all"; onTriggered: MusicPlayer.repeat = MusicPlayer.repeat === "all" ? "off" : "all" }
+          RMenuItem { text: "Stop after this song"; showCheck: true; on: MusicPlayer.stopAfterCurrent; enabled: MusicPlayer.loaded; onTriggered: MusicPlayer.stopAfterCurrent = !MusicPlayer.stopAfterCurrent }
           RMenuSeparator {}
-          RMenuItem { text: "Remove"; hint: "Middle click"; danger: true; onTriggered: MusicPlayer.removeAt(queueMenu.row) }
+          RMenuItem { text: "Clear the queue"; danger: true; enabled: MusicPlayer.queue.length > 0; onTriggered: MusicPlayer.clearQueue() }
+          RMenuItem { text: "Hide the queue"; onTriggered: SettingsBridge.musicShowQueue = false }
         }
       }
 
@@ -325,6 +421,13 @@ Item {
           spacing: 6
           RowLayout {
             Layout.fillWidth: true
+            // show or hide the queue pane, like the Collapse item of the main sidebar
+            RButton {
+              icon: SettingsBridge.musicShowQueue ? "collapse" : "expand"
+              small: true
+              tip: SettingsBridge.musicShowQueue ? "Hide the queue" : "Show the queue"
+              onClicked: SettingsBridge.musicShowQueue = !SettingsBridge.musicShowQueue
+            }
             Text {
               Layout.fillWidth: true
               elide: Text.ElideRight
@@ -425,12 +528,17 @@ Item {
                         lw[head.modelData] = w
                         page.liveWidths = lw
                       }
-                      onReleased: {
-                        SongListModel.setColumnWidth(head.modelData, page.colWidth(head.modelData))
+                      // keep the new width: save it, then drop the live value only once the model has it
+                      function commitWidth() {
+                        const id = head.modelData
+                        if (page.liveWidths[id] === undefined) return
+                        SongListModel.setColumnWidth(id, page.liveWidths[id])
                         const lw = Object.assign({}, page.liveWidths)
-                        delete lw[head.modelData]
+                        delete lw[id]
                         page.liveWidths = lw
                       }
+                      onReleased: commitWidth()
+                      onCanceled: commitWidth()
                     }
                     Rectangle {
                       anchors.right: parent.right
@@ -623,173 +731,149 @@ Item {
 
       // ===== right: now playing + lyrics =====
       Item {
-        SplitView.preferredWidth: 320
+        id: nowPane
+        SplitView.preferredWidth: SettingsBridge.musicNowWidth  // remembered; saved when a drag ends
         SplitView.minimumWidth: 220
         ColumnLayout {
+          id: nowPaneCol
           anchors.fill: parent
           anchors.margins: 10
           spacing: 8
-          Rectangle {
-            id: coverBox
-            // A square that follows the pane: as wide as the pane, but with lyrics open it leaves them room
-            // (at most 45% of the pane's height), and without lyrics it leaves room for the song name.
-            readonly property real side: Math.max(80, Math.min(parent.width,
-                page.showLyrics ? parent.height * 0.45 : parent.height - 90))
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: side
-            Layout.preferredHeight: side
-            radius: ThemeBridge.radius
-            color: page.tint
-            clip: true
-            Image {
-              id: bigCover
-              anchors.fill: parent
-              fillMode: Image.PreserveAspectFit
-              asynchronous: true
-              sourceSize.width: 600
-              source: page.coverUrl
-            }
-            Icon {
-              anchors.centerIn: parent
-              visible: bigCover.status !== Image.Ready
-              name: "note"
-              size: 56
-              color: ThemeBridge.textDim
-            }
-          }
-          Text {
+          GridLayout {
+            id: nowHead
             Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            text: MusicPlayer.loaded ? MusicPlayer.title : "Nothing playing"
-            color: ThemeBridge.text
-            font.family: ThemeBridge.fontBold
-            font.weight: Font.DemiBold
-            font.pixelSize: 17
+            // with the lyrics hidden the cover, title and artist sit lower, near the middle, so the pane is not
+            // all empty space below them
+            Layout.topMargin: page.showLyrics ? 0 : Math.max(0, (nowPaneCol.height - nowHead.implicitHeight) * 0.3)
+            Behavior on Layout.topMargin { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            columns: page.showLyrics ? 2 : 1
+            columnSpacing: 12
+            rowSpacing: 8
+            Rectangle {
+              id: coverBox
+              // A square that follows the pane: as wide as the pane, but with lyrics open it leaves them room
+              // (at most 45% of the pane's height), and without lyrics it leaves room for the song name.
+              // with lyrics open: a small cover beside the song name, so the lyrics get most of the pane;
+              // without: a big square that follows the pane
+              readonly property real side: page.showLyrics
+                  ? Math.max(72, Math.min(150, nowPaneCol.width * 0.4))
+                  : Math.max(80, Math.min(nowPaneCol.width, nowPaneCol.height - 90))
+              Layout.alignment: page.showLyrics ? Qt.AlignTop | Qt.AlignLeft : Qt.AlignHCenter
+              Layout.preferredWidth: side
+              Layout.preferredHeight: side
+              radius: ThemeBridge.radius
+              color: page.tint
+              clip: true
+              Image {
+                id: bigCover
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                sourceSize.width: 600
+                source: page.coverUrl
+              }
+              Icon {
+                anchors.centerIn: parent
+                visible: bigCover.status !== Image.Ready
+                name: "note"
+                size: 56
+                color: ThemeBridge.textDim
+              }
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.alignment: page.showLyrics ? Qt.AlignVCenter : Qt.AlignTop
+              spacing: 4
+              Text {
+                Layout.fillWidth: true
+                horizontalAlignment: page.showLyrics ? Text.AlignLeft : Text.AlignHCenter
+                elide: Text.ElideRight
+                text: MusicPlayer.loaded ? MusicPlayer.title : "Nothing playing"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontBold
+                font.weight: Font.DemiBold
+                font.pixelSize: 17
+              }
+              Text {
+                Layout.fillWidth: true
+                horizontalAlignment: page.showLyrics ? Text.AlignLeft : Text.AlignHCenter
+                elide: Text.ElideRight
+                visible: MusicPlayer.loaded
+                text: MusicPlayer.artist + (MusicPlayer.album !== "" ? "  •  " + MusicPlayer.album : "")
+                color: ThemeBridge.textDim
+                font.pixelSize: 13
+              }
+              Text {
+                visible: page.showLyrics && MusicPlayer.loaded
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                color: ThemeBridge.textDim
+                font.pixelSize: 12
+                text: LyricsBridge.status === "loading" ? "Looking for lyrics…"
+                      : LyricsBridge.status === "found"
+                        ? LyricsBridge.sourceName
+                      : LyricsBridge.status === "instrumental" ? "Instrumental" : "No lyrics"
+              }
+            }
           }
-          Text {
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            visible: MusicPlayer.loaded
-            text: MusicPlayer.artist + (MusicPlayer.album !== "" ? "  •  " + MusicPlayer.album : "")
-            color: ThemeBridge.textDim
-            font.pixelSize: 13
-          }
-
+          // Only the sync nudge (for this song, not saved) and a menu button stay over the lyrics; the other
+          // lyric options are in the right-click menu of the lyrics, so the pane stays calm.
           RowLayout {
             Layout.fillWidth: true
             visible: page.showLyrics && MusicPlayer.loaded
-            Text {
-              Layout.fillWidth: true
-              elide: Text.ElideRight
-              color: ThemeBridge.textDim
-              font.pixelSize: 12
-              text: LyricsBridge.status === "loading" ? "Looking for lyrics…"
-                    : LyricsBridge.status === "found"
-                      ? LyricsBridge.sourceName
-                    : LyricsBridge.status === "instrumental" ? "Instrumental" : "No lyrics"
-            }
-            Row {
+            spacing: 2
+            RowLayout {
               spacing: 2
-              visible: LyricsBridge.status === "found"
-              LyricModeButton { mode: "plain"; on: page.lyricMode === "plain"; tip: "Plain text"
-                                onPicked: page.setLyricMode("plain") }
-              LyricModeButton { mode: "line"; on: page.lyricMode === "line"; available: LyricsBridge.synced
-                                tip: LyricsBridge.synced ? "Synced by line" : "These lyrics have no line times"
-                                onPicked: page.setLyricMode("line") }
-              LyricModeButton { mode: "word"; on: page.lyricMode === "word"; available: LyricsBridge.wordSynced
-                                tip: LyricsBridge.wordSynced ? "Synced word by word" : "These lyrics have no word times"
-                                onPicked: page.setLyricMode("word") }
+              visible: LyricsBridge.status === "found" && LyricsBridge.synced
+              RButton { text: "−0.1"; small: true; tip: "Lyrics a little later"; onClicked: LyricsBridge.nudge(-100) }
+              Text {
+                Layout.minimumWidth: 38
+                horizontalAlignment: Text.AlignHCenter
+                text: (LyricsBridge.offsetMs > 0 ? "+" : "") + (LyricsBridge.offsetMs / 1000).toFixed(1) + " s"
+                color: LyricsBridge.offsetMs === 0 ? ThemeBridge.textDim : ThemeBridge.accentColor
+                font.pixelSize: 12
+                MouseArea {  // click the value to put the sync back
+                  anchors.fill: parent
+                  enabled: LyricsBridge.offsetMs !== 0
+                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  onClicked: LyricsBridge.offsetMs = 0
+                }
+              }
+              RButton { text: "+0.1"; small: true; tip: "Lyrics a little sooner"; onClicked: LyricsBridge.nudge(100) }
             }
-            RButton { icon: "search"; small: true; tip: "Search the lyric sources again"; onClicked: LyricsBridge.search() }
-            RButton { icon: "edit"; small: true; tip: "Edit the lyrics"; onClicked: lyricEditor.start() }
-          }
-          // hand nudge of the sync, for this song only: not saved, back to 0 when another song loads
-          RowLayout {
-            Layout.fillWidth: true
-            visible: LyricsBridge.status === "found" && LyricsBridge.synced
-            spacing: 4
-            Text { text: "Sync"; color: ThemeBridge.textDim; font.pixelSize: 12 }
-            RButton { text: "-0.1 s"; small: true; tip: "Lyrics a little later"; onClicked: LyricsBridge.nudge(-100) }
-            Text {
-              Layout.minimumWidth: 48
-              horizontalAlignment: Text.AlignHCenter
-              text: (LyricsBridge.offsetMs > 0 ? "+" : "") + (LyricsBridge.offsetMs / 1000).toFixed(1) + " s"
-              color: LyricsBridge.offsetMs === 0 ? ThemeBridge.textDim : ThemeBridge.accentColor
-              font.pixelSize: 12
-            }
-            RButton { text: "+0.1 s"; small: true; tip: "Lyrics a little sooner"; onClicked: LyricsBridge.nudge(100) }
-            RButton { text: "Reset"; small: true; visible: LyricsBridge.offsetMs !== 0; onClicked: LyricsBridge.offsetMs = 0 }
             Item { Layout.fillWidth: true }
+            RButton { icon: "expand"; small: true; tip: "Full-screen lyrics"; onClicked: lyricShowcase.open() }
+            RButton { icon: "sliders"; small: true; tip: "Lyric options (or right-click the lyrics)"; onClicked: lyricMenu.popup() }
           }
 
-          ListView {
+          LyricView {
             id: lyricView
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: page.showLyrics
-            clip: true
-            spacing: 6
-            model: LyricsBridge.lines
-            highlightRangeMode: page.lyricTimed ? ListView.ApplyRange : ListView.NoHighlightRange
-            preferredHighlightBegin: height * 0.4
-            preferredHighlightEnd: height * 0.4 + 40
-            highlightMoveDuration: 420
-            highlightMoveVelocity: -1
-            currentIndex: page.lyricTimed ? Math.max(0, LyricsBridge.currentLine) : -1
-            ScrollBar.vertical: ScrollBar {}
-            // a new song: the lines fade and slide in
-            add: Transition { NumberAnimation { properties: "opacity"; from: 0; to: 1; duration: 260 } }
-            delegate: Item {
-              id: lyricLine
-              required property var modelData
-              required property int index
-              readonly property bool current: page.lyricTimed && index === LyricsBridge.currentLine
-              readonly property bool past: page.lyricTimed && index < LyricsBridge.currentLine
-              readonly property bool byWord: current && page.lyricMode === "word" && !!modelData.words
-                                             && modelData.words.length > 0
-              width: lyricView.width
-              height: lineText.implicitHeight * (current ? 1.12 : 1) + 6
-              Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-              Text {
-                id: lineText
-                anchors.centerIn: parent
-                width: parent.width - 16
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                // word by word: the words already sung light up; otherwise the whole line is one piece
-                textFormat: lyricLine.byWord ? Text.StyledText : Text.PlainText
-                text: lyricLine.byWord ? page.wordHtml(lyricLine.modelData.words, LyricsBridge.currentWord)
-                                       : lyricLine.modelData.text
-                font.pixelSize: Math.round(Math.max(15, Math.min(30, lyricView.width / 17)))  // grows with the pane
-                font.weight: lyricLine.current ? Font.DemiBold : Font.Normal
-                scale: lyricLine.current ? 1.12 : 1
-                Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack } }
-                opacity: !page.lyricTimed || lyricLine.current ? 1 : lyricLine.past ? 0.45 : 0.7
-                Behavior on opacity { NumberAnimation { duration: 260 } }
-                color: lyricLine.current && !lyricLine.byWord ? ThemeBridge.accentColor : ThemeBridge.text
-                Behavior on color { ColorAnimation { duration: 220 } }
-              }
-              MouseArea {  // a synced line: jump there
-                anchors.fill: parent
-                enabled: page.lyricTimed
-                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: MusicPlayer.seek(lyricLine.modelData.start / 1000)
-              }
-            }
-            Text {
-              anchors.centerIn: parent
-              width: parent.width - 20
-              horizontalAlignment: Text.AlignHCenter
-              wrapMode: Text.Wrap
-              visible: lyricView.count === 0 && MusicPlayer.loaded && LyricsBridge.status !== "loading"
-              color: ThemeBridge.textDim
-              font.pixelSize: 13
-              text: "No lyrics yet. Search the sources, or write them with the editor."
-            }
+            mode: page.lyricMode
+            fontPx: page.lyricPx(width)
+            onMenuRequested: lyricMenu.popup()
           }
           Item { Layout.fillHeight: true; visible: !page.showLyrics }
+
+          RMenu {
+            id: lyricMenu
+            RMenuItem { text: "Plain text"; showCheck: true; on: page.lyricMode === "plain"; enabled: LyricsBridge.status === "found"; onTriggered: page.setLyricMode("plain") }
+            RMenuItem { text: "Synced by line"; showCheck: true; on: page.lyricMode === "line"; enabled: LyricsBridge.synced; onTriggered: page.setLyricMode("line") }
+            RMenuItem { text: "Synced word by word"; showCheck: true; on: page.lyricMode === "word"; enabled: LyricsBridge.wordSynced; onTriggered: page.setLyricMode("word") }
+            RMenuSeparator {}
+            RMenuItem { text: "Small text"; showCheck: true; on: SettingsBridge.musicLyricSize === "small"; onTriggered: SettingsBridge.musicLyricSize = "small" }
+            RMenuItem { text: "Medium text"; showCheck: true; on: SettingsBridge.musicLyricSize === "medium"; onTriggered: SettingsBridge.musicLyricSize = "medium" }
+            RMenuItem { text: "Large text"; showCheck: true; on: SettingsBridge.musicLyricSize === "large"; onTriggered: SettingsBridge.musicLyricSize = "large" }
+            RMenuSeparator {}
+            RMenuItem { text: "Full-screen lyrics"; enabled: MusicPlayer.loaded; onTriggered: lyricShowcase.open() }
+            RMenuItem { text: "Search the lyric sources again"; enabled: MusicPlayer.loaded; onTriggered: LyricsBridge.search() }
+            RMenuItem { text: "Edit the lyrics…"; enabled: MusicPlayer.loaded; onTriggered: lyricEditor.start() }
+            RMenuItem { text: "Put the sync back"; enabled: LyricsBridge.offsetMs !== 0; onTriggered: LyricsBridge.offsetMs = 0 }
+            RMenuSeparator {}
+            RMenuItem { text: "Music settings…"; onTriggered: page.musicSettingsRequested() }
+          }
         }
       }
     }
@@ -863,7 +947,7 @@ Item {
           value: MusicPlayer.volume
           onMoved: MusicPlayer.volume = Math.round(value)
         }
-        MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: page.showLyrics = !page.showLyrics }
+        MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
         MusicTransportButton { iconName: "mini"; on: miniPlayer.visible; tip: "Mini player"; onClicked: miniPlayer.visible ? miniPlayer.close() : miniPlayer.show() }
       }
     }

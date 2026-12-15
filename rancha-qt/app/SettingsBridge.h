@@ -36,7 +36,13 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(bool musicAutoplayNext READ musicAutoplayNext WRITE setMusicAutoplayNext NOTIFY changed)
   // R11 (Qt app only): playback, lyrics, folders and the look of the Music page.
   Q_PROPERTY(QString musicReplayGain READ musicReplayGain WRITE setMusicReplayGain NOTIFY changed)  // off | track | album
+  Q_PROPERTY(QString musicLyricSize READ musicLyricSize WRITE setMusicLyricSize NOTIFY changed)  // small | medium | large
   Q_PROPERTY(bool musicGapless READ musicGapless WRITE setMusicGapless NOTIFY changed)
+  Q_PROPERTY(bool musicShowQueue READ musicShowQueue WRITE setMusicShowQueue NOTIFY changed)
+  Q_PROPERTY(bool musicShowLyrics READ musicShowLyrics WRITE setMusicShowLyrics NOTIFY changed)
+  Q_PROPERTY(bool musicUseQueue READ musicUseQueue WRITE setMusicUseQueue NOTIFY changed)
+  Q_PROPERTY(int musicQueueWidth READ musicQueueWidth WRITE setMusicQueueWidth NOTIFY changed)
+  Q_PROPERTY(int musicNowWidth READ musicNowWidth WRITE setMusicNowWidth NOTIFY changed)
   Q_PROPERTY(int musicCrossfade READ musicCrossfade WRITE setMusicCrossfade NOTIFY changed)  // seconds 0..12, 0 = off
   // Lyric sources switched on, in priority order (ids from lyricSourceChoices).
   Q_PROPERTY(QStringList musicLyricSources READ musicLyricSources WRITE setMusicLyricSources NOTIFY changed)
@@ -59,6 +65,7 @@ class SettingsBridge : public QObject {
   // ranges for the two sliders (interface size, card size), fixed limits from the core
   Q_PROPERTY(int uiScaleMin READ uiScaleMin CONSTANT)
   Q_PROPERTY(int uiScaleMax READ uiScaleMax CONSTANT)
+  Q_PROPERTY(int uiScaleAtStart READ uiScaleAtStart CONSTANT)  // -1: QT_SCALE_FACTOR was set by the user
   Q_PROPERTY(int cardSizeMin READ cardSizeMin CONSTANT)
   Q_PROPERTY(int cardSizeMax READ cardSizeMax CONSTANT)
 
@@ -78,7 +85,19 @@ class SettingsBridge : public QObject {
   QString musicCorner() const { return QString::fromStdString(settings_.musicCorner); }
   bool musicAutoplayNext() const { return settings_.musicAutoplayNext; }
   QString musicReplayGain() const { return QString::fromStdString(settings_.musicReplayGain); }
+  QString musicLyricSize() const { return QString::fromStdString(settings_.musicLyricSize); }
+  void setMusicLyricSize(const QString& value);
   bool musicGapless() const { return settings_.musicGapless; }
+  bool musicShowQueue() const { return settings_.musicShowQueue; }
+  bool musicShowLyrics() const { return settings_.musicShowLyrics; }
+  void setMusicShowLyrics(bool value);
+  bool musicUseQueue() const { return settings_.musicUseQueue; }
+  void setMusicUseQueue(bool value);
+  int musicQueueWidth() const { return settings_.musicQueueWidth; }
+  void setMusicQueueWidth(int value);
+  int musicNowWidth() const { return settings_.musicNowWidth; }
+  void setMusicNowWidth(int value);
+  void setMusicShowQueue(bool value);
   int musicCrossfade() const { return settings_.musicCrossfade; }
   QStringList musicLyricSources() const;
   bool musicLyricsAutoFetch() const { return settings_.musicLyricsAutoFetch; }
@@ -114,6 +133,7 @@ class SettingsBridge : public QObject {
 
   int uiScaleMin() const { return rancha::kUiScaleRange.min; }
   int uiScaleMax() const { return rancha::kUiScaleRange.max; }
+  int uiScaleAtStart() const;
   int cardSizeMin() const { return rancha::kCardSizeRange.min; }
   int cardSizeMax() const { return rancha::kCardSizeRange.max; }
 
@@ -121,6 +141,7 @@ class SettingsBridge : public QObject {
   QVariantList emulatorPresets() const;
   int maxEmulators() const { return static_cast<int>(rancha::kMaxEmulators); }
   // Each returns "" or the problem to show; a refused change leaves the profile as it was.
+  Q_INVOKABLE void restartApp();  // starts a new copy of Rancha, then quits this one (Interface size)
   Q_INVOKABLE QString addEmulator(const QString& presetId, const QString& exe);  // exe "" = choose it later
   Q_INVOKABLE QString changeEmulator(const QString& id, const QString& field, const QString& value);  // name|exe|args|entry
   Q_INVOKABLE void removeEmulator(const QString& id);
