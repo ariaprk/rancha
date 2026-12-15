@@ -1,0 +1,1059 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+import Rancha
+
+// The Settings screen (Q7, port of the Electron app's SettingsPage.tsx). It covers the whole window, so every tab has
+// room: a slim title bar (drag it to move the window, Back or Esc to return), the tabs on the left, the open tab's
+// cards on the right. Appearance uses ThemeBridge; everything else SettingsBridge, the Backup tab LibraryModel.backup
+// and the Linux gaming tab (Linux only) GamingBridge.
+Popup {
+  onAboutToShow: SoundBridge.play("open")
+  onAboutToHide: SoundBridge.play("close")
+  id: root
+  parent: Overlay.overlay
+  x: 0
+  y: 0
+  width: parent ? parent.width : 0
+  height: parent ? parent.height : 0
+  modal: true
+  focus: true
+  closePolicy: Popup.CloseOnEscape
+  padding: 0
+
+  enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
+  exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: ThemeBridge.fastMs } }
+
+  background: Rectangle {
+    color: ThemeBridge.bg
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      height: parent.height * 0.5
+      visible: ThemeBridge.ambientStrength > 0
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, ThemeBridge.ambientStrength * 0.6) }
+        GradientStop { position: 1.0; color: "transparent" }
+      }
+    }
+  }
+  Overlay.modal: Item {}
+
+  property string tab: "appearance"
+  function pickTab(id: string) {
+    if (root.tab !== id) SoundBridge.play("tap")
+    root.tab = id
+    settingsScroll.contentItem.contentY = 0
+  }
+  readonly property var tabs: [
+    { id: "appearance", label: "Appearance", icon: "palette", note: "Colors, shapes and effects." },
+    { id: "size", label: "Size and motion", icon: "sliders", note: "How big things are, and how they move and sound." },
+    { id: "reader", label: "Comic reader", icon: "book", note: "How comics, manga and PDFs open." },
+    { id: "music", label: "Music", icon: "note", note: "Playback, lyrics, folders and the small player." },
+    { id: "emulators", label: "Emulators", icon: "gamepad", note: "The programs that run your console games." },
+    { id: "games", label: "Games", icon: "play", note: "How games and apps are started." }
+  ].concat(GamingBridge.available ? [{ id: "gaming", label: "Linux gaming", icon: "wine", note: "Wine and Proton for Windows games." }] : [])
+   .concat([
+    { id: "covers", label: "Online covers", icon: "image", note: "Keys for finding covers and wallpapers online." },
+    { id: "backup", label: "Backup", icon: "save", note: "Keep a copy of your library somewhere safe." },
+    { id: "downloads", label: "Downloads", icon: "folder", note: "Unfinished downloads that can go on later." },
+    { id: "about", label: "About", icon: "info", note: "The version and where your data lives." }
+  ])
+  readonly property var current: tabs.find(t => t.id === tab) || tabs[0]
+
+  // ---- small building blocks
+  component Note: Text { Layout.fillWidth: true; color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap }
+  component Label: Text { Layout.fillWidth: true; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
+  // A name with an optional note, then a row of choices (each {v, l}); reports the picked value.
+  component Choices: ColumnLayout {
+    id: choices
+    property string name
+    property string note: ""
+    property var options: []
+    property var value
+    signal picked(var value)
+    Layout.fillWidth: true
+    spacing: 6
+    Label { text: choices.name }
+    Note { visible: choices.note !== ""; text: choices.note; Layout.topMargin: -4 }
+    Flow {
+      Layout.fillWidth: true
+      spacing: 6
+      Repeater {
+        model: choices.options
+        delegate: Chip {
+          required property var modelData
+          label: modelData.l
+          selected: choices.value === modelData.v
+          onClicked: choices.picked(modelData.v)
+        }
+      }
+    }
+  }
+  component SliderRow: ColumnLayout {
+    id: sliderRow
+    property string name
+    property string note: ""
+    property string shown: ""
+    property real from: 0
+    property real to: 100
+    property real step: 1
+    property real value: 0
+    signal moved(real value)
+    Layout.fillWidth: true
+    spacing: 4
+    RowLayout {
+      Layout.fillWidth: true
+      Label { text: sliderRow.name }
+      Text { text: sliderRow.shown; color: ThemeBridge.accentColor; font.pixelSize: 13; font.weight: Font.DemiBold }
+    }
+    Note { visible: sliderRow.note !== ""; text: sliderRow.note }
+    RSlider {
+      Layout.fillWidth: true
+      from: sliderRow.from
+      to: sliderRow.to
+      stepSize: sliderRow.step
+      value: sliderRow.value
+      onMoved: sliderRow.moved(value)
+    }
+  }
+  component PathText: Text { Layout.fillWidth: true; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WrapAnywhere }
+
+  contentItem: Item {
+    ColumnLayout {
+      anchors.fill: parent
+      spacing: 0
+
+      // ---- the title bar: drag to move, Back, the window buttons
+      Item {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 56
+        DragArea { anchors.fill: parent }
+        RowLayout {
+          anchors.fill: parent
+          anchors.leftMargin: 16
+          anchors.rightMargin: 8
+          spacing: 14
+          RButton { icon: "chevL"; text: "Back"; tip: "Back to the library (Esc)"; onClicked: root.close() }
+          Text {
+            text: "Settings"
+            color: ThemeBridge.text
+            font.family: ThemeBridge.fontBold
+            font.weight: Font.Bold
+            font.pixelSize: 20
+          }
+          Item { Layout.fillWidth: true }
+          WindowControls {}
+        }
+      }
+      Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: ThemeBridge.border }
+
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: 0
+
+        // ---- left: the tabs
+        Rectangle {
+          Layout.preferredWidth: 248
+          Layout.fillHeight: true
+          color: Qt.rgba(ThemeBridge.surface.r, ThemeBridge.surface.g, ThemeBridge.surface.b, ThemeBridge.isDark ? 0.55 : 0.7)
+          ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 3
+            Repeater {
+              model: root.tabs
+              delegate: Rectangle {
+                id: tabRow
+                required property var modelData
+                readonly property bool selected: root.tab === modelData.id
+                Layout.fillWidth: true
+                Layout.preferredHeight: 40
+                radius: ThemeBridge.radiusSmall
+                color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.2)
+                       : tabArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
+                Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+                Rectangle {
+                  visible: tabRow.selected
+                  x: 0
+                  width: 3
+                  height: parent.height - 16
+                  anchors.verticalCenter: parent.verticalCenter
+                  radius: 2
+                  color: ThemeBridge.accentColor
+                }
+                Row {
+                  anchors.left: parent.left
+                  anchors.leftMargin: 14
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: 11
+                  Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: tabRow.modelData.icon
+                    size: 17
+                    color: tabRow.selected ? ThemeBridge.accentColor : ThemeBridge.textDim
+                  }
+                  Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: tabRow.modelData.label
+                    color: ThemeBridge.text
+                    font.pixelSize: 13
+                    font.weight: tabRow.selected ? Font.DemiBold : Font.Normal
+                  }
+                }
+                MouseArea {
+                  id: tabArea
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.pickTab(tabRow.modelData.id)
+                }
+              }
+            }
+            Item { Layout.fillHeight: true }
+          }
+          Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: ThemeBridge.border }
+        }
+
+        // ---- right: the open tab
+        ScrollView {
+          id: settingsScroll
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          contentWidth: availableWidth
+
+          ColumnLayout {
+            id: pane
+            readonly property real wanted: Math.min(820, settingsScroll.availableWidth - 64)
+            x: Math.max(32, (settingsScroll.availableWidth - wanted) / 2)
+            width: wanted
+            spacing: 16
+
+            Item { Layout.preferredHeight: 16 }
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.bottomMargin: 4
+              spacing: 4
+              Text {
+                text: root.current.label
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontBold
+                font.weight: Font.Bold
+                font.pixelSize: 26
+              }
+              Note { text: root.current.note; font.pixelSize: 13 }
+            }
+
+            // ===== Appearance =====
+            ColumnLayout {
+              visible: root.tab === "appearance"
+              Layout.fillWidth: true
+              spacing: 16
+              SettingsCard {
+                title: "Colors"
+                Choices {
+                  name: "Theme"
+                  note: "Dark is the default. Light is plain; Airy is a bright, frosted-glass look."
+                  options: [{ v: "dark", l: "Dark" }, { v: "light", l: "Light" }, { v: "airy", l: "Airy" }]
+                  value: ThemeBridge.mode
+                  onPicked: (value) => ThemeBridge.mode = value
+                }
+                Label { text: "Accent color"; Layout.topMargin: 6 }
+                Note { text: "Used for highlights, selection and glow."; Layout.topMargin: -4 }
+                Flow {
+                  Layout.fillWidth: true
+                  spacing: 10
+                  Repeater {
+                    model: ThemeBridge.accentPresets()
+                    delegate: Rectangle {
+                      id: swatch
+                      required property var modelData
+                      readonly property bool chosen: ThemeBridge.accent === modelData.main
+                      width: 30
+                      height: 30
+                      radius: 15
+                      gradient: Gradient {
+                        GradientStop { position: 0; color: swatch.modelData.from }
+                        GradientStop { position: 1; color: swatch.modelData.to }
+                      }
+                      border.width: chosen ? 3 : 0
+                      border.color: ThemeBridge.text
+                      scale: swatchArea.containsMouse ? 1.1 : 1
+                      Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
+                      Icon { anchors.centerIn: parent; visible: swatch.chosen; name: "check"; size: 14; lineWidth: 2.4; color: "white" }
+                      MouseArea { id: swatchArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ThemeBridge.accent = swatch.modelData.main }
+                    }
+                  }
+                }
+                Choices {
+                  Layout.topMargin: 6
+                  name: "Icon color"
+                  note: "Sidebar and Big Picture icons: the accent gradient, plain white or black, or a different color for each section."
+                  options: [{ v: "accent", l: "Accent" }, { v: "white", l: "White" }, { v: "black", l: "Black" }, { v: "colorful", l: "Colorful" }]
+                  value: ThemeBridge.iconTone
+                  onPicked: (value) => ThemeBridge.iconTone = value
+                }
+              }
+              SettingsCard {
+                title: "Shape and effects"
+                Choices {
+                  name: "Corners"
+                  note: "How rounded covers, buttons and panels are."
+                  options: [{ v: "sharp", l: "Sharp" }, { v: "soft", l: "Soft" }, { v: "round", l: "Round" }]
+                  value: ThemeBridge.corners
+                  onPicked: (value) => ThemeBridge.corners = value
+                }
+                Choices {
+                  Layout.topMargin: 6
+                  name: "Frosted glass"
+                  note: "The blur behind the sidebar and toolbar. Turn it off on older PCs for a more solid look."
+                  options: [{ v: "off", l: "Off" }, { v: "normal", l: "Normal" }, { v: "strong", l: "Strong" }]
+                  value: ThemeBridge.glass
+                  onPicked: (value) => ThemeBridge.glass = value
+                }
+                ToggleRow {
+                  Layout.topMargin: 4
+                  name: "Background glow"
+                  note: "A soft light in your accent color behind everything."
+                  checked: ThemeBridge.ambientGlow
+                  onToggled: (value) => ThemeBridge.ambientGlow = value
+                }
+              }
+              RButton { icon: "refresh"; text: "Reset appearance to defaults"; onClicked: { SettingsBridge.resetAppearance(); ThemeBridge.reload() } }
+            }
+
+            // ===== Size and motion =====
+            ColumnLayout {
+              visible: root.tab === "size"
+              Layout.fillWidth: true
+              spacing: 16
+              SettingsCard {
+                title: "Size"
+                SliderRow {
+                  name: "Interface size"
+                  shown: SettingsBridge.uiScale + "%"
+                  note: "Makes everything bigger or smaller, lyrics included. Handy on large or high-resolution screens. Applies the next time Rancha starts."
+                  from: SettingsBridge.uiScaleMin
+                  to: SettingsBridge.uiScaleMax
+                  step: 5
+                  value: SettingsBridge.uiScale
+                  onMoved: (value) => SettingsBridge.uiScale = value
+                }
+                RButton {  // the size is read at start, so offer to restart right away
+                  visible: SettingsBridge.uiScaleAtStart >= 0 && SettingsBridge.uiScale !== SettingsBridge.uiScaleAtStart
+                  text: "Restart now to apply"
+                  small: true
+                  primary: true
+                  onClicked: SettingsBridge.restartApp()
+                }
+                SliderRow {
+                  Layout.topMargin: 6
+                  name: "Card size"
+                  shown: SettingsBridge.cardSize + " px"
+                  note: "Width of covers in the grid."
+                  from: SettingsBridge.cardSizeMin
+                  to: SettingsBridge.cardSizeMax
+                  step: 5
+                  value: SettingsBridge.cardSize
+                  onMoved: (value) => SettingsBridge.cardSize = value
+                }
+              }
+              SettingsCard {
+                title: "Animation and sound"
+                Choices {
+                  name: "Motion"
+                  note: "Full: hover grow, glow and fades. Subtle: gentler. Off: no animation at all."
+                  options: [{ v: "full", l: "Full" }, { v: "subtle", l: "Subtle" }, { v: "off", l: "Off" }]
+                  value: ThemeBridge.motion
+                  onPicked: (value) => ThemeBridge.motion = value
+                }
+                ToggleRow {
+                  Layout.topMargin: 4
+                  name: "Sounds"
+                  note: SoundBridge.available
+                        ? "Short, quiet sounds for clicks, menus, downloads and Big Picture. Off by default."
+                        : "This build of Rancha has no sound support (it was built without Qt Multimedia)."
+                  enabled: SoundBridge.available
+                  checked: SettingsBridge.sounds
+                  onToggled: (value) => SettingsBridge.sounds = value
+                }
+              }
+              SettingsCard {
+                id: soundPacks
+                title: "Sound pack"
+                note: "Which sounds Rancha plays. A pack can leave some sounds out; those come from Soft Marimba."
+                visible: SoundBridge.available
+                opacity: SettingsBridge.sounds ? 1 : 0.6
+
+                Repeater {
+                  model: SoundBridge.packs
+                  delegate: Rectangle {
+                    id: packRow
+                    required property var modelData
+                    readonly property bool broken: modelData.error !== ""
+                    readonly property bool chosen: !broken && SoundBridge.activePack === modelData.id
+                    Layout.fillWidth: true
+                    implicitHeight: packText.implicitHeight + 18
+                    radius: ThemeBridge.radius
+                    color: chosen ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.12)
+                                  : "transparent"
+                    border.color: chosen ? ThemeBridge.accentColor : ThemeBridge.border
+                    opacity: broken ? 0.6 : 1
+
+                    MouseArea {
+                      anchors.fill: parent
+                      enabled: !packRow.broken
+                      cursorShape: packRow.broken ? Qt.ArrowCursor : Qt.PointingHandCursor
+                      onClicked: {
+                        SettingsBridge.soundPack = packRow.modelData.id
+                        SoundBridge.play("tap")
+                      }
+                    }
+                    RowLayout {
+                      anchors.fill: parent
+                      anchors.leftMargin: 12
+                      anchors.rightMargin: 8
+                      spacing: 10
+                      ColumnLayout {
+                        id: packText
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                          Layout.fillWidth: true
+                          text: packRow.modelData.name + (packRow.modelData.author !== "" ? "  ·  " + packRow.modelData.author : "")
+                          color: ThemeBridge.text
+                          font.pixelSize: 13
+                          font.bold: packRow.chosen
+                          elide: Text.ElideRight
+                        }
+                        Text {
+                          Layout.fillWidth: true
+                          text: packRow.broken ? packRow.modelData.error
+                              : (packRow.modelData.description !== "" ? packRow.modelData.description + "  " : "")
+                                + (packRow.modelData.builtIn ? "Comes with Rancha."
+                                   : packRow.modelData.count + " of " + SoundBridge.soundCount + " sounds.")
+                          color: packRow.broken ? "#ff6b6b" : ThemeBridge.textDim
+                          font.pixelSize: 12
+                          wrapMode: Text.WordWrap
+                        }
+                      }
+                      RButton {
+                        visible: packRow.chosen
+                        small: true
+                        icon: "play"
+                        text: "Try"
+                        tip: "Play a few of its sounds (even with sounds off)"
+                        sound: ""
+                        onClicked: SoundBridge.preview()
+                      }
+                    }
+                  }
+                }
+                RowLayout {
+                  Layout.topMargin: 4
+                  spacing: 8
+                  RButton {
+                    icon: "folder"
+                    text: "Open sound packs folder"
+                    tip: "Put a pack here: a folder with a pack.json and its .wav files (HOW-TO.txt in the folder says how)"
+                    onClicked: SoundBridge.openPacksFolder()
+                  }
+                  RButton {
+                    icon: "refresh"
+                    text: "Look again"
+                    onClicked: SoundBridge.rescan()
+                  }
+                }
+              }
+            }
+
+            // ===== Comic reader =====
+            SettingsCard {
+              visible: root.tab === "reader"
+              title: "Opening a book"
+              Choices {
+                name: "Page layout"
+                note: "Also changeable inside the reader."
+                options: [{ v: "single", l: "Single" }, { v: "double", l: "Double" }, { v: "scroll", l: "Strip" }]
+                value: SettingsBridge.readerLayout
+                onPicked: (value) => SettingsBridge.readerLayout = value
+              }
+              Choices {
+                Layout.topMargin: 6
+                name: "Page size"
+                options: [{ v: "page", l: "Fit page" }, { v: "width", l: "Fit width" }]
+                value: SettingsBridge.readerFit
+                onPicked: (value) => SettingsBridge.readerFit = value
+              }
+              Choices {
+                Layout.topMargin: 6
+                name: "Reading direction for new comics"
+                note: "Each comic remembers its own direction once you have opened it. Manga reads right to left."
+                options: [{ v: "ltr", l: "Left to right" }, { v: "rtl", l: "Right to left" }]
+                value: SettingsBridge.readerDirection
+                onPicked: (value) => SettingsBridge.readerDirection = value
+              }
+            }
+
+            // ===== Music =====
+            SettingsCard {
+              visible: root.tab === "music"
+              title: "The small player"
+              Choices {
+                name: "Over other screens"
+                note: "Shown while a song is loaded. Also changeable from the player itself and from Big Picture."
+                options: [{ v: "compact", l: "Small" }, { v: "expanded", l: "Expanded" }, { v: "hidden", l: "Hidden" }]
+                value: SettingsBridge.musicOverlay
+                onPicked: (value) => SettingsBridge.musicOverlay = value
+              }
+              Choices {
+                Layout.topMargin: 6
+                name: "Where it sits"
+                options: [{ v: "top-left", l: "↖  Top left" }, { v: "top-right", l: "↗  Top right" },
+                          { v: "bottom-left", l: "↙  Bottom left" }, { v: "bottom-right", l: "↘  Bottom right" }]
+                value: SettingsBridge.musicCorner
+                onPicked: (value) => SettingsBridge.musicCorner = value
+              }
+              ToggleRow {
+                Layout.topMargin: 4
+                name: "Continue with the next song"
+                checked: SettingsBridge.musicAutoplayNext
+                onToggled: (value) => SettingsBridge.musicAutoplayNext = value
+              }
+            }
+
+            // ===== Music: playback (R11, Qt app only) =====
+            SettingsCard {
+              visible: root.tab === "music"
+              title: "Playback"
+              Choices {
+                name: "Even out loudness (ReplayGain)"
+                note: "Uses the ReplayGain values saved in the songs. Songs without them play as they are."
+                options: [{ v: "track", l: "Per song" }, { v: "album", l: "Per album" }, { v: "off", l: "Off" }]
+                value: SettingsBridge.musicReplayGain
+                onPicked: (value) => SettingsBridge.musicReplayGain = value
+              }
+              ToggleRow {
+                Layout.topMargin: 4
+                name: "No gap between songs"
+                note: "The next song starts the moment the last one ends (gapless). Used when crossfade is off."
+                checked: SettingsBridge.musicGapless
+                onToggled: (value) => SettingsBridge.musicGapless = value
+              }
+              SliderRow {
+                Layout.topMargin: 4
+                name: "Crossfade"
+                note: "The end of a song fades into the start of the next. Never longer than half of a short song."
+                shown: SettingsBridge.musicCrossfade === 0 ? "Off" : SettingsBridge.musicCrossfade + " s"
+                from: 0
+                to: 12
+                step: 1
+                value: SettingsBridge.musicCrossfade
+                onMoved: (value) => SettingsBridge.musicCrossfade = Math.round(value)
+              }
+            }
+
+            // ===== Music: lyrics, the sources and their order =====
+            SettingsCard {
+              id: lyricCard
+              visible: root.tab === "music"
+              title: "Lyrics"
+
+              Choices {
+                name: "Lyric text size"
+                note: "Each size follows the width of the right pane a little, but never grows past its own limit."
+                options: [{ v: "small", l: "Small" }, { v: "medium", l: "Medium" }, { v: "large", l: "Large" }]
+                value: SettingsBridge.musicLyricSize
+                onPicked: (value) => SettingsBridge.musicLyricSize = value
+              }
+
+              // Switched-on sources in the user's order, then the switched-off ones in the default order.
+              function rows() {
+                const on = SettingsBridge.musicLyricSources
+                const all = SettingsBridge.lyricSourceChoices
+                const list = []
+                for (const id of on) {
+                  const c = all.find(x => x.id === id)
+                  if (c) list.push({ id: c.id, name: c.name, on: true, pos: list.length })
+                }
+                for (const c of all)
+                  if (on.indexOf(c.id) < 0) list.push({ id: c.id, name: c.name, on: false, pos: -1 })
+                return list
+              }
+              function setOn(id, value) {
+                const list = SettingsBridge.musicLyricSources.slice()
+                const i = list.indexOf(id)
+                if (value && i < 0) list.push(id)
+                else if (!value && i >= 0) list.splice(i, 1)
+                SettingsBridge.musicLyricSources = list
+              }
+              function move(id, delta) {
+                const list = SettingsBridge.musicLyricSources.slice()
+                const i = list.indexOf(id)
+                const j = i + delta
+                if (i < 0 || j < 0 || j >= list.length) return
+                list[i] = list[j]
+                list[j] = id
+                SettingsBridge.musicLyricSources = list
+              }
+
+              ToggleRow {
+                name: "Look for lyrics online"
+                note: "When a song has no lyrics of its own. Only the artist, title, album and length are sent."
+                checked: SettingsBridge.musicLyricsAutoFetch
+                onToggled: (value) => SettingsBridge.musicLyricsAutoFetch = value
+              }
+              Label { Layout.topMargin: 8; text: "Where to look, in this order" }
+              Note { text: "The first source that has the song wins. \"Local file\" is a .lrc next to the song or lyrics inside its tags." }
+              Repeater {
+                model: lyricCard.rows()
+                delegate: RowLayout {
+                  required property var modelData
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Text {
+                    Layout.preferredWidth: 18
+                    text: modelData.on ? (modelData.pos + 1) + "." : ""
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 13
+                  }
+                  ToggleRow {
+                    Layout.fillWidth: true
+                    name: modelData.name
+                    checked: modelData.on
+                    onToggled: (value) => lyricCard.setOn(modelData.id, value)
+                  }
+                  RButton {
+                    text: "↑"
+                    tip: "Look here earlier"
+                    enabled: modelData.on && modelData.pos > 0
+                    onClicked: lyricCard.move(modelData.id, -1)
+                  }
+                  RButton {
+                    text: "↓"
+                    tip: "Look here later"
+                    enabled: modelData.on && modelData.pos < SettingsBridge.musicLyricSources.length - 1
+                    onClicked: lyricCard.move(modelData.id, 1)
+                  }
+                }
+              }
+            }
+
+            // ===== Music: library and look =====
+            SettingsCard {
+              visible: root.tab === "music"
+              title: "Library and look"
+              ToggleRow {
+                name: "Watch music folders"
+                note: "Songs added to a folder you imported show up on their own, and removed ones go away."
+                checked: SettingsBridge.musicWatchFolders
+                onToggled: (value) => SettingsBridge.musicWatchFolders = value
+              }
+            }
+
+            // ===== Emulators (EmulatorsPanel.tsx): pick an emulator, point to its program, done =====
+            ColumnLayout {
+              id: emulatorsTab
+              visible: root.tab === "emulators"
+              Layout.fillWidth: true
+              spacing: 16
+
+              property string error: ""
+              property string pickFor: ""    // the profile whose program is chosen, "" = a new one
+              property string addPreset: ""
+              property var openIds: ({})     // profiles with "Advanced" open (kept when the list is read again)
+
+              // ===== Every emulator Rancha knows (R10f): pick one, then download it or point to its program =====
+              EmulatorDownloads {
+                id: emuDownloads
+                Layout.fillWidth: true
+                // From a console's gear menu: choose the program of an emulator already in the list.
+                onChooseProgram: id => {
+                  emulatorsTab.error = ""
+                  emulatorsTab.pickFor = id
+                  programDialog.open()
+                }
+                // Asks for the program right away; when that is cancelled the emulator is added without one.
+                onAddManually: preset => {
+                  emulatorsTab.error = ""
+                  emulatorsTab.pickFor = ""
+                  emulatorsTab.addPreset = preset
+                  programDialog.open()
+                }
+              }
+
+              Text {
+                Layout.fillWidth: true
+                visible: emulatorsTab.error !== ""
+                text: emulatorsTab.error
+                color: "#ff6b6b"
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+              }
+
+              Repeater {
+                // Emulators that play a console are in its gear menu; only the others (your own, "custom") are listed here.
+                model: (SettingsBridge.emulators || []).filter(e => !emuDownloads.inConsoleMenu(e))
+                delegate: SettingsCard {
+                  id: card
+                  required property var modelData
+                  readonly property bool advanced: emulatorsTab.openIds[modelData.id] === true
+                  RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Icon { name: "gamepad"; size: 20; color: ThemeBridge.accentColor }
+                    ColumnLayout {
+                      Layout.fillWidth: true
+                      spacing: 2
+                      Text { Layout.fillWidth: true; text: card.modelData.name; color: ThemeBridge.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                      Text {
+                        Layout.fillWidth: true
+                        text: card.modelData.exe === "" ? "Program not chosen yet" : card.modelData.exe
+                        color: card.modelData.exe === "" ? "#ffb454" : ThemeBridge.textDim
+                        font.pixelSize: 12
+                        elide: Text.ElideMiddle
+                      }
+                    }
+                    RButton {
+                      small: true
+                      primary: card.modelData.exe === ""
+                      icon: "folder"
+                      text: card.modelData.exe === "" ? "Choose program…" : "Change…"
+                      onClicked: { emulatorsTab.error = ""; emulatorsTab.pickFor = card.modelData.id; programDialog.open() }
+                    }
+                    RButton {
+                      small: true
+                      icon: "close"
+                      tip: "Remove this emulator"
+                      onClicked: { emulatorsTab.error = ""; SettingsBridge.removeEmulator(card.modelData.id) }
+                    }
+                  }
+                  Item {
+                    Layout.fillWidth: true
+                    implicitHeight: advancedRow.implicitHeight + 4
+                    Row {
+                      id: advancedRow
+                      spacing: 6
+                      Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "chevR"
+                        size: 13
+                        color: ThemeBridge.textDim
+                        rotation: card.advanced ? 90 : 0
+                        Behavior on rotation { NumberAnimation { duration: ThemeBridge.fastMs } }
+                      }
+                      Text { text: "Advanced"; color: ThemeBridge.textDim; font.pixelSize: 12 }
+                    }
+                    MouseArea {
+                      anchors.fill: advancedRow
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: {
+                        const open = Object.assign({}, emulatorsTab.openIds)
+                        open[card.modelData.id] = !card.advanced
+                        emulatorsTab.openIds = open
+                      }
+                    }
+                  }
+                  ColumnLayout {
+                    visible: card.advanced
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Label { text: "Name" }
+                    RTextField {
+                      Layout.fillWidth: true
+                      maximumLength: 80
+                      text: card.modelData.name
+                      onEditingFinished: emulatorsTab.error = SettingsBridge.changeEmulator(card.modelData.id, "name", text)
+                    }
+                    Label { text: "Command-line arguments"; Layout.topMargin: 4 }
+                    RTextField {
+                      Layout.fillWidth: true
+                      maximumLength: 1000
+                      text: card.modelData.args
+                      placeholderText: '-f "{rom}"'
+                      onEditingFinished: emulatorsTab.error = SettingsBridge.changeEmulator(card.modelData.id, "args", text)
+                    }
+                    Label { text: "Main file inside a game folder (only for games kept as folders)"; Layout.topMargin: 4 }
+                    RTextField {
+                      Layout.fillWidth: true
+                      maximumLength: 200
+                      text: card.modelData.entry
+                      placeholderText: "for example code\\*.rpx   (empty = give the folder itself)"
+                      onEditingFinished: emulatorsTab.error = SettingsBridge.changeEmulator(card.modelData.id, "entry", text)
+                    }
+                    Note {
+                      font.pixelSize: 11
+                      text: "{rom} = the game file or folder, {entry} = the main file found inside the folder"
+                            + (card.modelData.retroarch ? ", {core} = the RetroArch core (read from the \"cores\" folder next to the program)" : "") + "."
+                            + (card.modelData.preset === "custom" ? "" : " These arguments are a starting point and not verified: check the emulator’s documentation if a game does not start.")
+                    }
+                  }
+                }
+              }
+
+              FileDialog {
+                id: programDialog
+                title: "Choose the emulator program"
+                nameFilters: LibraryModel.fileFilters("launchable", false)
+                onAccepted: {
+                  const path = LibraryModel.localPath(selectedFile)
+                  emulatorsTab.error = emulatorsTab.pickFor === "" ? SettingsBridge.addEmulator(emulatorsTab.addPreset, path)
+                                                                  : SettingsBridge.changeEmulator(emulatorsTab.pickFor, "exe", path)
+                }
+                onRejected: if (emulatorsTab.pickFor === "") emulatorsTab.error = SettingsBridge.addEmulator(emulatorsTab.addPreset, "")
+              }
+            }
+
+
+            // ===== Linux gaming (R10a, Linux only) =====
+            LinuxGamingSettings { visible: root.tab === "gaming" }
+
+            // ===== Games: how games are started (R10e, every platform) =====
+            GameSettings { visible: root.tab === "games" }
+
+            // ===== Online covers =====
+            ColumnLayout {
+              visible: root.tab === "covers"
+              Layout.fillWidth: true
+              spacing: 16
+              SettingsCard {
+                title: "SteamGridDB (games)"
+                note: "Free: make an account at steamgriddb.com, then copy the API key from your preferences."
+                RTextField { Layout.fillWidth: true; echoMode: TextInput.Password; text: SettingsBridge.steamGridDbKey; placeholderText: "Paste the key here"; onEditingFinished: SettingsBridge.steamGridDbKey = text }
+              }
+              SettingsCard {
+                title: "TMDB (movies and series)"
+                note: "Free: make an account at themoviedb.org, then Settings > API > request a key (personal use)."
+                RTextField { Layout.fillWidth: true; echoMode: TextInput.Password; text: SettingsBridge.tmdbKey; placeholderText: "Paste the key here"; onEditingFinished: SettingsBridge.tmdbKey = text }
+              }
+              SettingsCard {
+                title: "AniList and TVmaze"
+                note: "Anime, manga and TV series: no key needed."
+              }
+              Note {
+                font.pixelSize: 11
+                text: "Keys stay on this computer. The app only goes online when you search for art in an item's edit window. Pictures come from TMDB, AniList, TVmaze and SteamGridDB. This product uses the TMDB API but is not endorsed or certified by TMDB."
+              }
+            }
+
+            // ===== Backup =====
+            ColumnLayout {
+              id: backupTab
+              visible: root.tab === "backup"
+              Layout.fillWidth: true
+              spacing: 16
+
+              property string message: ""
+              property bool messageIsError: false
+              property bool working: false
+
+              SettingsCard {
+                title: "Back up your library"
+                note: "Saves your whole library (items, covers and settings) into a new folder you choose, e.g. on a USB drive or in a cloud-synced folder. Your actual games, videos and comics are not copied, only the library that organizes them."
+                RButton {
+                  primary: true
+                  icon: "save"
+                  text: "Create backup…"
+                  enabled: LibraryModel.backup.available && !backupTab.working
+                  onClicked: backupDestinationDialog.open()
+                }
+                Note { visible: !LibraryModel.backup.available; text: "The sample library is shown, so there is nothing to back up yet." }
+              }
+              SettingsCard {
+                title: "Restore from a backup"
+                note: "Choose a backup folder made earlier. Your current library is kept safe in the backups folder first, so a restore can always be undone."
+                RButton { icon: "folder"; text: "Restore…"; onClicked: restoreSourceDialog.open() }
+              }
+              SettingsCard {
+                title: "Automatic backups"
+                ToggleRow {
+                  name: "Back up when the app starts"
+                  note: "Keeps the newest 5 backups, at most one per day."
+                        + (LibraryModel.backup.lastAutoBackupText !== "" ? " Latest: " + LibraryModel.backup.lastAutoBackupText + "." : " None made yet.")
+                  checked: SettingsBridge.autoBackup
+                  onToggled: (value) => SettingsBridge.autoBackup = value
+                }
+                Label { text: "Backups folder"; Layout.topMargin: 4 }
+                PathText { text: LibraryModel.backup.backupsFolder; color: ThemeBridge.textDim; font.pixelSize: 12 }
+              }
+
+              Text {
+                Layout.fillWidth: true
+                visible: backupTab.message !== ""
+                text: backupTab.message
+                color: backupTab.messageIsError ? "#ff6b6b" : ThemeBridge.textDim
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+              }
+
+              FolderDialog {
+                id: backupDestinationDialog
+                title: "Choose where to save the backup (a new folder is created inside it)"
+                onAccepted: {
+                  backupTab.working = true
+                  const text = LibraryModel.backup.createBackup(selectedFolder)
+                  backupTab.message = text
+                  backupTab.messageIsError = text.indexOf("ERROR:") === 0
+                  backupTab.working = false
+                }
+              }
+            }
+
+            // ===== Downloads: the unfinished ones Rancha keeps so Download goes on from where it stopped =====
+            ColumnLayout {
+              id: downloadsTab
+              visible: root.tab === "downloads"
+              Layout.fillWidth: true
+              spacing: 16
+              property string message: ""
+              // Nothing is removed while something downloads: its file is one of them.
+              function going(j) { return !!j && ["downloading", "checking", "unpacking"].indexOf(j.stage) >= 0 }
+              readonly property bool downloading: going(EmulatorDownloadsBridge.job) || going(RetroArchDownloadsBridge.job)
+                  || (ToolDownloadsBridge.jobs || []).some(j => going(j))
+              function size(bytes) {
+                return bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + " GB"
+                     : bytes >= 1048576 ? Math.round(bytes / 1048576) + " MB"
+                     : bytes > 0 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : "0 MB"
+              }
+              onVisibleChanged: if (visible) { message = ""; DownloadCacheBridge.refresh() }
+              SettingsCard {
+                title: "Unfinished downloads"
+                note: "When a download is cancelled or cut off, what came so far is kept. Press Download again and it goes on from there, on Linux and on Windows."
+                Text {
+                  Layout.fillWidth: true
+                  text: DownloadCacheBridge.files === 0 ? "There are none now."
+                      : DownloadCacheBridge.files + (DownloadCacheBridge.files === 1 ? " unfinished download, " : " unfinished downloads, ")
+                        + downloadsTab.size(DownloadCacheBridge.bytes) + "."
+                  color: ThemeBridge.text
+                  font.pixelSize: 13
+                  wrapMode: Text.WordWrap
+                }
+                RButton {
+                  icon: "close"
+                  text: "Remove unfinished downloads"
+                  enabled: DownloadCacheBridge.files > 0 && !downloadsTab.downloading
+                  onClicked: {
+                    const removed = DownloadCacheBridge.clear()
+                    downloadsTab.message = removed > 0 ? downloadsTab.size(removed) + " removed." : "Nothing was removed."
+                  }
+                }
+                Note { visible: downloadsTab.downloading; text: "Something is downloading now. Wait for it, or cancel it, to remove these." }
+                Note { visible: downloadsTab.message !== ""; text: downloadsTab.message }
+              }
+              SettingsCard {
+                title: "Automatic clean-up"
+                ToggleRow {
+                  name: "Remove old unfinished downloads"
+                  note: "When the app starts, the ones not touched for " + DownloadCacheBridge.oldDays + " days are removed."
+                  checked: SettingsBridge.cleanOldDownloads
+                  onToggled: (value) => SettingsBridge.cleanOldDownloads = value
+                }
+              }
+            }
+
+            // ===== About =====
+            ColumnLayout {
+              visible: root.tab === "about"
+              Layout.fillWidth: true
+              spacing: 16
+              SettingsCard {
+                title: "Rancha"
+                note: "Version " + CoreInfo.version
+              }
+              SettingsCard {
+                title: "Your data"
+                note: "Your library is saved here automatically after every change."
+                PathText { text: CoreInfo.dataFolder }
+              }
+            }
+
+            Item { Layout.preferredHeight: 24 }
+          }
+        }
+      }
+    }
+
+    // The window has no frame, so the edges keep resizing it while Settings covers it.
+    ResizeEdges { anchors.fill: parent; z: 100 }
+  }
+
+  // Restore flow: choose a folder, validate it, confirm, then stage + tell the user to restart.
+  FolderDialog {
+    id: restoreSourceDialog
+    title: "Choose a backup folder to restore"
+    onAccepted: {
+      const info = LibraryModel.backup.validateRestoreCandidate(selectedFolder)
+      if (!info.ok) { restoreError.text = info.error; restoreErrorPopup.open(); return }
+      restoreConfirm.info = info
+      restoreConfirm.open()
+    }
+  }
+
+  Popup {
+    id: restoreErrorPopup
+    modal: true
+    anchors.centerIn: Overlay.overlay
+    width: 400
+    padding: 20
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
+    contentItem: ColumnLayout {
+      spacing: 14
+      Text { id: restoreError; Layout.fillWidth: true; color: ThemeBridge.text; wrapMode: Text.WordWrap; font.pixelSize: 13 }
+      RButton { Layout.alignment: Qt.AlignRight; primary: true; text: "OK"; onClicked: restoreErrorPopup.close() }
+    }
+  }
+
+  Popup {
+    id: restoreConfirm
+    modal: true
+    focus: true
+    anchors.centerIn: Overlay.overlay
+    width: 460
+    padding: 22
+    property var info: ({})
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
+    contentItem: ColumnLayout {
+      spacing: 10
+      Text { text: "Restore this backup?"; color: ThemeBridge.text; font.family: ThemeBridge.fontBold; font.weight: Font.Bold; font.pixelSize: 17 }
+      Text {
+        Layout.fillWidth: true
+        color: ThemeBridge.text
+        font.pixelSize: 13
+        wrapMode: Text.WordWrap
+        text: (restoreConfirm.info.items !== undefined ? restoreConfirm.info.items + " items" : "")
+              + (restoreConfirm.info.createdAt ? " · made " + restoreConfirm.info.createdAt : "")
+      }
+      Text { Layout.fillWidth: true; color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WrapAnywhere; text: restoreConfirm.info.folder || "" }
+      Text {
+        Layout.fillWidth: true
+        color: ThemeBridge.text
+        font.pixelSize: 13
+        wrapMode: Text.WordWrap
+        text: "Your current library will be replaced by this backup, and the app will close. A copy of your current library is kept in the backups folder, so nothing is lost. Start Rancha again afterwards."
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 6
+        spacing: 8
+        Item { Layout.fillWidth: true }
+        RButton { text: "Cancel"; onClicked: restoreConfirm.close() }
+        RButton {
+          danger: true
+          text: "Restore and close"
+          onClicked: {
+            if (LibraryModel.backup.stageRestore(restoreConfirm.info.folder)) {
+              restoreConfirm.close()
+              Qt.quit()  // the user restarts the app by hand; the swap finishes at the next start
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,94 @@
+import QtQuick
+import QtQuick.Controls
+import Rancha
+
+// A drop-down list in the app's colors. Works with a list of strings, or a list of objects with textRole / valueRole
+// (the way every list in the app is made).
+ComboBox {
+  id: root
+  implicitHeight: 34
+  leftPadding: 10
+  rightPadding: 32
+  font.pixelSize: 13
+  opacity: enabled ? 1 : 0.5
+  // "pop" when the list opens, "tap" when a row is picked (as the Electron app's menus).
+  onActivated: SoundBridge.play("tap")
+  Connections {
+    target: root.popup
+    function onAboutToShow() { SoundBridge.play("pop") }
+  }
+
+  delegate: ItemDelegate {
+    id: option
+    required property var model
+    required property var modelData
+    required property int index
+    width: ListView.view ? ListView.view.width : root.width
+    implicitHeight: 32
+    hoverEnabled: true
+    highlighted: root.highlightedIndex === index
+    contentItem: Text {
+      text: {
+        const entry = option.modelData
+        if (root.textRole === "") return String(entry)
+        if (entry !== null && entry !== undefined && typeof entry === "object") return String(entry[root.textRole])
+        return String(option.model[root.textRole])
+      }
+      color: ThemeBridge.text
+      font.pixelSize: 13
+      font.weight: root.currentIndex === option.index ? Font.DemiBold : Font.Normal
+      verticalAlignment: Text.AlignVCenter
+      elide: Text.ElideRight
+    }
+    background: Rectangle {
+      radius: Math.max(0, ThemeBridge.radiusSmall - 2)
+      color: option.highlighted ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.25)
+             : option.hovered ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08) : "transparent"
+    }
+  }
+
+  indicator: Icon {
+    x: root.width - width - 11
+    y: (root.height - height) / 2
+    name: "chevDown"
+    size: 14
+    color: ThemeBridge.textDim
+    rotation: root.popup.visible ? 180 : 0
+    Behavior on rotation { NumberAnimation { duration: ThemeBridge.fastMs } }
+  }
+
+  contentItem: Text {
+    text: root.displayText
+    color: ThemeBridge.text
+    font: root.font
+    verticalAlignment: Text.AlignVCenter
+    elide: Text.ElideRight
+  }
+
+  background: Rectangle {
+    radius: ThemeBridge.radiusSmall
+    color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.hovered ? 0.10 : 0.06)
+    border.width: root.activeFocus || root.popup.visible ? 1.5 : 1
+    border.color: root.activeFocus || root.popup.visible ? ThemeBridge.accentColor : ThemeBridge.border
+  }
+
+  popup: Popup {
+    y: root.height + 4
+    width: root.width
+    height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding, 340)
+    padding: 4
+    contentItem: ListView {
+      clip: true
+      implicitHeight: contentHeight
+      model: root.popup.visible ? root.delegateModel : null
+      currentIndex: root.highlightedIndex
+      boundsBehavior: Flickable.StopAtBounds
+      ScrollIndicator.vertical: ScrollIndicator {}
+    }
+    background: Rectangle {
+      radius: ThemeBridge.radiusSmall
+      color: ThemeBridge.surface
+      border.color: ThemeBridge.border
+    }
+  }
+}

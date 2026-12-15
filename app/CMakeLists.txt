@@ -1,0 +1,281 @@
+# The Qt Quick application. Needs Qt 6.8 or newer (modules: Quick, Quick Controls and Pdf).
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickControls2 Pdf Network)
+# Qt6::GuiPrivate (main.cpp's input smoke test uses qpa headers): up to Qt 6.9 the Qt6Gui package
+# defines it itself; newer Qt versions ship it as a separate "GuiPrivate" package.
+if(NOT TARGET Qt6::GuiPrivate)
+  find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+endif()
+qt_standard_project_setup(REQUIRES 6.8)
+
+qt_add_executable(rancha
+  main.cpp
+  CoreInfo.h
+  CoreInfo.cpp
+  ThemeBridge.h
+  ThemeBridge.cpp
+  SettingsAccess.h
+  SettingsAccess.cpp
+  SettingsBridge.h
+  SettingsBridge.cpp
+  GamingAccess.h
+  GamingAccess.cpp
+  GamingBridge.h
+  GamingBridge.cpp
+  ToolDownloadsBridge.h
+  ToolDownloadsBridge.cpp
+  DownloadCacheBridge.h
+  DownloadCacheBridge.cpp
+  EmulatorDownloadsBridge.h
+  EmulatorDownloadsBridge.cpp
+  RetroArchDownloadsBridge.h
+  RanchaCores.h
+  RetroArchDownloadsBridge.cpp
+  BackupBridge.h
+  BackupBridge.cpp
+  LibraryModel.h
+  LibraryModel.cpp
+  LibraryActions.cpp
+  FolderImport.h
+  FolderImport.cpp
+  SteamImport.h
+  GameRunner.h
+  SteamImport.cpp
+  BiosFolders.cpp
+  GameRunner.cpp
+  ReaderAccess.h
+  ReaderAccess.cpp
+  ReaderBridge.h
+  ReaderBridge.cpp
+  PageImageProvider.h
+  PageImageProvider.cpp
+  GamepadWatcher.h
+  GamepadWatcher.cpp
+  SoundBridge.h
+  SoundBridge.cpp
+  OnlineArtBridge.h
+  OnlineArtBridge.cpp
+  AntiCheatBridge.h
+  AntiCheatBridge.cpp
+  RomThumbBridge.h
+  RomThumbBridge.cpp
+  AutoCoverProvider.h
+  AutoCoverProvider.cpp
+  MusicPlayer.h
+  MusicPlayer.cpp
+  MusicCoverProvider.h
+  MusicCoverProvider.cpp
+  SongListModel.h
+  SongListModel.cpp
+  LyricsBridge.h
+  LyricsBridge.cpp
+  TagEditorBridge.h
+  TagEditorBridge.cpp
+  PlaylistModel.h
+  PlaylistModel.cpp
+)
+
+qt_add_qml_module(rancha
+  URI Rancha
+  VERSION 1.0
+  QML_FILES
+    qml/Main.qml
+    qml/CoverCard.qml
+    qml/Chip.qml
+    qml/DragArea.qml
+    qml/ResizeEdges.qml
+    qml/WindowControls.qml
+    qml/Icon.qml
+    qml/SectionIcon.qml
+    qml/Sidebar.qml
+    qml/TopBar.qml
+    qml/SettingsPanel.qml
+    qml/ContentTypeDialog.qml
+    qml/FolderImportDialog.qml
+    qml/SteamImportDialog.qml
+    qml/CropDialog.qml
+    qml/ItemEditorDialog.qml
+    qml/MoveDialog.qml
+    qml/DeleteDialog.qml
+    qml/BulkTagDialog.qml
+    qml/ItemMenu.qml
+    qml/RMenu.qml
+    qml/RMenuItem.qml
+    qml/RMenuSeparator.qml
+    qml/GameScreen.qml
+    qml/ReaderView.qml
+    qml/BigPicture.qml
+    qml/BpCover.qml
+    qml/OnlineArtDialog.qml
+    qml/RButton.qml
+    qml/RComboBox.qml
+    qml/RSlider.qml
+    qml/RSwitch.qml
+    qml/RTextField.qml
+    qml/SettingsCard.qml
+    qml/ToggleRow.qml
+    qml/WineOptionsEditor.qml
+    qml/LaunchFixList.qml
+    qml/ConsoleLogo.qml
+    qml/GameStartEditor.qml
+    qml/GameSettings.qml
+    qml/LinuxGamingSettings.qml
+    qml/ToolDownloads.qml
+    qml/EmulatorDownloads.qml
+    qml/TagEditorDialog.qml
+    qml/MusicPage.qml
+    qml/MusicLayoutDialog.qml
+    qml/MusicPlaylistTab.qml
+    qml/MusicTransportButton.qml
+    qml/LyricModeButton.qml
+    qml/LyricKindIcon.qml
+    qml/LyricGapDots.qml
+    qml/LyricEditorDialog.qml
+    qml/LyricView.qml
+    qml/LyricShowcase.qml
+    qml/MiniPlayer.qml
+  RESOURCES
+    assets/fonts/inter-400.ttf
+    assets/fonts/inter-500.ttf
+    assets/fonts/inter-600.ttf
+    assets/fonts/inter-700.ttf
+    assets/icons/apps.png
+    assets/icons/book.png
+    assets/icons/game.png
+    assets/icons/music.png
+    assets/icons/play.png
+    assets/icons/video-game.png
+    assets/consoles/32x.svg
+    assets/consoles/3do.svg
+    assets/consoles/amiga.svg
+    assets/consoles/amstradcpc.svg
+    assets/consoles/arcade.svg
+    assets/consoles/atari2600.svg
+    assets/consoles/atari5200.svg
+    assets/consoles/atari7800.svg
+    assets/consoles/atari800.svg
+    assets/consoles/atarist.svg
+    assets/consoles/c64.svg
+    assets/consoles/coleco.svg
+    assets/consoles/dreamcast.svg
+    assets/consoles/gamecube.svg
+    assets/consoles/gamegear.svg
+    assets/consoles/gb.svg
+    assets/consoles/gba.svg
+    assets/consoles/gbc.svg
+    assets/consoles/genesis.svg
+    assets/consoles/intellivision.svg
+    assets/consoles/jaguar.svg
+    assets/consoles/lynx.svg
+    assets/consoles/n64.svg
+    assets/consoles/nds.svg
+    assets/consoles/neogeocd.svg
+    assets/consoles/nes.svg
+    assets/consoles/ngp.svg
+    assets/consoles/odyssey2.svg
+    assets/consoles/pce.svg
+    assets/consoles/pcecd.svg
+    assets/consoles/pcfx.svg
+    assets/consoles/ps2.svg
+    assets/consoles/psp.svg
+    assets/consoles/psx.svg
+    assets/consoles/saturn.svg
+    assets/consoles/segacd.svg
+    assets/consoles/sg1000.svg
+    assets/consoles/sms.svg
+    assets/consoles/snes.svg
+    assets/consoles/vectrex.svg
+    assets/consoles/virtualboy.svg
+    assets/consoles/wii.svg
+    assets/consoles/wonderswan.svg
+    assets/consoles/x68000.svg
+    assets/consoles/zxspectrum.svg
+)
+
+if(WIN32)
+  target_link_libraries(rancha PRIVATE shell32)
+endif()
+target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate rancha_core)
+
+# SDL2 for the game controller (zlib license). Optional: without it Big Picture still works with
+# the keyboard and the mouse, and GamepadWatcher reports `available: false`.
+option(RANCHA_WITH_GAMEPAD "Build the game controller support (needs SDL2)" ON)
+if(RANCHA_WITH_GAMEPAD)
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(SDL2 QUIET IMPORTED_TARGET sdl2)
+  endif()
+  if(TARGET PkgConfig::SDL2)
+    target_link_libraries(rancha PRIVATE PkgConfig::SDL2)
+    target_compile_definitions(rancha PRIVATE RANCHA_HAVE_SDL2=1)
+    message(STATUS "Rancha: game controller support with SDL2 (pkg-config)")
+  else()
+    find_package(SDL2 CONFIG QUIET)
+    if(TARGET SDL2::SDL2)
+      target_link_libraries(rancha PRIVATE SDL2::SDL2)
+      target_compile_definitions(rancha PRIVATE RANCHA_HAVE_SDL2=1)
+      message(STATUS "Rancha: game controller support with SDL2 (CMake package)")
+    elseif(TARGET SDL2::SDL2-static)
+      target_link_libraries(rancha PRIVATE SDL2::SDL2-static)
+      target_compile_definitions(rancha PRIVATE RANCHA_HAVE_SDL2=1)
+      message(STATUS "Rancha: game controller support with SDL2 (static CMake package)")
+    else()
+      message(STATUS "Rancha: SDL2 not found; the game controller is disabled (keyboard and mouse still work)")
+    endif()
+  endif()
+endif()
+
+# libmpv for the music player (R11; LGPL when mpv is built without its GPL-only parts, linked dynamically).
+# Optional: without it the music page still opens and MusicPlayer reports `available: false`.
+option(RANCHA_WITH_MPV "Build the music player (needs libmpv)" ON)
+if(RANCHA_WITH_MPV)
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(MPV QUIET IMPORTED_TARGET mpv)
+  endif()
+  if(TARGET PkgConfig::MPV)
+    target_link_libraries(rancha PRIVATE PkgConfig::MPV)
+    target_compile_definitions(rancha PRIVATE RANCHA_HAVE_MPV=1)
+    message(STATUS "Rancha: music player with libmpv ${MPV_VERSION}")
+  else()
+    message(STATUS "Rancha: libmpv not found; the music player is disabled")
+  endif()
+endif()
+
+# The app's sounds. Rancha's own sound pack (app/sounds/marimba, made by app/sounds/make_marimba.py)
+# is in the resources as :/sounds/marimba/. Qt Multimedia plays them; optional: without it the app is
+# silent and SoundBridge reports `available: false`.
+set(RANCHA_SOUND_IDS tap toggle_on toggle_off open close pop lift drop whoosh delete success notify error page
+    bp_move bp_row bp_edge bp_select bp_back bp_launch bp_enter bp_exit)
+set(RANCHA_SOUND_FILES sounds/marimba/pack.json)
+foreach(sound IN LISTS RANCHA_SOUND_IDS)
+  list(APPEND RANCHA_SOUND_FILES sounds/marimba/${sound}.wav)
+endforeach()
+qt_add_resources(rancha "rancha_sounds" PREFIX "/" FILES ${RANCHA_SOUND_FILES})
+
+option(RANCHA_WITH_SOUND "Build the app's sounds (needs Qt Multimedia)" ON)
+if(RANCHA_WITH_SOUND)
+  find_package(Qt6 QUIET COMPONENTS Multimedia)
+  if(TARGET Qt6::Multimedia)
+    target_link_libraries(rancha PRIVATE Qt6::Multimedia)
+    target_compile_definitions(rancha PRIVATE RANCHA_HAVE_MULTIMEDIA=1)
+    message(STATUS "Rancha: sounds with Qt Multimedia")
+  else()
+    message(STATUS "Rancha: Qt Multimedia not found; the app has no sounds")
+  endif()
+endif()
+
+# On Windows this is a window program (no black console box); on macOS a plain program, not a bundle.
+set_target_properties(rancha PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE FALSE)
+
+# MPRIS 2 (R11): media keys and the desktop's media controls on Linux, over Qt DBus. Optional.
+if(UNIX AND NOT APPLE)
+  find_package(Qt6 QUIET COMPONENTS DBus)
+  if(TARGET Qt6::DBus)
+    target_sources(rancha PRIVATE Mpris.h Mpris.cpp)
+    target_link_libraries(rancha PRIVATE Qt6::DBus)
+    target_compile_definitions(rancha PRIVATE RANCHA_MPRIS=1)
+    message(STATUS "Rancha: MPRIS media controls on")
+  else()
+    message(STATUS "Rancha: Qt DBus not found; no MPRIS media controls")
+  endif()
+endif()

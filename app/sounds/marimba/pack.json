@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "name": "Soft Marimba",
+  "author": "Rancha",
+  "description": "Soft wooden notes on one scale: short, quiet, and never out of tune with each other.",
+  "sounds": {
+    "tap": "tap.wav",
+    "toggle_on": "toggle_on.wav",
+    "toggle_off": "toggle_off.wav",
+    "open": "open.wav",
+    "close": "close.wav",
+    "pop": "pop.wav",
+    "lift": "lift.wav",
+    "drop": "drop.wav",
+    "whoosh": "whoosh.wav",
+    "delete": "delete.wav",
+    "success": "success.wav",
+    "notify": "notify.wav",
+    "error": "error.wav",
+    "page": "page.wav",
+    "bp_move": "bp_move.wav",
+    "bp_row": "bp_row.wav",
+    "bp_edge": "bp_edge.wav",
+    "bp_select": "bp_select.wav",
+    "bp_back": "bp_back.wav",
+    "bp_launch": "bp_launch.wav",
+    "bp_enter": "bp_enter.wav",
+    "bp_exit": "bp_exit.wav"
+  }
+}

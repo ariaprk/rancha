@@ -1,0 +1,1119 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Rancha
+
+// THE MUSIC PAGE (R11). The layout takes ideas from Tauon Music Box (no code or design files taken):
+//   top     playlist tabs ("Library" + the user's playlists), drop songs on a tab to add them, Add folder / songs
+//   left    the play queue (index based, the same song may be in it more than once)
+//   middle  the song list: sortable, resizable columns; right-click a header to show / hide columns
+//   right   the cover, title and artist of the playing song, and the lyrics (synced, word by word)
+//   bottom  transport, seek, volume, lyrics toggle, mini player
+// The three panes are a SplitView, so their widths can be dragged.
+Item {
+  id: page
+  signal addFolderRequested
+  signal addFilesRequested
+  signal musicSettingsRequested  // the gear in the lyric pane: Settings > Music
+  // Lyric text size: Settings > Music (small | medium | large). Fixed sizes close to the rest of the app's text,
+  // as in Tauon; the Interface size setting scales them with everything else. A narrow pane only steps them
+  // down so a long line wraps instead of crowding the edges.
+  function lyricPx(paneWidth) {
+    const s = SettingsBridge.musicLyricSize
+    const px = s === "small" ? 13 : s === "large" ? 17 : 15
+    return paneWidth > 0 && paneWidth < 260 ? Math.max(12, px - 2) : px
+  }
+
+  readonly property bool showLyrics: SettingsBridge.musicShowLyrics  // saved; on at first start
+  // Lyric display mode per song (plain | line | word). A mode the song's lyrics do not have falls back to the
+  // next simpler one, and its button is greyed out.
+  property var lyricModes: ({})
+  readonly property string lyricKey: MusicPlayer.currentItemId || MusicPlayer.currentPath
+  readonly property string lyricMode: {
+    const want = lyricModes[lyricKey] || "word"
+    if (want === "word" && LyricsBridge.wordSynced) return "word"
+    if (want !== "plain" && LyricsBridge.synced) return "line"
+    return "plain"
+  }
+  readonly property bool lyricTimed: lyricMode !== "plain"
+  function setLyricMode(mode) {
+    const o = Object.assign({}, lyricModes)
+    o[lyricKey] = mode
+    lyricModes = o
+  }
+  function wordHtml(words, upTo) {
+    const esc = s => String(s).trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    return words.map((w, i) => "<font color=\"" + (i <= upTo ? ThemeBridge.accentColor : ThemeBridge.text) + "\">"
+                     + esc(w.text) + "</font>").join(" ")
+  }
+  property var selection: []      // rows of SongListModel
+  property int anchorRow: -1      // Shift+click starts here
+  property var liveWidths: ({})   // column -> px while a header edge is dragged
+
+  readonly property color tint: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
+  readonly property color accentSoft: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+  readonly property string coverUrl: MusicPlayer.hasCover && MusicPlayer.currentPath !== ""
+      ? "image://rancha-songcover/" + encodeURIComponent(MusicPlayer.currentPath) + "#" + MusicPlayer.coverVersion : ""
+
+  function colWidth(id) {
+    if (page.liveWidths[id] !== undefined) return page.liveWidths[id]
+    return SongListModel.columnWidths[id] || 120
+  }
+  readonly property real rowWidth: {
+    let w = 0
+    for (const c of SongListModel.columns) w += colWidth(c)
+    return w
+  }
+  function isSelected(row) { return page.selection.indexOf(row) >= 0 }
+  function selectedSongs() { return SongListModel.songsAt(page.selection.slice().sort((a, b) => a - b)) }
+  function selectedIds() { return selectedSongs().map(s => s.itemId) }
+  function clickRow(row, modifiers) {
+    if ((modifiers & Qt.ShiftModifier) && page.anchorRow >= 0) {
+      const out = []
+      for (let r = Math.min(page.anchorRow, row); r <= Math.max(page.anchorRow, row); ++r) out.push(r)
+      page.selection = out
+    } else if (modifiers & Qt.ControlModifier) {
+      const out = page.selection.slice()
+      const i = out.indexOf(row)
+      if (i >= 0) out.splice(i, 1); else out.push(row)
+      page.selection = out
+      page.anchorRow = row
+    } else {
+      page.selection = [row]
+      page.anchorRow = row
+    }
+  }
+  function playFrom(row) { MusicPlayer.playList(SongListModel.allShown(), Math.max(0, row)) }
+  function editTags(songs) {
+    if (songs.length === 0) return
+    tagEditor.start(songs)
+    if (!tagEditor.opened) tagEditor.open()
+  }
+  function editLyrics(song) {
+    if (song && song.path && song.path !== LyricsBridge.path) LyricsBridge.load(song)
+    lyricEditor.start()
+  }
+  // There is no "all songs" view: the user makes playlists and adds folders to them (as on the other
+  // pages). With no playlist open, the first one opens; with none at all, the list is empty.
+  function showPlaylist() {
+    let id = PlaylistModel.currentId
+    if (id === "") {
+      const all = PlaylistModel.all()
+      if (all.length > 0) { PlaylistModel.select(all[0].id); id = PlaylistModel.currentId }
+    }
+    SongListModel.showPlaylist(id === "" ? "-" : id, id === "" ? [] : PlaylistModel.songsOf(id))
+  }
+  // Songs just added (Add folder, Add songs, files dropped on the window) go into the open playlist;
+  // with no playlist yet, one named after the folder is made. Songs already in the library count too.
+  // Settings > Music > watch folders: new songs in a playlist's folders join that playlist.
+  property var pendingWatch: null  // the playlists the next filesImported belongs to
+  function refreshWatch() {
+    if (!SettingsBridge.musicWatchFolders) { SongListModel.watchFolders([]); return }
+    const dirs = []
+    for (const pl of PlaylistModel.all())
+      for (const f of SongListModel.songFolders(PlaylistModel.songsOf(pl.id)))
+        if (dirs.indexOf(f) < 0) dirs.push(f)
+    SongListModel.watchFolders(dirs)
+  }
+  Timer { id: watchRefresh; interval: 500; running: true; onTriggered: page.refreshWatch() }
+  Connections {
+    target: SongListModel
+    function onNewSongsFound(roots, files) {
+      if (!SettingsBridge.musicWatchFolders) return
+      const targets = []
+      for (const pl of PlaylistModel.all()) {
+        const folders = SongListModel.songFolders(PlaylistModel.songsOf(pl.id))
+        if (roots.some(r => folders.indexOf(r) >= 0)) targets.push(pl.id)
+      }
+      if (targets.length === 0) return
+      page.pendingWatch = targets
+      LibraryModel.addFiles(files)  // answered by filesImported -> addImported
+    }
+  }
+  Connections {
+    target: SettingsBridge
+    function onChanged() { watchRefresh.restart() }
+  }
+  Connections {
+    target: PlaylistModel
+    function onCountChanged() { watchRefresh.restart() }
+    function onDataChanged() { watchRefresh.restart() }  // songs added or removed
+  }
+  function addWatched(paths) {
+    const targets = page.pendingWatch
+    page.pendingWatch = null
+    SongListModel.reload()
+    const ids = SongListModel.songsUnder(paths)
+    for (const id of targets) {
+      const have = PlaylistModel.songsOf(id)
+      const fresh = ids.filter(i => have.indexOf(i) < 0)
+      if (fresh.length > 0) PlaylistModel.addSongs(id, fresh)
+    }
+    if (ids.length > 0) LibraryModel.showStatus(ids.length === 1 ? "1 new song added" : ids.length + " new songs added")
+  }
+  function addImported(paths) {
+    if (page.pendingWatch && paths && paths.length > 0) { page.addWatched(paths); return }
+    if (!page.visible || !paths || paths.length === 0) return
+    SongListModel.reload()
+    const ids = SongListModel.songsUnder(paths)
+    if (ids.length === 0) return
+    let id = PlaylistModel.currentId
+    if (id === "") {
+      const name = String(paths[0]).replace(/[\\/]+$/, "").split(/[\\/]/).pop()
+      id = PlaylistModel.create(paths.length === 1 && name ? name : "")
+      PlaylistModel.select(id)
+    }
+    const have = PlaylistModel.songsOf(id)
+    const fresh = ids.filter(i => have.indexOf(i) < 0)
+    if (fresh.length > 0) PlaylistModel.addSongs(id, fresh)
+    page.showPlaylist()
+    watchRefresh.restart()
+  }
+  Connections {
+    target: LibraryModel
+    function onFolderImported(folder) { page.addImported([folder]) }
+    function onFilesImported(paths) { page.addImported(paths) }
+  }
+  function tabIndex(id) { return PlaylistModel.all().findIndex(p => p.id === id) }
+
+  Component.onCompleted: { showPlaylist(); LyricsBridge.loadCurrent() }
+  Connections {
+    target: PlaylistModel
+    function onCurrentChanged() { page.selection = []; page.showPlaylist() }
+  }
+  Connections {  // a folder or files added to the library (Add folder, drops): show the new songs at once
+    target: LibraryModel
+    function onDataReset() { SongListModel.reload() }
+  }
+  Connections {
+    target: SongListModel
+    function onViewChanged() { page.selection = page.selection.filter(r => r < SongListModel.count) }
+  }
+  Connections {
+    target: MusicPlayer
+    function onCurrentChanged() { LyricsBridge.loadCurrent() }
+    function onPositionChanged() { LyricsBridge.setPosition(MusicPlayer.position) }
+  }
+
+  Shortcut {
+    sequence: "Space"
+    enabled: page.visible && !(page.Window.activeFocusItem instanceof TextInput)
+             && !(page.Window.activeFocusItem instanceof TextEdit) && !tagEditor.opened && !lyricEditor.opened
+    onActivated: MusicPlayer.togglePause()
+  }
+
+  TagEditorDialog {
+    id: tagEditor
+    onSaved: (ids) => { for (const i of ids) SongListModel.refreshSong(i); MusicPlayer.refreshCurrentInfo() }
+  }
+  LyricEditorDialog { id: lyricEditor; onClosed: LyricsBridge.loadCurrent() }
+  MiniPlayer { id: miniPlayer }
+  LyricShowcase {  // full-screen lyrics: a big cover and the lyrics, for when you only listen
+    id: lyricShowcase
+    mode: page.lyricMode
+    coverUrl: page.coverUrl
+    fontPx: Math.round(page.lyricPx(0) * 1.5)
+    onMenuRequested: lyricMenu.popup()
+  }
+
+  // The songs being dragged (onto a playlist tab or the queue). Internal drag: only this page takes it.
+  Rectangle {
+    id: dragProxy
+    property var songs: []
+    visible: Drag.active
+    z: 100
+    width: dragLabel.implicitWidth + 24
+    height: 30
+    radius: 15
+    color: ThemeBridge.accentColor
+    Drag.keys: ["rancha/songs"]
+    Drag.source: dragProxy
+    Drag.hotSpot.x: 12
+    Drag.hotSpot.y: 15
+    Text {
+      id: dragLabel
+      anchors.centerIn: parent
+      color: "white"
+      font.pixelSize: 13
+      text: dragProxy.songs.length === 1 ? dragProxy.songs[0].title : dragProxy.songs.length + " songs"
+    }
+  }
+
+  ColumnLayout {
+    anchors.fill: parent
+    spacing: 0
+
+    // ===== playlist tabs =====
+    RowLayout {
+      Layout.fillWidth: true
+      Layout.leftMargin: 16
+      Layout.rightMargin: 16
+      Layout.topMargin: 10
+      Layout.bottomMargin: 8
+      spacing: 6
+
+      Flickable {
+        Layout.fillWidth: true
+        implicitHeight: 34
+        contentWidth: tabRow.implicitWidth
+        clip: true
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        Row {
+          id: tabRow
+          spacing: 6
+          Repeater {
+            model: PlaylistModel
+            delegate: MusicPlaylistTab {
+              required property string playlistId
+              required property string name
+              required property int songCount
+              tabId: playlistId
+              label: name
+              count: songCount
+              onMenuRequested: { tabMenu.tabId = playlistId; tabMenu.tabName = name; tabMenu.popup() }
+              onRenameRequested: renameDialog.ask(playlistId, name)
+            }
+          }
+        }
+      }
+      RButton { icon: "plus"; text: "Playlist"; small: true; tip: "New playlist"; onClicked: PlaylistModel.select(PlaylistModel.create("")) }
+      RButton { icon: "folder"; text: "Add folder"; small: true; onClicked: page.addFolderRequested() }
+      RButton { icon: "note"; text: "Add songs"; small: true; onClicked: page.addFilesRequested() }
+    }
+
+    Rectangle {  // no libmpv, or a playback error: the page still shows the library
+      Layout.fillWidth: true
+      Layout.leftMargin: 16
+      Layout.rightMargin: 16
+      visible: !MusicPlayer.available || MusicPlayer.error !== ""
+      implicitHeight: warn.implicitHeight + 16
+      radius: ThemeBridge.radiusSmall
+      color: Qt.rgba(1, 0.48, 0.48, 0.16)
+      Text {
+        id: warn
+        anchors.fill: parent
+        anchors.margins: 8
+        wrapMode: Text.Wrap
+        color: ThemeBridge.text
+        font.pixelSize: 13
+        text: !MusicPlayer.available ? "Playback needs libmpv (on Arch: sudo pacman -S mpv). The library still works."
+                                     : MusicPlayer.error
+      }
+    }
+
+    SplitView {
+      id: split
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      orientation: Qt.Horizontal
+      // pane widths are remembered: saved once a drag on a pane edge ends, so the Music page opens as it was left
+      onResizingChanged: {
+        if (resizing) return
+        if (queuePane.visible) SettingsBridge.musicQueueWidth = Math.round(queuePane.width)
+        SettingsBridge.musicNowWidth = Math.round(nowPane.width)
+      }
+      handle: Rectangle {
+        implicitWidth: 10
+        color: SplitHandle.pressed || SplitHandle.hovered ? page.accentSoft : "transparent"
+        // a thin line in the middle and a resize cursor, so the pane edges are easy to find and grab
+        Rectangle { anchors.centerIn: parent; width: parent.SplitHandle.pressed || parent.SplitHandle.hovered ? 2 : 1; height: parent.height; color: parent.SplitHandle.pressed || parent.SplitHandle.hovered ? ThemeBridge.accentColor : ThemeBridge.border }
+        HoverHandler { cursorShape: Qt.SizeHorCursor }
+      }
+
+      // ===== left: the queue =====
+      Item {
+        // hidden with the button left of the list title (saved in Settings), so only the songs show
+        visible: SettingsBridge.musicShowQueue
+        id: queuePane
+        // right-click anywhere in the queue pane (empty part, header): the queue's own menu items
+        MouseArea {
+          anchors.fill: parent
+          z: -1
+          acceptedButtons: Qt.RightButton
+          onClicked: { queueMenu.row = -1; queueMenu.popup() }
+        }
+        SplitView.preferredWidth: SettingsBridge.musicQueueWidth  // remembered; saved when a drag ends
+        SplitView.minimumWidth: 160
+        ColumnLayout {
+          anchors.fill: parent
+          anchors.margins: 8
+          spacing: 6
+          RowLayout {
+            Layout.fillWidth: true
+            Icon { name: "queue"; size: 18; color: ThemeBridge.textDim }
+            Text {
+              Layout.fillWidth: true
+              text: "Queue" + (MusicPlayer.queue.length ? "  •  " + MusicPlayer.queue.length : "")
+              color: ThemeBridge.text
+              font.family: ThemeBridge.fontBold
+              font.weight: Font.DemiBold
+              font.pixelSize: 15
+            }
+            RButton { icon: "trash"; small: true; tip: "Clear the queue"; visible: MusicPlayer.queue.length > 0; onClicked: MusicPlayer.clearQueue() }
+          }
+          ListView {
+            id: queueView
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            property int dropAt: -1  // while a queued song is dragged: the row it lands on
+            model: MusicPlayer.queue
+            ScrollBar.vertical: ScrollBar {}
+            delegate: Rectangle {
+              id: qRow
+              required property var modelData
+              required property int index
+              width: queueView.width
+              height: 46
+              radius: ThemeBridge.radiusSmall
+              color: modelData.current ? page.accentSoft : qArea.containsMouse ? page.tint : "transparent"
+              border.width: queueView.dropAt === index && !qArea.moving ? 2 : 0
+              border.color: ThemeBridge.accentColor
+              opacity: qArea.moving ? 0.5 : 1
+              // the song's own cover, small; a note icon when it has none
+              Rectangle {
+                id: qCover
+                anchors.left: parent.left
+                anchors.leftMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                width: 38
+                height: 38
+                radius: 4
+                color: page.tint
+                clip: true
+                Icon { anchors.centerIn: parent; name: "note"; size: 16; color: ThemeBridge.textDim; visible: qImage.status !== Image.Ready }
+                Image {
+                  id: qImage
+                  anchors.fill: parent
+                  asynchronous: true
+                  cache: true
+                  fillMode: Image.PreserveAspectCrop
+                  sourceSize: Qt.size(76, 76)
+                  source: qRow.modelData.path ? "image://rancha-songcover/" + encodeURIComponent(qRow.modelData.path) : ""
+                }
+              }
+              Column {
+                anchors.fill: parent
+                anchors.leftMargin: qCover.width + 12
+                anchors.rightMargin: 8
+                anchors.topMargin: 6
+                Text { width: parent.width; elide: Text.ElideRight; text: qRow.modelData.title; color: ThemeBridge.text; font.pixelSize: 13 }
+                Text { width: parent.width; elide: Text.ElideRight; text: qRow.modelData.artist; color: ThemeBridge.textDim; font.pixelSize: 12 }
+              }
+              MouseArea {
+                id: qArea
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                preventStealing: true
+                cursorShape: moving ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                // hold and drag a song up or down to move it in the queue (the row it lands on is outlined)
+                property real pressY: 0
+                property bool moving: false
+                onPressed: (mouse) => { pressY = mouse.y; moving = false }
+                onPositionChanged: (mouse) => {
+                  if (!pressed || !(pressedButtons & Qt.LeftButton)) return
+                  if (!moving && Math.abs(mouse.y - pressY) < 6) return
+                  moving = true
+                  const p = mapToItem(queueView.contentItem, mouse.x, mouse.y)
+                  let to = queueView.indexAt(10, p.y)
+                  if (to < 0) to = p.y < 0 ? 0 : queueView.count - 1
+                  queueView.dropAt = to
+                }
+                onReleased: {
+                  if (moving && queueView.dropAt >= 0 && queueView.dropAt !== qRow.index)
+                    MusicPlayer.moveEntry(qRow.index, queueView.dropAt)
+                  moving = false
+                  queueView.dropAt = -1
+                }
+                onCanceled: { moving = false; queueView.dropAt = -1 }
+                onDoubleClicked: MusicPlayer.playAt(qRow.index)
+                onClicked: (mouse) => {
+                  if (mouse.button === Qt.MiddleButton) MusicPlayer.removeAt(qRow.index)
+                  else if (mouse.button === Qt.RightButton) { queueMenu.row = qRow.index; queueMenu.popup() }
+                }
+              }
+            }
+            Text {
+              anchors.centerIn: parent
+              width: parent.width - 20
+              visible: queueView.count === 0
+              horizontalAlignment: Text.AlignHCenter
+              wrapMode: Text.Wrap
+              color: ThemeBridge.textDim
+              font.pixelSize: 13
+              text: "Middle-click a song, or drop songs here, to queue them."
+            }
+            DropArea {
+              id: queueDrop
+              anchors.fill: parent
+              keys: ["rancha/songs"]
+              onDropped: (drop) => {
+                const songs = (drop.source && drop.source.songs) ? drop.source.songs : dragProxy.songs
+                if (songs.length) MusicPlayer.enqueue(songs)
+                drop.accept()
+              }
+              Rectangle {
+                anchors.fill: parent
+                radius: ThemeBridge.radiusSmall
+                color: "transparent"
+                border.width: 2
+                border.color: ThemeBridge.accentColor
+                visible: queueDrop.containsDrag
+              }
+            }
+          }
+        }
+        RMenu {
+          id: queueMenu
+          property int row: -1  // -1: opened on the empty part of the pane, so only the queue's own items show
+          readonly property bool onSong: row >= 0
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Play"; onTriggered: MusicPlayer.playAt(queueMenu.row) }
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move up"; enabled: queueMenu.row > 0; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row - 1) }
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move down"; enabled: queueMenu.row < MusicPlayer.queue.length - 1; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row + 1) }
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Remove"; hint: "Middle click"; danger: true; onTriggered: MusicPlayer.removeAt(queueMenu.row) }
+          // the queue's own items: always at the end, a little apart from the song's items
+          RMenuSeparator { visible: queueMenu.onSong; height: visible ? implicitHeight + 6 : 0 }
+          RMenuItem {
+            text: "Use the queue"
+            showCheck: true
+            on: SettingsBridge.musicUseQueue
+            onTriggered: SettingsBridge.musicUseQueue = !SettingsBridge.musicUseQueue
+          }
+          RMenuItem { text: "Shuffle"; showCheck: true; on: MusicPlayer.shuffle; onTriggered: MusicPlayer.shuffle = !MusicPlayer.shuffle }
+          RMenuItem { text: "Repeat this song"; showCheck: true; on: MusicPlayer.repeat === "one"; onTriggered: MusicPlayer.repeat = MusicPlayer.repeat === "one" ? "off" : "one" }
+          RMenuItem { text: "Repeat the list"; showCheck: true; on: MusicPlayer.repeat === "all"; onTriggered: MusicPlayer.repeat = MusicPlayer.repeat === "all" ? "off" : "all" }
+          RMenuItem { text: "Stop after this song"; showCheck: true; on: MusicPlayer.stopAfterCurrent; enabled: MusicPlayer.loaded; onTriggered: MusicPlayer.stopAfterCurrent = !MusicPlayer.stopAfterCurrent }
+          RMenuSeparator {}
+          RMenuItem { text: "Clear the queue"; danger: true; enabled: MusicPlayer.queue.length > 0; onTriggered: MusicPlayer.clearQueue() }
+          RMenuItem { text: "Hide the queue"; onTriggered: SettingsBridge.musicShowQueue = false }
+        }
+      }
+
+      // ===== middle: the song list =====
+      Item {
+        SplitView.fillWidth: true
+        SplitView.minimumWidth: 320
+        ColumnLayout {
+          anchors.fill: parent
+          anchors.margins: 8
+          spacing: 6
+          RowLayout {
+            Layout.fillWidth: true
+            // show or hide the queue pane, like the Collapse item of the main sidebar
+            RButton {
+              icon: SettingsBridge.musicShowQueue ? "collapse" : "expand"
+              small: true
+              tip: SettingsBridge.musicShowQueue ? "Hide the queue" : "Show the queue"
+              onClicked: SettingsBridge.musicShowQueue = !SettingsBridge.musicShowQueue
+            }
+            Text {
+              Layout.fillWidth: true
+              elide: Text.ElideRight
+              text: (PlaylistModel.currentId === "" ? "No playlist" : PlaylistModel.currentName) + "  •  " + SongListModel.count
+                    + (SongListModel.count === 1 ? " song" : " songs")
+              color: ThemeBridge.text
+              font.family: ThemeBridge.fontBold
+              font.weight: Font.DemiBold
+              font.pixelSize: 15
+            }
+            RTextField {
+              Layout.preferredWidth: 220
+              placeholderText: "Search title, artist, album…"
+              text: SongListModel.query
+              onTextChanged: if (text !== SongListModel.query) SongListModel.query = text
+            }
+          }
+          Text {
+            visible: SongListModel.error !== ""
+            text: SongListModel.error
+            color: "#ff7b7b"
+            font.pixelSize: 13
+          }
+
+          ListView {
+            id: songView
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: SongListModel
+            contentWidth: Math.max(width, page.rowWidth)
+            flickableDirection: Flickable.AutoFlickIfNeeded
+            boundsBehavior: Flickable.StopAtBounds
+            headerPositioning: ListView.OverlayHeader
+            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.horizontal: ScrollBar {}
+
+            header: Rectangle {
+              z: 3
+              width: Math.max(songView.width, page.rowWidth)
+              height: 32
+              color: ThemeBridge.surface
+              Row {
+                height: parent.height
+                Repeater {
+                  model: SongListModel.columns
+                  delegate: Item {
+                    id: head
+                    required property string modelData
+                    required property int index
+                    z: 100 - index  // the grip reaches into the next column, so earlier columns sit on top
+                    width: page.colWidth(modelData)
+                    height: 32
+                    Text {
+                      anchors.verticalCenter: parent.verticalCenter
+                      x: 10
+                      width: parent.width - 28
+                      elide: Text.ElideRight
+                      text: SongListModel.columnName(head.modelData)
+                      color: SongListModel.sortColumn === head.modelData ? ThemeBridge.text : ThemeBridge.textDim
+                      font.pixelSize: 12
+                      font.weight: Font.DemiBold
+                    }
+                    Icon {
+                      visible: SongListModel.sortColumn === head.modelData
+                      anchors.right: parent.right
+                      anchors.rightMargin: 10
+                      anchors.verticalCenter: parent.verticalCenter
+                      name: "chevDown"
+                      size: 12
+                      color: ThemeBridge.text
+                      rotation: SongListModel.sortDesc ? 0 : 180
+                    }
+                    MouseArea {
+                      anchors.fill: parent
+                      acceptedButtons: Qt.LeftButton | Qt.RightButton
+                      onClicked: (mouse) => {
+                        if (mouse.button === Qt.RightButton) columnMenu.popup()
+                        else SongListModel.sortBy(head.modelData)
+                      }
+                    }
+                    MouseArea {  // drag the right edge to resize the column (a wide grip on both sides of the line)
+                      id: grip
+                      width: 14
+                      height: parent.height
+                      x: parent.width - width / 2
+                      z: 5
+                      hoverEnabled: true
+                      preventStealing: true
+                      cursorShape: Qt.SizeHorCursor
+                      property real startX: 0
+                      property real startW: 0
+                      onPressed: (mouse) => { startX = mapToItem(page, mouse.x, 0).x; startW = head.width }
+                      onPositionChanged: (mouse) => {
+                        if (!grip.pressed) return  // hover also moves; only a held grip resizes
+                        const w = Math.max(40, Math.round(startW + mapToItem(page, mouse.x, 0).x - startX))
+                        const lw = Object.assign({}, page.liveWidths)
+                        lw[head.modelData] = w
+                        page.liveWidths = lw
+                      }
+                      // keep the new width: save it, then drop the live value only once the model has it
+                      function commitWidth() {
+                        const id = head.modelData
+                        if (page.liveWidths[id] === undefined) return
+                        SongListModel.setColumnWidth(id, page.liveWidths[id])
+                        const lw = Object.assign({}, page.liveWidths)
+                        delete lw[id]
+                        page.liveWidths = lw
+                      }
+                      onReleased: commitWidth()
+                      onCanceled: commitWidth()
+                    }
+                    Rectangle {
+                      anchors.right: parent.right
+                      anchors.verticalCenter: parent.verticalCenter
+                      width: grip.containsMouse || grip.pressed ? 2 : 1
+                      height: grip.containsMouse || grip.pressed ? parent.height - 6 : 16
+                      color: grip.containsMouse || grip.pressed ? ThemeBridge.accentColor : ThemeBridge.border
+                      Behavior on height { NumberAnimation { duration: 120 } }
+                    }
+                  }
+                }
+              }
+              Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: ThemeBridge.border }
+            }
+
+            delegate: Rectangle {
+              id: songRow
+              required property int index
+              required property string itemId
+              required property string path
+              required property var cells
+              required property bool hasCover
+              required property bool missing
+              readonly property bool playing: MusicPlayer.currentItemId !== "" && MusicPlayer.currentItemId === itemId
+              width: Math.max(songView.width, page.rowWidth)
+              height: SettingsBridge.musicRowHeight
+              color: page.isSelected(index) ? page.accentSoft : rowArea.containsMouse ? page.tint
+                     : SettingsBridge.musicRowStripes && index % 2 ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.025) : "transparent"
+              opacity: missing ? 0.45 : 1
+              Row {
+                height: parent.height
+                Repeater {
+                  model: songRow.cells
+                  delegate: Item {
+                    id: cell
+                    required property string modelData
+                    required property int index
+                    readonly property string column: SongListModel.columns[index] || ""
+                    width: page.colWidth(column)
+                    height: songRow.height
+                    clip: true
+                    Image {
+                      visible: cell.column === "cover"
+                      anchors.centerIn: parent
+                      width: songRow.height - 8
+                      height: songRow.height - 8
+                      sourceSize.width: (songRow.height - 8) * 2
+                      sourceSize.height: (songRow.height - 8) * 2
+                      asynchronous: true
+                      source: visible && songRow.hasCover ? "image://rancha-songcover/" + encodeURIComponent(songRow.path) : ""
+                    }
+                    LyricKindIcon {  // word / line / plain as a small drawn mark instead of a word
+                      visible: cell.column === "lyrics" && kind !== ""
+                      kind: cell.column === "lyrics" ? cell.modelData : ""
+                      accent: songRow.playing ? ThemeBridge.accentColor : ThemeBridge.accentColor
+                      anchors.verticalCenter: parent.verticalCenter
+                      x: 10
+                    }
+                    Text {
+                      visible: cell.column !== "cover" && cell.column !== "lyrics"
+                      anchors.verticalCenter: parent.verticalCenter
+                      x: 10
+                      width: parent.width - 16
+                      elide: Text.ElideRight
+                      text: cell.modelData
+                      color: songRow.playing ? ThemeBridge.accentColor
+                             : cell.column === "title" ? ThemeBridge.text : ThemeBridge.textDim
+                      font.pixelSize: 13
+                      font.weight: songRow.playing && cell.column === "title" ? Font.DemiBold : Font.Normal
+                    }
+                  }
+                }
+              }
+              MouseArea {
+                id: rowArea
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                drag.target: dragProxy
+                drag.threshold: 12
+                onPressed: (mouse) => {
+                  if (mouse.button === Qt.LeftButton && !page.isSelected(songRow.index)
+                      && !(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
+                    page.clickRow(songRow.index, 0)
+                  const p = mapToItem(page, mouse.x, mouse.y)
+                  dragProxy.x = p.x - 12
+                  dragProxy.y = p.y - 15
+                }
+                onClicked: (mouse) => {
+                  if (mouse.button === Qt.MiddleButton) { MusicPlayer.enqueue([SongListModel.songAt(songRow.index)]); return }
+                  if (mouse.button === Qt.RightButton) {
+                    if (!page.isSelected(songRow.index)) page.clickRow(songRow.index, 0)
+                    songMenu.popup()
+                    return
+                  }
+                  page.clickRow(songRow.index, mouse.modifiers)
+                }
+                onDoubleClicked: (mouse) => { if (mouse.button === Qt.LeftButton) page.playFrom(songRow.index) }
+                drag.onActiveChanged: {
+                  if (drag.active) dragProxy.songs = page.selectedSongs()
+                  if (drag.active) dragProxy.Drag.active = true
+                  else dragProxy.Drag.drop()  // drop() itself ends the drag; turning Drag.active off first cancelled the drop
+                }
+              }
+            }
+
+            Text {
+              anchors.centerIn: parent
+              visible: songView.count === 0
+              width: parent.width - 40
+              horizontalAlignment: Text.AlignHCenter
+              wrapMode: Text.Wrap
+              color: ThemeBridge.textDim
+              font.pixelSize: 14
+              text: SongListModel.query !== "" ? "No song matches the search."
+                    : PlaylistModel.currentId !== "" ? "This playlist is empty. Drag songs from the Library onto its tab."
+                    : "No songs yet. Add a folder, or drop music files on the window."
+            }
+          }
+        }
+
+        RMenu {  // right-click on a header: show or hide columns (the title always stays)
+          id: columnMenu
+          Instantiator {
+            model: SongListModel.allColumns
+            delegate: RMenuItem {
+              required property var modelData
+              text: modelData.name
+              showCheck: true
+              on: SongListModel.columns.indexOf(modelData.id) >= 0
+              enabled: modelData.id !== "title"
+              onTriggered: SongListModel.toggleColumn(modelData.id)
+            }
+            onObjectAdded: (index, object) => columnMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => columnMenu.removeItem(object)
+          }
+          RMenuSeparator {}
+          RMenuItem { text: "Edit…"; onTriggered: layoutDialog.open() }
+        }
+        MusicLayoutDialog { id: layoutDialog }
+
+        RMenu {
+          id: songMenu
+          RMenuItem {
+            text: "Play"
+            onTriggered: {
+              const s = page.selectedSongs()
+              if (s.length > 1) MusicPlayer.playList(s, 0); else page.playFrom(page.selection[0])
+            }
+          }
+          RMenuItem { text: "Play next"; onTriggered: MusicPlayer.enqueueNext(page.selectedSongs()) }
+          RMenuItem { text: "Add to queue"; hint: "Middle click"; onTriggered: MusicPlayer.enqueue(page.selectedSongs()) }
+          RMenuSeparator {}
+          RMenu {
+            id: addToMenu
+            title: "Add to playlist"
+            RMenuItem { text: "New playlist…"; onTriggered: PlaylistModel.create("", page.selectedIds()) }
+            RMenuSeparator {}
+            Instantiator {
+              model: PlaylistModel
+              delegate: RMenuItem {
+                required property string playlistId
+                required property string name
+                text: name
+                onTriggered: PlaylistModel.addSongs(playlistId, page.selectedIds())
+              }
+              onObjectAdded: (index, object) => addToMenu.insertItem(index + 2, object)
+              onObjectRemoved: (index, object) => addToMenu.removeItem(object)
+            }
+          }
+          RMenuItem {
+            text: "Remove from playlist"
+            danger: true
+            enabled: PlaylistModel.currentId !== ""
+            onTriggered: PlaylistModel.removeSongs(PlaylistModel.currentId, page.selectedIds())
+          }
+          RMenuSeparator {}
+          RMenuItem { text: "Edit tags…"; onTriggered: page.editTags(page.selectedSongs()) }
+          RMenuItem { text: "Edit lyrics…"; enabled: page.selection.length === 1; onTriggered: page.editLyrics(page.selectedSongs()[0]) }
+          RMenuSeparator {}
+          RMenu {
+            id: rateMenu
+            title: "Rating"
+            Instantiator {
+              model: [5, 4, 3, 2, 1, 0]
+              delegate: RMenuItem {
+                required property int modelData
+                text: modelData === 0 ? "No rating" : "★".repeat(modelData)
+                onTriggered: { for (const id of page.selectedIds()) SongListModel.setRating(id, modelData) }
+              }
+              onObjectAdded: (index, object) => rateMenu.insertItem(index, object)
+              onObjectRemoved: (index, object) => rateMenu.removeItem(object)
+            }
+          }
+        }
+      }
+
+      // ===== right: now playing + lyrics =====
+      Item {
+        id: nowPane
+        SplitView.preferredWidth: SettingsBridge.musicNowWidth  // remembered; saved when a drag ends
+        SplitView.minimumWidth: 220
+        ColumnLayout {
+          id: nowPaneCol
+          anchors.fill: parent
+          anchors.margins: 10
+          spacing: 8
+          GridLayout {
+            id: nowHead
+            Layout.fillWidth: true
+            // with the lyrics hidden the cover, title and artist sit lower, near the middle, so the pane is not
+            // all empty space below them
+            Layout.topMargin: page.showLyrics ? 0 : Math.max(0, (nowPaneCol.height - nowHead.implicitHeight) * 0.3)
+            Behavior on Layout.topMargin { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            columns: page.showLyrics ? 2 : 1
+            columnSpacing: 12
+            rowSpacing: 8
+            Rectangle {
+              id: coverBox
+              // A square that follows the pane: as wide as the pane, but with lyrics open it leaves them room
+              // (at most 45% of the pane's height), and without lyrics it leaves room for the song name.
+              // with lyrics open: a small cover beside the song name, so the lyrics get most of the pane;
+              // without: a big square that follows the pane
+              readonly property real side: page.showLyrics
+                  ? Math.max(72, Math.min(150, nowPaneCol.width * 0.4))
+                  : Math.max(80, Math.min(nowPaneCol.width, nowPaneCol.height - 90))
+              Layout.alignment: page.showLyrics ? Qt.AlignTop | Qt.AlignLeft : Qt.AlignHCenter
+              Layout.preferredWidth: side
+              Layout.preferredHeight: side
+              radius: ThemeBridge.radius
+              color: page.tint
+              clip: true
+              Image {
+                id: bigCover
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                sourceSize.width: 600
+                source: page.coverUrl
+              }
+              Icon {
+                anchors.centerIn: parent
+                visible: bigCover.status !== Image.Ready
+                name: "note"
+                size: 56
+                color: ThemeBridge.textDim
+              }
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.alignment: page.showLyrics ? Qt.AlignVCenter : Qt.AlignTop
+              spacing: 4
+              Text {
+                Layout.fillWidth: true
+                horizontalAlignment: page.showLyrics ? Text.AlignLeft : Text.AlignHCenter
+                elide: Text.ElideRight
+                text: MusicPlayer.loaded ? MusicPlayer.title : "Nothing playing"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontBold
+                font.weight: Font.DemiBold
+                font.pixelSize: 17
+              }
+              Text {
+                Layout.fillWidth: true
+                horizontalAlignment: page.showLyrics ? Text.AlignLeft : Text.AlignHCenter
+                elide: Text.ElideRight
+                visible: MusicPlayer.loaded
+                text: MusicPlayer.artist + (MusicPlayer.album !== "" ? "  •  " + MusicPlayer.album : "")
+                color: ThemeBridge.textDim
+                font.pixelSize: 13
+              }
+              Text {
+                visible: page.showLyrics && MusicPlayer.loaded
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                color: ThemeBridge.textDim
+                font.pixelSize: 12
+                text: LyricsBridge.status === "loading" ? "Looking for lyrics…"
+                      : LyricsBridge.status === "found"
+                        ? LyricsBridge.sourceName
+                      : LyricsBridge.status === "instrumental" ? "Instrumental" : "No lyrics found"
+              }
+            }
+          }
+          // Only the sync nudge (for this song, not saved) and a menu button stay over the lyrics; the other
+          // lyric options are in the right-click menu of the lyrics, so the pane stays calm.
+          RowLayout {
+            Layout.fillWidth: true
+            visible: page.showLyrics && MusicPlayer.loaded
+            spacing: 2
+            // the three lyric kinds, as small buttons (they also stay in the right-click menu)
+            RowLayout {
+              spacing: 3
+              Layout.rightMargin: 8
+              visible: LyricsBridge.status === "found"
+              LyricModeButton { mode: "plain"; on: page.lyricMode === "plain"; tip: "Plain text"; onPicked: page.setLyricMode("plain") }
+              LyricModeButton { mode: "line"; on: page.lyricMode === "line"; available: LyricsBridge.synced; tip: LyricsBridge.synced ? "Synced by line" : "No line sync for this song"; onPicked: if (available) page.setLyricMode("line") }
+              LyricModeButton { mode: "word"; on: page.lyricMode === "word"; available: LyricsBridge.wordSynced; tip: LyricsBridge.wordSynced ? "Synced word by word" : "No word sync for this song"; onPicked: if (available) page.setLyricMode("word") }
+            }
+            RowLayout {
+              spacing: 2
+              visible: LyricsBridge.status === "found" && LyricsBridge.synced
+              RButton { text: "−0.1"; small: true; tip: "Lyrics a little later"; onClicked: LyricsBridge.nudge(-100) }
+              Text {
+                Layout.minimumWidth: 38
+                horizontalAlignment: Text.AlignHCenter
+                text: (LyricsBridge.offsetMs > 0 ? "+" : "") + (LyricsBridge.offsetMs / 1000).toFixed(1) + " s"
+                color: LyricsBridge.offsetMs === 0 ? ThemeBridge.textDim : ThemeBridge.accentColor
+                font.pixelSize: 12
+                MouseArea {  // click the value to put the sync back
+                  anchors.fill: parent
+                  enabled: LyricsBridge.offsetMs !== 0
+                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  onClicked: LyricsBridge.offsetMs = 0
+                }
+              }
+              RButton { text: "+0.1"; small: true; tip: "Lyrics a little sooner"; onClicked: LyricsBridge.nudge(100) }
+            }
+            Item { Layout.fillWidth: true }
+            RButton { icon: "search"; small: true; tip: "Find lyrics online"; enabled: LyricsBridge.status !== "loading"; onClicked: LyricsBridge.search() }
+            RButton { icon: "expand"; small: true; tip: "Full-screen lyrics"; onClicked: lyricShowcase.open() }
+            RButton { icon: "sliders"; small: true; tip: "Lyric options (or right-click the lyrics)"; onClicked: lyricMenu.popup() }
+          }
+
+          LyricView {
+            id: lyricView
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: page.showLyrics
+            mode: page.lyricMode
+            fontPx: page.lyricPx(width)
+            onMenuRequested: lyricMenu.popup()
+          }
+          Item { Layout.fillHeight: true; visible: !page.showLyrics }
+
+          RMenu {
+            id: lyricMenu
+            RMenuItem { text: "Plain text"; showCheck: true; on: page.lyricMode === "plain"; enabled: LyricsBridge.status === "found"; onTriggered: page.setLyricMode("plain") }
+            RMenuItem { text: "Synced by line"; showCheck: true; on: page.lyricMode === "line"; enabled: LyricsBridge.synced; onTriggered: page.setLyricMode("line") }
+            RMenuItem { text: "Synced word by word"; showCheck: true; on: page.lyricMode === "word"; enabled: LyricsBridge.wordSynced; onTriggered: page.setLyricMode("word") }
+            RMenuSeparator {}
+            RMenuItem { text: "Small text"; showCheck: true; on: SettingsBridge.musicLyricSize === "small"; onTriggered: SettingsBridge.musicLyricSize = "small" }
+            RMenuItem { text: "Medium text"; showCheck: true; on: SettingsBridge.musicLyricSize === "medium"; onTriggered: SettingsBridge.musicLyricSize = "medium" }
+            RMenuItem { text: "Large text"; showCheck: true; on: SettingsBridge.musicLyricSize === "large"; onTriggered: SettingsBridge.musicLyricSize = "large" }
+            RMenuSeparator {}
+            RMenuItem { text: "Full-screen lyrics"; enabled: MusicPlayer.loaded; onTriggered: lyricShowcase.open() }
+            RMenuItem { text: "Find lyrics"; enabled: MusicPlayer.loaded; onTriggered: LyricsBridge.search() }
+            RMenuItem { text: "Edit lyrics…"; enabled: MusicPlayer.loaded; onTriggered: lyricEditor.start() }
+            RMenuItem { text: "Put the sync back"; enabled: LyricsBridge.offsetMs !== 0; onTriggered: LyricsBridge.offsetMs = 0 }
+            RMenuSeparator {}
+            RMenuItem { text: "Music settings…"; onTriggered: page.musicSettingsRequested() }
+          }
+        }
+      }
+    }
+
+    // ===== bottom: transport =====
+    Rectangle {
+      Layout.fillWidth: true
+      implicitHeight: 76
+      color: Qt.rgba(ThemeBridge.surface.r, ThemeBridge.surface.g, ThemeBridge.surface.b, 0.85)
+      Rectangle { width: parent.width; height: 1; color: ThemeBridge.border }
+      RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        spacing: 10
+
+        RowLayout {
+          spacing: 4
+          MusicTransportButton { iconName: "shuffle"; on: MusicPlayer.shuffle; tip: "Shuffle"; onClicked: MusicPlayer.shuffle = !MusicPlayer.shuffle }
+          MusicTransportButton { iconName: "prev"; tip: "Previous"; onClicked: MusicPlayer.previous() }
+          MusicTransportButton { iconName: MusicPlayer.playing ? "pause" : "play"; big: true; tip: "Play / pause (Space)"; onClicked: MusicPlayer.togglePause() }
+          MusicTransportButton { iconName: "next"; tip: "Next"; onClicked: MusicPlayer.next() }
+          MusicTransportButton {
+            iconName: "repeat"
+            on: MusicPlayer.repeat !== "off"
+            badge: MusicPlayer.repeat === "one" ? "1" : ""
+            tip: MusicPlayer.repeat === "off" ? "Repeat: off" : MusicPlayer.repeat === "all" ? "Repeat: all" : "Repeat: this song"
+            onClicked: MusicPlayer.repeat = MusicPlayer.repeat === "off" ? "all" : MusicPlayer.repeat === "all" ? "one" : "off"
+          }
+        }
+
+        Text {
+          text: MusicPlayer.formatTime(seekBar.pressed ? seekBar.value : MusicPlayer.position)
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+        }
+        RSlider {
+          id: seekBar
+          Layout.fillWidth: true
+          from: 0
+          to: Math.max(1, MusicPlayer.duration)
+          enabled: MusicPlayer.loaded && MusicPlayer.duration > 0
+          // While the user holds the handle (or just let go and mpv has not reached the new place yet) the
+          // player's position updates are ignored, so the handle does not jump back and forth.
+          property real heldAt: -1
+          Binding on value {
+            when: !seekBar.pressed && seekBar.heldAt < 0
+            value: MusicPlayer.position
+            restoreMode: Binding.RestoreNone
+          }
+          onPressedChanged: {
+            if (pressed) return
+            heldAt = value
+            MusicPlayer.seek(value)
+            seekHold.restart()
+          }
+          Timer { id: seekHold; interval: 450; onTriggered: seekBar.heldAt = -1 }
+        }
+        Text { text: MusicPlayer.formatTime(MusicPlayer.duration); color: ThemeBridge.textDim; font.pixelSize: 12 }
+
+        MusicTransportButton {
+          iconName: MusicPlayer.muted || MusicPlayer.volume === 0 ? "mute" : "volume"
+          tip: "Mute"
+          onClicked: MusicPlayer.muted = !MusicPlayer.muted
+        }
+        RSlider {
+          Layout.preferredWidth: 110
+          from: 0
+          to: 100
+          stepSize: 1
+          value: MusicPlayer.volume
+          onMoved: MusicPlayer.volume = Math.round(value)
+        }
+        MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
+        MusicTransportButton { iconName: "mini"; on: miniPlayer.visible; tip: "Mini player"; onClicked: miniPlayer.visible ? miniPlayer.close() : miniPlayer.show() }
+      }
+    }
+  }
+
+  // Automatic refresh: songs changed on disk while Rancha was in the background are read again.
+  Connections {
+    target: Qt.application
+    function onStateChanged() { if (Qt.application.state === Qt.ApplicationActive && page.visible) SongListModel.refreshChanged() }
+  }
+  Connections {
+    target: page
+    function onVisibleChanged() { if (page.visible) SongListModel.refreshChanged() }
+  }
+
+  RMenu {
+    id: tabMenu
+    property string tabId
+    property string tabName
+    RMenuItem { text: "Play"; onTriggered: { PlaylistModel.select(tabMenu.tabId); page.showPlaylist(); page.playFrom(0) } }
+    RMenuItem {
+      text: "Add to queue"
+      onTriggered: MusicPlayer.enqueue(PlaylistModel.songsOf(tabMenu.tabId).map(i => SongListModel.songById(i)).filter(s => s && s.path))
+    }
+    RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Rename…"; onTriggered: renameDialog.ask(tabMenu.tabId, tabMenu.tabName) }
+    RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Move left"; onTriggered: { const i = page.tabIndex(tabMenu.tabId); PlaylistModel.moveTab(i, i - 1) } }
+    RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Move right"; onTriggered: { const i = page.tabIndex(tabMenu.tabId); PlaylistModel.moveTab(i, i + 1) } }
+    RMenuSeparator {}
+    // Rescan: the Library means every song, a playlist only its own songs.
+    RMenuItem {
+      text: "Rescan folder"
+      onTriggered: {
+        const ids = tabMenu.tabId === "" ? [] : PlaylistModel.songsOf(tabMenu.tabId)
+        SongListModel.rescanTags(ids)  // gone files are marked missing
+        const folders = SongListModel.songFolders(ids)
+        PlaylistModel.select(tabMenu.tabId); page.showPlaylist()
+        if (folders.length > 0) LibraryModel.addFolders(folders, "music")  // new files: the import preview
+        else LibraryModel.showStatus("No folders to rescan")
+      }
+    }
+    RMenuItem {
+      text: "Rescan tags"
+      onTriggered: {
+        const n = SongListModel.rescanTags(tabMenu.tabId === "" ? [] : PlaylistModel.songsOf(tabMenu.tabId))
+        LibraryModel.showStatus("Tags read again: " + n + (n === 1 ? " song" : " songs"))
+      }
+    }
+    RMenuSeparator { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0 }
+    RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Delete playlist"; danger: true; onTriggered: PlaylistModel.remove(tabMenu.tabId) }
+  }
+
+  Popup {
+    id: renameDialog
+    property string playlistId
+    function ask(id, name) { playlistId = id; nameField.text = name; open(); nameField.selectAll(); nameField.forceActiveFocus() }
+    function accept() { PlaylistModel.rename(playlistId, nameField.text); close() }
+    anchors.centerIn: Overlay.overlay
+    modal: true
+    padding: 18
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.width: 1; border.color: ThemeBridge.glassBorder }
+    contentItem: ColumnLayout {
+      spacing: 12
+      Text { text: "Rename playlist"; color: ThemeBridge.text; font.family: ThemeBridge.fontBold; font.weight: Font.DemiBold; font.pixelSize: 16 }
+      RTextField { id: nameField; Layout.preferredWidth: 280; onAccepted: renameDialog.accept() }
+      RowLayout {
+        Layout.alignment: Qt.AlignRight
+        RButton { text: "Cancel"; onClicked: renameDialog.close() }
+        RButton { text: "Rename"; primary: true; onClicked: renameDialog.accept() }
+      }
+    }
+  }
+}

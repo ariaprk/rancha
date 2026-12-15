@@ -1,8 +1,13 @@
-node_modules/
-out/
-dist/
+# Build output (all presets write under build/)
+build/
+# Personal CMake presets and IDE files
+CMakeUserPresets.json
+CMakeLists.txt.user*
+.qtcreator/
+.cache/
+compile_commands.json
+# Logs (for example aqtinstall.log from installing Qt)
 *.log
-.DS_Store
-release/
 
-rancha-qt/build/
+# local dev tools and check builds (never /tmp)
+.devtools/

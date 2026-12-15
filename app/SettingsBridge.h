@@ -1,0 +1,159 @@
+#pragma once
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QtQml/qqmlregistration.h>
+
+#include <vector>
+
+#include "rancha/settings.h"
+
+// Everything in Settings that is not ThemeBridge's job (look/theme): size, motion, sounds,
+// the comic reader, music playback, and the online-art API keys. One property per field,
+// each saved to settings.json the moment it changes (Q7, port of SettingsPage.tsx outside
+// the "Appearance" tab, which ThemeBridge already covers).
+// Shares one SettingsStore with ThemeBridge/BackupBridge (see SettingsAccess.h) so none of
+// the three bridges can overwrite another's change with a stale in-memory copy.
+class SettingsBridge : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_SINGLETON
+
+  Q_PROPERTY(int uiScale READ uiScale WRITE setUiScale NOTIFY changed)
+  Q_PROPERTY(int cardSize READ cardSize WRITE setCardSize NOTIFY changed)
+  Q_PROPERTY(bool sounds READ sounds WRITE setSounds NOTIFY changed)
+  Q_PROPERTY(QString soundPack READ soundPack WRITE setSoundPack NOTIFY changed)  // a SoundBridge pack id
+  Q_PROPERTY(bool autoBackup READ autoBackup WRITE setAutoBackup NOTIFY changed)
+  Q_PROPERTY(bool cleanOldDownloads READ cleanOldDownloads WRITE setCleanOldDownloads NOTIFY changed)
+
+  Q_PROPERTY(QString readerLayout READ readerLayout WRITE setReaderLayout NOTIFY changed)      // single | double | scroll
+  Q_PROPERTY(QString readerFit READ readerFit WRITE setReaderFit NOTIFY changed)                // page | width
+  Q_PROPERTY(QString readerDirection READ readerDirection WRITE setReaderDirection NOTIFY changed)  // ltr | rtl
+
+  Q_PROPERTY(QString musicOverlay READ musicOverlay WRITE setMusicOverlay NOTIFY changed)      // hidden | compact | expanded
+  Q_PROPERTY(QString musicCorner READ musicCorner WRITE setMusicCorner NOTIFY changed)          // top-left...
+  Q_PROPERTY(bool musicAutoplayNext READ musicAutoplayNext WRITE setMusicAutoplayNext NOTIFY changed)
+  // R11 (Qt app only): playback, lyrics, folders and the look of the Music page.
+  Q_PROPERTY(QString musicReplayGain READ musicReplayGain WRITE setMusicReplayGain NOTIFY changed)  // off | track | album
+  Q_PROPERTY(QString musicLyricSize READ musicLyricSize WRITE setMusicLyricSize NOTIFY changed)  // small | medium | large
+  Q_PROPERTY(bool musicGapless READ musicGapless WRITE setMusicGapless NOTIFY changed)
+  Q_PROPERTY(bool musicShowQueue READ musicShowQueue WRITE setMusicShowQueue NOTIFY changed)
+  Q_PROPERTY(bool musicShowLyrics READ musicShowLyrics WRITE setMusicShowLyrics NOTIFY changed)
+  Q_PROPERTY(bool musicUseQueue READ musicUseQueue WRITE setMusicUseQueue NOTIFY changed)
+  Q_PROPERTY(int musicQueueWidth READ musicQueueWidth WRITE setMusicQueueWidth NOTIFY changed)
+  Q_PROPERTY(int musicNowWidth READ musicNowWidth WRITE setMusicNowWidth NOTIFY changed)
+  Q_PROPERTY(int musicCrossfade READ musicCrossfade WRITE setMusicCrossfade NOTIFY changed)  // seconds 0..12, 0 = off
+  // Lyric sources switched on, in priority order (ids from lyricSourceChoices).
+  Q_PROPERTY(QStringList musicLyricSources READ musicLyricSources WRITE setMusicLyricSources NOTIFY changed)
+  Q_PROPERTY(bool musicLyricsAutoFetch READ musicLyricsAutoFetch WRITE setMusicLyricsAutoFetch NOTIFY changed)
+  Q_PROPERTY(bool musicWatchFolders READ musicWatchFolders WRITE setMusicWatchFolders NOTIFY changed)
+  Q_PROPERTY(int musicRowHeight READ musicRowHeight WRITE setMusicRowHeight NOTIFY changed)
+  Q_PROPERTY(bool musicRowStripes READ musicRowStripes WRITE setMusicRowStripes NOTIFY changed)
+  // Every lyric source the app knows: [{id, name}], in the default order.
+  Q_PROPERTY(QVariantList lyricSourceChoices READ lyricSourceChoices CONSTANT)
+
+  Q_PROPERTY(QString steamGridDbKey READ steamGridDbKey WRITE setSteamGridDbKey NOTIFY changed)
+  Q_PROPERTY(QString tmdbKey READ tmdbKey WRITE setTmdbKey NOTIFY changed)
+
+  // Settings > Emulators (EmulatorsPanel.tsx): the profiles [{id, name, preset, exe, args, retroarch, entry}],
+  // the presets to add from [{id, name, systems}] and how many profiles there may be.
+  Q_PROPERTY(QVariantList emulators READ emulators NOTIFY changed)
+  Q_PROPERTY(QVariantList emulatorPresets READ emulatorPresets CONSTANT)
+  Q_PROPERTY(int maxEmulators READ maxEmulators CONSTANT)
+
+  // ranges for the two sliders (interface size, card size), fixed limits from the core
+  Q_PROPERTY(int uiScaleMin READ uiScaleMin CONSTANT)
+  Q_PROPERTY(int uiScaleMax READ uiScaleMax CONSTANT)
+  Q_PROPERTY(int uiScaleAtStart READ uiScaleAtStart CONSTANT)  // -1: QT_SCALE_FACTOR was set by the user
+  Q_PROPERTY(int cardSizeMin READ cardSizeMin CONSTANT)
+  Q_PROPERTY(int cardSizeMax READ cardSizeMax CONSTANT)
+
+ public:
+  explicit SettingsBridge(QObject* parent = nullptr);
+
+  int uiScale() const { return settings_.uiScale; }
+  int cardSize() const { return settings_.cardSize; }
+  bool sounds() const { return settings_.sounds; }
+  QString soundPack() const { return QString::fromStdString(settings_.soundPack); }
+  bool autoBackup() const { return settings_.autoBackup; }
+  bool cleanOldDownloads() const { return settings_.cleanOldDownloads; }
+  QString readerLayout() const { return QString::fromStdString(settings_.readerLayout); }
+  QString readerFit() const { return QString::fromStdString(settings_.readerFit); }
+  QString readerDirection() const { return QString::fromStdString(settings_.readerDirection); }
+  QString musicOverlay() const { return QString::fromStdString(settings_.musicOverlay); }
+  QString musicCorner() const { return QString::fromStdString(settings_.musicCorner); }
+  bool musicAutoplayNext() const { return settings_.musicAutoplayNext; }
+  QString musicReplayGain() const { return QString::fromStdString(settings_.musicReplayGain); }
+  QString musicLyricSize() const { return QString::fromStdString(settings_.musicLyricSize); }
+  void setMusicLyricSize(const QString& value);
+  bool musicGapless() const { return settings_.musicGapless; }
+  bool musicShowQueue() const { return settings_.musicShowQueue; }
+  bool musicShowLyrics() const { return settings_.musicShowLyrics; }
+  void setMusicShowLyrics(bool value);
+  bool musicUseQueue() const { return settings_.musicUseQueue; }
+  void setMusicUseQueue(bool value);
+  int musicQueueWidth() const { return settings_.musicQueueWidth; }
+  void setMusicQueueWidth(int value);
+  int musicNowWidth() const { return settings_.musicNowWidth; }
+  void setMusicNowWidth(int value);
+  void setMusicShowQueue(bool value);
+  int musicCrossfade() const { return settings_.musicCrossfade; }
+  QStringList musicLyricSources() const;
+  bool musicLyricsAutoFetch() const { return settings_.musicLyricsAutoFetch; }
+  bool musicWatchFolders() const { return settings_.musicWatchFolders; }
+  int musicRowHeight() const { return settings_.musicRowHeight; }
+  bool musicRowStripes() const { return settings_.musicRowStripes; }
+  QVariantList lyricSourceChoices() const;
+  QString steamGridDbKey() const { return QString::fromStdString(settings_.steamGridDbKey); }
+  QString tmdbKey() const { return QString::fromStdString(settings_.tmdbKey); }
+
+  void setUiScale(int value);
+  void setCardSize(int value);
+  void setSounds(bool value);
+  void setSoundPack(const QString& value);
+  void setAutoBackup(bool value);
+  void setCleanOldDownloads(bool value);
+  void setReaderLayout(const QString& value);
+  void setReaderFit(const QString& value);
+  void setReaderDirection(const QString& value);
+  void setMusicOverlay(const QString& value);
+  void setMusicCorner(const QString& value);
+  void setMusicAutoplayNext(bool value);
+  void setMusicReplayGain(const QString& value);
+  void setMusicGapless(bool value);
+  void setMusicCrossfade(int value);
+  void setMusicLyricSources(const QStringList& value);
+  void setMusicLyricsAutoFetch(bool value);
+  void setMusicWatchFolders(bool value);
+  void setMusicRowHeight(int value);
+  void setMusicRowStripes(bool value);
+  void setSteamGridDbKey(const QString& value);
+  void setTmdbKey(const QString& value);
+
+  int uiScaleMin() const { return rancha::kUiScaleRange.min; }
+  int uiScaleMax() const { return rancha::kUiScaleRange.max; }
+  int uiScaleAtStart() const;
+  int cardSizeMin() const { return rancha::kCardSizeRange.min; }
+  int cardSizeMax() const { return rancha::kCardSizeRange.max; }
+
+  QVariantList emulators() const;
+  QVariantList emulatorPresets() const;
+  int maxEmulators() const { return static_cast<int>(rancha::kMaxEmulators); }
+  // Each returns "" or the problem to show; a refused change leaves the profile as it was.
+  Q_INVOKABLE void restartApp();  // starts a new copy of Rancha, then quits this one (Interface size)
+  Q_INVOKABLE QString addEmulator(const QString& presetId, const QString& exe);  // exe "" = choose it later
+  Q_INVOKABLE QString changeEmulator(const QString& id, const QString& field, const QString& value);  // name|exe|args|entry
+  Q_INVOKABLE void removeEmulator(const QString& id);
+
+  Q_INVOKABLE void resetAppearance();  // SettingsStore::reset(); also used by LookPanel's "Reset" button
+
+ signals:
+  void changed();
+
+ private:
+  void save(const char* key, const nlohmann::json& value);
+  void reload();  // re-reads from the shared store (after a save by this or another bridge)
+  QString saveEmulators(const std::vector<rancha::EmulatorProfile>& profiles);
+  rancha::Settings settings_;
+};

@@ -1,30 +1,75 @@
-# Checks every pull request and every push to main/collab:
-# installs the exact versions from package-lock.json, type-checks and builds the code.
-# If someone changes package.json without updating the lock (or the code does not compile),
-# this fails before the change is merged.
 name: CI
 
+# Builds the Qt app on Windows and Linux and runs the core tests.
 on:
-  pull_request:
   push:
-    branches: [main, collab]
+  pull_request:
   workflow_dispatch:
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    env:
-      # The checks do not run the app, so the Electron binary is not needed.
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-latest now ships Visual Studio 2026 only; the "windows" preset uses the
+        # "Visual Studio 17 2022" generator and Qt 6.8 is built with MSVC 2022, so pin the 2022 image.
+        os: [windows-2022, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
         with:
-          node-version-file: .nvmrc
-          cache: npm
-      - name: Install dependencies (must match package-lock.json)
-        run: npm ci
-      - name: Type check
-        run: npm run typecheck
-      - name: Build
-        run: npm run build
+          version: '6.8.*'
+          # Qt Pdf (the reader's PDF pages) is an add-on module, not part of the base install.
+          modules: 'qtpdf'
+          cache: true
+
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1 zlib1g-dev libarchive-dev libmpv-dev
+
+      # TagLib 2 (music tags, R11; LGPL 2.1 / MPL 1.1). Ubuntu's libtag1-dev is TagLib 1, so build the
+      # official 2.1.1 release (it carries its own utfcpp) and check the archive against a pinned SHA-256.
+      - name: Build TagLib 2 (Linux)
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -A Rancha -o taglib.tar.gz https://github.com/taglib/taglib/releases/download/v2.1.1/taglib-2.1.1.tar.gz
+          echo "3716d31f7c83cbf17b67c8cf44dd82b2a2f17e6780472287a16823e70305ddba  taglib.tar.gz" | sha256sum -c -
+          tar xzf taglib.tar.gz
+          cmake -S taglib-2.1.1 -B taglib-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF
+          cmake --build taglib-build
+          sudo cmake --install taglib-build
+          sudo ldconfig
+
+      # zlib, libarchive (ZIP/CBZ deflate and RAR/CBR) and TagLib 2 (music tags) come from the runner's vcpkg on Windows.
+      # "[core]" skips libarchive's default extras (OpenSSL, lzma, zstd, ...) that Rancha does not use.
+      - name: Install Windows build libraries
+        if: runner.os == 'Windows'
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows" "taglib:x64-windows"'
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake --preset windows "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: cmake --build build/windows --config Release
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build/windows -C Release --output-on-failure
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake --preset linux
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: cmake --build build/linux
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        run: ctest --test-dir build/linux --output-on-failure

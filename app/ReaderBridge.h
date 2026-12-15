@@ -1,0 +1,117 @@
+#pragma once
+// READER BRIDGE (R6): opens a comic/manga/PDF item for the QML reader and keeps the open book
+// ready. Port of the Electron app's src/main/reader/readerSessions.ts + readerService.ts, with
+// the page pictures handed to QML through the "rancha-pages" image provider (PageImageProvider).
+//
+// Owned by LibraryModel (like FolderImport/BackupBridge), because opening a book needs the real
+// ItemRepository (saved reading position, chapter conversion). The interface never learns the
+// file's real path: QML asks for "page N" of the open book, not for a file.
+#include <QImage>
+#include <QObject>
+#include <QSize>
+#include <QString>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <vector>
+
+#include "rancha/item.h"
+#include "rancha/item_repository.h"
+#include "rancha/page_source.h"
+
+class QPdfDocument;
+
+class ReaderBridge : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_UNCREATABLE("Owned by LibraryModel; use LibraryModel.reader")
+
+  Q_PROPERTY(bool active READ active NOTIFY changed)  // a book is open
+  Q_PROPERTY(QString itemId READ itemId NOTIFY changed)
+  Q_PROPERTY(QString title READ title NOTIFY changed)
+  Q_PROPERTY(QString format READ format NOTIFY changed)  // "images" | "pdf"
+  Q_PROPERTY(int pageCount READ pageCount NOTIFY changed)
+  Q_PROPERTY(int startPage READ startPage NOTIFY changed)  // where reading stopped (0-based)
+  Q_PROPERTY(QString direction READ direction WRITE setDirection NOTIFY directionChanged)  // ltr | rtl
+  Q_PROPERTY(QString error READ error NOTIFY changed)
+
+ public:
+  struct Hooks {
+    std::function<std::optional<rancha::Item>(const std::string&)> item;
+    std::function<std::optional<rancha::ReadingState>(const std::string&)> readingState;
+    std::function<void(const std::string&, const rancha::ReadingState&)> saveReadingState;
+    /// Turns a comic made of several chapter folders into a collection (core convertToChapters).
+    std::function<void(const std::string&, const std::vector<rancha::Chapter>&, int, const std::string&,
+                       const std::optional<std::string>&)>
+        convertToChapters;
+    /// Makes a cover picture (the first page of a chapter comic); none when covers are unavailable.
+    std::function<std::optional<std::string>(const QImage&)> saveCover;
+    /// Re-reads the library after a chapter conversion.
+    std::function<void()> libraryChanged;
+  };
+
+  explicit ReaderBridge(Hooks hooks, QObject* parent = nullptr);
+  ~ReaderBridge() override;
+
+  bool active() const;
+  QString itemId() const { return itemId_; }
+  QString title() const { return title_; }
+  QString format() const { return format_; }
+  int pageCount() const { return pageCount_; }
+  int startPage() const { return startPage_; }
+  QString direction() const { return direction_; }
+  void setDirection(const QString& value);
+  QString error() const { return error_; }
+
+  /// Opens an item. Returns { status: "reader" | "chapters" | "missing" | "failed", ... }.
+  /// "reader": a book is now open (title/format/pageCount/startPage/direction are filled).
+  /// "chapters": the comic became a collection (the caller should enter it).
+  Q_INVOKABLE QVariantMap open(const QString& itemId);
+  Q_INVOKABLE void close();
+  Q_INVOKABLE void saveState(int page, int pageCount);
+
+  /// QML asks by page number only; `serial` in the URL keeps a new book from showing old pages.
+  Q_INVOKABLE QString pageUrl(int index) const;
+  Q_INVOKABLE QString thumbUrl(int index) const;
+
+  // The page arithmetic from rancha::reader_math, so QML and C++ use the same tested rules.
+  Q_INVOKABLE int spreadStart(int page, const QString& layout) const;
+  Q_INVOKABLE QVariantList pagesInSpread(int start, int count, const QString& layout) const;
+  Q_INVOKABLE int nextStart(int start, int count, const QString& layout) const;
+  Q_INVOKABLE int prevStart(int start, const QString& layout) const;
+  Q_INVOKABLE QString pageLabel(const QVariantList& shown, int count) const;
+  Q_INVOKABLE int clampPage(int page, int count) const;
+
+  /// For PageImageProvider. PDF pages are rendered on the bridge's own thread (QPdfDocument is
+  /// not thread-safe); comic pages are decoded wherever the image loader asks.
+  QImage pageImage(int index, const QSize& requested, bool thumb);
+  bool pdfMode() const { return pdfMode_.load(); }
+
+ signals:
+  void changed();
+  void directionChanged();
+  void closed();  // LibraryModel refreshes the library (the last page marks a book as read)
+
+ private:
+  void reset();
+  void setError(const QString& text);
+
+  Hooks hooks_;
+  mutable std::mutex mutex_;
+  std::unique_ptr<rancha::PageSource> source_;
+  std::unique_ptr<QPdfDocument> pdf_;
+  std::atomic<bool> pdfMode_{false};
+  QString itemId_;
+  QString title_;
+  QString format_;
+  QString direction_ = QStringLiteral("ltr");
+  QString error_;
+  int pageCount_ = 0;
+  int startPage_ = 0;
+  quint64 serial_ = 0;
+};

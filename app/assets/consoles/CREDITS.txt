@@ -1,0 +1,4 @@
+Console logos in this folder (<id>.svg) come from the "Carbon" EmulationStation theme by Rookervik / RetroPie
+(https://github.com/RetroPie/es-theme-carbon, <folder>/art/system.svg), licensed CC BY-NC-SA 2.0.
+The theme's own notice: "The used logos and trademarks are copyright of their respective owners."
+Files were copied unchanged, only renamed to Rancha's console ids.
