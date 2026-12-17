@@ -1,5 +1,9 @@
 #pragma once
+#include <QHash>
 #include <QObject>
+#include <QPointF>
+#include <QRectF>
+#include <QWindow>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 
@@ -17,4 +21,20 @@ class CoreInfo : public QObject {
   QString version() const;
   QString sortDemo() const;
   QString dataFolder() const;
+  // The mouse position on the screen (device-independent pixels, like QWindow::x/y). DragArea moves the window by it
+  // on Windows: the position inside the moving window would lag behind and make the window jump.
+  Q_INVOKABLE QPointF cursorPos() const;
+  // Moves the window to x, y with ONE call (setting Window.x and Window.y in QML makes two moves, which shows as a
+  // zig-zag while dragging).
+  Q_INVOKABLE void moveWindow(QWindow* window, qreal x, qreal y) const;
+  // The part of the window's screen the apps may use (without the task bar), device-independent pixels.
+  Q_INVOKABLE QRectF availableRect(QWindow* window) const;
+  // Moves and sizes the window from one rectangle to another in `ms` milliseconds: ONE setGeometry per frame (not four
+  // separate x / y / width / height changes), fast start and soft landing. maximizeAtEnd: the window is really
+  // maximized when it arrives (so the system knows it is). A new call replaces one still running.
+  Q_INVOKABLE void animateWindow(QWindow* window, const QRectF& from, const QRectF& to, int ms, bool maximizeAtEnd);
+  Q_INVOKABLE bool windowAnimating(QWindow* window) const;
+
+ private:
+  QHash<QWindow*, class QVariantAnimation*> animations_;
 };

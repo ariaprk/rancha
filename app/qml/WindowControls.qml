@@ -13,7 +13,7 @@ Row {
   component WcButton: Rectangle {
     id: btn
     property var paths: []          // SVG paths on a 14 x 14 grid
-    property real stroke: 1.5
+    property real stroke: 2.0
     property bool isClose: false
     signal clicked
     width: 38
@@ -64,7 +64,7 @@ Row {
 
   WcButton {
     paths: ["M3 10h8"]
-    stroke: 1.6
+    stroke: 2.1
     onClicked: if (root.win) root.win.showMinimized()
   }
   WcButton {
@@ -72,12 +72,16 @@ Row {
            ? ["M4.3 4.5h3.4a1.8 1.8 0 0 1 1.8 1.8v3.4a1.8 1.8 0 0 1-1.8 1.8H4.3a1.8 1.8 0 0 1-1.8-1.8V6.3a1.8 1.8 0 0 1 1.8-1.8z",
               "M5 4.5V4a1.8 1.8 0 0 1 1.8-1.8H10A1.8 1.8 0 0 1 11.8 4v3.2A1.8 1.8 0 0 1 10 9h-.5"]
            : ["M4.7 2.5h4.6a2.2 2.2 0 0 1 2.2 2.2v4.6a2.2 2.2 0 0 1-2.2 2.2H4.7a2.2 2.2 0 0 1-2.2-2.2V4.7a2.2 2.2 0 0 1 2.2-2.2z"]
-    onClicked: if (root.win) { if (root.maximized) root.win.showNormal(); else root.win.showMaximized() }
+    onClicked: if (root.win) {
+      if (root.win.toggleMaximized) root.win.toggleMaximized()
+      else if (root.maximized) root.win.showNormal()
+      else root.win.showMaximized()
+    }
   }
   WcButton {
     isClose: true
     paths: ["M3.2 3.2l7.6 7.6M10.8 3.2l-7.6 7.6"]
-    stroke: 1.6
+    stroke: 2.1
     onClicked: if (root.win) root.win.close()
   }
 }
