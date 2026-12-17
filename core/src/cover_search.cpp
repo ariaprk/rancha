@@ -147,7 +147,8 @@ bool isCoverHost(const std::string& url) {
   auto endsWith = [&](const std::string& suffix) {
     return host.size() >= suffix.size() && host.compare(host.size() - suffix.size(), suffix.size(), suffix) == 0;
   };
-  return host == "coverartarchive.org" || host == "archive.org" || endsWith(".archive.org");
+  // mzstatic.com: the artwork host of the iTunes search (the online tag fix brings the cover along with the tags).
+  return host == "coverartarchive.org" || host == "archive.org" || endsWith(".archive.org") || endsWith(".mzstatic.com");
 }
 
 }  // namespace rancha

@@ -24,6 +24,7 @@ add_library(rancha_core STATIC
   src/song_info.cpp
   src/music_list.cpp
   src/cover_search.cpp
+  src/tag_lookup.cpp
   src/playlists.cpp
   src/rom_thumbnails.cpp
   src/anticheat.cpp

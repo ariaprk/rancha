@@ -33,7 +33,8 @@ std::string coverSearchUrl(const std::string& artist, const std::string& album, 
 // The releases of a reply, best match first. Releases without an id are skipped; a broken body gives none.
 std::vector<CoverCandidate> parseCoverSearch(const std::string& body);
 
-// Accepts only https URLs on coverartarchive.org and the archive.org hosts it sends the pictures from.
+// Accepts only https URLs on coverartarchive.org, the archive.org hosts it sends the pictures from, and the
+// *.mzstatic.com hosts that serve the iTunes artwork.
 bool isCoverHost(const std::string& url);
 
 }  // namespace rancha

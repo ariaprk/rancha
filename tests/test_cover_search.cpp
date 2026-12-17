@@ -79,6 +79,9 @@ void testCoverSearch() {
   CHECK(rancha::isCoverHost("https://coverartarchive.org/release/x/front-250"));
   CHECK(rancha::isCoverHost("https://ia800100.us.archive.org/1/items/a.jpg"));
   CHECK(rancha::isCoverHost("https://archive.org/download/a.jpg"));
+  CHECK(rancha::isCoverHost("https://is1-ssl.mzstatic.com/image/thumb/a/600x600bb.jpg"));
+  CHECK(!rancha::isCoverHost("https://mzstatic.com.evil.com/a.jpg"));
+  CHECK(!rancha::isCoverHost("https://evilmzstatic.com/a.jpg"));
   CHECK(rancha::isCoverHost("HTTPS://CoverArtArchive.org/x"));
   CHECK(rancha::isCoverHost("https://coverartarchive.org:443/x"));
   CHECK(!rancha::isCoverHost("http://coverartarchive.org/x"));
