@@ -261,33 +261,11 @@ Rectangle {
       }
     }
 
-    Rectangle {  // the three views
-      implicitWidth: 3 * 36 + 8
-      implicitHeight: 32
-      radius: ThemeBridge.radiusSmall + 2
-      color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
-      Row {
-        anchors.centerIn: parent
-        spacing: 2
-        Repeater {
-          model: [{ m: "covers", i: "viewCovers" }, { m: "compact", i: "viewCompact" }, { m: "list", i: "viewList" }]
-          delegate: Rectangle {
-            required property var modelData
-            width: 36
-            height: 26
-            radius: ThemeBridge.radiusSmall
-            gradient: Gradient {
-              orientation: Gradient.Horizontal
-              GradientStop { position: 0.0; color: root.viewMode === modelData.m ? ThemeBridge.accentFrom : "transparent" }
-              GradientStop { position: 1.0; color: root.viewMode === modelData.m ? ThemeBridge.accentTo : "transparent" }
-            }
-            Icon { anchors.centerIn: parent; name: modelData.i; size: 19; lineWidth: 2.3; color: root.viewMode === modelData.m ? "white" : ThemeBridge.textDim }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.pickView(modelData.m) }
-          }
-        }
-      }
+    ViewSwitcher {  // the three views: one capsule with a sliding accent thumb
+      viewMode: root.viewMode
+      onPicked: mode => root.pickView(mode)
     }
 
-    WindowControls { Layout.leftMargin: 6 }
+    WindowControls { Layout.leftMargin: 10 }
   }
 }

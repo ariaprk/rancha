@@ -88,6 +88,7 @@ qt_add_qml_module(rancha
     qml/SectionIcon.qml
     qml/Sidebar.qml
     qml/TopBar.qml
+    qml/ViewSwitcher.qml
     qml/SettingsPanel.qml
     qml/ContentTypeDialog.qml
     qml/FolderImportDialog.qml
@@ -231,6 +232,7 @@ endif()
 # libmpv for the music player (R11; LGPL when mpv is built without its GPL-only parts, linked dynamically).
 # Optional: without it the music page still opens and MusicPlayer reports `available: false`.
 option(RANCHA_WITH_MPV "Build the music player (needs libmpv)" ON)
+set(RANCHA_MPV_DIR "${CMAKE_SOURCE_DIR}/.devtools/mpv" CACHE PATH "Windows only: folder with libmpv (include/mpv, mpv.lib, libmpv-2.dll)")
 if(RANCHA_WITH_MPV)
   find_package(PkgConfig QUIET)
   if(PkgConfig_FOUND)
@@ -240,6 +242,16 @@ if(RANCHA_WITH_MPV)
     target_link_libraries(rancha PRIVATE PkgConfig::MPV)
     target_compile_definitions(rancha PRIVATE RANCHA_HAVE_MPV=1)
     message(STATUS "Rancha: music player with libmpv ${MPV_VERSION}")
+  elseif(WIN32 AND EXISTS "${RANCHA_MPV_DIR}/mpv.lib" AND EXISTS "${RANCHA_MPV_DIR}/include/mpv/client.h")
+    # Windows has no pkg-config: use a libmpv dev folder (include/mpv/, mpv.lib made from libmpv-2.dll, and the DLL
+    # itself, which is copied next to rancha.exe). Default place: .devtools/mpv (git-ignored); change it with
+    # -DRANCHA_MPV_DIR=...
+    target_include_directories(rancha PRIVATE "${RANCHA_MPV_DIR}/include")
+    target_link_libraries(rancha PRIVATE "${RANCHA_MPV_DIR}/mpv.lib")
+    target_compile_definitions(rancha PRIVATE RANCHA_HAVE_MPV=1)
+    add_custom_command(TARGET rancha POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RANCHA_MPV_DIR}/libmpv-2.dll" "$<TARGET_FILE_DIR:rancha>")
+    message(STATUS "Rancha: music player with libmpv from ${RANCHA_MPV_DIR}")
   else()
     message(STATUS "Rancha: libmpv not found; the music player is disabled")
   endif()

@@ -294,7 +294,8 @@ Item {
       Layout.fillWidth: true
       Layout.leftMargin: 16
       Layout.rightMargin: 16
-      visible: !MusicPlayer.available || MusicPlayer.error !== ""
+      // On Windows the "needs libmpv" hint is not shown (it only names a Linux package); real playback errors still are.
+      visible: (!MusicPlayer.available && Qt.platform.os !== "windows") || MusicPlayer.error !== ""
       implicitHeight: warn.implicitHeight + 16
       radius: ThemeBridge.radiusSmall
       color: Qt.rgba(1, 0.48, 0.48, 0.16)
