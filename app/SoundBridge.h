@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QHash>
@@ -8,8 +10,14 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+#ifdef RANCHA_HAVE_MULTIMEDIA
+#include <QAudioDevice>
+#endif
+
 class QAudioSink;
 class QMediaDevices;
+class QThread;
+class QTimer;
 
 // The app's sounds (R11 sounds). Plays the sounds of the chosen sound pack: the one Rancha ships
 // ("marimba", in the app's resources) or one the user put in their sound packs folder
@@ -55,6 +63,9 @@ class SoundBridge : public QObject {
   Q_INVOKABLE void rescan();
   /// Opens the sound packs folder (made when it is not there yet).
   Q_INVOKABLE void openPacksFolder() const;
+  /// Starts looking up the default sound output on its own thread (takes seconds the first time on Windows). Call it
+  /// early, when sounds are on; the sound thread then uses that same result.
+  static void prefetchOutput();
 
  signals:
   void enabledChanged();
@@ -62,9 +73,20 @@ class SoundBridge : public QObject {
   void packsChanged();
 
  private:
-  void load();  // reads the sounds of the active pack into memory
+  // Main thread: load() hands the pack to the audio thread, playNow() asks it to play one sound.
+  void load();
   void addPack(const QString& folder, const QString& id, bool builtIn);
   void playNow(const QString& id);
+  void ensureThread();  // starts the audio thread (once)
+  // Audio thread only: reading the .wav files, opening the sound device, the sinks.
+  void loadSounds(const QHash<QString, QString>& own, const QHash<QString, QString>& base);
+  void warmUp();  // opens the sound device once with a silent sound, so the first real sound does not wait for it
+  void playOnWorker(const QString& id);
+#ifdef RANCHA_HAVE_MULTIMEDIA
+  // Audio thread: the default output, looked up ONCE (the lookup took 2.4 s the first time on Windows) and kept until
+  // the list of outputs changes.
+  QAudioDevice outputDevice();
+#endif
 
   bool enabled_ = false;
   QString pack_;
@@ -79,11 +101,30 @@ class SoundBridge : public QObject {
     int format = 0;  // rancha::WavSound::Format
     QByteArray samples;
   };
+  // These four belong to the audio thread (worker_ lives on thread_); the main thread never touches them.
   QHash<QString, Sound> sounds_;
   QList<QAudioSink*> playing_;  // at most a few at once
+#ifdef Q_OS_WIN
+  // Windows plays with waveOut (winmm), not Qt Multimedia: its first sound came 2+ s late (Qt probes every format of
+  // every output device before opening one).
+  struct WinVoice;
+  void playWin(const Sound& sound);
+  void reapWin(bool all);
+  QList<WinVoice*> winPlaying_;
+  QTimer* winTimer_ = nullptr;
+#endif
   QMediaDevices* devices_ = nullptr;
+#ifdef RANCHA_HAVE_MULTIMEDIA
+  QAudioDevice output_;
+#endif
+  bool outputValid_ = false;
+  bool firstOutputTaken_ = false;  // the result of the lookup started at launch has been taken
+  QHash<QString, QElapsedTimer> lastPlayed_;
+  QThread* thread_ = nullptr;
+  QObject* worker_ = nullptr;  // lives on thread_; the target of the work sent there
   bool loaded_ = false;
+  bool warmed_ = false;  // the sound device has been opened once (asked for once)
+  std::atomic<bool> deviceReady_{false};  // the audio thread has opened the device: until then play() drops sounds
   quint64 waitTicket_ = 0;  // a waiting "tap"/"pop"/"close" plays only if this is unchanged
   QElapsedTimer lastAny_;   // when the last sound (any) started
-  QHash<QString, QElapsedTimer> lastPlayed_;
 };
