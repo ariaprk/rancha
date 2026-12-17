@@ -12,6 +12,11 @@ Item {
 
   readonly property real shown: Math.max(0, Math.min(1, progress))
   property real phase: 0
+  // 0 until the capsule is almost full, then eases up to 1: no sudden size jump at the threshold.
+  readonly property real swell: {
+    const t = Math.max(0, Math.min(1, (shown - 0.8) / 0.2))
+    return t * t * (3 - 2 * t)
+  }
 
   implicitWidth: dotSize * 9
   implicitHeight: dotSize * 1.4
@@ -28,7 +33,7 @@ Item {
   onColorChanged: wave.requestPaint()
 
   // A soft swell when the next line is about to start.
-  scale: shown > 0.85 ? 1 + 0.07 * (0.5 + 0.5 * Math.sin(phase * 2)) : 1
+  scale: 1 + 0.06 * swell * (0.5 + 0.5 * Math.sin(phase * 2))
 
   Canvas {
     id: wave
@@ -57,8 +62,9 @@ Item {
       ctx.save()
       ctx.clip()
 
-      // The liquid: its front edge is a wave that moves while it fills.
-      const edge = root.shown * (w + h) - h / 2
+      // The liquid: its front edge is a wave that moves while it fills. At progress 0 it sits fully
+      // left of the capsule (wave and all), so the fill does not pop in a moment after the gap starts.
+      const edge = -h + root.shown * (w + 1.5 * h)
       const amp = h * 0.3
       function liquid(front, freq, ph, alpha) {
         ctx.beginPath()

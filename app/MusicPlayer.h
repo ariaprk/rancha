@@ -157,6 +157,9 @@ class MusicPlayer : public QObject {
   void setError(const QString& text);
   void saveSetting(const char* key, const nlohmann::json& value);
   std::vector<rancha::QueueEntry> makeEntries(const QVariantList& songs);
+  void startPositionTimer();
+  void stopPositionTimer();
+  void advancePosition();
   bool crossfadeOn() const { return crossfade_ > 0; }
   // What plays next: the user queue first, then the list the song was started from (queue_, in list or
   // shuffle order). The list never shows in the Queue pane.
@@ -175,6 +178,11 @@ class MusicPlayer : public QObject {
   qint64 fadeStartMs_ = 0;
   double fadeLength_ = 0;
   QTimer ticker_;
+  QTimer positionTimer_;  // glides position between mpv's time-pos updates (~60 fps)
+  qint64 lastPositionTickMs_ = 0;
+  bool pendingSeek_ = false;  // ignore stale time-pos replies while mpv jumps to the new place
+  double pendingSeekTarget_ = 0;
+  qint64 pendingSeekUntilMs_ = 0;
   QTimer volumeSave_;  // the volume slider saves once it stops moving
   int errorRun_ = 0;   // songs in a row that failed to play (stops endless skipping)
 

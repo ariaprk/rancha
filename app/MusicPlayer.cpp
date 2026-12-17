@@ -68,6 +68,10 @@ MusicPlayer::MusicPlayer(QObject* parent) : QObject(parent) {
   connect(&ticker_, &QTimer::timeout, this, &MusicPlayer::tick);
   if (crossfadeOn()) ticker_.start();
 
+  positionTimer_.setInterval(16);
+  positionTimer_.setTimerType(Qt::PreciseTimer);
+  connect(&positionTimer_, &QTimer::timeout, this, &MusicPlayer::advancePosition);
+
   volumeSave_.setSingleShot(true);
   volumeSave_.setInterval(400);
   connect(&volumeSave_, &QTimer::timeout, this, [this] { saveSetting("musicVolume", volume_); });
@@ -145,6 +149,7 @@ void MusicPlayer::drain(int deck) {
         Deck& d = decks_[deck];
         d.loading = false;
         errorRun_ = 0;
+        if (deck == active_) startPositionTimer();
         if (d.clearOnLoad) {
           d.clearOnLoad = false;
           command(deck, {"playlist-clear"});  // keeps only the song now playing
@@ -185,9 +190,26 @@ void MusicPlayer::handleProperty(int deck, const char* name, int format, void* d
   const std::string_view n(name);
   if (n == "time-pos") {
     const double v = (format == MPV_FORMAT_DOUBLE && data) ? *static_cast<double*>(data) : 0.0;
-    if (std::abs(v - position_) < 0.05 && v != 0.0) return;  // a few updates per second are enough
-    position_ = v;
-    emit positionChanged();
+    if (!loaded_ || decks_[deck].loading) return;  // the new song has not started yet
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (pendingSeek_) {
+      if (now > pendingSeekUntilMs_ || std::abs(v - pendingSeekTarget_) <= 0.5)
+        pendingSeek_ = false;
+      else
+        return;  // a time-pos event from before the seek
+    }
+    if (paused_) {
+      if (std::abs(v - position_) < 0.001) return;
+      position_ = std::max(0.0, v);
+      lastPositionTickMs_ = now;
+      emit positionChanged();
+    } else if (std::abs(v - position_) > 0.5) {
+      // mpv is the authority, but small differences are left alone: the position timer moves the bar
+      // steadily between these updates instead of snapping to every observed value.
+      position_ = std::max(0.0, v);
+      lastPositionTickMs_ = now;
+      emit positionChanged();
+    }
   } else if (n == "duration") {
     const double v = (format == MPV_FORMAT_DOUBLE && data) ? *static_cast<double*>(data) : 0.0;
     if (v <= 0.0 && decks_[deck].loading) return;  // keep the tag's duration while loading
@@ -197,6 +219,10 @@ void MusicPlayer::handleProperty(int deck, const char* name, int format, void* d
     const bool p = format == MPV_FORMAT_FLAG && data && *static_cast<int*>(data) != 0;
     if (p == paused_ || !loaded_) return;
     paused_ = p;
+    if (paused_)
+      stopPositionTimer();
+    else
+      startPositionTimer();
     emit stateChanged();
   }
 #else
@@ -285,8 +311,13 @@ void MusicPlayer::loadCurrent(bool startPaused) {
   paused_ = startPaused;
   position_ = 0;
   duration_ = 0;
+  pendingSeek_ = false;
   readCurrentInfo();
   refreshPreload();
+  if (startPaused)
+    stopPositionTimer();
+  else
+    startPositionTimer();
   emit stateChanged();
   emit positionChanged();
   emit currentChanged();
@@ -334,6 +365,8 @@ void MusicPlayer::onSongEnded(int deck) {
     loaded_ = false;
     paused_ = false;
     position_ = 0;
+    pendingSeek_ = false;
+    stopPositionTimer();
     emit stateChanged();
     emit positionChanged();
     emit queueChanged();
@@ -354,7 +387,9 @@ void MusicPlayer::onTransition(int deck) {
   }
   position_ = 0;
   duration_ = 0;
+  pendingSeek_ = false;
   readCurrentInfo();
+  startPositionTimer();
   emit positionChanged();
   emit currentChanged();
   emit queueChanged();
@@ -402,7 +437,9 @@ void MusicPlayer::tick() {
   fadeStartMs_ = QDateTime::currentMSecsSinceEpoch();
   position_ = 0;
   duration_ = 0;
+  pendingSeek_ = false;
   readCurrentInfo();
+  startPositionTimer();
   emit positionChanged();
   emit currentChanged();
   emit queueChanged();
@@ -427,6 +464,32 @@ void MusicPlayer::stopDeck(int deck) {
   d.loading = false;
   d.gain = 1.0;
   applyVolume(deck);
+}
+
+void MusicPlayer::startPositionTimer() {
+  if (!loaded_ || paused_) return;
+  lastPositionTickMs_ = QDateTime::currentMSecsSinceEpoch();
+  if (!positionTimer_.isActive()) positionTimer_.start();
+}
+
+void MusicPlayer::stopPositionTimer() { positionTimer_.stop(); }
+
+void MusicPlayer::advancePosition() {
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  if (!loaded_ || paused_) {
+    stopPositionTimer();
+    return;
+  }
+  const qint64 elapsedMs = now - lastPositionTickMs_;
+  lastPositionTickMs_ = now;
+  if (elapsedMs <= 0 || decks_[active_].loading) return;
+  // Normally ~16 ms; after a stall do not leap across the bar, mpv's time-pos catches up instead.
+  const double step = std::min<double>(static_cast<double>(elapsedMs), 250.0) / 1000.0;
+  double next = position_ + step;
+  if (duration_ > 0) next = std::min(next, duration_);
+  if (next <= position_) return;
+  position_ = next;
+  emit positionChanged();
 }
 
 void MusicPlayer::readCurrentInfo() {
@@ -693,6 +756,7 @@ void MusicPlayer::play() {
   setPaused(active_, false);
   if (fading_ >= 0) setPaused(fading_, false);
   paused_ = false;
+  startPositionTimer();
   emit stateChanged();
 }
 
@@ -701,6 +765,7 @@ void MusicPlayer::pause() {
   finishFade();
   setPaused(active_, true);
   paused_ = true;
+  stopPositionTimer();
   emit stateChanged();
 }
 
@@ -711,6 +776,8 @@ void MusicPlayer::stop() {
   paused_ = false;
   position_ = 0;
   duration_ = 0;
+  pendingSeek_ = false;
+  stopPositionTimer();
   if (!crossfadeOn()) ticker_.stop();
   emit stateChanged();
   emit positionChanged();
@@ -760,7 +827,12 @@ void MusicPlayer::seek(double seconds) {
   const double to = std::max(0.0, seconds);
   const std::string s = QString::number(to, 'f', 3).toStdString();
   command(active_, {"seek", s.c_str(), "absolute+exact"});
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
   position_ = to;
+  pendingSeek_ = true;
+  pendingSeekTarget_ = to;
+  pendingSeekUntilMs_ = now + 1200;
+  lastPositionTickMs_ = now;
   emit positionChanged();
   emit seeked(to);
 }

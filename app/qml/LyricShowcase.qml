@@ -11,6 +11,7 @@ Popup {
   property string mode: "plain"
   property string coverUrl: ""
   property int fontPx: 22
+  readonly property real seekTimeWidth: Math.ceil(showSeekMetrics.advanceWidth)
   signal menuRequested()
 
   parent: Overlay.overlay
@@ -27,6 +28,11 @@ Popup {
   background: Rectangle { color: ThemeBridge.bg }
 
   contentItem: Item {
+    TextMetrics {
+      id: showSeekMetrics
+      font.pixelSize: 12
+      text: MusicPlayer.formatTime(MusicPlayer.duration).replace(/\d/g, "8")
+    }
     RowLayout {
       anchors.fill: parent
       anchors.margins: 40
@@ -155,6 +161,9 @@ Popup {
         Layout.fillWidth: true
         spacing: 10
         Text {
+          Layout.preferredWidth: root.seekTimeWidth
+          Layout.minimumWidth: root.seekTimeWidth
+          horizontalAlignment: Text.AlignLeft
           text: MusicPlayer.formatTime(showSeek.pressed ? showSeek.value : MusicPlayer.position)
           color: ThemeBridge.textDim
           font.pixelSize: 12
@@ -180,6 +189,9 @@ Popup {
           Timer { id: showHold; interval: 450; onTriggered: showSeek.heldAt = -1 }
         }
         Text {
+          Layout.preferredWidth: root.seekTimeWidth
+          Layout.minimumWidth: root.seekTimeWidth
+          horizontalAlignment: Text.AlignRight
           text: MusicPlayer.formatTime(MusicPlayer.duration)
           color: ThemeBridge.textDim
           font.pixelSize: 12

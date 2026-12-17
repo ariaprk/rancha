@@ -230,8 +230,9 @@ void LyricsBridge::search(const QString& sourceId) {
     clear(QStringLiteral("notFound"));
     return;
   }
-  status_ = QStringLiteral("loading");
-  emit lyricsChanged();
+  // Drop the previous song's lines at once: while a search runs the pane says it is looking, instead of
+  // showing stale lyrics until the reply arrives.
+  clear(QStringLiteral("loading"));
   tryNextSource();
 }
 

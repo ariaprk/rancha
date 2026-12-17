@@ -476,23 +476,79 @@ void SongListModel::recordPlay(const QString& itemId) {
 
 void SongListModel::refreshSong(const QString& itemId) {
   const std::string id = itemId.toStdString();
-  for (auto& r : rows_) {
-    if (r.itemId != id) continue;
-    if (infoCache_) {
-      infoCache_->forget(id);
-      std::error_code ec;
-      r.missing = !std::filesystem::exists(rancha::pathFromUtf8(r.path), ec);
-      r.info = {};
-      if (!r.missing)
-        if (auto info = infoCache_->lookup(id, r.path)) r.info = *info;
-      infoCache_->save();
-    }
-    refreshLyricFlags(r);
+  const auto it = std::find_if(rows_.begin(), rows_.end(),
+                               [&id](const rancha::SongRow& r) { return r.itemId == id; });
+  if (it == rows_.end()) return;
+  const std::size_t rowIndex = static_cast<std::size_t>(it - rows_.begin());
+  rancha::SongRow& r = *it;
+  const rancha::SongRow before = r;
+  if (infoCache_) {
+    infoCache_->forget(id);
+    std::error_code ec;
+    r.missing = !std::filesystem::exists(rancha::pathFromUtf8(r.path), ec);
+    r.info = {};
+    if (!r.missing)
+      if (auto info = infoCache_->lookup(id, r.path)) r.info = *info;
+    infoCache_->save();
   }
-  // A changed tag may move the song in the sorted list.
-  beginResetModel();
+  refreshLyricFlags(r);
+
+  // Nothing the list shows changed: do not touch the model at all (a lyric search that found the same
+  // thing, or nothing, must leave the list, its selection and its scroll position alone).
+  const bool changed = r.missing != before.missing || !(r.info == before.info) ||
+                       r.hasLyrics != before.hasLyrics || r.syncedLyrics != before.syncedLyrics ||
+                       r.wordSynced != before.wordSynced;
+  if (!changed) return;
+
+  const std::vector<std::size_t> oldView = view_;
   rebuildView();
-  endResetModel();
+  if (view_ == oldView) {
+    // Same place in the list: only this song's row is repainted, the rest of the view (and its scroll
+    // position) stays untouched.
+    for (std::size_t pos = 0; pos < view_.size(); ++pos)
+      if (view_[pos] == rowIndex)
+        emit dataChanged(index(static_cast<int>(pos)), index(static_cast<int>(pos)));
+    return;
+  }
+
+  // The song moved or stopped/started matching the search. Prefer moving just this row over resetting the
+  // whole model, so the song list does not jump back to the top.
+  std::vector<int> oldPositions;
+  std::vector<int> newPositions;
+  for (std::size_t pos = 0; pos < oldView.size(); ++pos)
+    if (oldView[pos] == rowIndex) oldPositions.push_back(static_cast<int>(pos));
+  for (std::size_t pos = 0; pos < view_.size(); ++pos)
+    if (view_[pos] == rowIndex) newPositions.push_back(static_cast<int>(pos));
+  view_ = oldView;
+
+  if (oldPositions.size() == 1 && newPositions.size() == 1) {
+    const int from = oldPositions.front();
+    const int to = newPositions.front();
+    if (from != to) {
+      const int destination = to > from ? to + 1 : to;
+      beginMoveRows(QModelIndex(), from, from, QModelIndex(), destination);
+      const std::size_t moved = view_[static_cast<std::size_t>(from)];
+      view_.erase(view_.begin() + from);
+      view_.insert(view_.begin() + to, moved);
+      endMoveRows();
+    }
+  } else {
+    // A playlist may hold the same song more than once: take out its old places from the bottom up,
+    // then put it back at its new places from the top down.
+    for (auto p = oldPositions.rbegin(); p != oldPositions.rend(); ++p) {
+      const int pos = *p;
+      beginRemoveRows(QModelIndex(), pos, pos);
+      view_.erase(view_.begin() + pos);
+      endRemoveRows();
+    }
+    for (const int pos : newPositions) {
+      beginInsertRows(QModelIndex(), pos, pos);
+      view_.insert(view_.begin() + pos, rowIndex);
+      endInsertRows();
+    }
+  }
+  for (const int pos : newPositions)
+    emit dataChanged(index(pos), index(pos));
   emit viewChanged();
 }
 

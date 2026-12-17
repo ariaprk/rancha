@@ -137,10 +137,21 @@ Item {
     width: parent.width - 20
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.Wrap
-    visible: list.count === 0 && MusicPlayer.loaded && LyricsBridge.status !== "loading"
+    visible: list.count === 0 && MusicPlayer.loaded && LyricsBridge.status === "loading"
     color: ThemeBridge.textDim
     font.pixelSize: 13
-    text: "No lyrics found"
+    text: "Looking for lyrics…"
+  }
+  Text {
+    anchors.centerIn: parent
+    width: parent.width - 20
+    horizontalAlignment: Text.AlignHCenter
+    wrapMode: Text.Wrap
+    visible: list.count === 0 && MusicPlayer.loaded
+             && LyricsBridge.status !== "loading" && LyricsBridge.status !== "none"
+    color: ThemeBridge.textDim
+    font.pixelSize: 13
+    text: LyricsBridge.status === "instrumental" ? "Instrumental" : "No lyrics found"
   }
 
   MouseArea {  // right-click anywhere on the lyrics: the lyric menu (left clicks and the wheel go through)

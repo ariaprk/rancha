@@ -49,6 +49,14 @@ Item {
   property var selection: []      // rows of SongListModel
   property int anchorRow: -1      // Shift+click starts here
   property var liveWidths: ({})   // column -> px while a header edge is dragged
+  // Fixed room for the seek bar's time labels: the width of the longest value this song can show, with
+  // every digit replaced by a wide one, so ticking seconds never resize the seek bar.
+  TextMetrics {
+    id: seekTimeMetrics
+    font.pixelSize: 12
+    text: MusicPlayer.formatTime(MusicPlayer.duration).replace(/\d/g, "8")
+  }
+  readonly property real seekTimeWidth: Math.ceil(seekTimeMetrics.advanceWidth)
 
   readonly property color tint: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
   readonly property color accentSoft: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
@@ -1003,6 +1011,9 @@ Item {
         }
 
         Text {
+          Layout.preferredWidth: page.seekTimeWidth
+          Layout.minimumWidth: page.seekTimeWidth
+          horizontalAlignment: Text.AlignLeft
           text: MusicPlayer.formatTime(seekBar.pressed ? seekBar.value : MusicPlayer.position)
           color: ThemeBridge.textDim
           font.pixelSize: 12
@@ -1029,7 +1040,14 @@ Item {
           }
           Timer { id: seekHold; interval: 450; onTriggered: seekBar.heldAt = -1 }
         }
-        Text { text: MusicPlayer.formatTime(MusicPlayer.duration); color: ThemeBridge.textDim; font.pixelSize: 12 }
+        Text {
+          Layout.preferredWidth: page.seekTimeWidth
+          Layout.minimumWidth: page.seekTimeWidth
+          horizontalAlignment: Text.AlignRight
+          text: MusicPlayer.formatTime(MusicPlayer.duration)
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+        }
 
         MusicTransportButton {
           iconName: MusicPlayer.muted || MusicPlayer.volume === 0 ? "mute" : "volume"

@@ -18,6 +18,7 @@ Window {
 
   readonly property string coverUrl: MusicPlayer.hasCover && MusicPlayer.currentPath !== ""
       ? "image://rancha-songcover/" + encodeURIComponent(MusicPlayer.currentPath) + "#" + MusicPlayer.coverVersion : ""
+  readonly property real timeWidth: Math.ceil(miniTimeMetrics.advanceWidth)
 
   Rectangle {
     anchors.fill: parent
@@ -25,6 +26,12 @@ Window {
     color: ThemeBridge.surface
     border.color: ThemeBridge.border
     clip: true
+
+    TextMetrics {
+      id: miniTimeMetrics
+      font.pixelSize: 11
+      text: MusicPlayer.formatTime(MusicPlayer.duration).replace(/\d/g, "8")
+    }
 
     MouseArea {
       anchors.fill: parent
@@ -96,6 +103,9 @@ Window {
           Layout.fillWidth: true
           spacing: 4
           Text {
+            Layout.preferredWidth: root.timeWidth
+            Layout.minimumWidth: root.timeWidth
+            horizontalAlignment: Text.AlignLeft
             text: MusicPlayer.formatTime(MusicPlayer.position)
             color: ThemeBridge.textDim
             font.pixelSize: 11
@@ -110,6 +120,9 @@ Window {
           MusicTransportButton { iconName: "next"; tip: "Next"; onClicked: MusicPlayer.next() }
           Item { Layout.fillWidth: true }
           Text {
+            Layout.preferredWidth: root.timeWidth
+            Layout.minimumWidth: root.timeWidth
+            horizontalAlignment: Text.AlignRight
             text: MusicPlayer.duration > 0 ? MusicPlayer.formatTime(MusicPlayer.duration) : ""
             color: ThemeBridge.textDim
             font.pixelSize: 11
