@@ -296,8 +296,6 @@ Item {
     const leafRect = forward ? turn.oldRects[oldTurn] : targetRects[newTurn]
     const staticRect = forward ? turn.oldRects[oldStay] : turn.oldRects[oldTurn]
     if (!leafRect || !staticRect) { applyTurn(turn.target); return }
-    console.log("DEBUG flip", forward ? "fwd" : "back", "leaf", JSON.stringify(leafRect),
-                "static", JSON.stringify(staticRect), "target", JSON.stringify(targetRects))
     pendingTurn = null
     preloadTimer.stop()
     flipOverlay.staticPage = forward ? oldStay : oldTurn
@@ -306,7 +304,7 @@ Item {
     flipOverlay.frontPage = forward ? oldTurn : newTurn
     flipOverlay.backPage = forward ? newStay : oldStay
     flipOverlay.forwardTurn = forward
-    flipOverlay.leafAngle = forward ? 0 : (rtl ? 180 : -180)
+    flipOverlay.t = forward ? 0 : 1
     flipOverlay.visible = true
     root.page = turn.target        // its pages are already loaded, so the new spread is ready underneath
     flipAnim.restart()
@@ -370,7 +368,7 @@ Item {
     property int frontPage: -1
     property int backPage: -1
     property bool forwardTurn: true
-    property real leafAngle: 0
+    property real t: 0                 // how far the leaf is turned: 0 = lying on its own side, 1 = turned over
     readonly property real slotWidth: stage.width / 2
     readonly property real slotHeight: stage.height
 
@@ -389,63 +387,77 @@ Item {
       cache: true
     }
 
-    // The page that swings: front is the old turn page (forward) or the new one (backward), back
-    // is the page that lands on the other side.
-    Item {
-      id: leaf
-      x: flipOverlay.leafRect ? flipOverlay.leafRect.x : 0
-      y: flipOverlay.leafRect ? flipOverlay.leafRect.y : 0
-      width: flipOverlay.leafRect ? flipOverlay.leafRect.w : 0
-      height: flipOverlay.leafRect ? flipOverlay.leafRect.h : 0
-      transform: Rotation {
-        origin.x: root.rtl ? leaf.width : 0
-        origin.y: leaf.height / 2
-        axis { x: 0; y: 1; z: 0 }
-        angle: flipOverlay.leafAngle
-      }
-      Image {
-        anchors.fill: parent
-        visible: Math.abs(flipOverlay.leafAngle) <= 90
-        source: flipOverlay.frontPage >= 0 ? root.reader.pageUrl(flipOverlay.frontPage) : ""
-        sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
-        sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
-        fillMode: Image.PreserveAspectFit
-        asynchronous: true
-        cache: true
-      }
-      Image {
-        anchors.fill: parent
-        visible: Math.abs(flipOverlay.leafAngle) > 90 && flipOverlay.backPage >= 0
-        mirror: true        // the leaf is seen from behind past 90 degrees
-        source: flipOverlay.backPage >= 0 ? root.reader.pageUrl(flipOverlay.backPage) : ""
-        sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
-        sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
-        fillMode: Image.PreserveAspectFit
-        asynchronous: true
-        cache: true
-      }
-      Rectangle {
-        anchors.fill: parent
-        visible: Math.abs(flipOverlay.leafAngle) > 90 && flipOverlay.backPage < 0
-        color: root.paper
-      }
-      // Light and shade follow the angle: the page darkens as it stands up.
-      Rectangle {
-        anchors.fill: parent
-        color: "black"
-        opacity: Math.sin(Math.min(180, Math.abs(flipOverlay.leafAngle)) * Math.PI / 180) * 0.45
-      }
+    // The two faces of the swinging leaf, only used as pictures for the curl shader: front is the old turn page
+    // (forward) or the new one (backward), back is the page that lands on the other side.
+    Image {
+      id: frontImg
+      visible: false
+      layer.enabled: true
+      width: flipOverlay.leafRect ? flipOverlay.leafRect.w : 1
+      height: flipOverlay.leafRect ? flipOverlay.leafRect.h : 1
+      source: flipOverlay.frontPage >= 0 ? root.reader.pageUrl(flipOverlay.frontPage) : ""
+      sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
+      sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
+      fillMode: Image.PreserveAspectFit
+      asynchronous: true
+      cache: true
+    }
+    Image {
+      id: backImg
+      visible: false
+      layer.enabled: true
+      width: flipOverlay.leafRect ? flipOverlay.leafRect.w : 1
+      height: flipOverlay.leafRect ? flipOverlay.leafRect.h : 1
+      source: flipOverlay.backPage >= 0 ? root.reader.pageUrl(flipOverlay.backPage) : ""
+      sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
+      sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
+      fillMode: Image.PreserveAspectFit
+      asynchronous: true
+      cache: true
+    }
+
+    // The leaf, curled by shaders/pagecurl.frag. The item is two pages wide (the back of the leaf lands on the
+    // other side of the spine) and taller than the page (a lifted corner goes above or below it). The held
+    // corner is the outer bottom corner; its path (the finger) comes from t, so a drag can later drive the
+    // same shader with the real mouse position.
+    ShaderEffect {
+      id: curl
+      visible: flipOverlay.leafRect !== null
+      readonly property real pw: flipOverlay.leafRect ? flipOverlay.leafRect.w : 1
+      readonly property real ph: flipOverlay.leafRect ? flipOverlay.leafRect.h : 1
+      readonly property real spineX: flipOverlay.leafRect ? (root.rtl ? flipOverlay.leafRect.x + pw : flipOverlay.leafRect.x) : 0
+      readonly property real margin: 0.35 * pw
+      readonly property real prog: Math.max(0.0005, Math.min(1, flipOverlay.t))
+      readonly property real reach: 2 * pw * prog                // how far the corner has been carried
+      readonly property real slant: 0.45 * (1 - prog)             // the corner starts out lifted at an angle and ends level
+      x: spineX - pw
+      y: (flipOverlay.leafRect ? flipOverlay.leafRect.y : 0) - margin
+      width: 2 * pw
+      height: ph + 2 * margin
+      property variant frontTex: frontImg
+      property variant backTex: backImg
+      property vector2d itemSize: Qt.vector2d(width, height)
+      property real spine: pw
+      property real dirSign: root.rtl ? -1 : 1
+      property vector2d pageSize: Qt.vector2d(pw, ph)
+      property vector2d cornerPos: Qt.vector2d(pw, ph)
+      property vector2d heldPos: Qt.vector2d(pw - reach * Math.cos(slant), ph - reach * Math.sin(slant))
+      property real marginY: margin
+      property real radius0: Math.max(14, 0.06 * pw)
+      property real hasBack: flipOverlay.backPage >= 0 ? 1 : 0
+      property color paper: root.paper
+      fragmentShader: "qrc:/shaders/pagecurl.frag.qsb"
     }
   }
 
   NumberAnimation {
     id: flipAnim
     target: flipOverlay
-    property: "leafAngle"
-    from: flipOverlay.forwardTurn ? 0 : (root.rtl ? 180 : -180)
-    to: flipOverlay.forwardTurn ? (root.rtl ? 180 : -180) : 0
-    duration: ThemeBridge.motion === "subtle" ? 260 : 420
-    easing.type: Easing.InOutCubic
+    property: "t"
+    from: flipOverlay.forwardTurn ? 0 : 1
+    to: flipOverlay.forwardTurn ? 1 : 0
+    duration: ThemeBridge.motion === "subtle" ? 380 : 650
+    easing.type: Easing.InOutSine
     onFinished: root.finishFlip()
   }
 
