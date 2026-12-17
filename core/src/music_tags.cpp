@@ -20,6 +20,14 @@ namespace fs = std::filesystem;
 TagLib::String tl(const std::string& s) { return TagLib::String(s, TagLib::String::UTF8); }
 std::string utf8(const TagLib::String& s) { return s.to8Bit(true); }
 
+// Paths arrive as UTF-8 (from QString::toStdString). On Windows fs::path(std::string) and TagLib's const char* overloads
+// read them with the ANSI code page, so a non-ASCII name (Persian, Arabic, ...) can't be opened. Build the path from
+// UTF-8 explicitly and pass fs::path::c_str() to TagLib (wchar_t* on Windows, char* elsewhere).
+std::filesystem::path pathOf(const std::string& utf8Path) {
+  return std::filesystem::path(
+      std::u8string(reinterpret_cast<const char8_t*>(utf8Path.data()), utf8Path.size()));
+}
+
 bool allDigits(const std::string& s) {
   return !s.empty() && s.size() < 9 &&
          std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
@@ -65,7 +73,7 @@ int yearOf(const std::string& date) {
 }
 
 std::string lowerExt(const std::string& path) {
-  std::string e = fs::path(path).extension().string();
+  std::string e = pathOf(path).extension().string();
   if (!e.empty() && e[0] == '.') e.erase(0, 1);
   std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   return e;
@@ -152,8 +160,9 @@ std::string imageMimeType(const std::vector<unsigned char>& d) {
 MusicInfo readMusicInfo(const std::string& path) {
   MusicInfo info;
   std::error_code ec;
-  if (!fs::is_regular_file(fs::path(path), ec)) return info;
-  TagLib::FileRef f(path.c_str(), true, TagLib::AudioProperties::Average);
+  const fs::path native = pathOf(path);
+  if (!fs::is_regular_file(native, ec)) return info;
+  TagLib::FileRef f(native.c_str(), true, TagLib::AudioProperties::Average);
   if (f.isNull() || f.file() == nullptr || !f.file()->isValid()) return info;
   // TagLib accepts some files that are not audio at all (an MPEG reader that finds no frame): no sample rate = not audio.
   const TagLib::AudioProperties* props = f.audioProperties();
@@ -197,8 +206,9 @@ MusicInfo readMusicInfo(const std::string& path) {
 MusicCover readMusicCover(const std::string& path) {
   MusicCover cover;
   std::error_code ec;
-  if (!fs::is_regular_file(fs::path(path), ec)) return cover;
-  TagLib::FileRef f(path.c_str(), false);
+  const fs::path native = pathOf(path);
+  if (!fs::is_regular_file(native, ec)) return cover;
+  TagLib::FileRef f(native.c_str(), false);
   if (f.isNull() || f.file() == nullptr || !f.file()->isValid()) return cover;
   const auto pics = f.file()->complexProperties("PICTURE");
   if (pics.isEmpty()) return cover;
@@ -215,8 +225,9 @@ MusicCover readMusicCover(const std::string& path) {
 
 bool writeMusicTags(const std::string& path, const MusicTags& t) {
   std::error_code ec;
-  if (!fs::is_regular_file(fs::path(path), ec)) return false;
-  TagLib::FileRef f(path.c_str(), false);
+  const fs::path native = pathOf(path);
+  if (!fs::is_regular_file(native, ec)) return false;
+  TagLib::FileRef f(native.c_str(), false);
   if (f.isNull() || f.file() == nullptr || !f.file()->isValid() || f.file()->readOnly()) return false;
 
   TagLib::PropertyMap p = f.file()->properties();
@@ -240,8 +251,9 @@ bool writeMusicTags(const std::string& path, const MusicTags& t) {
 
 bool writeMusicCover(const std::string& path, const MusicCover& cover) {
   std::error_code ec;
-  if (!fs::is_regular_file(fs::path(path), ec)) return false;
-  TagLib::FileRef f(path.c_str(), false);
+  const fs::path native = pathOf(path);
+  if (!fs::is_regular_file(native, ec)) return false;
+  TagLib::FileRef f(native.c_str(), false);
   if (f.isNull() || f.file() == nullptr || !f.file()->isValid() || f.file()->readOnly()) return false;
 
   TagLib::List<TagLib::VariantMap> pics;
