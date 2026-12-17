@@ -1,5 +1,5 @@
 # The Qt Quick application. Needs Qt 6.8 or newer (modules: Quick, Quick Controls and Pdf).
-find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickControls2 Pdf Network)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickControls2 Pdf Network ShaderTools)
 # Qt6::GuiPrivate (main.cpp's input smoke test uses qpa headers): up to Qt 6.9 the Qt6Gui package
 # defines it itself; newer Qt versions ship it as a separate "GuiPrivate" package.
 if(NOT TARGET Qt6::GuiPrivate)
@@ -103,6 +103,7 @@ qt_add_qml_module(rancha
     qml/RMenuSeparator.qml
     qml/GameScreen.qml
     qml/ReaderView.qml
+    qml/AmbientBackground.qml
     qml/BigPicture.qml
     qml/BpCover.qml
     qml/OnlineArtDialog.qml
@@ -138,6 +139,9 @@ qt_add_qml_module(rancha
     assets/fonts/inter-500.ttf
     assets/fonts/inter-600.ttf
     assets/fonts/inter-700.ttf
+    assets/fonts/poppins-400.ttf
+    assets/fonts/poppins-500.ttf
+    assets/fonts/poppins-700.ttf
     assets/icons/apps.png
     assets/icons/book.png
     assets/icons/game.png
@@ -192,7 +196,7 @@ qt_add_qml_module(rancha
 )
 
 if(WIN32)
-  target_link_libraries(rancha PRIVATE shell32)
+  target_link_libraries(rancha PRIVATE shell32 winmm)  # winmm: the sounds (waveOut, see SoundBridge.cpp)
 endif()
 target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate rancha_core)
 
@@ -252,6 +256,13 @@ foreach(sound IN LISTS RANCHA_SOUND_IDS)
 endforeach()
 qt_add_resources(rancha "rancha_sounds" PREFIX "/" FILES ${RANCHA_SOUND_FILES})
 
+# The page curl of the reader (shaders/pagecurl.frag) is compiled by Qt's shader tool (qsb) at build time and ends up
+# in the program as qrc:/shaders/pagecurl.frag.qsb.
+qt_add_shaders(rancha "rancha_shaders"
+  PREFIX "/shaders"
+  BASE "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+  FILES shaders/pagecurl.frag)
+
 option(RANCHA_WITH_SOUND "Build the app's sounds (needs Qt Multimedia)" ON)
 if(RANCHA_WITH_SOUND)
   find_package(Qt6 QUIET COMPONENTS Multimedia)
@@ -266,6 +277,10 @@ endif()
 
 # On Windows this is a window program (no black console box); on macOS a plain program, not a bundle.
 set_target_properties(rancha PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE FALSE)
+if(WIN32)
+  # the title bars as a system caption (smooth window moves, Aero Snap)
+  target_sources(rancha PRIVATE WindowDrag.h WindowDrag.cpp)
+endif()
 
 # MPRIS 2 (R11): media keys and the desktop's media controls on Linux, over Qt DBus. Optional.
 if(UNIX AND NOT APPLE)

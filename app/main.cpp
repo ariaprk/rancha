@@ -1,6 +1,13 @@
+#include <QElapsedTimer>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QPointer>
+#include <QThread>
+#ifdef RANCHA_HAVE_MULTIMEDIA
+#include <QAudioDevice>
+#include <QMediaDevices>
+#endif
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 
@@ -12,6 +19,8 @@
 #endif
 #include "PageImageProvider.h"
 #include "SettingsAccess.h"
+#include "SoundBridge.h"
+#include "WindowDrag.h"
 #include "ThemeBridge.h"
 
 // TEMPORARY input smoke test (RANCHA_INPUT_TEST=1); removed before a build goes out.
@@ -44,7 +53,20 @@ int main(int argc, char* argv[]) {
   // drives every animation from the vsync of the window's screen. The other loops tick animations from a ~16 ms
   // timer that drifts against the screen, which showed as uneven, stuttering motion. QSG_RENDER_LOOP set by
   // hand (for debugging) still wins.
-  if (!qEnvironmentVariableIsSet("QSG_RENDER_LOOP")) qputenv("QSG_RENDER_LOOP", "threaded");
+  const bool ownRenderLoop = !qEnvironmentVariableIsSet("QSG_RENDER_LOOP");
+  if (ownRenderLoop) qputenv("QSG_RENDER_LOOP", "threaded");
+  bool ownRhiBackend = false;  // set below on Windows; both variables are removed again once the window exists
+#ifdef Q_OS_WIN
+  // OpenGL, the same as on Linux, instead of Qt's default on Windows (Direct3D 11): moving the window lagged with
+  // Direct3D 11 and with the software renderer, while OpenGL and Direct3D 12 were smooth (tested with test-render.bat).
+  // Set through the environment: QQuickWindow::setGraphicsApi() alone did not take effect on this machine (the lag stayed
+  // until QSG_RHI_BACKEND=opengl was set). QSG_RHI_BACKEND set by hand (for debugging, e.g. d3d11 or d3d12) still wins.
+  if (!qEnvironmentVariableIsSet("QSG_RHI_BACKEND")) {
+    ownRhiBackend = true;
+    qputenv("QSG_RHI_BACKEND", "opengl");
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+  }
+#endif
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
   // File and folder pickers: the desktop's own one through the XDG portal (KDE, GNOME, …), not Qt's built-in one.
   // With QGuiApplication the KDE and other widget themes give no native picker, the portal does. If the portal is
@@ -64,7 +86,20 @@ int main(int argc, char* argv[]) {
     if (percent != 100) qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.0, 'f', 2));
   }
   QGuiApplication app(argc, argv);
+#ifdef Q_OS_WIN
+  // The title bars move the window through the system (see WindowDrag.h).
+  WindowDragFilter windowDragFilter;
+  app.installNativeEventFilter(&windowDragFilter);
+#endif
   if (ownScale) qunsetenv("QT_SCALE_FACTOR");
+#ifdef RANCHA_HAVE_MULTIMEDIA
+  // Looking up the sound output the first time takes about 2.4 s on Windows. With sounds on, start it now on its own
+  // thread, while the window is still being built, so the first click does not wait for it (SoundBridge drops sounds
+  // until its own warm-up is done).
+  if (const rancha::SettingsStore* soundStore = sharedSettingsStoreOrNull(); soundStore && soundStore->get().sounds) {
+    SoundBridge::prefetchOutput();  // one lookup, on its own thread; the audio thread waits for this same result
+  }
+#endif
   app.setProperty("ranchaStartScale", startScale);  // Settings offers a restart when the size changed
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
   // The theme is picked while the app starts: unset it again so games and emulators started by Rancha do not get it.
@@ -75,15 +110,16 @@ int main(int argc, char* argv[]) {
   // The desktop entry / Wayland app id, the same as the Electron app's (APP_ID "rancha").
   // The data folder is NOT taken from Qt (see rancha/data_paths.h).
   QGuiApplication::setDesktopFileName(QStringLiteral("rancha"));
-  // Inter (bundled, see assets/fonts/README.txt): Regular, Medium, SemiBold and Bold. All four files carry the family
-  // name "Inter", so font.weight picks the file on Linux and Windows alike; no ExtraBold/Black is bundled.
-  // If a font cannot be loaded the system font is used instead.
+  // Poppins (bundled: Regular 400, Medium 500, Bold 700 - the same font and weights as the Electron app, see
+  // assets/fonts/README-Poppins.txt). All three files carry the family name "Poppins", so font.weight picks the file
+  // on Linux and Windows alike. Poppins has no 600: DemiBold draws the Bold file. Inter (assets/fonts/inter-*.ttf)
+  // is no longer loaded. If a font cannot be loaded the system font is used instead.
   // The family names are taken from what each file really registers as, not guessed: a guessed name that does not
   // exist silently falls back to Segoe UI.
   QString regular, medium, semibold, bold;
   struct Face { const char* file; QString* family; };
-  for (const Face& face : {Face{"inter-400.ttf", &regular}, Face{"inter-500.ttf", &medium},
-                           Face{"inter-600.ttf", &semibold}, Face{"inter-700.ttf", &bold}}) {
+  for (const Face& face : {Face{"poppins-400.ttf", &regular}, Face{"poppins-500.ttf", &medium},
+                           Face{"poppins-700.ttf", &bold}}) {
     const int id =
         QFontDatabase::addApplicationFont(QStringLiteral(":/qt/qml/Rancha/assets/fonts/") + QLatin1String(face.file));
     const QStringList families = id < 0 ? QStringList() : QFontDatabase::applicationFontFamilies(id);
@@ -98,11 +134,11 @@ int main(int argc, char* argv[]) {
   if (semibold.isEmpty()) semibold = bold;
   if (bold.isEmpty()) bold = semibold.isEmpty() ? regular : semibold;
   ThemeBridge::setFonts(bold, medium);
-  if (!regular.isEmpty()) {
-    // The normal text: Inter Regular 15px (the headings ask for DemiBold/Bold themselves).
-    QFont font(regular);
+  if (!medium.isEmpty()) {
+    // The normal text: Poppins Medium 15px, like the Electron body (the headings ask for Bold themselves).
+    QFont font(medium);
     font.setPixelSize(15);
-    font.setWeight(QFont::Normal);
+    font.setWeight(QFont::Medium);
     font.setHintingPreference(QFont::PreferNoHinting);  // the glyph shapes of Chromium, not squeezed onto the pixel grid
     QGuiApplication::setFont(font);
   }
@@ -118,6 +154,17 @@ int main(int argc, char* argv[]) {
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.loadFromModule("Rancha", "Main");
+  // Take our own render variables out of the environment again, so games and emulators started by Rancha do not get
+  // them. Ones the user set are kept. Not before the scene graph has started: the window is made above, but the
+  // graphics API is picked when it is first shown, from the event loop.
+  auto dropRenderVariables = [ownRenderLoop, ownRhiBackend] {
+    if (ownRenderLoop) qunsetenv("QSG_RENDER_LOOP");
+    if (ownRhiBackend) qunsetenv("QSG_RHI_BACKEND");
+  };
+  if (auto* quickWindow = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(engine.rootObjects().first()))
+    QObject::connect(quickWindow, &QQuickWindow::sceneGraphInitialized, &app, dropRenderVariables, Qt::QueuedConnection);
+  else
+    dropRenderVariables();
 #ifdef RANCHA_MPRIS
   // Media keys (R11). The music page made the MusicPlayer singleton while Main loaded.
   if (MusicPlayer* player = MusicPlayer::instance()) new Mpris(player, &app);
