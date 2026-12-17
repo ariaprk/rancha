@@ -30,17 +30,10 @@ Rectangle {
   color: ThemeBridge.mode === "dark" ? "#14171e" : ThemeBridge.mode === "light" ? "#f5f7fb" : Qt.rgba(1, 1, 1, 0.78)
   clip: true
 
-  DragArea { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 48 }  // the brand row moves the window
+  DragArea { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 56 }  // the brand row moves the window
 
-  // The sidebar's font: Segoe UI Variable, the soft, round Windows 11 face, drawn by Windows itself (DirectWrite), so
-  // it is smooth and crisp at the same time; older Windows has Segoe UI, other systems the app font.
-  readonly property string navFamily: {
-    const all = Qt.fontFamilies()
-    for (const f of ["Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"])
-      if (all.indexOf(f) >= 0) return f
-    return ThemeBridge.fontMedium
-  }
-
+  // The sidebar's font: Poppins, as in the Electron app.
+  readonly property string navFamily: ThemeBridge.fontMedium  // Poppins, as the Electron sidebar
   readonly property var sectionIcons: ({
     "games": "video-game", "reading": "book", "video": "play", "apps": "apps", "music": "music"
   })
@@ -86,7 +79,8 @@ Rectangle {
         anchors.centerIn: parent
         visible: item.pngName === ""
         name: item.iconName
-        size: 21
+        size: 24
+        lineWidth: 2.3   // as the Electron .nav-icon svg (24 px, stroke 2.3): as bold as the designed section icons
         // the Icon color setting: plain white / black, otherwise the accent
         color: ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.accentColor
         opacity: item.active || area.containsMouse ? 1.0 : 0.8
@@ -113,7 +107,7 @@ Rectangle {
       Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
       renderType: Text.NativeRendering
       font.family: root.navFamily
-      font.weight: item.active ? Font.Bold : Font.DemiBold
+      font.weight: item.active ? Font.Bold : Font.Medium
       font.pixelSize: 15
       opacity: root.collapsed ? 0 : 1
       Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
@@ -133,9 +127,9 @@ Rectangle {
     anchors.topMargin: 0
     spacing: 2
 
-    RowLayout {  // brand: as tall as the title bar (48 px)
-      Layout.preferredHeight: 48
-      Layout.bottomMargin: 10
+    RowLayout {  // brand: as tall as the title bar (56 px)
+      Layout.preferredHeight: 56
+      Layout.bottomMargin: 4
       Layout.leftMargin: 11
       spacing: 10
       Rectangle {

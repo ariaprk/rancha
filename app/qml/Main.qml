@@ -96,29 +96,42 @@ ApplicationWindow {
 
   ResizeEdges { anchors.fill: parent; z: 2000 }
 
+  // Maximize / restore with a smooth, quick move of the window (the system does not animate a window without a frame).
+  // CoreInfo.animateWindow does the moving from C++: one setGeometry per frame, quick start, soft landing. Maximizing
+  // grows the window to the free part of ITS screen and then really maximizes it (so the system knows it is);
+  // restoring shrinks it back to where it was. With motion off in the look settings it is instant, as before.
+  property rect normalRect: Qt.rect(0, 0, 0, 0)   // size and place before maximizing
+  readonly property int windowAnimMs: Math.round(ThemeBridge.medMs * 0.75)   // 180 ms with full motion
+  function toggleMaximized() {
+    if (CoreInfo.windowAnimating(window)) return
+    if (visibility === Window.Maximized) restoreSmooth()
+    else if (visibility === Window.Windowed) maximizeSmooth()
+    else showMaximized()
+  }
+  function maximizeSmooth() {
+    if (windowAnimMs <= 0) { showMaximized(); return }
+    normalRect = Qt.rect(x, y, width, height)
+    CoreInfo.animateWindow(window, normalRect, CoreInfo.availableRect(window), windowAnimMs, true)
+  }
+  function restoreSmooth() {
+    if (windowAnimMs <= 0) { showNormal(); return }
+    const area = CoreInfo.availableRect(window)
+    // where to go: the place before maximizing, or the middle of the screen when the app started maximized
+    let goal = normalRect
+    if (goal.width < minimumWidth || goal.height < minimumHeight) {
+      const w = Math.min(1280, area.width * 0.8), h = Math.min(800, area.height * 0.8)
+      goal = Qt.rect(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h)
+    }
+    showNormal()
+    CoreInfo.animateWindow(window, area, goal, windowAnimMs, false)   // starts from the maximized look
+  }
+
   // space around a card (half of the Electron grid gaps: 22 px across, 26 px down; compact 15 and 17)
   readonly property real cardInsetX: viewMode === "compact" ? 7.5 : 11
   readonly property real cardInsetY: viewMode === "compact" ? 8.5 : 13
 
-  // soft light and shade behind everything (values come from the core)
-  Rectangle {
-    anchors.fill: parent
-    gradient: Gradient {
-      GradientStop { position: 0.0; color: ThemeBridge.lightCenter }
-      GradientStop { position: 1.0; color: ThemeBridge.shadeBottom }
-    }
-  }
-  Rectangle {  // accent glow at the top
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.top: parent.top
-    height: parent.height * 0.5
-    visible: ThemeBridge.ambientStrength > 0
-    gradient: Gradient {
-      GradientStop { position: 0.0; color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, ThemeBridge.ambientStrength) }
-      GradientStop { position: 1.0; color: "transparent" }
-    }
-  }
+  // soft light and shade behind everything, as in the Electron app (values come from the core)
+  AmbientBackground {}
 
   SettingsPanel {
     id: lookPanel
@@ -836,14 +849,14 @@ ApplicationWindow {
           implicitWidth: 38; implicitHeight: 34; radius: ThemeBridge.radiusSmall
           color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, backArea.containsMouse ? 0.12 : 0.07)
           opacity: LibraryModel.canGoBack ? 1 : 0.4
-          Icon { anchors.centerIn: parent; name: "chevL"; size: 18; color: ThemeBridge.text }
+          Icon { anchors.centerIn: parent; name: "chevL"; size: 20; lineWidth: 2.6; color: ThemeBridge.text }
           MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; onClicked: LibraryModel.back() }
         }
         Rectangle {  // forward: undoes a Back
           implicitWidth: 38; implicitHeight: 34; radius: ThemeBridge.radiusSmall
           color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, forwardArea.containsMouse ? 0.12 : 0.07)
           opacity: LibraryModel.canGoForward ? 1 : 0.4
-          Icon { anchors.centerIn: parent; name: "chevR"; size: 18; color: ThemeBridge.text }
+          Icon { anchors.centerIn: parent; name: "chevR"; size: 20; lineWidth: 2.6; color: ThemeBridge.text }
           MouseArea { id: forwardArea; anchors.fill: parent; hoverEnabled: true; onClicked: LibraryModel.forward() }
         }
         Item { implicitWidth: 6 }
@@ -852,7 +865,7 @@ ApplicationWindow {
           text: LibraryModel.title + "  •  " + grid.count + (grid.count === 1 ? " item" : " items")
           color: ThemeBridge.text
           font.family: ThemeBridge.fontBold
-          font.weight: Font.DemiBold
+          font.weight: Font.Bold
           font.pixelSize: 18
           elide: Text.ElideRight
           Layout.fillWidth: true
@@ -863,8 +876,8 @@ ApplicationWindow {
           text: "Home"
           color: LibraryModel.currentId === "" ? ThemeBridge.text : ThemeBridge.textDim
           font.family: ThemeBridge.fontBold
-          font.weight: Font.DemiBold
-          font.pixelSize: 18
+          font.weight: LibraryModel.currentId === "" ? Font.Bold : Font.Medium   // .crumb 16px 500, .crumb.current 700
+          font.pixelSize: 16
           Rectangle {  // a dragged item will go to Home (.crumb.reorder-hot)
             z: -1
             anchors.fill: parent
@@ -900,11 +913,11 @@ ApplicationWindow {
               }
               text: modelData.name
               color: index === LibraryModel.breadcrumb.length - 1 ? ThemeBridge.text : ThemeBridge.textDim
-              // the path in Inter Medium, not bold
+              // the path in Poppins Medium, the open folder Bold (.crumb 16px 500, .crumb.current 700)
               renderType: Text.NativeRendering
               font.family: ThemeBridge.fontMedium
-              font.weight: Font.Medium
-              font.pixelSize: 18
+              font.weight: index === LibraryModel.breadcrumb.length - 1 ? Font.Bold : Font.Medium
+              font.pixelSize: 16
               MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: LibraryModel.open(modelData.id) }
             }
           }

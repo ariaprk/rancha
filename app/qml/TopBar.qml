@@ -22,8 +22,20 @@ Rectangle {
 
   // This bar IS the top of the window (title bar and toolbar in one, 48 px, like the Electron app): no frame of
   // the system, our own window buttons at the right end, and no line under it.
-  implicitHeight: 48
-  color: "transparent"
+  implicitHeight: 56
+  // A soft band of its own (a little darker than the page, fading out below, no hard line), so it reads as the top
+  // of the window and still belongs to the page.
+  color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, ThemeBridge.isDark ? 0.05 : 0.035)
+  Rectangle {
+    anchors.top: parent.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    height: 8
+    gradient: Gradient {
+      GradientStop { position: 0.0; color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, ThemeBridge.isDark ? 0.07 : 0.05) }
+      GradientStop { position: 1.0; color: "transparent" }
+    }
+  }
 
   DragArea { anchors.fill: parent }  // empty parts move the window; double-click maximizes
 
@@ -211,7 +223,8 @@ Rectangle {
 
     Item { Layout.fillWidth: true }
 
-    RSlider {  // card size, as Toolbar.tsx: thin accent track, 130 px, step 5, not in list view, hidden below 1400 px
+    RSlider {  // card size, as Toolbar.tsx: 130 px, step 5, not in list view, hidden below 1400 px; the Electron look
+      chunky: true
       visible: root.viewMode !== "list" && Window.window !== null && Window.window.width > 1400
       implicitWidth: 130
       from: SettingsBridge.cardSizeMin
@@ -268,7 +281,7 @@ Rectangle {
               GradientStop { position: 0.0; color: root.viewMode === modelData.m ? ThemeBridge.accentFrom : "transparent" }
               GradientStop { position: 1.0; color: root.viewMode === modelData.m ? ThemeBridge.accentTo : "transparent" }
             }
-            Icon { anchors.centerIn: parent; name: modelData.i; size: 18; color: root.viewMode === modelData.m ? "white" : ThemeBridge.textDim }
+            Icon { anchors.centerIn: parent; name: modelData.i; size: 19; lineWidth: 2.3; color: root.viewMode === modelData.m ? "white" : ThemeBridge.textDim }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.pickView(modelData.m) }
           }
         }
