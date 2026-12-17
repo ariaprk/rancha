@@ -22,7 +22,7 @@ Status and decisions: `docs/STATUS.md`. Plan and order of the milestones: `docs/
 ### Windows (PowerShell)
 1. Install **Visual Studio 2022 Build Tools** with the workload "Desktop development with C++" (it includes MSVC and CMake).
 2. Install **Qt 6.8 or newer** for "MSVC 2022 64-bit": either the official Qt Online Installer (free Qt account) or
-   `pip install aqtinstall` then `aqt install-qt windows desktop 6.8 win64_msvc2022_64 -O C:\Qt`.
+   `pip install aqtinstall` then `aqt install-qt windows desktop 6.8 win64_msvc2022_64 -m qtpdf qtshadertools -O C:\Qt`.
 3. Tell CMake where Qt is (change the path to what is really in `C:\Qt`; check with `dir C:\Qt`):
 
        $env:QT_ROOT_DIR = "C:\Qt\6.8.3\msvc2022_64"
@@ -36,9 +36,9 @@ Status and decisions: `docs/STATUS.md`. Plan and order of the milestones: `docs/
        .\build\windows\app\Release\rancha.exe
 
 ### Linux
-- Arch: `sudo pacman -S base-devel cmake ninja qt6-base qt6-declarative`
-- Fedora: `sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel`
-- Debian/Ubuntu: their Qt may be older than 6.8; use `aqtinstall` as above (`aqt install-qt linux desktop 6.8 linux_gcc_64`)
+- Arch: `sudo pacman -S base-devel cmake ninja qt6-base qt6-declarative qt6-shadertools`
+- Fedora: `sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel`
+- Debian/Ubuntu: their Qt may be older than 6.8; use `aqtinstall` as above (`aqt install-qt linux desktop 6.8 linux_gcc_64 -m qtpdf qtshadertools`)
   and set `QT_ROOT_DIR` to the folder it creates.
 
 The game controller in Big Picture is optional: install **SDL2** (Arch: `sudo pacman -S sdl2`, Fedora: `SDL2-devel`,

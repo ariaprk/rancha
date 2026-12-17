@@ -22,8 +22,8 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.*'
-          # Qt Pdf (the reader's PDF pages) is an add-on module, not part of the base install.
-          modules: 'qtpdf'
+          # Qt Pdf (the reader's PDF pages) and Qt Shader Tools (qt_add_shaders) are add-on modules, not part of the base install.
+          modules: 'qtpdf qtshadertools'
           cache: true
 
       - name: Install Linux build libraries
