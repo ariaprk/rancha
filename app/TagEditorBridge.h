@@ -52,10 +52,16 @@ class TagEditorBridge : public QObject {
   Q_INVOKABLE QString coverDataUrl(const QString& path) const;
   Q_INVOKABLE void clearDownloads();
 
+  // Online tag fix: asks MusicBrainz and iTunes about the song (title, artist and album only are sent) and answers
+  // with tagsFound(ticket, [{source, title, artist, album, albumArtist, genre, year, track, trackTotal, disc,
+  // discTotal}], error). iTunes matches come first; a source that fails does not hide the other one's matches.
+  Q_INVOKABLE int searchTags(const QString& artist, const QString& album, const QString& title);
+
  signals:
   void searchDone(int ticket, const QVariantList& covers, const QString& error);
   void coverDownloaded(int ticket, const QString& url, const QString& dataUrl, int width, int height,
                        const QString& error);
+  void tagsFound(int ticket, const QVariantList& matches, const QString& error);
   // After any write: the song list re-reads these songs, the player reloads the cover.
   void songsChanged(const QStringList& paths);
 

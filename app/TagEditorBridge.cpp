@@ -11,10 +11,12 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <memory>
 #include <string>
 
 #include "rancha/cover_search.h"
 #include "rancha/music_tags.h"
+#include "rancha/tag_lookup.h"
 
 namespace {
 
@@ -162,7 +164,7 @@ void TagEditorBridge::get(const QString& url, bool picture, Done done) {
   const qint64 limit = picture ? kMaxPicture : kMaxJson;
   connect(reply, &QNetworkReply::redirected, reply, [reply, picture](const QUrl& to) {
     const std::string s = to.toString(QUrl::FullyEncoded).toStdString();
-    const bool ok = picture ? rancha::isCoverHost(s) : s.rfind("https://musicbrainz.org/", 0) == 0;
+    const bool ok = picture ? rancha::isCoverHost(s) : rancha::isTagHost(s);  // MusicBrainz or iTunes
     if (ok)
       emit reply->redirectAllowed();
     else
@@ -181,6 +183,8 @@ void TagEditorBridge::get(const QString& url, bool picture, Done done) {
     if (reply->error() != QNetworkReply::NoError) {
       if (code == 404)
         done({}, tr("This release has no cover picture."));
+      else if (code == 503 || code == 429)
+        done({}, tr("The server is busy right now. Try again in a moment."));
       else
         done({}, reply->errorString());
       return;
@@ -217,6 +221,64 @@ int TagEditorBridge::searchCovers(const QString& artist, const QString& album, c
                            {"date", q(c.date)},           {"country", q(c.country)}, {"thumbUrl", q(c.thumbUrl)},
                            {"imageUrl", q(c.imageUrl)},   {"fullUrl", q(c.fullUrl)}};
       emit searchDone(ticket, out, out.isEmpty() ? tr("No cover found for this title and artist.") : QString());
+    });
+  });
+  return ticket;
+}
+
+namespace {
+
+QVariantMap tagMap(const rancha::TagCandidate& c) {
+  return {{"source", q(c.source)},           {"title", q(c.title)},   {"artist", q(c.artist)},
+          {"album", q(c.album)},             {"albumArtist", q(c.albumArtist)},
+          {"genre", q(c.genre)},             {"year", c.year},        {"track", c.track},
+          {"trackTotal", c.trackTotal},      {"disc", c.disc},        {"discTotal", c.discTotal},
+          {"coverUrl", q(c.coverUrl)},      {"thumbUrl", q(c.thumbUrl)}};
+}
+
+}  // namespace
+
+int TagEditorBridge::searchTags(const QString& artist, const QString& album, const QString& title) {
+  const int ticket = ++ticket_;
+  const QString mbUrl = q(rancha::musicBrainzTagUrl(artist.toStdString(), album.toStdString(), title.toStdString()));
+  const QString itUrl = q(rancha::itunesTagUrl(artist.toStdString(), title.toStdString()));
+  if (mbUrl.isEmpty() || itUrl.isEmpty()) {
+    QTimer::singleShot(0, this, [this, ticket] { emit tagsFound(ticket, {}, tr("Type a title first.")); });
+    return ticket;
+  }
+  struct Pending {
+    int left = 2;
+    QVariantList itunes, musicBrainz;
+    QStringList errors;
+  };
+  const auto state = std::make_shared<Pending>();
+  const auto finish = [this, ticket, state] {
+    if (--state->left > 0) return;
+    QVariantList all = state->itunes;
+    all += state->musicBrainz;
+    QString error;
+    if (all.isEmpty())
+      error = state->errors.isEmpty() ? tr("No match found online for this title and artist.") : state->errors.join(QStringLiteral(" "));
+    emit tagsFound(ticket, all, error);
+  };
+  get(itUrl, false, [state, finish](const QByteArray& body, const QString& error) {
+    if (!error.isEmpty())
+      state->errors << tr("iTunes: %1").arg(error);
+    else
+      for (const auto& c : rancha::parseItunesTags(body.toStdString())) state->itunes << tagMap(c);
+    finish();
+  });
+  // MusicBrainz asks for at most one request per second (shared with the cover search).
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  const qint64 at = std::max(now, lastSearchMs_ + 1100);
+  lastSearchMs_ = at;
+  QTimer::singleShot(static_cast<int>(at - now), this, [this, mbUrl, state, finish] {
+    get(mbUrl, false, [state, finish](const QByteArray& body, const QString& error) {
+      if (!error.isEmpty())
+        state->errors << tr("MusicBrainz: %1").arg(error);
+      else
+        for (const auto& c : rancha::parseMusicBrainzTags(body.toStdString())) state->musicBrainz << tagMap(c);
+      finish();
     });
   });
   return ticket;

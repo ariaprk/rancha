@@ -6,8 +6,9 @@ import Rancha
 
 // "Edit tags" (R11): the tags and the cover of the songs picked in the song list (right-click > Edit tags).
 // One song: every field. Several songs: a field they don't share shows "Several values" and is only written when
-// the user types into it. The cover can come from a picture file or from the Cover Art Archive (MusicBrainz search
-// by artist + album). TagEditorBridge does the TagLib and network work; `saved` tells the page which songs changed.
+// the user types into it. One song can also be fixed online: "Find tags" asks iTunes and MusicBrainz, and a click on a
+// match fills the fields and brings its cover. The cover can also come from a picture file. TagEditorBridge does the
+// TagLib and network work; `saved` tells the page which songs changed.
 Popup {
   id: root
   onAboutToShow: SoundBridge.play("open")
@@ -27,15 +28,14 @@ Popup {
   property string coverPreview: ""
   property string coverChoice: "keep"  // keep | online | file | remove
   property string coverUrl: ""         // online: the downloaded picture's URL; file: the picture file
-  property var covers: null            // null = not searched yet
-  property var thumbs: ({})            // thumbUrl -> data: URL
-  property string selectedRelease: ""
-  property bool searching: false
+  property var thumbs: ({})            // thumbUrl -> data: URL (the small pictures of the matches)
   property bool downloading: false
   property string error: ""
-  property int searchTicket: -1
   property int downloadTicket: -1
   property var thumbTickets: ({})      // ticket -> thumbUrl
+  property var tagMatches: null        // online tag fix: null = not searched yet
+  property bool tagSearching: false
+  property int tagTicket: -1
   signal saved(var itemIds)
 
   readonly property var paths: songs.map(s => s.path)
@@ -48,18 +48,22 @@ Popup {
     mixed = info.mixed || []
     touched = ({})
     for (const f of fieldsModel) f.target.text = valueText(f.key)
+    // A song with no tags at all: its file name stands in for the title, so the online fix has something to search.
+    if (!several && fieldsModel.every(f => f.target.text === "")) {
+      titleField.text = songs[0].path.split(/[\\/]/).pop().replace(/\.[^.]*$/, "")
+      touch("title")
+    }
     coverPreview = several && mixed.indexOf("cover") >= 0 ? "" : TagEditorBridge.coverDataUrl(songs[0].path)
     coverChoice = "keep"
     coverUrl = ""
-    covers = null
     thumbs = ({})
-    selectedRelease = ""
-    searching = false
     downloading = false
     error = info.ok ? "" : qsTr("Some of these files can't be read as songs.")
-    searchTicket = -1
     downloadTicket = -1
     thumbTickets = ({})
+    tagMatches = null
+    tagSearching = false
+    tagTicket = -1
     open()
     titleField.forceActiveFocus()
   }
@@ -75,18 +79,29 @@ Popup {
     t[key] = true
     touched = t
   }
-  function searchCovers() {
+  // Online tag fix: ask MusicBrainz and iTunes about the typed title / artist / album.
+  function searchTags() {
     error = ""
-    searching = true
-    covers = null
-    selectedRelease = ""
-    searchTicket = TagEditorBridge.searchCovers(artistField.text, albumField.text, titleField.text)
+    tagSearching = true
+    tagMatches = null
+    tagTicket = TagEditorBridge.searchTags(artistField.text, albumField.text, titleField.text)
   }
-  function pickRelease(c) {
-    selectedRelease = c.releaseId
-    downloading = true
-    error = ""
-    downloadTicket = TagEditorBridge.downloadCover(c.imageUrl)
+  // Puts a match into the fields. Only what the source knows is written; the rest stays as it is.
+  // Nothing is saved until the user presses Save.
+  function applyTag(c) {
+    for (const f of fieldsModel) {
+      const v = c[f.key]
+      if (v === undefined || v === null) continue
+      if (typeof v === "number" ? v <= 0 : String(v).trim() === "") continue
+      f.target.text = String(v)
+      touch(f.key)
+    }
+    // The cover comes along when the source has one (iTunes). It is only a pending change: "Undo cover change" drops it.
+    if (c.coverUrl && c.coverUrl !== "") {
+      downloading = true
+      error = ""
+      downloadTicket = TagEditorBridge.downloadCover(c.coverUrl)
+    }
   }
   function save() {
     const fields = {}
@@ -112,7 +127,6 @@ Popup {
     close()
   }
   onClosed: {
-    searchTicket = -1
     downloadTicket = -1
     thumbTickets = ({})
     TagEditorBridge.clearDownloads()
@@ -120,13 +134,19 @@ Popup {
 
   Connections {
     target: TagEditorBridge
-    function onSearchDone(ticket, found, message) {
-      if (ticket !== root.searchTicket) return
-      root.searching = false
-      root.covers = found
+    function onTagsFound(ticket, matches, message) {
+      if (ticket !== root.tagTicket) return
+      root.tagSearching = false
+      root.tagMatches = matches
       if (message !== "") root.error = message
+      // The small pictures of the matches (a picture that is not there just leaves the note symbol).
       const tickets = {}
-      for (const c of found) tickets[TagEditorBridge.downloadCover(c.thumbUrl)] = c.thumbUrl
+      const asked = {}
+      for (const c of matches) {
+        if (!c.thumbUrl || asked[c.thumbUrl]) continue
+        asked[c.thumbUrl] = true
+        tickets[TagEditorBridge.downloadCover(c.thumbUrl)] = c.thumbUrl
+      }
       root.thumbTickets = tickets
     }
     function onCoverDownloaded(ticket, url, dataUrl, width, height, message) {
@@ -269,8 +289,9 @@ Popup {
       }
 
       // The cover.
+
       ColumnLayout {
-        Layout.preferredWidth: 340
+        Layout.preferredWidth: 390
         Layout.fillHeight: true
         spacing: 8
 
@@ -312,7 +333,6 @@ Popup {
               onClicked: {
                 root.coverChoice = "keep"
                 root.coverUrl = ""
-                root.selectedRelease = ""
                 root.coverPreview = root.several && root.mixed.indexOf("cover") >= 0 ? "" : TagEditorBridge.coverDataUrl(root.songs[0].path)
               }
             }
@@ -320,109 +340,113 @@ Popup {
           }
         }
 
+        // Fix tags and cover online (one song): one search; a click on a match fills the fields and brings its cover.
+        // Save writes them.
         RowLayout {
+          visible: !root.several
           Layout.fillWidth: true
           Text {
-            text: qsTr("Find the album cover online")
+            text: qsTr("Fix tags and cover online")
             color: ThemeBridge.text
             font.pixelSize: 13
             font.family: ThemeBridge.fontMedium
             Layout.fillWidth: true
           }
           RButton {
-            text: root.searching ? qsTr("Searching…") : qsTr("Search")
+            text: root.tagSearching ? qsTr("Searching…") : qsTr("Find tags")
             icon: "search"; small: true
-            enabled: !root.searching && (albumField.text.trim() !== "" || titleField.text.trim() !== "")
-            onClicked: root.searchCovers()
+            enabled: !root.tagSearching && titleField.text.trim() !== ""
+            onClicked: root.searchTags()
           }
         }
         Text {
-          text: qsTr("MusicBrainz + Cover Art Archive. Sends only the artist and album.")
+          visible: !root.several
+          text: qsTr("iTunes + MusicBrainz. Sends only the title, artist and album. Pick a match, check the fields, then Save.")
           color: ThemeBridge.textDim
           font.pixelSize: 11
           wrapMode: Text.Wrap
           Layout.fillWidth: true
         }
 
-        GridView {
-          id: coverGrid
+        ListView {
+          id: tagList
+          visible: !root.several
           Layout.fillWidth: true
           Layout.fillHeight: true
           clip: true
-          cellWidth: Math.floor(width / 3)
-          cellHeight: cellWidth + 34
-          model: root.covers || []
+          spacing: 2
+          model: root.tagMatches || []
           ScrollBar.vertical: ScrollBar {}
-          delegate: Item {
+          delegate: Rectangle {
             required property var modelData
-            width: coverGrid.cellWidth
-            height: coverGrid.cellHeight
-            Rectangle {
+            width: tagList.width
+            height: 58
+            radius: ThemeBridge.radiusSmall
+            color: tagHover.containsMouse ? ThemeBridge.glassColor : "transparent"
+            RowLayout {
               anchors.fill: parent
               anchors.margins: 4
-              radius: ThemeBridge.radiusSmall
-              color: hover.containsMouse ? ThemeBridge.glassColor : "transparent"
-              border.width: root.selectedRelease === modelData.releaseId ? 2 : 0
-              border.color: ThemeBridge.accentColor
-              ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 4
-                spacing: 2
-                Rectangle {
-                  Layout.fillWidth: true
-                  Layout.preferredHeight: width
-                  color: ThemeBridge.surface2
-                  radius: 4
-                  clip: true
-                  Image {
-                    anchors.fill: parent
-                    source: root.thumbs[modelData.thumbUrl] || ""
-                    fillMode: Image.PreserveAspectCrop
-                  }
-                  Text {
-                    anchors.centerIn: parent
-                    visible: !root.thumbs[modelData.thumbUrl]
-                    text: "♪"
-                    color: ThemeBridge.textDim
-                    font.pixelSize: 20
-                  }
+              spacing: 8
+              Rectangle {
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                radius: 4
+                color: ThemeBridge.surface2
+                clip: true
+                Image {
+                  anchors.fill: parent
+                  source: root.thumbs[modelData.thumbUrl] || ""
+                  fillMode: Image.PreserveAspectCrop
+                  asynchronous: true
                 }
                 Text {
-                  text: modelData.title
+                  anchors.centerIn: parent
+                  visible: !root.thumbs[modelData.thumbUrl]
+                  text: "♪"
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 18
+                }
+              }
+              ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 1
+                Text {
+                  text: modelData.title + (modelData.artist ? " — " + modelData.artist : "")
                   color: ThemeBridge.text
-                  font.pixelSize: 11
+                  font.pixelSize: 12
                   elide: Text.ElideRight
                   Layout.fillWidth: true
                 }
                 Text {
-                  text: [modelData.date.slice(0, 4), modelData.country].filter(s => s).join(" · ")
+                  text: [modelData.album, modelData.year > 0 ? modelData.year : "", modelData.genre,
+                         modelData.track > 0 ? "#" + modelData.track + (modelData.trackTotal > 0 ? "/" + modelData.trackTotal : "") : "",
+                         modelData.source].filter(s => s !== "" && s !== undefined).join(" · ")
                   color: ThemeBridge.textDim
                   font.pixelSize: 10
                   elide: Text.ElideRight
                   Layout.fillWidth: true
                 }
               }
-              MouseArea {
-                id: hover
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                enabled: !root.downloading
-                onClicked: root.pickRelease(modelData)
-                ToolTip.visible: containsMouse
-                ToolTip.delay: 600
-                ToolTip.text: modelData.title + (modelData.artist ? " — " + modelData.artist : "")
-              }
+            }
+            MouseArea {
+              id: tagHover
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.applyTag(modelData)
+              ToolTip.visible: containsMouse
+              ToolTip.delay: 600
+              ToolTip.text: modelData.title + (modelData.artist ? " — " + modelData.artist : "") + (modelData.album ? "\n" + modelData.album : "")
             }
           }
           Text {
             anchors.centerIn: parent
-            visible: root.covers !== null && root.covers.length === 0 && !root.searching
-            text: qsTr("No cover found for this title and artist.")
+            visible: root.tagMatches !== null && root.tagMatches.length === 0 && !root.tagSearching
+            text: qsTr("No match found online for this title and artist.")
             color: ThemeBridge.textDim
             font.pixelSize: 12
           }
-          BusyIndicator { anchors.centerIn: parent; running: root.searching || root.downloading; visible: running }
+          BusyIndicator { anchors.centerIn: parent; running: root.tagSearching || root.downloading; visible: running }
         }
       }
     }
