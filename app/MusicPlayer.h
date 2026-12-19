@@ -126,6 +126,9 @@ class MusicPlayer : public QObject {
   void modeChanged();
   void currentChanged();
   void queueChanged();
+  // A song (or several) was added to the user queue: title is the song's name when count is 1;
+  // next = true for "Play next" (front of the queue), false for "Add to queue" (end).
+  void queued(const QString& title, int count, bool next);
   void errorChanged();
   void seeked(double seconds);  // MPRIS wants to know about jumps
 
@@ -157,6 +160,7 @@ class MusicPlayer : public QObject {
   void setError(const QString& text);
   void saveSetting(const char* key, const nlohmann::json& value);
   std::vector<rancha::QueueEntry> makeEntries(const QVariantList& songs);
+  QString entryTitle(const rancha::QueueEntry& entry) const;  // label for the queue / popup, file name as fallback
   void startPositionTimer();
   void stopPositionTimer();
   void advancePosition();

@@ -8,7 +8,8 @@ import Rancha
 // Home, All items, Favorites, Recent and the sections work (Q5); Big Picture is the R7 full-screen menu.
 Rectangle {
   id: root
-  property bool collapsed: false
+  // Saved with the other settings (SettingsBridge.sidebarCollapsed): the sidebar opens as it was left
+  property bool collapsed: SettingsBridge.sidebarCollapsed
   // drag-to-reorder: the entry a dragged item will go into ("@home" = Home, otherwise a section id; "" = none)
   property string dropHot: ""
   signal settingsClicked
@@ -165,7 +166,7 @@ Rectangle {
         Layout.preferredWidth: root.collapsed ? -1 : 44
         Layout.preferredHeight: 44
         Layout.alignment: Qt.AlignVCenter
-        onClicked: root.collapsed = !root.collapsed
+        onClicked: SettingsBridge.sidebarCollapsed = !SettingsBridge.sidebarCollapsed
       }
     }
 

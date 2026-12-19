@@ -625,24 +625,36 @@ void MusicPlayer::playList(const QVariantList& songs, int start) {
   loadCurrent();
 }
 
+QString MusicPlayer::entryTitle(const rancha::QueueEntry& entry) const {
+  const QString path = fromStd(entry.path);
+  const QStringList label = labels_.value(path);
+  return label.value(0).isEmpty() ? fileTitle(path) : label.value(0);
+}
+
 void MusicPlayer::enqueue(const QVariantList& songs) {
   std::vector<rancha::QueueEntry> entries = makeEntries(songs);
   if (entries.empty()) return;
+  const QString title = entries.size() == 1 ? entryTitle(entries.front()) : QString();
+  const int count = static_cast<int>(entries.size());
   for (auto& e : entries) {
     e.id = nextUserId_++;
     upNext_.push_back(std::move(e));
   }
   refreshPreload();
   emit queueChanged();
+  emit queued(title, count, false);
 }
 
 void MusicPlayer::enqueueNext(const QVariantList& songs) {
   std::vector<rancha::QueueEntry> entries = makeEntries(songs);
   if (entries.empty()) return;
+  const QString title = entries.size() == 1 ? entryTitle(entries.front()) : QString();
+  const int count = static_cast<int>(entries.size());
   for (auto& e : entries) e.id = nextUserId_++;
   upNext_.insert(upNext_.begin(), entries.begin(), entries.end());
   refreshPreload();
   emit queueChanged();
+  emit queued(title, count, true);
 }
 
 void MusicPlayer::playAt(int index) {

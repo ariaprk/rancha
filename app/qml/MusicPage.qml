@@ -601,13 +601,36 @@ Item {
           spacing: 6
           RowLayout {
             Layout.fillWidth: true
-            // show or hide the queue pane; the word "Queue" says what the button is for
-            RButton {
-              icon: SettingsBridge.musicShowQueue ? "collapse" : "expand"
-              text: "Queue"
-              small: true
-              tip: SettingsBridge.musicShowQueue ? "Hide the queue" : "Show the queue"
-              onClicked: SettingsBridge.musicShowQueue = !SettingsBridge.musicShowQueue
+            // show or hide the queue pane; the word "Queue" says what the button is for. When the pane is
+            // hidden and a song is queued, the button gives a short accent blink (queueBlinkAnim).
+            Item {
+              Layout.preferredWidth: queueToggle.implicitWidth
+              Layout.preferredHeight: queueToggle.implicitHeight
+              RButton {
+                id: queueToggle
+                anchors.fill: parent
+                icon: SettingsBridge.musicShowQueue ? "collapse" : "expand"
+                text: "Queue"
+                small: true
+                tip: SettingsBridge.musicShowQueue ? "Hide the queue" : "Show the queue"
+                onClicked: SettingsBridge.musicShowQueue = !SettingsBridge.musicShowQueue
+              }
+              Rectangle {
+                anchors.fill: parent
+                radius: ThemeBridge.radiusSmall
+                color: "transparent"
+                border.width: 2
+                border.color: ThemeBridge.accentColor
+                opacity: 0
+                visible: opacity > 0
+                SequentialAnimation {
+                  id: queueBlinkAnim
+                  NumberAnimation { target: parent; property: "opacity"; from: 0; to: 0.9; duration: 130 }
+                  NumberAnimation { target: parent; property: "opacity"; from: 0.9; to: 0; duration: 220 }
+                  NumberAnimation { target: parent; property: "opacity"; from: 0; to: 0.9; duration: 130 }
+                  NumberAnimation { target: parent; property: "opacity"; from: 0.9; to: 0; duration: 300 }
+                }
+              }
             }
             Text {
               Layout.fillWidth: true
@@ -1308,6 +1331,58 @@ Item {
       page.fittedColumns = SongListModel.columns.join(",")
       page.forceActiveFocus()
       fitTimer.restart()
+    }
+  }
+
+  // A song was added to the queue: a small note in the bottom-right corner above the player bar. When the
+  // queue pane is hidden the Queue button also blinks briefly (queueBlinkAnim near the top).
+  Rectangle {
+    id: queueToast
+    z: 50
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    anchors.rightMargin: 20
+    anchors.bottomMargin: 120
+    width: Math.min(Math.max(160, queueToastRow.implicitWidth + 24), Math.max(160, page.width - 40))
+    height: 42
+    radius: ThemeBridge.radiusSmall
+    color: ThemeBridge.surface2
+    border.width: 1
+    border.color: ThemeBridge.border
+    opacity: 0
+    visible: opacity > 0
+    Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+
+    function show(title, count, next) {
+      queueToastText.text = count === 1
+          ? "Added to queue" + (next ? " (next)" : "") + ": " + title
+          : count + " songs added to queue" + (next ? " (next)" : "")
+      opacity = 1
+      hideTimer.restart()
+    }
+    Timer { id: hideTimer; interval: 2600; onTriggered: queueToast.opacity = 0 }
+    RowLayout {
+      id: queueToastRow
+      anchors.fill: parent
+      anchors.leftMargin: 12
+      anchors.rightMargin: 12
+      spacing: 8
+      Icon { name: "queue"; size: 16; color: ThemeBridge.accentColor; Layout.alignment: Qt.AlignVCenter }
+      Text {
+        id: queueToastText
+        Layout.fillWidth: true
+        elide: Text.ElideRight
+        color: ThemeBridge.text
+        font.pixelSize: 13
+      }
+    }
+  }
+  Connections {
+    target: MusicPlayer
+    function onQueued(title, count, next) {
+      if (lyricEditor.opened) return  // the lyric editor's "play this song" queues it just to play it at once
+      queueToast.show(title, count, next)
+      if (!SettingsBridge.musicShowQueue) queueBlinkAnim.restart()
     }
   }
 

@@ -23,6 +23,7 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(int uiScale READ uiScale WRITE setUiScale NOTIFY changed)
   Q_PROPERTY(int cardSize READ cardSize WRITE setCardSize NOTIFY changed)
   Q_PROPERTY(bool sounds READ sounds WRITE setSounds NOTIFY changed)
+  Q_PROPERTY(bool sidebarCollapsed READ sidebarCollapsed WRITE setSidebarCollapsed NOTIFY changed)
   Q_PROPERTY(QString soundPack READ soundPack WRITE setSoundPack NOTIFY changed)  // a SoundBridge pack id
   Q_PROPERTY(bool autoBackup READ autoBackup WRITE setAutoBackup NOTIFY changed)
   Q_PROPERTY(bool cleanOldDownloads READ cleanOldDownloads WRITE setCleanOldDownloads NOTIFY changed)
@@ -75,6 +76,7 @@ class SettingsBridge : public QObject {
   int uiScale() const { return settings_.uiScale; }
   int cardSize() const { return settings_.cardSize; }
   bool sounds() const { return settings_.sounds; }
+  bool sidebarCollapsed() const { return settings_.sidebarCollapsed; }
   QString soundPack() const { return QString::fromStdString(settings_.soundPack); }
   bool autoBackup() const { return settings_.autoBackup; }
   bool cleanOldDownloads() const { return settings_.cleanOldDownloads; }
@@ -111,6 +113,7 @@ class SettingsBridge : public QObject {
   void setUiScale(int value);
   void setCardSize(int value);
   void setSounds(bool value);
+  void setSidebarCollapsed(bool value);
   void setSoundPack(const QString& value);
   void setAutoBackup(bool value);
   void setCleanOldDownloads(bool value);

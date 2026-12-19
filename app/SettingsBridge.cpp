@@ -41,6 +41,7 @@ void SettingsBridge::save(const char* key, const nlohmann::json& value) {
 void SettingsBridge::setUiScale(int value) { save("uiScale", value); }
 void SettingsBridge::setCardSize(int value) { save("cardSize", value); }
 void SettingsBridge::setSounds(bool value) { save("sounds", value); }
+void SettingsBridge::setSidebarCollapsed(bool value) { save("sidebarCollapsed", value); }
 void SettingsBridge::setSoundPack(const QString& value) { save("soundPack", value.toStdString()); }
 void SettingsBridge::setAutoBackup(bool value) { save("autoBackup", value); }
 void SettingsBridge::setCleanOldDownloads(bool value) { save("cleanOldDownloads", value); }
