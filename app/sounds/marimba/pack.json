@@ -25,6 +25,8 @@
     "bp_back": "bp_back.wav",
     "bp_launch": "bp_launch.wav",
     "bp_enter": "bp_enter.wav",
-    "bp_exit": "bp_exit.wav"
+    "bp_exit": "bp_exit.wav",
+    "queue_add": "queue_add.wav",
+    "queue_move": "queue_move.wav"
   }
 }

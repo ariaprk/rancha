@@ -810,7 +810,6 @@ ApplicationWindow {
     // move the keyboard focus on their own). The handler only observes: it never takes the click.
     TapHandler {
       acceptedButtons: Qt.AllButtons
-      gesturePolicy: TapHandler.Subtle
       onTapped: (point, button) => musicPage.blurSearchOutside(point.position.x, point.position.y)
     }
 

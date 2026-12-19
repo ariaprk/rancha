@@ -515,6 +515,7 @@ Item {
                 onPositionChanged: (mouse) => {
                   if (!pressed || !(pressedButtons & Qt.LeftButton)) return
                   if (!moving && Math.abs(mouse.y - pressY) < 6) return
+                  if (!moving) SoundBridge.play("lift")  // picked up, like the cards
                   moving = true
                   const p = mapToItem(queueView.contentItem, mouse.x, mouse.y)
                   let to = queueView.indexAt(10, p.y)
@@ -522,8 +523,10 @@ Item {
                   queueView.dropAt = to
                 }
                 onReleased: {
-                  if (moving && queueView.dropAt >= 0 && queueView.dropAt !== qRow.index)
+                  if (moving && queueView.dropAt >= 0 && queueView.dropAt !== qRow.index) {
                     MusicPlayer.moveEntry(qRow.index, queueView.dropAt)
+                    SoundBridge.play("drop")
+                  }
                   moving = false
                   queueView.dropAt = -1
                 }
@@ -570,8 +573,8 @@ Item {
           property int row: -1  // -1: opened on the empty part of the pane, so only the queue's own items show
           readonly property bool onSong: row >= 0
           RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Play"; onTriggered: MusicPlayer.playAt(queueMenu.row) }
-          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move up"; enabled: queueMenu.row > 0; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row - 1) }
-          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move down"; enabled: queueMenu.row < MusicPlayer.queue.length - 1; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row + 1) }
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move up"; sound: "queue_move"; enabled: queueMenu.row > 0; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row - 1) }
+          RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move down"; sound: "queue_move"; enabled: queueMenu.row < MusicPlayer.queue.length - 1; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row + 1) }
           RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Remove"; hint: "Middle click"; danger: true; onTriggered: MusicPlayer.removeAt(queueMenu.row) }
           // the queue's own items: always at the end, a little apart from the song's items
           RMenuSeparator { visible: queueMenu.onSong; height: visible ? implicitHeight + 6 : 0 }
@@ -616,6 +619,7 @@ Item {
                 onClicked: SettingsBridge.musicShowQueue = !SettingsBridge.musicShowQueue
               }
               Rectangle {
+                id: queueBlink
                 anchors.fill: parent
                 radius: ThemeBridge.radiusSmall
                 color: "transparent"
@@ -625,15 +629,16 @@ Item {
                 visible: opacity > 0
                 SequentialAnimation {
                   id: queueBlinkAnim
-                  NumberAnimation { target: parent; property: "opacity"; from: 0; to: 0.9; duration: 130 }
-                  NumberAnimation { target: parent; property: "opacity"; from: 0.9; to: 0; duration: 220 }
-                  NumberAnimation { target: parent; property: "opacity"; from: 0; to: 0.9; duration: 130 }
-                  NumberAnimation { target: parent; property: "opacity"; from: 0.9; to: 0; duration: 300 }
+                  // the target is spelled out with an id: inside an animation `parent` is not this rectangle
+                  NumberAnimation { target: queueBlink; property: "opacity"; from: 0; to: 0.9; duration: 130 }
+                  NumberAnimation { target: queueBlink; property: "opacity"; from: 0.9; to: 0; duration: 220 }
+                  NumberAnimation { target: queueBlink; property: "opacity"; from: 0; to: 0.9; duration: 130 }
+                  NumberAnimation { target: queueBlink; property: "opacity"; from: 0.9; to: 0; duration: 300 }
                 }
               }
             }
             Text {
-              Layout.fillWidth: true
+              Layout.maximumWidth: Math.max(140, Math.round(page.width * 0.32))
               elide: Text.ElideRight
               text: (PlaylistModel.currentId === "" ? "No playlist" : PlaylistModel.currentName) + "  •  " + SongListModel.count
                     + (SongListModel.count === 1 ? " song" : " songs")
@@ -642,6 +647,47 @@ Item {
               font.weight: Font.DemiBold
               font.pixelSize: 15
             }
+            // A song was added to the queue: a small note right after the playlist name and count, fading away
+            // on its own. Hidden when unused so it takes no room in the row.
+            Rectangle {
+              id: queueToast
+              visible: opacity > 0
+              opacity: 0
+              implicitWidth: Math.min(380, queueToastRow.implicitWidth + 20)
+              implicitHeight: 28
+              Layout.preferredWidth: implicitWidth
+              Layout.preferredHeight: implicitHeight
+              radius: ThemeBridge.radiusSmall
+              color: ThemeBridge.surface2
+              border.width: 1
+              border.color: ThemeBridge.border
+              Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+
+              function show(title, count, next) {
+                queueToastText.text = count === 1
+                    ? "Added to queue" + (next ? " (next)" : "") + ": " + title
+                    : count + " songs added to queue" + (next ? " (next)" : "")
+                opacity = 1
+                hideTimer.restart()
+              }
+              Timer { id: hideTimer; interval: 2600; onTriggered: queueToast.opacity = 0 }
+              RowLayout {
+                id: queueToastRow
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 6
+                Icon { name: "queue"; size: 14; color: ThemeBridge.accentColor; Layout.alignment: Qt.AlignVCenter }
+                Text {
+                  id: queueToastText
+                  Layout.fillWidth: true
+                  elide: Text.ElideRight
+                  color: ThemeBridge.text
+                  font.pixelSize: 12
+                }
+              }
+            }
+            Item { Layout.fillWidth: true }
             RTextField {
               id: songSearch
               Layout.preferredWidth: 200
@@ -1334,53 +1380,11 @@ Item {
     }
   }
 
-  // A song was added to the queue: a small note in the bottom-right corner above the player bar. When the
-  // queue pane is hidden the Queue button also blinks briefly (queueBlinkAnim near the top).
-  Rectangle {
-    id: queueToast
-    z: 50
-    anchors.right: parent.right
-    anchors.bottom: parent.bottom
-    anchors.rightMargin: 20
-    anchors.bottomMargin: 120
-    width: Math.min(Math.max(160, queueToastRow.implicitWidth + 24), Math.max(160, page.width - 40))
-    height: 42
-    radius: ThemeBridge.radiusSmall
-    color: ThemeBridge.surface2
-    border.width: 1
-    border.color: ThemeBridge.border
-    opacity: 0
-    visible: opacity > 0
-    Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
-
-    function show(title, count, next) {
-      queueToastText.text = count === 1
-          ? "Added to queue" + (next ? " (next)" : "") + ": " + title
-          : count + " songs added to queue" + (next ? " (next)" : "")
-      opacity = 1
-      hideTimer.restart()
-    }
-    Timer { id: hideTimer; interval: 2600; onTriggered: queueToast.opacity = 0 }
-    RowLayout {
-      id: queueToastRow
-      anchors.fill: parent
-      anchors.leftMargin: 12
-      anchors.rightMargin: 12
-      spacing: 8
-      Icon { name: "queue"; size: 16; color: ThemeBridge.accentColor; Layout.alignment: Qt.AlignVCenter }
-      Text {
-        id: queueToastText
-        Layout.fillWidth: true
-        elide: Text.ElideRight
-        color: ThemeBridge.text
-        font.pixelSize: 13
-      }
-    }
-  }
   Connections {
     target: MusicPlayer
     function onQueued(title, count, next) {
       if (lyricEditor.opened) return  // the lyric editor's "play this song" queues it just to play it at once
+      SoundBridge.play("queue_add")
       queueToast.show(title, count, next)
       if (!SettingsBridge.musicShowQueue) queueBlinkAnim.restart()
     }

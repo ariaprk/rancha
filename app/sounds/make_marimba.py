@@ -243,6 +243,18 @@ def s_bp_exit():
     return finish(air(place([(0, mallet(A5, .4, .15, .2), .6), (0, glide, .5)]), .25), -13)
 
 
+def s_queue_add():
+    # A short rising pair: "added to the queue"
+    return finish(air(place([(0, mallet(E5, .18, .05, .2), .8), (.065, mallet(A5, .22, .06, .2), 1),
+                             (0, click(.003, 2500, 7000), .12)]), .18), -15)
+
+
+def s_queue_move():
+    # A soft wooden step: a song moved one place up or down in the queue
+    return finish(air(place([(0, mallet(A5, .1, .025, .12), .9), (.03, mallet(CS6, .12, .03, .12), .7),
+                             (0, click(.003, 1500, 5000), .12)]), .12), -17)
+
+
 # id, maker, group, Persian: when it plays
 SOUNDS = [
     ("tap", s_tap, "desk", "کلیک روی دکمهها، تبها و آیتمهای منو"),
@@ -267,6 +279,8 @@ SOUNDS = [
     ("bp_launch", s_bp_launch, "bp", "اجرای بازی"),
     ("bp_enter", s_bp_enter, "bp", "ورود به Big Picture"),
     ("bp_exit", s_bp_exit, "bp", "خروج از Big Picture"),
+    ("queue_add", s_queue_add, "desk", "اضافه شدن آهنگ به صف پخش (Queue)"),
+    ("queue_move", s_queue_move, "desk", "بالا یا پایین بردن آهنگ در صف پخش"),
 ]
 
 

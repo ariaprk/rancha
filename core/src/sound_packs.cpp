@@ -32,7 +32,7 @@ const std::vector<std::string>& soundIds() {
   static const std::vector<std::string> ids = {
       // the app
       "tap", "toggle_on", "toggle_off", "open", "close", "pop", "lift", "drop", "whoosh", "delete", "success",
-      "notify", "error",
+      "notify", "error", "queue_add", "queue_move",
       // the reader
       "page",
       // Big Picture

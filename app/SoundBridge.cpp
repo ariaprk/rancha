@@ -149,6 +149,8 @@ const char* kWhen[][2] = {
     {"success", "a download or an import finished"},
     {"notify", "something to look at (a message, an update)"},
     {"error", "something went wrong"},
+    {"queue_add", "a song added to the queue"},
+    {"queue_move", "a song moved up or down in the queue"},
     {"page", "the reader turns a page"},
     {"bp_move", "Big Picture: the selection moves to the next card"},
     {"bp_row", "Big Picture: the selection moves to another row"},

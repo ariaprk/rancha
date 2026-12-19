@@ -8,8 +8,9 @@ void testSoundPacks() {
   using namespace rancha;
 
   // The sounds
-  CHECK(soundIds().size() == 22);
+  CHECK(soundIds().size() == 24);
   CHECK(isSoundId("tap") && isSoundId("page") && isSoundId("bp_move") && isSoundId("bp_exit"));
+  CHECK(isSoundId("queue_add") && isSoundId("queue_move"));
   CHECK(!isSoundId("") && !isSoundId("Tap") && !isSoundId("hover"));
 
   // Pack folder names
