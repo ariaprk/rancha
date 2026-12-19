@@ -12,6 +12,19 @@ import Rancha
 // The three panes are a SplitView, so their widths can be dragged.
 Item {
   id: page
+  // Type-to-search: a printable key typed while the Music page has the focus goes into the search box
+  // (which has no focus ring). Space stays play / pause (the Shortcut below), and shortcuts keep Ctrl/Alt.
+  Keys.onPressed: (event) => {
+    if (event.isAutoRepeat) return
+    if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+    const t = event.text
+    if (t.length !== 1 || t.charCodeAt(0) <= 0x20) return
+    if (tagEditor.opened || lyricEditor.opened || layoutDialog.opened || lyricShowcase.opened || renameDialog.opened) return
+    songSearch.forceActiveFocus()
+    songSearch.text = songSearch.text + t
+    songSearch.cursorPosition = songSearch.text.length
+    event.accepted = true
+  }
   signal addFolderRequested
   signal addFilesRequested
   signal musicSettingsRequested  // the gear in the lyric pane: Settings > Music
@@ -59,14 +72,12 @@ Item {
   }
   readonly property real seekTimeWidth: Math.ceil(seekTimeMetrics.advanceWidth)
 
-  // Columns: widths the user dragged are saved in SongListModel. Before any width is saved (first launch) the
-  // list shares its width between the shown columns by their natural sizes, so the table fills the pane
-  // instead of leaving a gap or a horizontal scrollbar; the result is saved like a drag.
-  property bool columnsFitted: false
-  function fitColumns(force) {
+  // Columns: every time the Music page opens, and whenever the list's width or the shown columns change, the
+  // columns share the list width by their natural sizes, so the table always fits the pane (the "Fit
+  // columns" button in Edit layout does the same). The result is saved like a header drag.
+  function fitColumns() {
     const cols = SongListModel.columns
     if (cols.length === 0 || songView.width <= 0) return
-    if (!force && cols.some(c => SongListModel.columnWidthSaved(c))) return
     const base = SongListModel.columnWidths
     const minW = 56
     const coverW = cols.indexOf("cover") >= 0 ? 44 : 0
@@ -88,10 +99,31 @@ Item {
     }
     for (const c of cols) if (c !== "cover") SongListModel.setColumnWidth(c, widths[c])
   }
-  Timer {
-    id: fitTimer
-    interval: 300
-    onTriggered: { page.columnsFitted = true; page.fitColumns(false) }
+  property string fittedColumns: ""
+  Timer { id: fitTimer; interval: 80; onTriggered: page.fitColumns() }
+  Timer { id: fitWidthTimer; interval: 300; onTriggered: page.fitColumns() }
+  Connections {
+    target: SongListModel
+    function onColumnsChanged() {
+      const key = SongListModel.columns.join(",")
+      if (key === page.fittedColumns) return
+      page.fittedColumns = key
+      if (page.visible) fitTimer.restart()
+    }
+  }
+  // A click anywhere outside the search box takes the focus off it (called from the window-wide tap handler).
+  function blurSearchOutside(sceneX, sceneY) {
+    if (!songSearch.activeFocus) return
+    const p = songSearch.mapFromItem(null, sceneX, sceneY)
+    if (p.x < 0 || p.y < 0 || p.x > songSearch.width || p.y > songSearch.height) {
+      songSearch.focus = false
+      page.forceActiveFocus()
+    }
+  }
+  // Clear the search box and show the whole playlist again (Esc, or a searched song starts playing).
+  function clearSearch() {
+    if (SongListModel.query !== "") SongListModel.query = ""
+    if (songSearch.text !== "") songSearch.text = ""
   }
 
   // A click on the song in the bottom bar: show it in the list. Switches to a playlist that has the song when
@@ -144,7 +176,13 @@ Item {
       page.anchorRow = row
     }
   }
-  function playFrom(row) { MusicPlayer.playList(SongListModel.allShown(), Math.max(0, row)) }
+  // Playing a song from the list (double-click, or Play in the right-click menu) ends the search: the box is
+  // cleared and the whole playlist shows again, so the playing song is in the list.
+  function playFrom(row) {
+    const songs = SongListModel.allShown()
+    MusicPlayer.playList(songs, Math.max(0, row))
+    page.clearSearch()
+  }
   function editTags(songs) {
     if (songs.length === 0) return
     tagEditor.start(songs)
@@ -237,7 +275,10 @@ Item {
   }
   function tabIndex(id) { return PlaylistModel.all().findIndex(p => p.id === id) }
 
-  Component.onCompleted: { showPlaylist(); LyricsBridge.loadCurrent() }
+  Component.onCompleted: {
+    showPlaylist(); LyricsBridge.loadCurrent()
+    if (page.visible) { page.forceActiveFocus(); fitTimer.restart() }
+  }
   Connections {
     target: PlaylistModel
     function onCurrentChanged() { page.selection = []; page.showPlaylist() }
@@ -579,10 +620,26 @@ Item {
               font.pixelSize: 15
             }
             RTextField {
+              id: songSearch
               Layout.preferredWidth: 200
+              focusRing: false
               placeholderText: "Search title, artist, album…"
               text: SongListModel.query
               onTextChanged: if (text !== SongListModel.query) SongListModel.query = text
+              // Esc: clear the search and leave the box, back to typing on the page
+              Keys.onPressed: (event) => {
+                if (event.key === Qt.Key_Escape) {
+                  page.clearSearch()
+                  page.forceActiveFocus()
+                  event.accepted = true
+                }
+              }
+              // the model can clear or change the query itself (Esc, playing a song, locating the current
+              // song): keep the box in step, since editing its text breaks the binding above
+              Connections {
+                target: SongListModel
+                function onViewChanged() { if (songSearch.text !== SongListModel.query) songSearch.text = SongListModel.query }
+              }
             }
             // row height, covers, striped rows and the column widths (the same dialog as the header menu)
             RButton {
@@ -611,8 +668,8 @@ Item {
             headerPositioning: ListView.OverlayHeader
             ScrollBar.vertical: ScrollBar {}
             ScrollBar.horizontal: ScrollBar {}
-            // first launch: fit the columns once the list has its real width
-            onWidthChanged: if (!page.columnsFitted && width > 0) fitTimer.restart()
+            // the list got its width (first show, window or pane resize): share the width between the columns
+            onWidthChanged: if (width > 0) fitWidthTimer.restart()
 
             header: Rectangle {
               z: 3
@@ -847,7 +904,7 @@ Item {
           RMenuSeparator {}
           RMenuItem { text: "Edit…"; onTriggered: layoutDialog.open() }
         }
-        MusicLayoutDialog { id: layoutDialog; onFitColumnsRequested: page.fitColumns(true) }
+        MusicLayoutDialog { id: layoutDialog; onFitColumnsRequested: page.fitColumns() }
 
         RMenu {
           id: songMenu
@@ -855,7 +912,7 @@ Item {
             text: "Play"
             onTriggered: {
               const s = page.selectedSongs()
-              if (s.length > 1) MusicPlayer.playList(s, 0); else page.playFrom(page.selection[0])
+              if (s.length > 1) { MusicPlayer.playList(s, 0); page.clearSearch() } else page.playFrom(page.selection[0])
             }
           }
           RMenuItem { text: "Play next"; onTriggered: MusicPlayer.enqueueNext(page.selectedSongs()) }
@@ -1065,19 +1122,19 @@ Item {
     // player buttons. It stays right of the sidebar: it is part of the Music page.
     Rectangle {
       Layout.fillWidth: true
-      implicitHeight: 84
+      implicitHeight: 92
       color: Qt.rgba(ThemeBridge.surface.r, ThemeBridge.surface.g, ThemeBridge.surface.b, 0.9)
       Rectangle { width: parent.width; height: 1; color: ThemeBridge.border }
       RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
         anchors.rightMargin: 16
-        spacing: 14
+        spacing: 16
 
         // the song in the bar: cover, title and artist. A click shows it in the song list (switching to a
         // playlist that has it when the open one does not).
         Item {
-          Layout.preferredWidth: 230
+          Layout.preferredWidth: 240
           Layout.fillHeight: true
           RowLayout {
             anchors.fill: parent
@@ -1133,70 +1190,92 @@ Item {
           ToolTip.delay: 700
         }
 
-        RSlider {
-          id: seekBar
+        // center: the transport buttons, then the seek bar with the elapsed / total time under them
+        ColumnLayout {
           Layout.fillWidth: true
-          Layout.minimumWidth: 120
-          from: 0
-          to: Math.max(1, MusicPlayer.duration)
-          enabled: MusicPlayer.loaded && MusicPlayer.duration > 0
-          // While the user holds the handle (or just let go and mpv has not reached the new place yet) the
-          // player's position updates are ignored, so the handle does not jump back and forth.
-          property real heldAt: -1
-          Binding on value {
-            when: !seekBar.pressed && seekBar.heldAt < 0
-            value: MusicPlayer.position
-            restoreMode: Binding.RestoreNone
+          Layout.fillHeight: true
+          Layout.topMargin: 8
+          Layout.bottomMargin: 8
+          spacing: 6
+
+          RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 4
+            MusicTransportButton { iconName: "shuffle"; on: MusicPlayer.shuffle; tip: "Shuffle"; onClicked: MusicPlayer.shuffle = !MusicPlayer.shuffle }
+            MusicTransportButton { iconName: "prev"; tip: "Previous"; onClicked: MusicPlayer.previous() }
+            MusicTransportButton { iconName: MusicPlayer.playing ? "pause" : "play"; big: true; tip: "Play / pause (Space)"; onClicked: MusicPlayer.togglePause() }
+            MusicTransportButton { iconName: "next"; tip: "Next"; onClicked: MusicPlayer.next() }
+            MusicTransportButton {
+              iconName: "repeat"
+              on: MusicPlayer.repeat !== "off"
+              badge: MusicPlayer.repeat === "one" ? "1" : ""
+              tip: MusicPlayer.repeat === "off" ? "Repeat: off" : MusicPlayer.repeat === "all" ? "Repeat: all" : "Repeat: this song"
+              onClicked: MusicPlayer.repeat = MusicPlayer.repeat === "off" ? "all" : MusicPlayer.repeat === "all" ? "one" : "off"
+            }
           }
-          onPressedChanged: {
-            if (pressed) return
-            heldAt = value
-            MusicPlayer.seek(value)
-            seekHold.restart()
+
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+
+            RSlider {
+              id: seekBar
+              Layout.fillWidth: true
+              Layout.minimumWidth: 120
+              from: 0
+              to: Math.max(1, MusicPlayer.duration)
+              enabled: MusicPlayer.loaded && MusicPlayer.duration > 0
+              // While the user holds the handle (or just let go and mpv has not reached the new place yet) the
+              // player's position updates are ignored, so the handle does not jump back and forth.
+              property real heldAt: -1
+              Binding on value {
+                when: !seekBar.pressed && seekBar.heldAt < 0
+                value: MusicPlayer.position
+                restoreMode: Binding.RestoreNone
+              }
+              onPressedChanged: {
+                if (pressed) return
+                heldAt = value
+                MusicPlayer.seek(value)
+                seekHold.restart()
+              }
+              Timer { id: seekHold; interval: 450; onTriggered: seekBar.heldAt = -1 }
+            }
+            // elapsed / length, one fixed-width label so ticking seconds never move the seek bar
+            Text {
+              Layout.preferredWidth: page.seekTimeWidth
+              Layout.minimumWidth: page.seekTimeWidth
+              horizontalAlignment: Text.AlignLeft
+              text: MusicPlayer.formatTime(seekBar.pressed ? seekBar.value : MusicPlayer.position)
+                    + " / " + MusicPlayer.formatTime(MusicPlayer.duration)
+              color: ThemeBridge.textDim
+              font.pixelSize: 12
+            }
           }
-          Timer { id: seekHold; interval: 450; onTriggered: seekBar.heldAt = -1 }
-        }
-        // elapsed / length, one fixed-width label so ticking seconds never move the seek bar
-        Text {
-          Layout.preferredWidth: page.seekTimeWidth
-          Layout.minimumWidth: page.seekTimeWidth
-          horizontalAlignment: Text.AlignLeft
-          text: MusicPlayer.formatTime(seekBar.pressed ? seekBar.value : MusicPlayer.position)
-                + " / " + MusicPlayer.formatTime(MusicPlayer.duration)
-          color: ThemeBridge.textDim
-          font.pixelSize: 12
         }
 
+        // right: volume and the lyrics / mini player toggles (same width as the left block, so the
+        // transport buttons sit in the middle of the bar)
         RowLayout {
+          Layout.preferredWidth: 240
           spacing: 4
-          MusicTransportButton { iconName: "shuffle"; on: MusicPlayer.shuffle; tip: "Shuffle"; onClicked: MusicPlayer.shuffle = !MusicPlayer.shuffle }
-          MusicTransportButton { iconName: "prev"; tip: "Previous"; onClicked: MusicPlayer.previous() }
-          MusicTransportButton { iconName: MusicPlayer.playing ? "pause" : "play"; big: true; tip: "Play / pause (Space)"; onClicked: MusicPlayer.togglePause() }
-          MusicTransportButton { iconName: "next"; tip: "Next"; onClicked: MusicPlayer.next() }
+          Item { Layout.fillWidth: true }
           MusicTransportButton {
-            iconName: "repeat"
-            on: MusicPlayer.repeat !== "off"
-            badge: MusicPlayer.repeat === "one" ? "1" : ""
-            tip: MusicPlayer.repeat === "off" ? "Repeat: off" : MusicPlayer.repeat === "all" ? "Repeat: all" : "Repeat: this song"
-            onClicked: MusicPlayer.repeat = MusicPlayer.repeat === "off" ? "all" : MusicPlayer.repeat === "all" ? "one" : "off"
+            iconName: MusicPlayer.muted || MusicPlayer.volume === 0 ? "mute" : "volume"
+            tip: "Mute"
+            onClicked: MusicPlayer.muted = !MusicPlayer.muted
           }
+          RSlider {
+            Layout.preferredWidth: 90
+            from: 0
+            to: 100
+            stepSize: 1
+            value: MusicPlayer.volume
+            onMoved: MusicPlayer.volume = Math.round(value)
+          }
+          MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
+          MusicTransportButton { iconName: "mini"; on: miniPlayer.visible; tip: "Mini player"; onClicked: miniPlayer.visible ? miniPlayer.close() : miniPlayer.show() }
         }
-
-        MusicTransportButton {
-          iconName: MusicPlayer.muted || MusicPlayer.volume === 0 ? "mute" : "volume"
-          tip: "Mute"
-          onClicked: MusicPlayer.muted = !MusicPlayer.muted
-        }
-        RSlider {
-          Layout.preferredWidth: 90
-          from: 0
-          to: 100
-          stepSize: 1
-          value: MusicPlayer.volume
-          onMoved: MusicPlayer.volume = Math.round(value)
-        }
-        MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
-        MusicTransportButton { iconName: "mini"; on: miniPlayer.visible; tip: "Mini player"; onClicked: miniPlayer.visible ? miniPlayer.close() : miniPlayer.show() }
       }
     }
   }
@@ -1208,7 +1287,15 @@ Item {
   }
   Connections {
     target: page
-    function onVisibleChanged() { if (page.visible) SongListModel.refreshChanged() }
+    function onVisibleChanged() {
+      if (!page.visible) return
+      SongListModel.refreshChanged()
+      // every time the Music section opens: the keyboard goes to the page (type-to-search) and the columns
+      // are fitted to the list width again
+      page.fittedColumns = SongListModel.columns.join(",")
+      page.forceActiveFocus()
+      fitTimer.restart()
+    }
   }
 
   RMenu {

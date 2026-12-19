@@ -806,6 +806,14 @@ ApplicationWindow {
     anchors.fill: parent
     spacing: 0
 
+    // A click anywhere outside the music search box takes the focus off it (clicks on MouseAreas do not
+    // move the keyboard focus on their own). The handler only observes: it never takes the click.
+    TapHandler {
+      acceptedButtons: Qt.AllButtons
+      gesturePolicy: TapHandler.Subtle
+      onTapped: (point, button) => musicPage.blurSearchOutside(point.position.x, point.position.y)
+    }
+
     Sidebar {
       id: sidebar
       dropHot: reorderDrag.sideHot

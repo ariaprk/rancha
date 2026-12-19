@@ -674,20 +674,23 @@ Popup {
                 checked: SettingsBridge.musicRowStripes
                 onToggled: (value) => SettingsBridge.musicRowStripes = value
               }
-              ToggleRow {
-                name: "Cover in each row"
-                checked: SongListModel.columnShown("cover")
-                onToggled: (value) => { if (value !== SongListModel.columnShown("cover")) SongListModel.toggleColumn("cover") }
-              }
+              // Each column is a chip in one compact flow, so the list stays short. The title column is
+              // always shown (the same rule as the header's right-click menu and Edit layout).
               Label { Layout.topMargin: 6; text: "Columns in the song list" }
-              Repeater {
-                model: SongListModel.allColumns
-                delegate: ToggleRow {
-                  required property var modelData
-                  name: modelData.name
-                  checked: SongListModel.columnShown(modelData.id)
-                  enabled: modelData.id !== "title"
-                  onToggled: (value) => { if (value !== SongListModel.columnShown(modelData.id)) SongListModel.toggleColumn(modelData.id) }
+              Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                  model: SongListModel.allColumns
+                  delegate: Chip {
+                    required property var modelData
+                    label: modelData.name
+                    selected: SongListModel.columnShown(modelData.id)
+                    enabled: modelData.id !== "title"
+                    opacity: enabled ? 1 : 0.55
+                    tip: enabled ? "" : "The title column is always shown"
+                    onClicked: SongListModel.toggleColumn(modelData.id)
+                  }
                 }
               }
               ToggleRow {

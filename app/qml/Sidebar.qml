@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
@@ -44,6 +45,7 @@ Rectangle {
     property string label
     property string iconName       // a line icon
     property string pngName        // or a designed icon (file name without .png)
+    property string tip: ""        // a tooltip, for buttons without a label when the sidebar is collapsed
     property bool active: false
     property string dropId: ""     // takes dragged items ("@home" = Home); "" = not a drop target
     property string section: ""    // a section's id: its own colors when the icon color is "Colorful"
@@ -120,6 +122,9 @@ Rectangle {
       cursorShape: Qt.PointingHandCursor
       onClicked: { SoundBridge.play("tap"); item.clicked() }
     }
+    ToolTip.visible: item.tip !== "" && area.containsMouse
+    ToolTip.text: item.tip
+    ToolTip.delay: 600
   }
 
   ColumnLayout {
@@ -153,11 +158,15 @@ Rectangle {
         visible: !root.collapsed
       }
       Item { Layout.fillWidth: true; visible: !root.collapsed }
-      RButton {
-        icon: root.collapsed ? "expand" : "collapse"
-        small: true
+      // The collapse button is a NavItem like the others: same size, same icon color and tone, and when
+      // collapsed it takes the full width and lines up with their icons.
+      NavItem {
+        iconName: root.collapsed ? "expand" : "collapse"
         tip: root.collapsed ? "Expand the sidebar" : "Collapse the sidebar"
-        Layout.alignment: root.collapsed ? Qt.AlignHCenter : (Qt.AlignRight | Qt.AlignVCenter)
+        Layout.fillWidth: root.collapsed
+        Layout.preferredWidth: root.collapsed ? -1 : 44
+        Layout.preferredHeight: 44
+        Layout.alignment: Qt.AlignVCenter
         onClicked: root.collapsed = !root.collapsed
       }
     }

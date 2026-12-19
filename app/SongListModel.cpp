@@ -391,9 +391,9 @@ void SongListModel::showPlaylist(const QString& id, const QStringList& itemIds) 
   playlistId_ = id;
   playlistItems_.clear();
   for (const auto& s : itemIds) playlistItems_.push_back(s.toStdString());
-  if (!id.isEmpty()) {
-    sortColumn_.clear();  // a playlist opens in its own order
-  } else if (sortColumn_.empty()) {
+  // The sort the user picked in a header is kept for playlists too, and across launches: it is saved in
+  // settings (sortBy), so opening a playlist again shows the same order.
+  if (sortColumn_.empty()) {
     if (auto* store = sharedSettingsStoreOrNull()) {
       sortColumn_ = store->get().musicSort.column;
       sortDesc_ = store->get().musicSort.desc;
