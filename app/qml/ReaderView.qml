@@ -776,9 +776,7 @@ Item {
     implicitHeight: 30
     radius: 8
     color: area.containsMouse && button.enabled ? Qt.rgba(button.textColor.r, button.textColor.g, button.textColor.b, 0.12) : "transparent"
-    ToolTip.visible: button.tip !== "" && area.containsMouse
-    ToolTip.text: button.tip
-    ToolTip.delay: 600
+    RToolTip { shown: button.tip !== "" && area.containsMouse; text: button.tip; delay: 600 }
     Text {
       id: buttonText
       anchors.centerIn: parent

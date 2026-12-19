@@ -112,7 +112,7 @@ Popup {
         boundsBehavior: Flickable.StopAtBounds
         model: root.si
         spacing: 2
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: RScrollBar {}
         delegate: Rectangle {
           id: row
           required property int index
@@ -135,9 +135,7 @@ Popup {
             cursorShape: row.duplicate ? Qt.ArrowCursor : Qt.PointingHandCursor
             onClicked: root.si.toggleRow(row.index)
           }
-          ToolTip.visible: rowArea.containsMouse && tip !== ""
-          ToolTip.delay: 700
-          ToolTip.text: tip
+          RToolTip { shown: rowArea.containsMouse && tip !== ""; text: tip; delay: 700 }
 
           RowLayout {
             anchors.fill: parent

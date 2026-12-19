@@ -376,7 +376,7 @@ Popup {
           clip: true
           spacing: 2
           model: root.tagMatches || []
-          ScrollBar.vertical: ScrollBar {}
+          ScrollBar.vertical: RScrollBar {}
           delegate: Rectangle {
             required property var modelData
             width: tagList.width
@@ -434,9 +434,11 @@ Popup {
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: root.applyTag(modelData)
-              ToolTip.visible: containsMouse
-              ToolTip.delay: 600
-              ToolTip.text: modelData.title + (modelData.artist ? " — " + modelData.artist : "") + (modelData.album ? "\n" + modelData.album : "")
+              RToolTip {
+                shown: containsMouse
+                delay: 600
+                text: modelData.title + (modelData.artist ? " — " + modelData.artist : "") + (modelData.album ? "\n" + modelData.album : "")
+              }
             }
           }
           Text {

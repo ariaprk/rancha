@@ -1,8 +1,11 @@
+#include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QPointer>
+#include <QStyleHints>
 #include <QThread>
 #ifdef RANCHA_HAVE_MULTIMEDIA
 #include <QAudioDevice>
@@ -86,6 +89,10 @@ int main(int argc, char* argv[]) {
     if (percent != 100) qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.0, 'f', 2));
   }
   QGuiApplication app(argc, argv);
+  // Mouse wheel scrolling: Qt Quick Flickables move by the platform's "wheel scroll lines" per notch
+  // (3 by default, about 72 px), which feels slow. 6 lines (about 144 px) scrolls better in every list
+  // and grid of the app; wheel events themselves stay untouched, so delivery and focus behave as usual.
+  QGuiApplication::styleHints()->setWheelScrollLines(6);
 #ifdef Q_OS_WIN
   // The title bars move the window through the system (see WindowDrag.h).
   WindowDragFilter windowDragFilter;

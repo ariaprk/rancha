@@ -225,6 +225,7 @@ Popup {
           Layout.fillHeight: true
           clip: true
           contentWidth: availableWidth
+          ScrollBar.vertical: RScrollBar {}
 
           ColumnLayout {
             id: pane

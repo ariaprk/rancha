@@ -459,7 +459,7 @@ Item {
             clip: true
             property int dropAt: -1  // while a queued song is dragged: the row it lands on
             model: MusicPlayer.queue
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: RScrollBar {}
             delegate: Rectangle {
               id: qRow
               required property var modelData
@@ -666,8 +666,8 @@ Item {
             flickableDirection: Flickable.AutoFlickIfNeeded
             boundsBehavior: Flickable.StopAtBounds
             headerPositioning: ListView.OverlayHeader
-            ScrollBar.vertical: ScrollBar {}
-            ScrollBar.horizontal: ScrollBar {}
+            ScrollBar.vertical: RScrollBar {}
+            ScrollBar.horizontal: RScrollBar {}
             // the list got its width (first show, window or pane resize): share the width between the columns
             onWidthChanged: if (width > 0) fitWidthTimer.restart()
 
@@ -1118,23 +1118,35 @@ Item {
     }
 
     // ===== bottom: the player bar =====
-    // Cover + song name, a long seek bar with "00:34 / 02:58", the transport, volume and the lyrics / mini
-    // player buttons. It stays right of the sidebar: it is part of the Music page.
+    // Top row: the song (cover, title, artist), the transport buttons in the middle and the volume / lyrics /
+    // mini player buttons; bottom row: a wide seek bar with "00:34 / 02:58" that grows with the window. It
+    // stays right of the sidebar: it is part of the Music page.
     Rectangle {
+      id: bar
       Layout.fillWidth: true
-      implicitHeight: 92
+      implicitHeight: 104
       color: Qt.rgba(ThemeBridge.surface.r, ThemeBridge.surface.g, ThemeBridge.surface.b, 0.9)
       Rectangle { width: parent.width; height: 1; color: ThemeBridge.border }
-      RowLayout {
+      // both side blocks are equally wide, so the transport buttons sit in the middle of the bar; they
+      // follow the window width
+      readonly property real sideWidth: Math.max(180, Math.min(340, Math.round(width * 0.22)))
+      ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
         anchors.rightMargin: 16
-        spacing: 16
+        anchors.topMargin: 8
+        anchors.bottomMargin: 10
+        spacing: 4
+
+        RowLayout {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          spacing: 12
 
         // the song in the bar: cover, title and artist. A click shows it in the song list (switching to a
         // playlist that has it when the open one does not).
         Item {
-          Layout.preferredWidth: 240
+          Layout.preferredWidth: bar.sideWidth
           Layout.fillHeight: true
           RowLayout {
             anchors.fill: parent
@@ -1142,6 +1154,7 @@ Item {
             Rectangle {
               Layout.preferredWidth: 52
               Layout.preferredHeight: 52
+              Layout.alignment: Qt.AlignVCenter
               radius: 8
               color: page.tint
               clip: true
@@ -1157,6 +1170,7 @@ Item {
             }
             ColumnLayout {
               Layout.fillWidth: true
+              Layout.alignment: Qt.AlignVCenter
               spacing: 2
               Text {
                 Layout.fillWidth: true
@@ -1185,79 +1199,31 @@ Item {
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: page.locateCurrent()
           }
-          ToolTip.visible: barInfoArea.containsMouse && barInfoArea.enabled
-          ToolTip.text: "Show the playing song in the list"
-          ToolTip.delay: 700
+          RToolTip { shown: barInfoArea.containsMouse && barInfoArea.enabled; text: "Show the playing song in the list"; delay: 700 }
         }
 
-        // center: the transport buttons, then the seek bar with the elapsed / total time under them
-        ColumnLayout {
-          Layout.fillWidth: true
-          Layout.fillHeight: true
-          Layout.topMargin: 8
-          Layout.bottomMargin: 8
-          spacing: 6
-
-          RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 4
-            MusicTransportButton { iconName: "shuffle"; on: MusicPlayer.shuffle; tip: "Shuffle"; onClicked: MusicPlayer.shuffle = !MusicPlayer.shuffle }
-            MusicTransportButton { iconName: "prev"; tip: "Previous"; onClicked: MusicPlayer.previous() }
-            MusicTransportButton { iconName: MusicPlayer.playing ? "pause" : "play"; big: true; tip: "Play / pause (Space)"; onClicked: MusicPlayer.togglePause() }
-            MusicTransportButton { iconName: "next"; tip: "Next"; onClicked: MusicPlayer.next() }
-            MusicTransportButton {
-              iconName: "repeat"
-              on: MusicPlayer.repeat !== "off"
-              badge: MusicPlayer.repeat === "one" ? "1" : ""
-              tip: MusicPlayer.repeat === "off" ? "Repeat: off" : MusicPlayer.repeat === "all" ? "Repeat: all" : "Repeat: this song"
-              onClicked: MusicPlayer.repeat = MusicPlayer.repeat === "off" ? "all" : MusicPlayer.repeat === "all" ? "one" : "off"
-            }
-          }
-
-          RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-
-            RSlider {
-              id: seekBar
-              Layout.fillWidth: true
-              Layout.minimumWidth: 120
-              from: 0
-              to: Math.max(1, MusicPlayer.duration)
-              enabled: MusicPlayer.loaded && MusicPlayer.duration > 0
-              // While the user holds the handle (or just let go and mpv has not reached the new place yet) the
-              // player's position updates are ignored, so the handle does not jump back and forth.
-              property real heldAt: -1
-              Binding on value {
-                when: !seekBar.pressed && seekBar.heldAt < 0
-                value: MusicPlayer.position
-                restoreMode: Binding.RestoreNone
-              }
-              onPressedChanged: {
-                if (pressed) return
-                heldAt = value
-                MusicPlayer.seek(value)
-                seekHold.restart()
-              }
-              Timer { id: seekHold; interval: 450; onTriggered: seekBar.heldAt = -1 }
-            }
-            // elapsed / length, one fixed-width label so ticking seconds never move the seek bar
-            Text {
-              Layout.preferredWidth: page.seekTimeWidth
-              Layout.minimumWidth: page.seekTimeWidth
-              horizontalAlignment: Text.AlignLeft
-              text: MusicPlayer.formatTime(seekBar.pressed ? seekBar.value : MusicPlayer.position)
-                    + " / " + MusicPlayer.formatTime(MusicPlayer.duration)
-              color: ThemeBridge.textDim
-              font.pixelSize: 12
-            }
-          }
-        }
-
-        // right: volume and the lyrics / mini player toggles (same width as the left block, so the
-        // transport buttons sit in the middle of the bar)
+        // center: the transport buttons, centred between the two equally wide side blocks
         RowLayout {
-          Layout.preferredWidth: 240
+          Layout.fillWidth: true
+          spacing: 4
+          Item { Layout.fillWidth: true }
+          MusicTransportButton { iconName: "shuffle"; on: MusicPlayer.shuffle; tip: "Shuffle"; onClicked: MusicPlayer.shuffle = !MusicPlayer.shuffle }
+          MusicTransportButton { iconName: "prev"; tip: "Previous"; onClicked: MusicPlayer.previous() }
+          MusicTransportButton { iconName: MusicPlayer.playing ? "pause" : "play"; big: true; tip: "Play / pause (Space)"; onClicked: MusicPlayer.togglePause() }
+          MusicTransportButton { iconName: "next"; tip: "Next"; onClicked: MusicPlayer.next() }
+          MusicTransportButton {
+            iconName: "repeat"
+            on: MusicPlayer.repeat !== "off"
+            badge: MusicPlayer.repeat === "one" ? "1" : ""
+            tip: MusicPlayer.repeat === "off" ? "Repeat: off" : MusicPlayer.repeat === "all" ? "Repeat: all" : "Repeat: this song"
+            onClicked: MusicPlayer.repeat = MusicPlayer.repeat === "off" ? "all" : MusicPlayer.repeat === "all" ? "one" : "off"
+          }
+          Item { Layout.fillWidth: true }
+        }
+
+        // right: volume and the lyrics / mini player toggles
+        RowLayout {
+          Layout.preferredWidth: bar.sideWidth
           spacing: 4
           Item { Layout.fillWidth: true }
           MusicTransportButton {
@@ -1266,7 +1232,7 @@ Item {
             onClicked: MusicPlayer.muted = !MusicPlayer.muted
           }
           RSlider {
-            Layout.preferredWidth: 90
+            Layout.preferredWidth: Math.max(50, Math.min(110, bar.sideWidth - 120))
             from: 0
             to: 100
             stepSize: 1
@@ -1275,6 +1241,47 @@ Item {
           }
           MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
           MusicTransportButton { iconName: "mini"; on: miniPlayer.visible; tip: "Mini player"; onClicked: miniPlayer.visible ? miniPlayer.close() : miniPlayer.show() }
+        }
+        }
+
+        // the seek bar spans the whole bar under the transport, with the elapsed / total time at its end
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: 10
+
+          RSlider {
+            id: seekBar
+            Layout.fillWidth: true
+            Layout.minimumWidth: 120
+            from: 0
+            to: Math.max(1, MusicPlayer.duration)
+            enabled: MusicPlayer.loaded && MusicPlayer.duration > 0
+            // While the user holds the handle (or just let go and mpv has not reached the new place yet) the
+            // player's position updates are ignored, so the handle does not jump back and forth.
+            property real heldAt: -1
+            Binding on value {
+              when: !seekBar.pressed && seekBar.heldAt < 0
+              value: MusicPlayer.position
+              restoreMode: Binding.RestoreNone
+            }
+            onPressedChanged: {
+              if (pressed) return
+              heldAt = value
+              MusicPlayer.seek(value)
+              seekHold.restart()
+            }
+            Timer { id: seekHold; interval: 450; onTriggered: seekBar.heldAt = -1 }
+          }
+          // elapsed / length, one fixed-width label so ticking seconds never move the seek bar
+          Text {
+            Layout.preferredWidth: page.seekTimeWidth
+            Layout.minimumWidth: page.seekTimeWidth
+            horizontalAlignment: Text.AlignLeft
+            text: MusicPlayer.formatTime(seekBar.pressed ? seekBar.value : MusicPlayer.position)
+                  + " / " + MusicPlayer.formatTime(MusicPlayer.duration)
+            color: ThemeBridge.textDim
+            font.pixelSize: 12
+          }
         }
       }
     }

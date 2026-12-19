@@ -76,7 +76,9 @@ Item {
         ctx.fillStyle = Qt.rgba(c.r, c.g, c.b, alpha)
         ctx.fill()
       }
-      liquid(edge + h * 0.35, 1.5, -root.phase * 1.4, 0.35)  // a lighter wave a little ahead
+      // Both wave terms repeat every 2*pi of phase, so when the animation loops (2*pi -> 0) the waves
+      // carry on from the same shape instead of jumping.
+      liquid(edge + h * 0.35, 1.5, -root.phase * 2, 0.35)  // a lighter wave a little ahead
       liquid(edge, 1, root.phase, 0.95)
 
       // A shine that runs through the liquid. One pass takes 1.5 s; its brightness eases to zero at both

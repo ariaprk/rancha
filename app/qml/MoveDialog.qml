@@ -58,7 +58,7 @@ Popup {
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       model: root.targets
-      ScrollBar.vertical: ScrollBar {}
+      ScrollBar.vertical: RScrollBar {}
       delegate: Rectangle {
         required property var modelData
         width: list.width - 10

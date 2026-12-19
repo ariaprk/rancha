@@ -422,6 +422,7 @@ Popup {
         Layout.fillHeight: true
         contentWidth: availableWidth
         clip: true
+        ScrollBar.vertical: RScrollBar {}
         ColumnLayout {
           width: fieldsScroll.availableWidth
           spacing: 6

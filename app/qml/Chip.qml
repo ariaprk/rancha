@@ -15,9 +15,7 @@ Rectangle {
   color: selected ? ThemeBridge.accentColor : (area.containsMouse ? ThemeBridge.surface2 : "transparent")
   border.color: selected ? "transparent" : ThemeBridge.border
   Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
-  ToolTip.visible: root.tip !== "" && area.containsMouse
-  ToolTip.text: root.tip
-  ToolTip.delay: 600
+  RToolTip { shown: root.tip !== "" && area.containsMouse; text: root.tip; delay: 600 }
   Text {
     id: text
     anchors.centerIn: parent

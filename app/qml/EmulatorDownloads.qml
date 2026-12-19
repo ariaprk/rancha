@@ -664,7 +664,7 @@ ColumnLayout {
       contentWidth: width
       contentHeight: dialogColumn.implicitHeight
       boundsBehavior: Flickable.StopAtBounds
-      ScrollBar.vertical: ScrollBar {}
+      ScrollBar.vertical: RScrollBar {}
 
       ColumnLayout {
         id: dialogColumn

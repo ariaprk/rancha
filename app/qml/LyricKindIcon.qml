@@ -38,7 +38,9 @@ Item {
   }
 
   HoverHandler { id: hover }
-  ToolTip.visible: hover.hovered && root.visible
-  ToolTip.delay: 600
-  ToolTip.text: kind === "Word" ? "Synced word by word" : kind === "Line" ? "Synced by line" : "Plain text"
+  RToolTip {
+    shown: hover.hovered && root.visible
+    delay: 600
+    text: kind === "Word" ? "Synced word by word" : kind === "Line" ? "Synced by line" : "Plain text"
+  }
 }

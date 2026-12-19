@@ -43,7 +43,5 @@ Rectangle {
     cursorShape: Qt.PointingHandCursor
     onClicked: { SoundBridge.play("tap"); root.clicked() }
   }
-  ToolTip.visible: tip !== "" && area.containsMouse
-  ToolTip.text: tip
-  ToolTip.delay: 600
+  RToolTip { shown: root.tip !== "" && area.containsMouse; text: root.tip; delay: 600 }
 }

@@ -40,9 +40,7 @@ Rectangle {
 
   Keys.onSpacePressed: if (enabled) root.press()
   Keys.onReturnPressed: if (enabled) root.press()
-  ToolTip.visible: root.tip !== "" && area.containsMouse
-  ToolTip.text: root.tip
-  ToolTip.delay: 600
+  RToolTip { shown: root.tip !== "" && area.containsMouse; text: root.tip; delay: 600 }
 
   Row {
     id: content

@@ -248,6 +248,8 @@ Popup {
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
+        ScrollBar.vertical: RScrollBar {}
+        ScrollBar.horizontal: RScrollBar {}
         TextArea {
           id: editor
           font.family: "monospace"

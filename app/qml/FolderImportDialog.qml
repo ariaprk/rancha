@@ -216,7 +216,7 @@ Popup {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: root.fi
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: RScrollBar {}
         delegate: Rectangle {
           required property int index
           required property string name
@@ -239,9 +239,7 @@ Popup {
             hoverEnabled: true
             onClicked: root.fi.toggleRow(index)
           }
-          ToolTip.visible: rowArea.containsMouse && tip !== ""
-          ToolTip.delay: 700
-          ToolTip.text: tip
+          RToolTip { shown: rowArea.containsMouse && tip !== ""; text: tip; delay: 700 }
 
           RowLayout {
             anchors.fill: parent

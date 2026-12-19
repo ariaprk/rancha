@@ -985,7 +985,7 @@ ApplicationWindow {
           cellWidth: Math.floor(width / columns)
           // cover (2:3, or square when compact) + 10 px + the text block (40 px; compact 20) + the gaps around the card
           cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 20 : 40)
-          ScrollBar.vertical: ScrollBar {}
+          ScrollBar.vertical: RScrollBar {}
           delegate: CoverCard {
             id: cardDelegate
             required property int index
@@ -1029,7 +1029,7 @@ ApplicationWindow {
           }
           boundsBehavior: Flickable.StopAtBounds
           model: LibraryModel
-          ScrollBar.vertical: ScrollBar {}
+          ScrollBar.vertical: RScrollBar {}
           delegate: Rectangle {
             id: rowDelegate
             required property int index

@@ -15,7 +15,7 @@ Rectangle {
   readonly property bool active: PlaylistModel.currentId === tabId
 
   height: 34
-  width: tabText.implicitWidth + 6 + tabCount.implicitWidth + 26
+  width: tabContent.implicitWidth + 26
   radius: 8
   color: tabDrop.containsDrag ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
          : active ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.14)
@@ -24,23 +24,37 @@ Rectangle {
   border.width: tabDrop.containsDrag ? 2 : 0
   border.color: ThemeBridge.accentColor
 
-  Text {
-    id: tabText
+  // name and song count as one centred row, the count in a small soft badge so it stays inside the tab
+  Row {
+    id: tabContent
     anchors.centerIn: parent
-    text: tab.label
-    color: tab.active ? ThemeBridge.text : ThemeBridge.textDim
-    font.pixelSize: 13
-    font.weight: tab.active ? Font.DemiBold : Font.Normal
-  }
-  Text {
-    id: tabCount
-    anchors.left: tabText.right
-    anchors.leftMargin: 6
-    anchors.baseline: tabText.baseline
-    text: String(tab.count)
-    color: tab.active ? ThemeBridge.accentColor : ThemeBridge.textDim
-    font.pixelSize: 11
-    font.weight: Font.DemiBold
+    spacing: 6
+    Text {
+      id: tabText
+      anchors.verticalCenter: parent.verticalCenter
+      text: tab.label
+      color: tab.active ? ThemeBridge.text : ThemeBridge.textDim
+      font.pixelSize: 13
+      font.weight: tab.active ? Font.DemiBold : Font.Normal
+    }
+    Rectangle {
+      anchors.verticalCenter: parent.verticalCenter
+      width: tabCount.implicitWidth + 10
+      height: 18
+      radius: 6
+      color: tab.active
+             ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+             : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
+      Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+      Text {
+        id: tabCount
+        anchors.centerIn: parent
+        text: String(tab.count)
+        color: tab.active ? ThemeBridge.accentColor : ThemeBridge.textDim
+        font.pixelSize: 11
+        font.weight: Font.DemiBold
+      }
+    }
   }
   // the open playlist: an accent line along the bottom edge instead of a heavy pill
   Rectangle {

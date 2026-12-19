@@ -263,6 +263,7 @@ Popup {
         Layout.preferredHeight: Math.min(gamesFlow.implicitHeight, 96)
         contentWidth: availableWidth
         clip: true
+        ScrollBar.vertical: RScrollBar {}
         Flow {
           id: gamesFlow
           width: gamesScroll.availableWidth
@@ -298,7 +299,7 @@ Popup {
         cellWidth: Math.floor(width / Math.max(1, Math.floor(width / (thumbWidth + 10))))
         cellHeight: thumbHeight + 10
         model: root.images || []
-        ScrollBar.vertical: ScrollBar {}
+        ScrollBar.vertical: RScrollBar {}
         delegate: Item {
           id: thumb
           required property var modelData
@@ -332,9 +333,11 @@ Popup {
               else root.selected = thumb.modelData
             }
             onDoubleClicked: root.useSelected(thumb.modelData)
-            ToolTip.visible: containsMouse && thumb.modelData.width > 0 && thumb.modelData.height > 0
-            ToolTip.text: thumb.modelData.width + " × " + thumb.modelData.height
-            ToolTip.delay: 500
+            RToolTip {
+              shown: containsMouse && thumb.modelData.width > 0 && thumb.modelData.height > 0
+              text: thumb.modelData.width + " × " + thumb.modelData.height
+              delay: 500
+            }
           }
         }
       }

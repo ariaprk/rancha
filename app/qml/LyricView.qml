@@ -44,7 +44,7 @@ Item {
     currentIndex: root.timed ? Math.max(0, LyricsBridge.currentLine) : -1
     // room above the first line (out of the fade) and below the last one (so it can reach the middle)
     footer: Item { width: 1; height: list.height * 0.45 }
-    ScrollBar.vertical: ScrollBar {}
+    ScrollBar.vertical: RScrollBar {}
     // a new song: the lines fade in
     add: Transition { NumberAnimation { properties: "opacity"; from: 0; to: 1; duration: 260 } }
     layer.enabled: root.fade > 0
