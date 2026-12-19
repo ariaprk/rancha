@@ -114,7 +114,7 @@ void testMusicFields() {
   CHECK(m.musicLyricSources == (std::vector<std::string>{"lrclib", "local"}));
   CHECK(!m.musicLyricsAutoFetch && !m.musicWatchFolders);
   CHECK(sanitizeSettings(json{{"musicReplayGain", "loud"}}).musicReplayGain == "track");
-  CHECK(d.musicRowHeight == 34 && d.musicRowStripes);
+  CHECK(d.musicRowHeight == 44 && d.musicRowStripes);
   CHECK(d.musicLyricSize == "medium");
   CHECK(sanitizeSettings(json{{"musicLyricSize", "large"}}).musicLyricSize == "large");
   CHECK(sanitizeSettings(json{{"musicLyricSize", "huge"}}).musicLyricSize == "medium");

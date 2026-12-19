@@ -10,6 +10,9 @@ Rectangle {
   id: root
   property string viewMode: "covers"
   property real cardWidth: 190
+  // The Music section shows its own page: the library's card size, sort and view switcher do not apply there,
+  // so they hide and the search field takes their room. Its Add menu gets the music items (playlist, songs, folder).
+  property bool musicMode: false
   signal viewModeSelected(string mode)
   function pickView(mode: string) {
     if (root.viewMode !== mode) SoundBridge.play("tap")
@@ -59,7 +62,7 @@ Rectangle {
     "games": ["collection", "pc", "rom", "files", "folder", "steam"],
     "apps": ["collection", "pc", "files", "folder"],
     "video": ["collection", "video", "files", "folder"],
-    "music": ["collection", "audio", "files", "folder"],
+    "music": ["musicPlaylist", "collection", "audio", "files", "folder"],
     "reading": ["collection", "readable", "files", "folder"]
   })
   readonly property var addShown: addMenus[addSection]
@@ -77,7 +80,7 @@ Rectangle {
       visible: root.addVisible
       implicitWidth: addRow.implicitWidth + 30
       implicitHeight: 38
-      radius: 19
+      radius: 12
       // "a clear, fresh green button (the one thing that always stands out)": the same in every theme
       gradient: Gradient {
         GradientStop { position: 0.0; color: "#2fd37a" }
@@ -100,6 +103,13 @@ Rectangle {
       RMenu {
         id: addMenu
         // Only what fits the open section (see addShown); a hidden row takes no room in the menu.
+        // Music: the old three buttons beside the playlist tabs live here now.
+        RMenuItem {
+          text: "New playlist…"
+          visible: root.adds("musicPlaylist")
+          height: visible ? implicitHeight : 0
+          onTriggered: PlaylistModel.select(PlaylistModel.create(""))
+        }
         RMenuItem { text: "New collection…"; visible: root.adds("collection"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("collection", false) }
         RMenuItem {
           text: root.addSection === "games" ? "PC game…" : root.addSection === "apps" ? "App…" : "PC game or app…"
@@ -110,8 +120,8 @@ Rectangle {
         RMenuItem { text: "Comic, manga or PDF…"; visible: root.adds("readable"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("readable", false) }
         RMenuItem { text: "Music file…"; visible: root.adds("audio"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.createClicked("audio", false) }
         RMenuSeparator { visible: root.addsOne && root.adds("files"); height: visible ? implicitHeight : 0 }
-        RMenuItem { text: "Add several files at once…"; visible: root.adds("files"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.addFilesClicked() }
-        RMenuItem { text: "Add a whole folder…"; visible: root.adds("folder"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.addFolderClicked() }
+        RMenuItem { text: root.addSection === "music" ? "Add songs…" : "Add several files at once…"; visible: root.adds("files"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.addFilesClicked() }
+        RMenuItem { text: root.addSection === "music" ? "Add a folder…" : "Add a whole folder…"; visible: root.adds("folder"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.addFolderClicked() }
         RMenuSeparator { visible: root.adds("steam"); height: visible ? implicitHeight : 0 }
         RMenuItem { text: "Steam games…"; visible: root.adds("steam"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: LibraryModel.steamImport.start() }
       }
@@ -119,7 +129,8 @@ Rectangle {
 
     Rectangle {  // search
       Layout.fillWidth: true
-      Layout.maximumWidth: 440
+      // on the Music page the card size, sort and view buttons are hidden, so the search stretches into that room
+      Layout.maximumWidth: root.musicMode ? 100000 : 440
       Layout.minimumWidth: 140
       implicitHeight: 32
       radius: 16
@@ -176,7 +187,7 @@ Rectangle {
       readonly property int chosen: LibraryModel.selectedTags.length
       color: chosen > 0 ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.25)
                         : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, tagArea.containsMouse ? 0.12 : 0.07)
-      visible: root.width > 900
+      visible: root.width > 900 && !root.musicMode
       Row {
         id: tagRow
         anchors.centerIn: parent
@@ -221,11 +232,11 @@ Rectangle {
       }
     }
 
-    Item { Layout.fillWidth: true }
+    Item { Layout.fillWidth: true; visible: !root.musicMode }
 
     RSlider {  // card size, as Toolbar.tsx: 130 px, step 5, not in list view, hidden below 1400 px; the Electron look
       chunky: true
-      visible: root.viewMode !== "list" && Window.window !== null && Window.window.width > 1400
+      visible: !root.musicMode && root.viewMode !== "list" && Window.window !== null && Window.window.width > 1400
       implicitWidth: 130
       from: SettingsBridge.cardSizeMin
       to: SettingsBridge.cardSizeMax
@@ -236,6 +247,7 @@ Rectangle {
     }
 
     Rectangle {  // sort
+      visible: !root.musicMode
       implicitWidth: sortRow.implicitWidth + 28
       implicitHeight: 32
       radius: ThemeBridge.radiusSmall
@@ -262,6 +274,7 @@ Rectangle {
     }
 
     ViewSwitcher {  // the three views: one capsule with a sliding accent thumb
+      visible: !root.musicMode
       viewMode: root.viewMode
       onPicked: mode => root.pickView(mode)
     }

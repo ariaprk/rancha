@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import Rancha
 
-// The left bar: brand, Home / All items / Favorites / Recent, the sections, and Big Picture / Settings / Collapse at the bottom.
+// The left bar: brand with the collapse button (a small menu-like button beside "Rancha"), Home / All items /
+// Favorites / Recent, the sections, and Big Picture / Settings at the bottom.
 // Home, All items, Favorites, Recent and the sections work (Q5); Big Picture is the R7 full-screen menu.
 Rectangle {
   id: root
@@ -127,12 +128,14 @@ Rectangle {
     anchors.topMargin: 0
     spacing: 2
 
-    RowLayout {  // brand: as tall as the title bar (56 px)
+    RowLayout {  // brand: as tall as the title bar (56 px); the collapse button sits beside the name
       Layout.preferredHeight: 56
       Layout.bottomMargin: 4
-      Layout.leftMargin: 11
+      Layout.fillWidth: true
+      Layout.leftMargin: root.collapsed ? 0 : 11
       spacing: 10
       Rectangle {
+        visible: !root.collapsed
         width: 26
         height: 26
         radius: 8
@@ -148,6 +151,14 @@ Rectangle {
         font.weight: Font.Bold
         font.pixelSize: 20
         visible: !root.collapsed
+      }
+      Item { Layout.fillWidth: true; visible: !root.collapsed }
+      RButton {
+        icon: root.collapsed ? "expand" : "collapse"
+        small: true
+        tip: root.collapsed ? "Expand the sidebar" : "Collapse the sidebar"
+        Layout.alignment: root.collapsed ? Qt.AlignHCenter : (Qt.AlignRight | Qt.AlignVCenter)
+        onClicked: root.collapsed = !root.collapsed
       }
     }
 
@@ -190,6 +201,5 @@ Rectangle {
 
     NavItem { label: "Big Picture"; pngName: "game"; onClicked: root.bigPictureClicked() }
     NavItem { label: "Settings"; iconName: "sliders"; onClicked: root.settingsClicked() }
-    NavItem { label: "Collapse"; iconName: root.collapsed ? "expand" : "collapse"; onClicked: root.collapsed = !root.collapsed }
   }
 }

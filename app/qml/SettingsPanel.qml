@@ -655,6 +655,72 @@ Popup {
               }
             }
 
+            // ===== Music: the song list, its columns and the panes (the same choices as Edit layout) =====
+            SettingsCard {
+              visible: root.tab === "music"
+              title: "Song list and layout"
+              SliderRow {
+                name: "Row height"
+                note: "Covers in the rows grow with the row height."
+                shown: SettingsBridge.musicRowHeight + " px"
+                from: 24
+                to: 96
+                step: 2
+                value: SettingsBridge.musicRowHeight
+                onMoved: (value) => SettingsBridge.musicRowHeight = Math.round(value)
+              }
+              ToggleRow {
+                name: "Striped rows"
+                checked: SettingsBridge.musicRowStripes
+                onToggled: (value) => SettingsBridge.musicRowStripes = value
+              }
+              ToggleRow {
+                name: "Cover in each row"
+                checked: SongListModel.columnShown("cover")
+                onToggled: (value) => { if (value !== SongListModel.columnShown("cover")) SongListModel.toggleColumn("cover") }
+              }
+              Label { Layout.topMargin: 6; text: "Columns in the song list" }
+              Repeater {
+                model: SongListModel.allColumns
+                delegate: ToggleRow {
+                  required property var modelData
+                  name: modelData.name
+                  checked: SongListModel.columnShown(modelData.id)
+                  enabled: modelData.id !== "title"
+                  onToggled: (value) => { if (value !== SongListModel.columnShown(modelData.id)) SongListModel.toggleColumn(modelData.id) }
+                }
+              }
+              ToggleRow {
+                Layout.topMargin: 6
+                name: "Show the queue"
+                checked: SettingsBridge.musicShowQueue
+                onToggled: (value) => SettingsBridge.musicShowQueue = value
+              }
+              ToggleRow {
+                name: "Show the lyrics"
+                checked: SettingsBridge.musicShowLyrics
+                onToggled: (value) => SettingsBridge.musicShowLyrics = value
+              }
+              SliderRow {
+                name: "Queue width"
+                shown: SettingsBridge.musicQueueWidth + " px"
+                from: 180
+                to: 560
+                step: 10
+                value: SettingsBridge.musicQueueWidth
+                onMoved: (value) => SettingsBridge.musicQueueWidth = Math.round(value)
+              }
+              SliderRow {
+                name: "Now playing and lyrics width"
+                shown: SettingsBridge.musicNowWidth + " px"
+                from: 260
+                to: 640
+                step: 10
+                value: SettingsBridge.musicNowWidth
+                onMoved: (value) => SettingsBridge.musicNowWidth = Math.round(value)
+              }
+            }
+
             // ===== Emulators (EmulatorsPanel.tsx): pick an emulator, point to its program, done =====
             ColumnLayout {
               id: emulatorsTab

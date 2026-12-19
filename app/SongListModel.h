@@ -94,6 +94,8 @@ class SongListModel : public QAbstractListModel {
   Q_INVOKABLE bool columnShown(const QString& column) const;
   Q_INVOKABLE QString columnName(const QString& column) const;
   Q_INVOKABLE void setColumnWidth(const QString& column, int width);  // saved when the drag ends
+  Q_INVOKABLE bool columnWidthSaved(const QString& column) const;  // the user dragged it (or it was fitted)
+  Q_INVOKABLE void clearColumnWidths();  // forget the saved widths: the natural ones again (Edit layout)
   Q_INVOKABLE void moveColumn(const QString& column, int toIndex);   // drag a header to another place
   // Show only these songs (a playlist), in this order; an empty id = the whole library.
   Q_INVOKABLE void showPlaylist(const QString& id, const QStringList& itemIds);

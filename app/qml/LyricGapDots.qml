@@ -79,14 +79,18 @@ Item {
       liquid(edge + h * 0.35, 1.5, -root.phase * 1.4, 0.35)  // a lighter wave a little ahead
       liquid(edge, 1, root.phase, 0.95)
 
-      // A shine that runs through the liquid.
-      const shineX = (root.phase / (2 * Math.PI)) * (w + h * 2) - h
+      // A shine that runs through the liquid. One pass takes 1.5 s; its brightness eases to zero at both
+      // ends of the pass (sin(0) = sin(pi) = 0), so the end of one pass and the start of the next join
+      // without the sudden disappear / re-appear the loop used to have.
+      const pass = root.phase / (2 * Math.PI)  // 0..1 over one loop
+      const shineAlpha = 0.28 * Math.max(0, Math.sin(pass * Math.PI))
+      const shineX = pass * (w + h * 2) - h
       const left = Math.max(0, shineX - h)
       const right = Math.min(edge, shineX + h)
-      if (right > left) {
+      if (right > left && shineAlpha > 0.002) {
         const g = ctx.createLinearGradient(shineX - h, 0, shineX + h, 0)
         g.addColorStop(0, Qt.rgba(1, 1, 1, 0))
-        g.addColorStop(0.5, Qt.rgba(1, 1, 1, 0.28))
+        g.addColorStop(0.5, Qt.rgba(1, 1, 1, shineAlpha))
         g.addColorStop(1, Qt.rgba(1, 1, 1, 0))
         ctx.fillStyle = g
         ctx.fillRect(left, 0, right - left, h)

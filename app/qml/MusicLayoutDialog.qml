@@ -7,6 +7,7 @@ import Rancha
 // Idea from Tauon's "layout" menu; no code taken.
 Popup {
   id: root
+  signal fitColumnsRequested()  // the song list shares its width between the columns again
   onAboutToShow: SoundBridge.play("open")
   onAboutToHide: SoundBridge.play("close")
   modal: true
@@ -19,7 +20,7 @@ Popup {
   Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
 
   readonly property bool coverShown: SongListModel.columns.indexOf("cover") >= 0
-  readonly property var presets: [["Compact", 28], ["Normal", 34], ["Roomy", 48], ["Big covers", 72]]
+  readonly property var presets: [["Compact", 28], ["Normal", 44], ["Roomy", 56], ["Big covers", 76]]
 
   contentItem: ColumnLayout {
     spacing: 14
@@ -74,7 +75,8 @@ Popup {
 
     RowLayout {
       Layout.fillWidth: true
-      RButton { text: "Reset"; onClicked: { SettingsBridge.musicRowHeight = 34; SettingsBridge.musicRowStripes = true } }
+      RButton { text: "Fit columns"; tip: "Share the list width between the columns again"; onClicked: { SongListModel.clearColumnWidths(); root.fitColumnsRequested() } }
+      RButton { text: "Reset"; onClicked: { SettingsBridge.musicRowHeight = 44; SettingsBridge.musicRowStripes = true } }
       Item { Layout.fillWidth: true }
       RButton { text: "Done"; primary: true; onClicked: root.close() }
     }

@@ -340,6 +340,17 @@ void SongListModel::setColumnWidth(const QString& column, int width) {
   emit columnsChanged();
 }
 
+bool SongListModel::columnWidthSaved(const QString& column) const {
+  return widths_.count(column.toStdString()) > 0;
+}
+
+void SongListModel::clearColumnWidths() {
+  if (widths_.empty()) return;
+  widths_.clear();
+  saveColumns();
+  emit columnsChanged();
+}
+
 void SongListModel::sortBy(const QString& column) {
   const std::string c = column.toStdString();
   if (!c.empty() && (c == "cover" || !knownColumn(c))) return;

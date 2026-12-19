@@ -91,10 +91,10 @@ struct Settings {
   bool musicUseQueue = true;    // on: the queue plays next before repeat-one/shuffle; off: only those rules
   std::vector<std::string> musicColumns{"cover", "title", "artist", "album", "duration", "lyrics"};
   MusicSort musicSort;
-  std::map<std::string, int> musicColumnWidths;  // only columns the user resized
+  std::map<std::string, int> musicColumnWidths;  // columns the user resized (or the first-launch fit)
   int musicQueueWidth = 260;
-  int musicNowWidth = 360;
-  int musicRowHeight = 34;      // height of a song row; covers in rows grow with it
+  int musicNowWidth = 420;
+  int musicRowHeight = 44;      // height of a song row; covers in rows grow with it
   bool musicRowStripes = true;  // every other row slightly tinted
   // Qt app only (R11); the Electron app does not know these fields.
   std::string musicReplayGain = "track";  // off | track | album

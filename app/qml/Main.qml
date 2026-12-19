@@ -823,6 +823,7 @@ ApplicationWindow {
       TopBar {
         id: topBar
         Layout.fillWidth: true
+        musicMode: musicPage.visible
         viewMode: window.viewMode
         cardWidth: window.cardWidth
         onViewModeSelected: (mode) => window.viewMode = mode

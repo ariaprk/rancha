@@ -1,9 +1,10 @@
 import QtQuick
 import Rancha
 
-// One tab of the Music page's playlist bar ("Library" or a playlist). Click = show it, double-click = rename,
+// One tab of the Music page's playlist bar (a playlist). Click = show it, double-click = rename,
 // right-click = its menu. Songs dragged from the song list can be dropped on a playlist tab to add them
 // (the drag source carries `songs`: [{itemId, path, title, ...}]).
+// Flat tab: a soft rounded block and an accent line under the open one, so the active playlist reads at once.
 Rectangle {
   id: tab
   property string tabId          // "" = the Library
@@ -14,21 +15,43 @@ Rectangle {
   readonly property bool active: PlaylistModel.currentId === tabId
 
   height: 34
-  width: tabText.implicitWidth + 28
-  radius: ThemeBridge.radiusSmall
+  width: tabText.implicitWidth + 6 + tabCount.implicitWidth + 26
+  radius: 8
   color: tabDrop.containsDrag ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
-         : active ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.14)
-         : tabArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
+         : active ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.14)
+         : tabArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06) : "transparent"
+  Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
   border.width: tabDrop.containsDrag ? 2 : 0
   border.color: ThemeBridge.accentColor
 
   Text {
     id: tabText
     anchors.centerIn: parent
-    text: tab.label + "  " + tab.count
+    text: tab.label
     color: tab.active ? ThemeBridge.text : ThemeBridge.textDim
     font.pixelSize: 13
     font.weight: tab.active ? Font.DemiBold : Font.Normal
+  }
+  Text {
+    id: tabCount
+    anchors.left: tabText.right
+    anchors.leftMargin: 6
+    anchors.baseline: tabText.baseline
+    text: String(tab.count)
+    color: tab.active ? ThemeBridge.accentColor : ThemeBridge.textDim
+    font.pixelSize: 11
+    font.weight: Font.DemiBold
+  }
+  // the open playlist: an accent line along the bottom edge instead of a heavy pill
+  Rectangle {
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 2
+    anchors.horizontalCenter: parent.horizontalCenter
+    width: tab.active ? parent.width - 14 : 0
+    height: 3
+    radius: 1.5
+    color: ThemeBridge.accentColor
+    Behavior on width { NumberAnimation { duration: ThemeBridge.fastMs; easing.type: Easing.OutCubic } }
   }
   MouseArea {
     id: tabArea
