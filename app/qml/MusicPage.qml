@@ -1221,26 +1221,32 @@ Item {
           Item { Layout.fillWidth: true }
         }
 
-        // right: volume and the lyrics / mini player toggles
-        RowLayout {
+        // right: volume and the lyrics / mini player toggles. The contents are anchored to the right of a
+        // plain fixed-width Item on purpose: a fillWidth spacer inside a nested RowLayout makes Qt hand the
+        // outer RowLayout's spare space to that block instead of the middle one (verified in a layout test).
+        Item {
           Layout.preferredWidth: bar.sideWidth
-          spacing: 4
-          Item { Layout.fillWidth: true }
-          MusicTransportButton {
-            iconName: MusicPlayer.muted || MusicPlayer.volume === 0 ? "mute" : "volume"
-            tip: "Mute"
-            onClicked: MusicPlayer.muted = !MusicPlayer.muted
+          Layout.fillHeight: true
+          RowLayout {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+            MusicTransportButton {
+              iconName: MusicPlayer.muted || MusicPlayer.volume === 0 ? "mute" : "volume"
+              tip: "Mute"
+              onClicked: MusicPlayer.muted = !MusicPlayer.muted
+            }
+            RSlider {
+              Layout.preferredWidth: Math.max(50, Math.min(110, bar.sideWidth - 120))
+              from: 0
+              to: 100
+              stepSize: 1
+              value: MusicPlayer.volume
+              onMoved: MusicPlayer.volume = Math.round(value)
+            }
+            MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
+            MusicTransportButton { iconName: "mini"; on: miniPlayer.visible; tip: "Mini player"; onClicked: miniPlayer.visible ? miniPlayer.close() : miniPlayer.show() }
           }
-          RSlider {
-            Layout.preferredWidth: Math.max(50, Math.min(110, bar.sideWidth - 120))
-            from: 0
-            to: 100
-            stepSize: 1
-            value: MusicPlayer.volume
-            onMoved: MusicPlayer.volume = Math.round(value)
-          }
-          MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
-          MusicTransportButton { iconName: "mini"; on: miniPlayer.visible; tip: "Mini player"; onClicked: miniPlayer.visible ? miniPlayer.close() : miniPlayer.show() }
         }
         }
 
