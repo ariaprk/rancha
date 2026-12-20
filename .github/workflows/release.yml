@@ -166,6 +166,21 @@ jobs:
           Copy-Item LICENSE $stage
           & windeployqt --release --compiler-runtime --no-translations --qmldir app/qml "$stage/rancha.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # windeployqt only deploys Qt. The vcpkg libraries Rancha links (zlib, libarchive, TagLib) and
+          # the MSVC C++ runtime (MSVCP140, VCRUNTIME140, ...) are copied by hand next to the exe.
+          $vcpkgBin = Join-Path $env:VCPKG_INSTALLATION_ROOT "installed\x64-windows\bin"
+          if (-not (Test-Path $vcpkgBin)) { Write-Error "vcpkg bin folder not found: $vcpkgBin"; exit 1 }
+          $vcpkgDlls = @(Get-ChildItem $vcpkgBin -Filter *.dll)
+          if ($vcpkgDlls.Count -eq 0) { Write-Error "no DLLs in $vcpkgBin"; exit 1 }
+          $vcpkgDlls | Copy-Item -Destination $stage -Force
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $crtDir = Get-ChildItem "$vsPath\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $crtDir) { Write-Error "MSVC runtime folder not found under $vsPath"; exit 1 }
+          Copy-Item (Join-Path $crtDir.FullName "*.dll") $stage -Force
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/check_windows_deps.ps1 $stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $zip = "Rancha-${{ needs.version.outputs.app_version }}-windows-portable.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
