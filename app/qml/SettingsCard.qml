@@ -11,7 +11,8 @@ Rectangle {
   Layout.fillWidth: true
   implicitHeight: body.implicitHeight + 40
   radius: ThemeBridge.radius
-  color: Qt.rgba(ThemeBridge.surface.r, ThemeBridge.surface.g, ThemeBridge.surface.b, ThemeBridge.isDark ? 0.72 : 0.9)
+  color: ThemeBridge.cardColor
+  Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
   border.color: ThemeBridge.border
 
   ColumnLayout {

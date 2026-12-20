@@ -20,7 +20,7 @@ class ThemeBridge : public QObject {
   QML_SINGLETON
 
   // settings (writable)
-  Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY changed)        // "dark" | "light" | "airy"
+  Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY changed)        // "dark" | "light"
   Q_PROPERTY(QString accent READ accent WRITE setAccent NOTIFY changed)  // "#rrggbb"
   Q_PROPERTY(QString corners READ corners WRITE setCorners NOTIFY changed)
   Q_PROPERTY(QString glass READ glass WRITE setGlass NOTIFY changed)
@@ -43,6 +43,10 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(QColor border READ border NOTIFY changed)
   Q_PROPERTY(QColor glassColor READ glassColor NOTIFY changed)
   Q_PROPERTY(QColor glassBorder READ glassBorder NOTIFY changed)
+  Q_PROPERTY(QColor sidebarColor READ sidebarColor NOTIFY changed)
+  Q_PROPERTY(QColor topBarColor READ topBarColor NOTIFY changed)
+  Q_PROPERTY(QColor cardColor READ cardColor NOTIFY changed)
+  Q_PROPERTY(QColor pillColor READ pillColor NOTIFY changed)
   Q_PROPERTY(QColor accentColor READ accentColor NOTIFY changed)
   Q_PROPERTY(QColor accentFrom READ accentFrom NOTIFY changed)
   Q_PROPERTY(QColor accentTo READ accentTo NOTIFY changed)
@@ -87,6 +91,10 @@ class ThemeBridge : public QObject {
   QColor border() const { return toQt(palette_.border); }
   QColor glassColor() const { return toQt(palette_.glass); }
   QColor glassBorder() const { return toQt(palette_.glassBorder); }
+  QColor sidebarColor() const { return toQt(palette_.sidebar); }
+  QColor topBarColor() const { return toQt(palette_.topBar); }
+  QColor cardColor() const { return toQt(palette_.card); }
+  QColor pillColor() const { return toQt(palette_.pill); }
   QColor accentColor() const { return toQt(palette_.accent); }
   QColor accentFrom() const { return toQt(palette_.accentFrom); }
   QColor accentTo() const { return toQt(palette_.accentTo); }

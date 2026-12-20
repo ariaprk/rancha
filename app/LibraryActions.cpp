@@ -38,6 +38,7 @@
 #include "rancha/big_picture.h"
 #include "rancha/cover.h"
 #include "rancha/crop_math.h"
+#include "rancha/home.h"
 #include "rancha/data_paths.h"
 #include "rancha/emulators.h"
 #include "rancha/file_kinds.h"
@@ -231,6 +232,14 @@ QVariantMap LibraryModel::bigPictureItemMap(const rancha::Item& item) const {
   m[QStringLiteral("childCount")] = children;
   m[QStringLiteral("kindText")] = QString::fromStdString(rancha::bigPictureKindLabel(item, children));
   m[QStringLiteral("progressText")] = QString::fromStdString(rancha::bigPictureProgressText(item));
+  m[QStringLiteral("progress")] = item.progress.value_or(0.0);
+  const bool game = item.kind == rancha::ItemKind::Launchable && rancha::opensGameScreen(items_, byId_, item);
+  m[QStringLiteral("mediaType")] =
+      item.kind == rancha::ItemKind::Launchable ? (game ? QStringLiteral("game") : QStringLiteral("app"))
+      : item.kind == rancha::ItemKind::Video    ? QStringLiteral("video")
+      : item.kind == rancha::ItemKind::Readable ? QStringLiteral("reading")
+      : item.kind == rancha::ItemKind::Audio    ? QStringLiteral("music")
+                                                : QStringLiteral("collection");
   m[QStringLiteral("lastPlayed")] =
       item.lastOpenedAt ? lastPlayedText(QString::fromStdString(item.id)) : QString();
   m[QStringLiteral("initials")] = QString::fromStdString(rancha::initials(item.name));
@@ -313,6 +322,36 @@ QVariantList LibraryModel::bigPictureList(const QString& categoryId, const QStri
   for (const std::size_t at : rancha::bigPictureList(items_, *category, folder))
     list.append(bigPictureItemMap(items_[at]));
   return list;
+}
+
+QVariantMap LibraryModel::homeFeed() const {
+  const rancha::HomeFeed feed = rancha::buildHomeFeed(items_, byId_);
+  QVariantMap out;
+  QVariantList sections;
+  for (const rancha::HomeSection& section : feed.sections) {
+    QVariantMap m;
+    m[QStringLiteral("id")] = QString::fromStdString(section.id);
+    m[QStringLiteral("name")] = QString::fromStdString(section.name);
+    m[QStringLiteral("hue")] = section.hue;
+    m[QStringLiteral("count")] = section.count;
+    sections.append(m);
+  }
+  QVariantList continueItems;
+  for (const std::size_t at : feed.continueItems) continueItems.append(bigPictureItemMap(items_[at]));
+  QVariantList recentlyAdded;
+  for (const std::size_t at : feed.recentlyAdded) recentlyAdded.append(bigPictureItemMap(items_[at]));
+  QVariantMap counts;
+  counts[QStringLiteral("games")] = feed.games;
+  counts[QStringLiteral("apps")] = feed.apps;
+  counts[QStringLiteral("videos")] = feed.videos;
+  counts[QStringLiteral("reading")] = feed.reading;
+  counts[QStringLiteral("music")] = feed.music;
+  out[QStringLiteral("sections")] = sections;
+  out[QStringLiteral("continueItems")] = continueItems;
+  out[QStringLiteral("recentlyAdded")] = recentlyAdded;
+  out[QStringLiteral("counts")] = counts;
+  out[QStringLiteral("total")] = feed.total;
+  return out;
 }
 
 void LibraryModel::activateItem(const QString& id) {
@@ -870,6 +909,7 @@ QString LibraryModel::launch(const QString& id) {
       const auto row = byId_.find(item.id);
       if (row != byId_.end()) items_[row->second].lastOpenedAt = at;
       if (viewType_ == rancha::ViewType::Recent || sort_ == rancha::SortMode::Opened) rebuild();
+      emit bigPictureChanged();
       setStatus(QStringLiteral("Opening “%1”…").arg(name));
       return {};
     }
@@ -955,6 +995,7 @@ QString LibraryModel::launch(const QString& id) {
       const auto at = byId_.find(item.id);
       if (at != byId_.end()) items_[at->second].lastOpenedAt = result.openedAt;
       if (viewType_ == rancha::ViewType::Recent || sort_ == rancha::SortMode::Opened) rebuild();
+      emit bigPictureChanged();
       setStatus(QStringLiteral("%1 “%2”…").arg(item.kind == rancha::ItemKind::Video ? QStringLiteral("Opening")
                                                                                       : QStringLiteral("Launching"),
                                                 name));

@@ -291,6 +291,7 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   const auto f = [&](const char* key) { return field(input, key); };
   Settings s;
   s.theme = pick(f("theme"), {"dark", "light", "airy"}, base.theme);
+  if (s.theme == "airy") s.theme = "light";  // the old Airy theme is the new Light
   {
     const json* accent = f("accent");
     s.accent = accent && accent->is_string() && isAccent(accent->get_ref<const std::string&>())

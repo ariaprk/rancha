@@ -1,0 +1,1112 @@
+<!doctype html>
+<html lang="fa" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rancha — Home ideas, round 2</title>
+<style>
+  @font-face { font-family: Inter; src: url('fonts/inter-400.ttf'); font-weight: 400; }
+  @font-face { font-family: Inter; src: url('fonts/inter-500.ttf'); font-weight: 500; }
+  @font-face { font-family: Inter; src: url('fonts/inter-600.ttf'); font-weight: 600; }
+  @font-face { font-family: Inter; src: url('fonts/inter-700.ttf'); font-weight: 700; }
+  @font-face { font-family: Poppins; src: url('fonts/poppins-400.ttf'); font-weight: 400; }
+  @font-face { font-family: Poppins; src: url('fonts/poppins-500.ttf'); font-weight: 500; }
+  @font-face { font-family: Poppins; src: url('fonts/poppins-700.ttf'); font-weight: 700; }
+
+  :root[data-theme="dark"] {
+    --page: #0a0c11;
+    --picker-bg: rgba(10,12,17,.9);
+    --bg: #1b1e25;
+    --bg-glow: rgba(108,140,255,.14);
+    --sidebar: #14171e;
+    --surface: #1c2029;
+    --surface2: #242936;
+    --card: rgba(255,255,255,.045);
+    --card-hover: rgba(255,255,255,.075);
+    --card-strong: rgba(255,255,255,.09);
+    --text: #e9ebf2;
+    --text-soft: #c5cad8;
+    --dim: #9097a8;
+    --faint: #6d7485;
+    --border: rgba(255,255,255,.085);
+    --border-strong: rgba(255,255,255,.15);
+    --active-nav: rgba(108,140,255,.20);
+    --pill: rgba(255,255,255,.06);
+    --topbar-bg: rgba(255,255,255,.045);
+    --topbar-line: rgba(255,255,255,.035);
+    --search-bg: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
+    --search-border: rgba(255,255,255,.20);
+    --win: #9aa2b4;
+    --stage-border: rgba(255,255,255,.10);
+    --shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.03);
+    --mini-shadow: 0 16px 40px rgba(0,0,0,.4);
+    --accent: #6c8cff;
+    --accent-from: #8fb0ff;
+    --accent-to: #5a63ff;
+    --green: #2fd37a;
+    --pink: #ef3f6f;
+    --amber: #f6b756;
+  }
+  :root[data-theme="light"] {
+    --page: #dfe4ef;
+    --picker-bg: rgba(244,246,251,.9);
+    --bg: #f3f5fb;
+    --bg-glow: rgba(108,140,255,.13);
+    --sidebar: #ffffff;
+    --surface: #ffffff;
+    --surface2: #eaeef7;
+    --card: rgba(255,255,255,.78);
+    --card-hover: rgba(255,255,255,.96);
+    --card-strong: rgba(28,40,72,.07);
+    --text: #1a1f2c;
+    --text-soft: #4d566b;
+    --dim: #6e788e;
+    --faint: #98a1b4;
+    --border: rgba(24,36,68,.09);
+    --border-strong: rgba(24,36,68,.17);
+    --active-nav: rgba(108,140,255,.13);
+    --pill: rgba(24,36,68,.055);
+    --topbar-bg: rgba(255,255,255,.55);
+    --topbar-line: rgba(24,36,68,.06);
+    --search-bg: linear-gradient(180deg, rgba(255,255,255,.94), rgba(255,255,255,.65));
+    --search-border: rgba(24,36,68,.10);
+    --win: #7b8498;
+    --stage-border: rgba(24,36,68,.12);
+    --shadow: 0 30px 70px rgba(32,46,86,.18), 0 0 0 1px rgba(255,255,255,.5);
+    --mini-shadow: 0 16px 36px rgba(32,46,86,.14);
+    --accent: #5a76f5;
+    --accent-from: #7b96ff;
+    --accent-to: #4653ec;
+    --green: #18a859;
+    --pink: #e63768;
+    --amber: #d7962f;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--page);
+    color: var(--text);
+    font-family: Inter, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background .25s ease, color .25s ease;
+  }
+  .ic { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ============ picker chrome ============ */
+  .picker {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    padding: 14px 26px;
+    background: var(--picker-bg);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+  }
+  .picker-title { min-width: 230px; }
+  .picker-title h1 { margin: 0; font-family: Poppins, Inter, sans-serif; font-size: 17px; font-weight: 700; direction: rtl; }
+  .picker-title p { margin: 3px 0 0; font-size: 12px; color: var(--dim); direction: rtl; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab {
+    border: 1px solid var(--border-strong);
+    background: var(--card); color: var(--text-soft); padding: 8px 13px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+    transition: .16s ease; white-space: nowrap;
+  }
+  .tab:hover { background: var(--card-strong); color: var(--text); }
+  .tab.active {
+    background: linear-gradient(135deg, #8fb0ff, #5a63ff);
+    border-color: transparent; color: #fff;
+    box-shadow: 0 6px 18px rgba(90,99,255,.35);
+  }
+  .tab .tag { opacity: .7; margin-inline-end: 6px; }
+  .theme-switch { margin-left: auto; display: flex; gap: 4px; padding: 3px; border-radius: 999px; background: var(--pill); border: 1px solid var(--border); }
+  .theme-switch button {
+    border: 0; background: transparent; color: var(--dim); font-size: 12px; font-weight: 600;
+    padding: 5px 11px; border-radius: 999px; cursor: pointer; direction: rtl;
+  }
+  .theme-switch button.on { background: var(--card-strong); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+
+  #view { padding: 20px 26px 40px; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .concept-head { max-width: 1280px; margin: 0 auto 12px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; direction: rtl; }
+  .concept-head h2 { margin: 0; font-family: Poppins, Inter, sans-serif; font-size: 16px; color: var(--text); direction: ltr; }
+  .concept-head p { margin: 0; font-size: 12.5px; color: var(--dim); }
+  .stage-wrap { width: 100%; max-width: 1280px; margin: 0 auto; position: relative; }
+  .stage {
+    width: 1280px; height: 800px; transform-origin: top left;
+    border-radius: 16px; overflow: hidden;
+    border: 1px solid var(--stage-border);
+    box-shadow: var(--shadow);
+  }
+
+  /* overview grid */
+  .overview-grid { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 20px; }
+  @media (max-width: 900px) { .overview-grid { grid-template-columns: 1fr; } }
+  .mini-card { cursor: pointer; }
+  .mini-frame {
+    position: relative; width: 100%; overflow: hidden; border-radius: 14px;
+    border: 1px solid var(--stage-border);
+    background: var(--bg);
+    box-shadow: var(--mini-shadow);
+    transition: transform .18s ease, border-color .18s ease;
+  }
+  .mini-card:hover .mini-frame { transform: translateY(-3px); border-color: rgba(108,140,255,.6); }
+  .mini-inner { width: 1280px; height: 800px; transform-origin: top left; pointer-events: none; }
+  .mini-level { width: 100%; height: 100%; }
+  .mini-label { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; direction: rtl; }
+  .mini-label b { font-size: 13.5px; color: var(--text); font-family: Poppins, Inter, sans-serif; direction: ltr; }
+  .mini-label span { font-size: 12px; color: var(--dim); }
+  .mini-letter {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 7px; font-size: 11px; font-weight: 700;
+    background: rgba(108,140,255,.2); color: #a9bdff; border: 1px solid rgba(108,140,255,.35);
+  }
+
+  /* ============ shared app shell ============ */
+  .app {
+    width: 1280px; height: 800px; display: flex;
+    background:
+      radial-gradient(900px 520px at 68% -12%, var(--bg-glow), transparent 62%),
+      var(--bg);
+    color: var(--text); overflow: hidden; position: relative;
+    transition: background .25s ease, color .25s ease;
+  }
+  .sidebar {
+    width: 240px; flex: 0 0 240px; background: var(--sidebar);
+    padding: 0 11px 12px; display: flex; flex-direction: column;
+    font-family: Poppins, Inter, sans-serif;
+    border-right: 1px solid var(--topbar-line);
+  }
+  .brand { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 10px; margin-bottom: 6px; }
+  .logo {
+    width: 29px; height: 29px; border-radius: 9px;
+    background: linear-gradient(140deg, #8fb0ff, #5a63ff 55%, #b05cff);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 14px; font-weight: 700;
+    box-shadow: 0 4px 14px rgba(90,99,255,.45);
+  }
+  .brand b { font-size: 19px; letter-spacing: -.2px; }
+  .brand .chev { margin-left: auto; color: var(--dim); }
+  .sidebar .nav {
+    height: 40px; border-radius: 10px; display: flex; align-items: center; gap: 12px;
+    padding: 0 13px; color: var(--text-soft); font-size: 14px; font-weight: 500;
+    margin-bottom: 2px; position: relative;
+  }
+  .sidebar .nav .ic { width: 20px; height: 20px; color: var(--dim); }
+  .sidebar .nav.active { color: var(--text); font-weight: 700; background: var(--active-nav); }
+  .sidebar .nav.active::before {
+    content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px;
+    border-radius: 2px; background: var(--accent);
+  }
+  .sidebar .nav.active .ic { color: var(--accent-from); }
+  .side-label { font-size: 10px; font-weight: 700; letter-spacing: .11em; color: var(--faint); margin: 14px 13px 7px; }
+  .tone-dot { width: 9px; height: 9px; border-radius: 50%; margin: 0 6px; box-shadow: 0 0 10px currentColor; background: currentColor; }
+  .side-spacer { flex: 1; }
+
+  .maincol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .topbar {
+    height: 56px; flex: 0 0 56px; display: flex; align-items: center; gap: 11px;
+    padding: 0 10px 0 20px; background: var(--topbar-bg);
+    border-bottom: 1px solid var(--topbar-line);
+  }
+  .addbtn {
+    height: 36px; padding: 0 16px; border-radius: 11px; display: flex; align-items: center; gap: 7px;
+    background: linear-gradient(180deg, #2fd37a, #14a455); color: #fff; font-size: 14px; font-weight: 700;
+    box-shadow: 0 4px 14px rgba(20,164,85,.22);
+  }
+  .addbtn .ic { width: 17px; height: 17px; stroke-width: 2.6; }
+  .search {
+    flex: 1; max-width: 470px; height: 32px; border-radius: 16px;
+    background: var(--search-bg);
+    border: 1px solid var(--search-border);
+    display: flex; align-items: center; gap: 8px; padding: 0 13px;
+    color: var(--dim); font-size: 13px;
+  }
+  .search .ic { width: 17px; height: 17px; color: var(--dim); }
+  .top-spacer { flex: 1; }
+  .tb-label {
+    height: 34px; padding: 0 11px; border-radius: 10px; display: flex; align-items: center; gap: 7px;
+    background: var(--card); border: 1px solid var(--border); color: var(--text-soft); font-size: 12.5px; font-weight: 500;
+  }
+  .tb-label .ic { width: 16px; height: 16px; color: var(--dim); }
+  .window-btns { display: flex; gap: 2px; margin-left: 4px; }
+  .win { width: 38px; height: 34px; display: flex; align-items: center; justify-content: center; color: var(--win); font-size: 15px; border-radius: 8px; }
+  .win.close { color: #e68d9e; }
+
+  /* artwork */
+  .art { position: relative; overflow: hidden; background: #222; }
+  .art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 38%, rgba(0,0,0,.68) 100%); z-index: 1; }
+  .art .glyph {
+    position: absolute; z-index: 2; left: 50%; top: 44%; transform: translate(-50%,-50%);
+    font-family: Poppins, Inter, sans-serif; font-weight: 700; font-size: 34px; letter-spacing: -.02em;
+    color: rgba(255,255,255,.86); text-shadow: 0 3px 18px rgba(0,0,0,.4);
+  }
+  .art.frieren { background: radial-gradient(circle at 74% 27%, #fff6c8 0 5%, rgba(255,239,170,.32) 6% 17%, transparent 30%), radial-gradient(circle at 18% 22%, rgba(255,255,255,.7) 0 1px, transparent 2px), radial-gradient(circle at 32% 14%, rgba(255,255,255,.55) 0 1px, transparent 2px), radial-gradient(circle at 60% 18%, rgba(255,255,255,.7) 0 1px, transparent 2px), linear-gradient(165deg, #0a2038 0%, #15516a 40%, #4b9f9e 68%, #e9b98a 100%); }
+  .art.arcane { background: radial-gradient(circle at 28% 34%, rgba(255,108,220,.8), transparent 24%), radial-gradient(circle at 72% 60%, rgba(38,231,255,.75), transparent 28%), linear-gradient(135deg, #1a0d3c, #5523b8 46%, #167d9a 78%, #0a1024); }
+  .art.dune { background: radial-gradient(circle at 70% 30%, #ffd99a 0 8%, rgba(255,184,94,.35) 9% 24%, transparent 45%), linear-gradient(180deg, #2b1712 0%, #8c3e1f 48%, #e58c3e 78%, #5b2a17 100%); }
+  .art.hollow { background: radial-gradient(circle at 50% 44%, rgba(225,255,244,.95) 0 4%, rgba(132,255,224,.32) 5% 19%, transparent 38%), linear-gradient(160deg, #06151b, #0d3540 55%, #1c5b63); }
+  .art.berserk { background: radial-gradient(circle at 72% 24%, #c41f38 0 11%, transparent 12%), linear-gradient(150deg, #090b10, #1d2028 52%, #4c1520 100%); }
+  .art.neon { background: radial-gradient(circle at 30% 72%, rgba(255,203,112,.9), transparent 20%), linear-gradient(145deg, #1a103a, #7928ca 42%, #ff2d87 76%, #ff8a3d); }
+  .art.forest { background: radial-gradient(circle at 68% 24%, #e9ffbe 0 4%, rgba(190,255,150,.28) 5% 20%, transparent 40%), linear-gradient(165deg, #081a15, #194a37 55%, #4a8c5d); }
+  .art.ocean { background: radial-gradient(circle at 50% 35%, rgba(151,230,255,.85), transparent 24%), linear-gradient(160deg, #071a2d, #0d4f78 52%, #2ca7c7); }
+  .art.amber { background: radial-gradient(circle at 30% 24%, #ffd889 0 10%, transparent 11%), linear-gradient(145deg, #27150c, #8b451d 52%, #e29b4d); }
+  .art.bw { background: linear-gradient(135deg, #f1eee6, #b9b6ad 56%, #3c3a37 100%); }
+  .art.bw .glyph { color: #191919; text-shadow: none; }
+  .art.rose { background: radial-gradient(circle at 25% 30%, rgba(255,208,225,.85), transparent 25%), linear-gradient(145deg, #2c0d23, #9a235a 52%, #ff6fa0); }
+  .art.violet { background: radial-gradient(circle at 70% 28%, rgba(202,180,255,.9), transparent 26%), linear-gradient(145deg, #160d38, #4e2bb8 55%, #a06dff); }
+  .art.teal { background: radial-gradient(circle at 32% 34%, rgba(160,255,237,.85), transparent 25%), linear-gradient(145deg, #052126, #0d5f6a 55%, #3ec6b8); }
+  .art.cyan { background: radial-gradient(circle at 66% 30%, rgba(190,240,255,.9), transparent 25%), linear-gradient(145deg, #071b34, #155a9a 55%, #4bb4ee); }
+  .art.lime { background: radial-gradient(circle at 35% 70%, rgba(212,255,153,.8), transparent 25%), linear-gradient(145deg, #102510, #347323 55%, #8acb46); }
+  .art.gold { background: radial-gradient(circle at 60% 30%, rgba(255,239,170,.9), transparent 28%), linear-gradient(145deg, #2b1c05, #8b620d 55%, #e6ba3b); }
+  .art.indigo { background: radial-gradient(circle at 30% 26%, rgba(170,190,255,.85), transparent 28%), linear-gradient(145deg, #0d1230, #27388c 55%, #6078ff); }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 21px; padding: 0 8px; border-radius: 999px;
+    font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+    background: rgba(8,12,20,.46); color: #eef1fa; border: 1px solid rgba(255,255,255,.18);
+    backdrop-filter: blur(8px); white-space: nowrap;
+  }
+  .badge.game { background: rgba(108,140,255,.24); border-color: rgba(108,140,255,.45); color: #d7e0ff; }
+  .badge.movie { background: rgba(255,154,133,.22); border-color: rgba(255,154,133,.42); color: #ffe0d8; }
+  .badge.anime { background: rgba(255,108,169,.22); border-color: rgba(255,108,169,.42); color: #ffc7df; }
+  .badge.manga { background: rgba(246,183,86,.20); border-color: rgba(246,183,86,.42); color: #ffe7bd; }
+  .badge.music { background: rgba(217,70,239,.22); border-color: rgba(217,70,239,.44); color: #f7d3ff; }
+  .badge.app { background: rgba(79,220,149,.20); border-color: rgba(79,220,149,.42); color: #c7f7df; }
+
+  .progress { height: 4px; border-radius: 99px; background: rgba(255,255,255,.16); overflow: hidden; }
+  .progress > i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent-from), var(--accent-to)); }
+  .progress.pink > i { background: linear-gradient(90deg, #ffb199, #ef3f6f); }
+  .progress.amber > i { background: linear-gradient(90deg, #ffe08a, #f0a32c); }
+  .progress.green > i { background: linear-gradient(90deg, #9af0c2, #1ab873); }
+  .progress.magenta > i { background: linear-gradient(90deg, #f0a8ff, #c84de8); }
+
+  .section-head { display: flex; align-items: center; gap: 9px; height: 24px; margin-bottom: 10px; }
+  .section-head h3 { margin: 0; font-family: Poppins, Inter, sans-serif; font-size: 16px; font-weight: 600; letter-spacing: -.1px; color: var(--text); }
+  .section-head .count { font-size: 11px; color: var(--dim); background: var(--pill); padding: 3px 9px; border-radius: 99px; }
+  .section-head .more { margin-left: auto; font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 4px; }
+  .section-head .more .ic { width: 14px; height: 14px; }
+
+  .playbtn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    height: 34px; padding: 0 15px; border-radius: 10px;
+    background: linear-gradient(135deg, #8fb0ff, #5a63ff); color: #fff;
+    font-size: 12.5px; font-weight: 700; box-shadow: 0 8px 20px rgba(90,99,255,.32);
+    white-space: nowrap;
+  }
+  .playbtn .ic { width: 14px; height: 14px; fill: currentColor; stroke: none; }
+  .playbtn.sm { height: 28px; padding: 0 11px; border-radius: 8px; font-size: 11px; gap: 5px; }
+  .playbtn.sm .ic { width: 11px; height: 11px; }
+  .ghostbtn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    height: 34px; padding: 0 13px; border-radius: 10px;
+    background: rgba(255,255,255,.11); border: 1px solid rgba(255,255,255,.18); color: #eef1fa;
+    font-size: 12.5px; font-weight: 600; backdrop-filter: blur(8px); white-space: nowrap;
+  }
+  .ghostbtn .ic { width: 14px; height: 14px; }
+
+  .greet { display: flex; align-items: flex-end; gap: 11px; height: 38px; flex: 0 0 38px; }
+  .greet h2 { margin: 0; font-family: Poppins, Inter, sans-serif; font-size: 24px; font-weight: 600; letter-spacing: -.35px; color: var(--text); }
+  .greet p { margin: 0 0 3px; font-size: 12.5px; color: var(--dim); }
+  .greet .right { margin-left: auto; display: flex; align-items: center; gap: 7px; padding-bottom: 1px; }
+  .chip { height: 29px; padding: 0 11px; border-radius: 99px; background: var(--pill); border: 1px solid var(--border); display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-soft); white-space: nowrap; }
+  .chip .ic { width: 13px; height: 13px; color: var(--accent-from); }
+  .chip.accent { background: rgba(108,140,255,.16); border-color: rgba(108,140,255,.30); color: var(--text); }
+  .chip.plain .ic { color: var(--dim); }
+
+  .poster-row { display: grid; grid-template-columns: repeat(8, minmax(0,1fr)); gap: 10px; }
+  .poster { min-width: 0; }
+  .poster .cov { position: relative; border-radius: 12px; border: 1px solid var(--border); }
+  .poster .cov .badge { position: absolute; z-index: 3; left: 7px; top: 7px; height: 18px; padding: 0 6px; font-size: 8px; }
+  .poster b { display: block; margin-top: 6px; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+  .poster span { display: block; font-size: 9.5px; color: var(--dim); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ============================================================
+     A — RESUME DECK
+     ============================================================ */
+  .a-content { flex: 1; min-height: 0; padding: 22px 26px 20px; display: flex; flex-direction: column; gap: 16px; }
+  .ac-row { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; height: 196px; flex: 0 0 196px; }
+  .ac-card {
+    position: relative; height: 196px; border-radius: 16px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,.11);
+    box-shadow: 0 14px 32px rgba(0,0,0,.22);
+  }
+  .ac-card .art-shade { position: absolute; inset: 0; z-index: 2; background: linear-gradient(90deg, rgba(6,10,18,.88) 0%, rgba(6,10,18,.48) 55%, rgba(6,10,18,.10) 100%), linear-gradient(0deg, rgba(6,10,18,.72) 0%, transparent 62%); }
+  .ac-inner { position: absolute; inset: 0; z-index: 3; padding: 14px 16px; display: flex; flex-direction: column; }
+  .ac-top { display: flex; align-items: center; gap: 8px; }
+  .ac-top .right { margin-left: auto; font-size: 10.5px; color: #d6dce8; text-shadow: 0 1px 8px rgba(0,0,0,.5); }
+  .ac-body { margin-top: auto; }
+  .ac-body h3 { margin: 0; font-family: Poppins, Inter, sans-serif; font-size: 19px; line-height: 1.15; font-weight: 700; color: #fff; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 14px rgba(0,0,0,.45); }
+  .ac-body .meta { margin: 5px 0 0; font-size: 11.5px; color: #cbd5e3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ac-foot { display: flex; align-items: center; gap: 9px; margin-top: 11px; }
+  .ac-foot .progress { flex: 1; height: 3px; background: rgba(255,255,255,.22); }
+  .ac-foot .pct { font-size: 10.5px; color: #dbe4f0; font-weight: 600; width: 30px; }
+  .ac-foot .playbtn { flex: 0 0 auto; }
+  .a-browse-title { margin-top: 0; }
+  .a-browse { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 10px; height: 66px; flex: 0 0 66px; }
+  .a-sect {
+    --c: 108,140,255;
+    height: 66px; border-radius: 13px; border: 1px solid var(--border);
+    background: linear-gradient(135deg, rgba(var(--c),.15), var(--card) 55%);
+    display: flex; align-items: center; gap: 10px; padding: 0 11px;
+  }
+  .a-sect .ico { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: rgba(var(--c),.18); color: rgb(var(--c)); flex: 0 0 auto; }
+  .a-sect .ico .ic { width: 18px; height: 18px; }
+  .a-sect b { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); font-family: Poppins, Inter, sans-serif; }
+  .a-sect span { display: block; font-size: 10px; color: var(--dim); margin-top: 1px; }
+  .a-sect .ic.chev { width: 13px; height: 13px; margin-left: auto; color: var(--faint); }
+
+  /* ============================================================
+     B — EDITORIAL SPLIT
+     ============================================================ */
+  .b-content { flex: 1; min-height: 0; padding: 22px 26px 20px; display: flex; flex-direction: column; gap: 15px; }
+  .b-main { display: grid; grid-template-columns: 1.32fr 1fr; gap: 16px; height: 404px; flex: 0 0 404px; }
+  .b-hero { position: relative; height: 404px; border-radius: 18px; overflow: hidden; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 18px 40px rgba(0,0,0,.24); }
+  .b-hero .art-shade { position: absolute; inset: 0; z-index: 2; background: linear-gradient(0deg, rgba(5,10,18,.94) 0%, rgba(5,10,18,.52) 38%, rgba(5,10,18,.04) 72%), linear-gradient(90deg, rgba(5,10,18,.38), transparent 55%); }
+  .b-hero .copy { position: absolute; z-index: 3; left: 24px; right: 24px; bottom: 22px; }
+  .b-hero .kicker { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .b-hero .tagline { font-size: 10px; font-weight: 700; letter-spacing: .11em; color: #d5e2f0; text-transform: uppercase; text-shadow: 0 1px 8px rgba(0,0,0,.4); }
+  .b-hero h3 { margin: 0; font-family: Poppins, Inter, sans-serif; font-size: 30px; line-height: 1.1; font-weight: 700; letter-spacing: -.5px; color: #fff; text-shadow: 0 3px 20px rgba(0,0,0,.45); }
+  .b-hero .meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: #cbd7e4; }
+  .b-hero .meta .dot { width: 3px; height: 3px; border-radius: 50%; background: #90a4b8; }
+  .b-hero .pbar { display: flex; align-items: center; gap: 10px; width: 300px; margin-top: 13px; }
+  .b-hero .pbar .progress { flex: 1; background: rgba(255,255,255,.22); }
+  .b-hero .pbar span { font-size: 10.5px; color: #d3deea; white-space: nowrap; }
+  .b-hero .actions { display: flex; gap: 9px; margin-top: 16px; }
+
+  .b-side { height: 404px; display: flex; flex-direction: column; min-width: 0; }
+  .b-rows { display: flex; flex-direction: column; gap: 8px; }
+  .b-row {
+    height: 78px; flex: 0 0 78px; border-radius: 13px; background: var(--card); border: 1px solid var(--border);
+    display: flex; align-items: center; gap: 11px; padding: 0 11px;
+  }
+  .b-row .thumb { position: relative; width: 56px; height: 56px; border-radius: 10px; flex: 0 0 56px; border: 1px solid var(--border); }
+  .b-row .thumb .glyph { font-size: 15px; top: 50%; }
+  .b-row .info { flex: 1; min-width: 0; }
+  .b-row b { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-row .sub { display: block; font-size: 10px; color: var(--dim); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-row .pr { display: flex; align-items: center; gap: 7px; margin-top: 7px; }
+  .b-row .pr .progress { flex: 1; height: 3px; background: var(--pill); }
+  .b-row .pr span { font-size: 9.5px; color: var(--dim); width: 26px; text-align: right; }
+  .b-row .go { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: 0 0 30px; background: rgba(108,140,255,.16); border: 1px solid rgba(108,140,255,.28); color: var(--accent-from); }
+  .b-row .go .ic { width: 12px; height: 12px; fill: currentColor; stroke: none; margin-left: 1px; }
+  .b-browse { margin-top: auto; }
+  .b-sects { display: flex; flex-wrap: wrap; gap: 6px; }
+  .b-sect { height: 29px; padding: 0 10px; border-radius: 9px; background: var(--pill); border: 1px solid var(--border); display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-soft); white-space: nowrap; }
+  .b-sect i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); display: block; }
+  .b-sect b { color: var(--text); font-weight: 600; }
+
+  /* ============================================================
+     C — BENTO HOME
+     ============================================================ */
+  .c-content { flex: 1; min-height: 0; padding: 20px 26px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .c-top { display: grid; grid-template-columns: 7fr 5fr; gap: 12px; height: 242px; flex: 0 0 242px; }
+  .c-now-hero { position: relative; border-radius: 17px; overflow: hidden; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 16px 36px rgba(0,0,0,.22); }
+  .c-now-hero .art-shade { position: absolute; inset: 0; z-index: 2; background: linear-gradient(90deg, rgba(5,10,18,.92) 0%, rgba(5,10,18,.58) 42%, rgba(5,10,18,.05) 82%), linear-gradient(0deg, rgba(5,10,18,.7), transparent 56%); }
+  .c-now-hero .copy { position: absolute; inset: 0; z-index: 3; padding: 18px 20px; display: flex; flex-direction: column; }
+  .c-now-hero .kick { display: flex; align-items: center; gap: 8px; }
+  .c-now-hero .kick .when { font-size: 10.5px; color: #cfdae8; }
+  .c-now-hero .main { margin-top: auto; max-width: 420px; }
+  .c-now-hero h3 { margin: 0; font-family: Poppins, Inter, sans-serif; font-size: 25px; line-height: 1.12; font-weight: 700; letter-spacing: -.4px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 16px rgba(0,0,0,.45); }
+  .c-now-hero .meta { margin: 6px 0 0; font-size: 11.5px; color: #c9d5e2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-now-hero .foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .c-now-hero .foot .progress { flex: 1; height: 4px; background: rgba(255,255,255,.22); }
+  .c-now-hero .foot .pct { font-size: 10.5px; color: #dce5f0; font-weight: 600; }
+  .c-now-hero .foot .playbtn { height: 31px; padding: 0 13px; border-radius: 9px; font-size: 11.5px; }
+  .c-music {
+    border-radius: 17px; overflow: hidden; position: relative; padding: 15px 16px;
+    border: 1px solid rgba(255,255,255,.11);
+    background:
+      radial-gradient(circle at 12% 4%, rgba(217,70,239,.34), transparent 42%),
+      radial-gradient(circle at 92% 88%, rgba(90,99,255,.42), transparent 46%),
+      linear-gradient(145deg, #1c1630, #211c3d 55%, #17203a);
+    display: flex; flex-direction: column;
+    box-shadow: 0 16px 36px rgba(0,0,0,.22);
+  }
+  .c-music .top { display: flex; align-items: center; justify-content: space-between; height: 16px; }
+  .c-music .label { font-size: 9.5px; font-weight: 700; letter-spacing: .11em; color: #d8c3ff; text-transform: uppercase; }
+  .eq { display: flex; align-items: flex-end; gap: 2.5px; height: 13px; }
+  .eq i { width: 3px; border-radius: 2px; background: #c6a9ff; display: block; }
+  .eq i:nth-child(1){height:6px}.eq i:nth-child(2){height:13px}.eq i:nth-child(3){height:9px}.eq i:nth-child(4){height:12px}.eq i:nth-child(5){height:5px}
+  .c-music .mid { display: flex; align-items: center; gap: 14px; margin-top: 11px; flex: 1; min-height: 0; }
+  .c-music .album { width: 116px; height: 116px; border-radius: 15px; flex: 0 0 116px; border: 1px solid rgba(255,255,255,.16); box-shadow: 0 14px 28px rgba(0,0,0,.34); }
+  .c-music .album .glyph { font-size: 30px; }
+  .c-music .album::after { background: radial-gradient(circle at 50% 44%, transparent 0 19%, rgba(0,0,0,.34) 20% 23%, transparent 24%), linear-gradient(180deg, transparent 52%, rgba(0,0,0,.42)); }
+  .c-music .info { min-width: 0; flex: 1; }
+  .c-music .info b { display: block; font-family: Poppins, Inter, sans-serif; font-size: 17px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-music .info .artist { display: block; font-size: 11.5px; color: #cfc8e6; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-music .info .albumname { display: block; font-size: 10px; color: #a9a4c4; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-music .controls { display: flex; align-items: center; gap: 8px; margin-top: 11px; }
+  .c-music .cbtn { width: 29px; height: 29px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.14); color: #e5dcff; }
+  .c-music .cbtn .ic { width: 12px; height: 12px; }
+  .c-music .cbtn.play { width: 34px; height: 34px; background: linear-gradient(135deg, #f0a8ff, #a16bff); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(170,110,255,.4); }
+  .c-music .cbtn.play .ic { width: 13px; height: 13px; fill: currentColor; stroke: none; }
+  .c-music .bar { display: flex; align-items: center; gap: 8px; height: 16px; margin-top: 2px; }
+  .c-music .bar .progress { flex: 1; height: 3px; background: rgba(255,255,255,.16); }
+  .c-music .bar span { font-size: 9.5px; color: #c0b9d9; white-space: nowrap; }
+
+  .c-mid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; height: 140px; flex: 0 0 140px; }
+  .c-cont { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border-radius: 15px; background: var(--card); border: 1px solid var(--border); min-width: 0; }
+  .c-cont .thumb { position: relative; width: 94px; height: 94px; border-radius: 12px; flex: 0 0 94px; border: 1px solid var(--border); }
+  .c-cont .thumb .glyph { font-size: 23px; }
+  .c-cont .thumb .badge { position: absolute; z-index: 3; left: 6px; top: 6px; height: 17px; font-size: 7.5px; padding: 0 5px; }
+  .c-cont .info { flex: 1; min-width: 0; }
+  .c-cont b { display: block; font-family: Poppins, Inter, sans-serif; font-size: 14.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-cont .sub { display: block; font-size: 10.5px; color: var(--dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-cont .pr { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .c-cont .pr .progress { flex: 1; height: 4px; background: var(--pill); }
+  .c-cont .pr span { font-size: 10px; color: var(--dim); width: 28px; text-align: right; }
+  .c-cont .go { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: 0 0 34px; background: linear-gradient(135deg, var(--accent-from), var(--accent-to)); color: #fff; box-shadow: 0 6px 15px rgba(90,99,255,.28); }
+  .c-cont .go .ic { width: 13px; height: 13px; fill: currentColor; stroke: none; margin-left: 1px; }
+
+  /* ============================================================
+     D — QUICK BOARD
+     ============================================================ */
+  .d-content { flex: 1; min-height: 0; padding: 20px 26px 20px; display: flex; flex-direction: column; gap: 15px; }
+  .d-secs { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 10px; height: 132px; flex: 0 0 132px; }
+  .d-sec {
+    --c: 108,140,255;
+    position: relative; overflow: hidden; border-radius: 15px; padding: 13px 14px;
+    border: 1px solid var(--border);
+    background: radial-gradient(circle at 88% 14%, rgba(var(--c),.32), transparent 46%), linear-gradient(145deg, rgba(var(--c),.17), var(--card) 62%);
+    display: flex; flex-direction: column;
+  }
+  .d-sec .ico { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: rgba(var(--c),.20); color: rgb(var(--c)); }
+  .d-sec .ico .ic { width: 18px; height: 18px; }
+  .d-sec .watermark { position: absolute; right: 8px; bottom: 4px; width: 76px; height: 76px; color: rgb(var(--c)); opacity: .13; }
+  .d-sec b { display: block; margin-top: auto; font-family: Poppins, Inter, sans-serif; font-size: 14.5px; font-weight: 600; color: var(--text); position: relative; z-index: 2; }
+  .d-sec span { display: block; font-size: 10.5px; color: var(--dim); margin-top: 2px; position: relative; z-index: 2; }
+  .d-sec .open { position: absolute; right: 11px; top: 13px; color: var(--faint); width: 14px; height: 14px; }
+  .d-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; }
+  .d-panel { min-width: 0; display: flex; flex-direction: column; }
+  .d-rows { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  .d-crow { height: 92px; flex: 0 0 92px; border-radius: 14px; background: var(--card); border: 1px solid var(--border); display: flex; align-items: center; gap: 12px; padding: 0 13px; }
+  .d-crow .thumb { position: relative; width: 64px; height: 64px; border-radius: 11px; flex: 0 0 64px; border: 1px solid var(--border); }
+  .d-crow .thumb .glyph { font-size: 17px; top: 50%; }
+  .d-crow .info { flex: 1; min-width: 0; }
+  .d-crow .title { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .d-crow .title b { font-size: 13.5px; font-family: Poppins, Inter, sans-serif; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .d-crow .badge { height: 17px; font-size: 7.5px; padding: 0 5px; flex: 0 0 auto; }
+  .d-crow .sub { display: block; font-size: 10.5px; color: var(--dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .d-crow .pr { display: flex; align-items: center; gap: 8px; margin-top: 9px; }
+  .d-crow .pr .progress { flex: 1; max-width: 240px; height: 4px; background: var(--pill); }
+  .d-crow .pr span { font-size: 10px; color: var(--dim); width: 28px; text-align: right; }
+  .d-crow .resume { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 11px; border-radius: 9px; background: rgba(108,140,255,.16); border: 1px solid rgba(108,140,255,.30); color: #cfd9ff; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  :root[data-theme="light"] .d-crow .resume { color: #3348c8; }
+  .d-crow .resume .ic { width: 11px; height: 11px; fill: currentColor; stroke: none; }
+  .d-recent-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); grid-template-rows: repeat(2, minmax(0,1fr)); gap: 10px 10px; }
+  .d-tile { min-height: 0; display: flex; flex-direction: column; min-width: 0; }
+  .d-tile .cov { position: relative; flex: 1; min-height: 0; border-radius: 11px; border: 1px solid var(--border); }
+  .d-tile .cov .badge { position: absolute; z-index: 3; left: 6px; top: 6px; height: 17px; font-size: 7.5px; padding: 0 5px; }
+  .d-tile .cov .glyph { font-size: 19px; }
+  .d-tile b { display: block; margin-top: 5px; font-size: 10.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .d-tile span { display: block; margin-top: 1px; font-size: 9px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.2.9-4.5 4.3 1.1 6.1L12 17l-5.5 2.9 1.1-6.1L3.1 9.5l6.2-.9z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M6 8h12a3 3 0 0 1 3 3l1 5a2 2 0 0 1-3.5 1.7L17 16H7l-1.5 1.7A2 2 0 0 1 2 16l1-5a3 3 0 0 1 3-3Z"/><path d="M7 11v4M5 13h4M16 12h.01M18.5 14h.01"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16M8 7h8M8 11h6"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5v14M19 5 8 12l11 7z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14M5 5l11 7L5 19z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 5.6a5 5 0 0 0-7.1 0L12 7.3l-1.7-1.7a5 5 0 0 0-7.1 7.1L12 21l8.8-8.3a5 5 0 0 0 0-7.1Z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-chevdown" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+</svg>
+
+<header class="picker">
+  <div class="picker-title">
+    <h1>Home — دور دوم ایده‌ها</h1>
+    <p>چهار مسیر تازه؛ روی هر کدام کلیک کن، تم روشن/تیره را هم ببین و بگو کدام را می‌خواهی</p>
+  </div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="overview">همه</button>
+    <button class="tab" data-tab="a"><span class="tag">A</span>Resume Deck</button>
+    <button class="tab" data-tab="b"><span class="tag">B</span>Editorial Split</button>
+    <button class="tab" data-tab="c"><span class="tag">C</span>Bento Home</button>
+    <button class="tab" data-tab="d"><span class="tag">D</span>Quick Board</button>
+  </nav>
+  <div class="theme-switch" aria-label="Theme">
+    <button data-theme-btn="dark" class="on">تیره</button>
+    <button data-theme-btn="light">روشن</button>
+  </div>
+</header>
+
+<main id="view">
+  <section class="view active" data-view="overview">
+    <div class="overview-grid" id="overviewGrid"></div>
+  </section>
+
+  <!-- ================= CONCEPT A ================= -->
+  <section class="view" data-view="a">
+    <div class="concept-head">
+      <h2>A · Resume Deck</h2>
+      <p>سه کارت بزرگ و تصویری برای «ادامه بده» + قفسه تازه‌ها + میان‌بر بخش‌ها؛ متعادل بین زیبایی و کاربرد، بدون هیروی غول‌آسا.</p>
+    </div>
+    <div class="stage-wrap"><div class="stage"><div class="app">
+      <aside class="sidebar">
+        <div class="brand"><div class="logo">R</div><b>Rancha</b><span class="chev"><svg class="ic" style="width:17px;height:17px"><use href="#i-chevron"/></svg></span></div>
+        <div class="nav active"><svg class="ic"><use href="#i-home"/></svg>Home</div>
+        <div class="nav"><svg class="ic"><use href="#i-list"/></svg>All items</div>
+        <div class="nav"><svg class="ic"><use href="#i-star"/></svg>Favorites</div>
+        <div class="nav"><svg class="ic"><use href="#i-clock"/></svg>Recent</div>
+        <div class="side-label">SECTIONS</div>
+        <div class="nav"><span class="tone-dot" style="color:#6c8cff"></span>Games</div>
+        <div class="nav"><span class="tone-dot" style="color:#ff9a85"></span>Video</div>
+        <div class="nav"><span class="tone-dot" style="color:#f6b756"></span>Reading</div>
+        <div class="nav"><span class="tone-dot" style="color:#d970f0"></span>Music</div>
+        <div class="nav"><span class="tone-dot" style="color:#4fdc95"></span>Apps</div>
+        <div class="side-spacer"></div>
+        <div class="nav"><svg class="ic"><use href="#i-film"/></svg>Big Picture</div>
+        <div class="nav"><svg class="ic"><use href="#i-settings"/></svg>Settings</div>
+      </aside>
+      <div class="maincol">
+        <div class="topbar">
+          <div class="addbtn"><svg class="ic"><use href="#i-plus"/></svg>Add</div>
+          <div class="search"><svg class="ic"><use href="#i-search"/></svg>Search everything  (Ctrl+K)</div>
+          <div class="top-spacer"></div>
+          <div class="window-btns"><div class="win">—</div><div class="win">▢</div><div class="win close">✕</div></div>
+        </div>
+        <div class="a-content">
+          <div class="greet">
+            <h2>Good evening</h2>
+            <p>Pick up right where you left off</p>
+            <div class="right">
+              <div class="chip"><svg class="ic"><use href="#i-gamepad"/></svg>8 games</div>
+              <div class="chip"><svg class="ic"><use href="#i-film"/></svg>6 videos</div>
+              <div class="chip"><svg class="ic"><use href="#i-book"/></svg>5 titles</div>
+              <div class="chip"><svg class="ic"><use href="#i-music"/></svg>12 songs</div>
+              <div class="chip"><svg class="ic"><use href="#i-apps"/></svg>3 apps</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-head">
+              <h3>Continue</h3><span class="count">3 in progress</span>
+              <span class="more">See all <svg class="ic"><use href="#i-chevron"/></svg></span>
+            </div>
+            <div class="ac-row">
+              <div class="ac-card art frieren">
+                <div class="art-shade"></div>
+                <div class="ac-inner">
+                  <div class="ac-top"><span class="badge anime">Video</span><span class="right">S1 · Episode 12 · 24 min</span></div>
+                  <div class="ac-body">
+                    <h3>Frieren: Beyond Journey's End</h3>
+                    <p class="meta">Watched 14:32 of 24:00 · yesterday</p>
+                    <div class="ac-foot">
+                      <div class="progress pink"><i style="width:62%"></i></div><span class="pct">62%</span>
+                      <div class="playbtn sm"><svg class="ic"><use href="#i-play"/></svg>Resume</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="ac-card art hollow">
+                <div class="art-shade"></div>
+                <div class="ac-inner">
+                  <div class="ac-top"><span class="badge game">Game</span><span class="right">PC · 12h 40m played</span></div>
+                  <div class="ac-body">
+                    <h3>Hollow Knight: Silksong</h3>
+                    <p class="meta">Act II · Greymoor · 2 hours ago</p>
+                    <div class="ac-foot">
+                      <div class="progress"><i style="width:48%"></i></div><span class="pct">48%</span>
+                      <div class="playbtn sm"><svg class="ic"><use href="#i-play"/></svg>Resume</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="ac-card art berserk">
+                <div class="art-shade"></div>
+                <div class="ac-inner">
+                  <div class="ac-top"><span class="badge manga">Reading</span><span class="right">Vol. 14 · Ch. 112</span></div>
+                  <div class="ac-body">
+                    <h3>Berserk</h3>
+                    <p class="meta">Page 142 · 31% read · 3 days ago</p>
+                    <div class="ac-foot">
+                      <div class="progress amber"><i style="width:31%"></i></div><span class="pct">31%</span>
+                      <div class="playbtn sm"><svg class="ic"><use href="#i-play"/></svg>Resume</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-head">
+              <h3>Recently added</h3>
+              <span class="more">View library <svg class="ic"><use href="#i-chevron"/></svg></span>
+            </div>
+            <div class="poster-row">
+              <div class="poster"><div class="cov art arcane" style="height:170px"><span class="badge movie">Video</span><span class="glyph" style="font-size:22px">A</span></div><b>Arcane</b><span>Season 2 · 9 episodes</span></div>
+              <div class="poster"><div class="cov art ocean" style="height:170px"><span class="badge game">Game</span><span class="glyph" style="font-size:19px">ABZ</span></div><b>Abzû</b><span>PC · 2 hours</span></div>
+              <div class="poster"><div class="cov art neon" style="height:170px"><span class="badge movie">Video</span><span class="glyph" style="font-size:16px">NEO</span></div><b>Neon City</b><span>2025 · 4K</span></div>
+              <div class="poster"><div class="cov art bw" style="height:170px"><span class="badge manga">Reading</span><span class="glyph" style="font-size:17px">20CB</span></div><b>20th Century Boys</b><span>Vol. 1–11</span></div>
+              <div class="poster"><div class="cov art rose" style="height:170px"><span class="badge music">Music</span><span class="glyph" style="font-size:13px">ROSE</span></div><b>Bloom · Aria</b><span>Album · 11 tracks</span></div>
+              <div class="poster"><div class="cov art forest" style="height:170px"><span class="badge game">Game</span><span class="glyph" style="font-size:16px">STAR</span></div><b>Stardew Valley</b><span>PC · Modded</span></div>
+              <div class="poster"><div class="cov art violet" style="height:170px"><span class="badge manga">Reading</span><span class="glyph" style="font-size:16px">MONO</span></div><b>Monogatari</b><span>Novel · 15 chapters</span></div>
+              <div class="poster"><div class="cov art cyan" style="height:170px"><span class="badge app">App</span><span class="glyph" style="font-size:15px">RETRO</span></div><b>RetroArch</b><span>App · Emulator</span></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-head">
+              <h3>Browse</h3>
+            </div>
+            <div class="a-browse">
+              <div class="a-sect" style="--c:108,140,255"><div class="ico"><svg class="ic"><use href="#i-gamepad"/></svg></div><div><b>Games</b><span>8 items</span></div><svg class="ic chev"><use href="#i-chevron"/></svg></div>
+              <div class="a-sect" style="--c:255,154,133"><div class="ico"><svg class="ic"><use href="#i-film"/></svg></div><div><b>Video</b><span>6 items</span></div><svg class="ic chev"><use href="#i-chevron"/></svg></div>
+              <div class="a-sect" style="--c:246,183,86"><div class="ico"><svg class="ic"><use href="#i-book"/></svg></div><div><b>Reading</b><span>5 items</span></div><svg class="ic chev"><use href="#i-chevron"/></svg></div>
+              <div class="a-sect" style="--c:217,112,240"><div class="ico"><svg class="ic"><use href="#i-music"/></svg></div><div><b>Music</b><span>12 songs</span></div><svg class="ic chev"><use href="#i-chevron"/></svg></div>
+              <div class="a-sect" style="--c:79,220,149"><div class="ico"><svg class="ic"><use href="#i-apps"/></svg></div><div><b>Apps</b><span>3 items</span></div><svg class="ic chev"><use href="#i-chevron"/></svg></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div></div>
+  </section>
+
+  <!-- ================= CONCEPT B ================= -->
+  <section class="view" data-view="b">
+    <div class="concept-head">
+      <h2>B · Editorial Split</h2>
+      <p>یک کاور بزرگ برای آخرین چیزی که باز کرده‌ای + لیست «در حال ادامه» با درصد پیشرفت کنارش + قفسه تازه‌ها؛ آرام، شیک و مجله‌ای.</p>
+    </div>
+    <div class="stage-wrap"><div class="stage"><div class="app">
+      <aside class="sidebar">
+        <div class="brand"><div class="logo">R</div><b>Rancha</b><span class="chev"><svg class="ic" style="width:17px;height:17px"><use href="#i-chevron"/></svg></span></div>
+        <div class="nav active"><svg class="ic"><use href="#i-home"/></svg>Home</div>
+        <div class="nav"><svg class="ic"><use href="#i-list"/></svg>All items</div>
+        <div class="nav"><svg class="ic"><use href="#i-star"/></svg>Favorites</div>
+        <div class="nav"><svg class="ic"><use href="#i-clock"/></svg>Recent</div>
+        <div class="side-label">SECTIONS</div>
+        <div class="nav"><span class="tone-dot" style="color:#6c8cff"></span>Games</div>
+        <div class="nav"><span class="tone-dot" style="color:#ff9a85"></span>Video</div>
+        <div class="nav"><span class="tone-dot" style="color:#f6b756"></span>Reading</div>
+        <div class="nav"><span class="tone-dot" style="color:#d970f0"></span>Music</div>
+        <div class="nav"><span class="tone-dot" style="color:#4fdc95"></span>Apps</div>
+        <div class="side-spacer"></div>
+        <div class="nav"><svg class="ic"><use href="#i-film"/></svg>Big Picture</div>
+        <div class="nav"><svg class="ic"><use href="#i-settings"/></svg>Settings</div>
+      </aside>
+      <div class="maincol">
+        <div class="topbar">
+          <div class="addbtn"><svg class="ic"><use href="#i-plus"/></svg>Add</div>
+          <div class="search"><svg class="ic"><use href="#i-search"/></svg>Search everything  (Ctrl+K)</div>
+          <div class="top-spacer"></div>
+          <div class="window-btns"><div class="win">—</div><div class="win">▢</div><div class="win close">✕</div></div>
+        </div>
+        <div class="b-content">
+          <div class="greet">
+            <h2>Good evening</h2>
+            <p>One thing at a time — or jump straight into any of these</p>
+            <div class="right">
+              <div class="chip accent"><svg class="ic"><use href="#i-clock"/></svg>4 in progress</div>
+              <div class="chip plain">34 items</div>
+            </div>
+          </div>
+
+          <div class="b-main">
+            <div class="b-hero art frieren">
+              <div class="art-shade"></div>
+              <div class="copy">
+                <div class="kicker"><span class="badge anime">Video</span><span class="badge">Episode 12</span><span class="tagline">Last opened · yesterday</span></div>
+                <h3>Frieren: Beyond Journey's End</h3>
+                <div class="meta"><span>Season 1</span><span class="dot"></span><span>24 min left</span><span class="dot"></span><span>14:32 / 24:00</span></div>
+                <div class="pbar"><div class="progress pink"><i style="width:62%"></i></div><span>62%</span></div>
+                <div class="actions">
+                  <div class="playbtn"><svg class="ic"><use href="#i-play"/></svg>Resume</div>
+                  <div class="ghostbtn"><svg class="ic"><use href="#i-heart"/></svg>Favorite</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="b-side">
+              <div class="section-head"><h3>Also in progress</h3><span class="count">3</span></div>
+              <div class="b-rows">
+                <div class="b-row">
+                  <div class="thumb art hollow"><span class="glyph">HK</span></div>
+                  <div class="info">
+                    <b>Hollow Knight: Silksong</b>
+                    <span class="sub">Game · Act II · Greymoor · 2h ago</span>
+                    <div class="pr"><div class="progress"><i style="width:48%"></i></div><span>48%</span></div>
+                  </div>
+                  <div class="go"><svg class="ic"><use href="#i-play"/></svg></div>
+                </div>
+                <div class="b-row">
+                  <div class="thumb art berserk"><span class="glyph">B</span></div>
+                  <div class="info">
+                    <b>Berserk</b>
+                    <span class="sub">Reading · Vol. 14 · Page 142 · 3d ago</span>
+                    <div class="pr"><div class="progress amber"><i style="width:31%"></i></div><span>31%</span></div>
+                  </div>
+                  <div class="go"><svg class="ic"><use href="#i-play"/></svg></div>
+                </div>
+                <div class="b-row">
+                  <div class="thumb art dune"><span class="glyph">D</span></div>
+                  <div class="info">
+                    <b>Dune: Part Two</b>
+                    <span class="sub">Video · Movie · 2024 · yesterday</span>
+                    <div class="pr"><div class="progress pink"><i style="width:38%"></i></div><span>38%</span></div>
+                  </div>
+                  <div class="go"><svg class="ic"><use href="#i-play"/></svg></div>
+                </div>
+              </div>
+
+              <div class="b-browse">
+                <div class="section-head" style="margin-bottom:8px"><h3>Your sections</h3></div>
+                <div class="b-sects">
+                  <div class="b-sect"><i style="--c:#6c8cff"></i>Games <b>8</b></div>
+                  <div class="b-sect"><i style="--c:#ff9a85"></i>Video <b>6</b></div>
+                  <div class="b-sect"><i style="--c:#f6b756"></i>Reading <b>5</b></div>
+                  <div class="b-sect"><i style="--c:#d970f0"></i>Music <b>12</b></div>
+                  <div class="b-sect"><i style="--c:#4fdc95"></i>Apps <b>3</b></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-head">
+              <h3>Recently added</h3>
+              <span class="more">View library <svg class="ic"><use href="#i-chevron"/></svg></span>
+            </div>
+            <div class="poster-row">
+              <div class="poster"><div class="cov art arcane" style="height:134px"><span class="badge movie">Video</span><span class="glyph" style="font-size:19px">A</span></div><b>Arcane</b><span>Season 2 · 9 eps</span></div>
+              <div class="poster"><div class="cov art ocean" style="height:134px"><span class="badge game">Game</span><span class="glyph" style="font-size:17px">ABZ</span></div><b>Abzû</b><span>PC · 2 hours</span></div>
+              <div class="poster"><div class="cov art neon" style="height:134px"><span class="badge movie">Video</span><span class="glyph" style="font-size:14px">NEO</span></div><b>Neon City</b><span>2025 · 4K</span></div>
+              <div class="poster"><div class="cov art bw" style="height:134px"><span class="badge manga">Reading</span><span class="glyph" style="font-size:15px">20CB</span></div><b>20th Century Boys</b><span>Vol. 1–11</span></div>
+              <div class="poster"><div class="cov art rose" style="height:134px"><span class="badge music">Music</span><span class="glyph" style="font-size:12px">ROSE</span></div><b>Bloom · Aria</b><span>Album · 11 tracks</span></div>
+              <div class="poster"><div class="cov art forest" style="height:134px"><span class="badge game">Game</span><span class="glyph" style="font-size:14px">STAR</span></div><b>Stardew Valley</b><span>PC · Modded</span></div>
+              <div class="poster"><div class="cov art violet" style="height:134px"><span class="badge manga">Reading</span><span class="glyph" style="font-size:14px">MONO</span></div><b>Monogatari</b><span>Novel · 15 chapters</span></div>
+              <div class="poster"><div class="cov art cyan" style="height:134px"><span class="badge app">App</span><span class="glyph" style="font-size:13px">RETRO</span></div><b>RetroArch</b><span>App · Emulator</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div></div>
+  </section>
+
+  <!-- ================= CONCEPT C ================= -->
+  <section class="view" data-view="c">
+    <div class="concept-head">
+      <h2>C · Bento Home</h2>
+      <p>چیدمان بنتو: ادامه + پخش موسیقی + دو کارت ادامه دیگر + تازه‌ها؛ مدرن و پرجزئیات و مناسب کتابخانه‌های متنوع.</p>
+    </div>
+    <div class="stage-wrap"><div class="stage"><div class="app">
+      <aside class="sidebar">
+        <div class="brand"><div class="logo">R</div><b>Rancha</b><span class="chev"><svg class="ic" style="width:17px;height:17px"><use href="#i-chevron"/></svg></span></div>
+        <div class="nav active"><svg class="ic"><use href="#i-home"/></svg>Home</div>
+        <div class="nav"><svg class="ic"><use href="#i-list"/></svg>All items</div>
+        <div class="nav"><svg class="ic"><use href="#i-star"/></svg>Favorites</div>
+        <div class="nav"><svg class="ic"><use href="#i-clock"/></svg>Recent</div>
+        <div class="side-label">SECTIONS</div>
+        <div class="nav"><span class="tone-dot" style="color:#6c8cff"></span>Games</div>
+        <div class="nav"><span class="tone-dot" style="color:#ff9a85"></span>Video</div>
+        <div class="nav"><span class="tone-dot" style="color:#f6b756"></span>Reading</div>
+        <div class="nav"><span class="tone-dot" style="color:#d970f0"></span>Music</div>
+        <div class="nav"><span class="tone-dot" style="color:#4fdc95"></span>Apps</div>
+        <div class="side-spacer"></div>
+        <div class="nav"><svg class="ic"><use href="#i-film"/></svg>Big Picture</div>
+        <div class="nav"><svg class="ic"><use href="#i-settings"/></svg>Settings</div>
+      </aside>
+      <div class="maincol">
+        <div class="topbar">
+          <div class="addbtn"><svg class="ic"><use href="#i-plus"/></svg>Add</div>
+          <div class="search"><svg class="ic"><use href="#i-search"/></svg>Search everything  (Ctrl+K)</div>
+          <div class="top-spacer"></div>
+          <div class="window-btns"><div class="win">—</div><div class="win">▢</div><div class="win close">✕</div></div>
+        </div>
+        <div class="c-content">
+          <div class="greet">
+            <h2>Good evening</h2>
+            <p>Continue where you left off, or start something new</p>
+            <div class="right">
+              <div class="chip accent"><svg class="ic"><use href="#i-clock"/></svg>3 in progress</div>
+              <div class="chip plain">34 items</div>
+            </div>
+          </div>
+
+          <div class="c-top">
+            <div class="c-now-hero art frieren">
+              <div class="art-shade"></div>
+              <div class="copy">
+                <div class="kick"><span class="badge anime">Video</span><span class="badge">Episode 12</span><span class="when">Last opened yesterday</span></div>
+                <div class="main">
+                  <h3>Frieren: Beyond Journey's End</h3>
+                  <p class="meta">Season 1 · 24 min left · 14:32 / 24:00</p>
+                  <div class="foot">
+                    <div class="progress pink"><i style="width:62%"></i></div><span class="pct">62%</span>
+                    <div class="playbtn"><svg class="ic"><use href="#i-play"/></svg>Resume</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="c-music">
+              <div class="top"><span class="label">Now playing</span><div class="eq"><i></i><i></i><i></i><i></i><i></i></div></div>
+              <div class="mid">
+                <div class="album art rose"><span class="glyph">V</span></div>
+                <div class="info">
+                  <b>Halcyon</b>
+                  <span class="artist">Vinaya</span>
+                  <span class="albumname">Bloom · FLAC · 2025</span>
+                  <div class="controls">
+                    <div class="cbtn"><svg class="ic"><use href="#i-prev"/></svg></div>
+                    <div class="cbtn play"><svg class="ic"><use href="#i-pause"/></svg></div>
+                    <div class="cbtn"><svg class="ic"><use href="#i-next"/></svg></div>
+                  </div>
+                </div>
+              </div>
+              <div class="bar"><div class="progress magenta"><i style="width:55%"></i></div><span>2:14 / 4:02</span></div>
+            </div>
+          </div>
+
+          <div class="c-mid">
+            <div class="c-cont">
+              <div class="thumb art hollow"><span class="badge game">Game</span><span class="glyph">HK</span></div>
+              <div class="info">
+                <b>Hollow Knight: Silksong</b>
+                <span class="sub">Act II · Greymoor · 2 hours ago</span>
+                <div class="pr"><div class="progress"><i style="width:48%"></i></div><span>48%</span></div>
+              </div>
+              <div class="go"><svg class="ic"><use href="#i-play"/></svg></div>
+            </div>
+            <div class="c-cont">
+              <div class="thumb art berserk"><span class="badge manga">Reading</span><span class="glyph">B</span></div>
+              <div class="info">
+                <b>Berserk</b>
+                <span class="sub">Vol. 14 · Chapter 112 · Page 142</span>
+                <div class="pr"><div class="progress amber"><i style="width:31%"></i></div><span>31%</span></div>
+              </div>
+              <div class="go"><svg class="ic"><use href="#i-play"/></svg></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-head">
+              <h3>Recently added</h3>
+              <span class="more">View library <svg class="ic"><use href="#i-chevron"/></svg></span>
+            </div>
+            <div class="poster-row">
+              <div class="poster"><div class="cov art arcane" style="height:132px"><span class="badge movie">Video</span><span class="glyph" style="font-size:19px">A</span></div><b>Arcane</b><span>Season 2 · 9 eps</span></div>
+              <div class="poster"><div class="cov art ocean" style="height:132px"><span class="badge game">Game</span><span class="glyph" style="font-size:17px">ABZ</span></div><b>Abzû</b><span>PC · 2 hours</span></div>
+              <div class="poster"><div class="cov art neon" style="height:132px"><span class="badge movie">Video</span><span class="glyph" style="font-size:14px">NEO</span></div><b>Neon City</b><span>2025 · 4K</span></div>
+              <div class="poster"><div class="cov art bw" style="height:132px"><span class="badge manga">Reading</span><span class="glyph" style="font-size:15px">20CB</span></div><b>20th Century Boys</b><span>Vol. 1–11</span></div>
+              <div class="poster"><div class="cov art rose" style="height:132px"><span class="badge music">Music</span><span class="glyph" style="font-size:12px">ROSE</span></div><b>Bloom · Aria</b><span>Album · 11 tracks</span></div>
+              <div class="poster"><div class="cov art forest" style="height:132px"><span class="badge game">Game</span><span class="glyph" style="font-size:14px">STAR</span></div><b>Stardew Valley</b><span>PC · Modded</span></div>
+              <div class="poster"><div class="cov art violet" style="height:132px"><span class="badge manga">Reading</span><span class="glyph" style="font-size:14px">MONO</span></div><b>Monogatari</b><span>Novel · 15 chapters</span></div>
+              <div class="poster"><div class="cov art cyan" style="height:132px"><span class="badge app">App</span><span class="glyph" style="font-size:13px">RETRO</span></div><b>RetroArch</b><span>App · Emulator</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div></div>
+  </section>
+
+  <!-- ================= CONCEPT D ================= -->
+  <section class="view" data-view="d">
+    <div class="concept-head">
+      <h2>D · Quick Board</h2>
+      <p>کاشی‌های رنگی بخش‌ها + جدول «ادامه» با دکمه Resume + شبکه تازه‌ها؛ سریع‌ترین گزینه برای پیدا کردن و ادامه دادن.</p>
+    </div>
+    <div class="stage-wrap"><div class="stage"><div class="app">
+      <aside class="sidebar">
+        <div class="brand"><div class="logo">R</div><b>Rancha</b><span class="chev"><svg class="ic" style="width:17px;height:17px"><use href="#i-chevron"/></svg></span></div>
+        <div class="nav active"><svg class="ic"><use href="#i-home"/></svg>Home</div>
+        <div class="nav"><svg class="ic"><use href="#i-list"/></svg>All items</div>
+        <div class="nav"><svg class="ic"><use href="#i-star"/></svg>Favorites</div>
+        <div class="nav"><svg class="ic"><use href="#i-clock"/></svg>Recent</div>
+        <div class="side-label">SECTIONS</div>
+        <div class="nav"><span class="tone-dot" style="color:#6c8cff"></span>Games</div>
+        <div class="nav"><span class="tone-dot" style="color:#ff9a85"></span>Video</div>
+        <div class="nav"><span class="tone-dot" style="color:#f6b756"></span>Reading</div>
+        <div class="nav"><span class="tone-dot" style="color:#d970f0"></span>Music</div>
+        <div class="nav"><span class="tone-dot" style="color:#4fdc95"></span>Apps</div>
+        <div class="side-spacer"></div>
+        <div class="nav"><svg class="ic"><use href="#i-film"/></svg>Big Picture</div>
+        <div class="nav"><svg class="ic"><use href="#i-settings"/></svg>Settings</div>
+      </aside>
+      <div class="maincol">
+        <div class="topbar">
+          <div class="addbtn"><svg class="ic"><use href="#i-plus"/></svg>Add</div>
+          <div class="search"><svg class="ic"><use href="#i-search"/></svg>Search everything  (Ctrl+K)</div>
+          <div class="top-spacer"></div>
+          <div class="window-btns"><div class="win">—</div><div class="win">▢</div><div class="win close">✕</div></div>
+        </div>
+        <div class="d-content">
+          <div class="greet">
+            <h2>Good evening</h2>
+            <p>Your library at a glance — jump to a section or resume instantly</p>
+            <div class="right">
+              <div class="chip plain"><svg class="ic"><use href="#i-star"/></svg>Favorites</div>
+              <div class="chip plain"><svg class="ic"><use href="#i-clock"/></svg>Recent</div>
+            </div>
+          </div>
+
+          <div class="d-secs">
+            <div class="d-sec" style="--c:108,140,255">
+              <div class="ico"><svg class="ic"><use href="#i-gamepad"/></svg></div><svg class="ic open"><use href="#i-chevron"/></svg>
+              <svg class="ic watermark"><use href="#i-gamepad"/></svg>
+              <b>Games</b><span>8 items</span>
+            </div>
+            <div class="d-sec" style="--c:255,154,133">
+              <div class="ico"><svg class="ic"><use href="#i-film"/></svg></div><svg class="ic open"><use href="#i-chevron"/></svg>
+              <svg class="ic watermark"><use href="#i-film"/></svg>
+              <b>Video</b><span>6 items</span>
+            </div>
+            <div class="d-sec" style="--c:246,183,86">
+              <div class="ico"><svg class="ic"><use href="#i-book"/></svg></div><svg class="ic open"><use href="#i-chevron"/></svg>
+              <svg class="ic watermark"><use href="#i-book"/></svg>
+              <b>Reading</b><span>5 items</span>
+            </div>
+            <div class="d-sec" style="--c:217,112,240">
+              <div class="ico"><svg class="ic"><use href="#i-music"/></svg></div><svg class="ic open"><use href="#i-chevron"/></svg>
+              <svg class="ic watermark"><use href="#i-music"/></svg>
+              <b>Music</b><span>12 songs</span>
+            </div>
+            <div class="d-sec" style="--c:79,220,149">
+              <div class="ico"><svg class="ic"><use href="#i-apps"/></svg></div><svg class="ic open"><use href="#i-chevron"/></svg>
+              <svg class="ic watermark"><use href="#i-apps"/></svg>
+              <b>Apps</b><span>3 items</span>
+            </div>
+          </div>
+
+          <div class="d-main">
+            <div class="d-panel">
+              <div class="section-head"><h3>Continue</h3><span class="count">4 in progress</span><span class="more">See all <svg class="ic"><use href="#i-chevron"/></svg></span></div>
+              <div class="d-rows">
+                <div class="d-crow">
+                  <div class="thumb art frieren"><span class="glyph">F</span></div>
+                  <div class="info">
+                    <div class="title"><b>Frieren: Beyond Journey's End</b><span class="badge anime">Video</span></div>
+                    <span class="sub">Season 1 · Episode 12 · 14:32 / 24:00 · yesterday</span>
+                    <div class="pr"><div class="progress pink"><i style="width:62%"></i></div><span>62%</span></div>
+                  </div>
+                  <div class="resume"><svg class="ic"><use href="#i-play"/></svg>Resume</div>
+                </div>
+                <div class="d-crow">
+                  <div class="thumb art hollow"><span class="glyph">HK</span></div>
+                  <div class="info">
+                    <div class="title"><b>Hollow Knight: Silksong</b><span class="badge game">Game</span></div>
+                    <span class="sub">PC · Act II · Greymoor · 12h 40m played · 2h ago</span>
+                    <div class="pr"><div class="progress"><i style="width:48%"></i></div><span>48%</span></div>
+                  </div>
+                  <div class="resume"><svg class="ic"><use href="#i-play"/></svg>Resume</div>
+                </div>
+                <div class="d-crow">
+                  <div class="thumb art berserk"><span class="glyph">B</span></div>
+                  <div class="info">
+                    <div class="title"><b>Berserk</b><span class="badge manga">Reading</span></div>
+                    <span class="sub">Vol. 14 · Chapter 112 · Page 142 · 3 days ago</span>
+                    <div class="pr"><div class="progress amber"><i style="width:31%"></i></div><span>31%</span></div>
+                  </div>
+                  <div class="resume"><svg class="ic"><use href="#i-play"/></svg>Resume</div>
+                </div>
+                <div class="d-crow">
+                  <div class="thumb art dune"><span class="glyph">D</span></div>
+                  <div class="info">
+                    <div class="title"><b>Dune: Part Two</b><span class="badge movie">Video</span></div>
+                    <span class="sub">Movie · 2024 · 4K · 1h 12m left · yesterday</span>
+                    <div class="pr"><div class="progress pink"><i style="width:38%"></i></div><span>38%</span></div>
+                  </div>
+                  <div class="resume"><svg class="ic"><use href="#i-play"/></svg>Resume</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="d-panel">
+              <div class="section-head"><h3>Recently added</h3><span class="more">View library <svg class="ic"><use href="#i-chevron"/></svg></span></div>
+              <div class="d-recent-grid">
+                <div class="d-tile"><div class="cov art arcane"><span class="badge movie">Video</span><span class="glyph">A</span></div><b>Arcane</b><span>Season 2 · 9 eps</span></div>
+                <div class="d-tile"><div class="cov art ocean"><span class="badge game">Game</span><span class="glyph">ABZ</span></div><b>Abzû</b><span>PC · 2 hours</span></div>
+                <div class="d-tile"><div class="cov art neon"><span class="badge movie">Video</span><span class="glyph">NEO</span></div><b>Neon City</b><span>2025 · 4K</span></div>
+                <div class="d-tile"><div class="cov art bw"><span class="badge manga">Reading</span><span class="glyph">20CB</span></div><b>20th Century Boys</b><span>Vol. 1–11</span></div>
+                <div class="d-tile"><div class="cov art rose"><span class="badge music">Music</span><span class="glyph">ROSE</span></div><b>Bloom · Aria</b><span>Album · 11 tracks</span></div>
+                <div class="d-tile"><div class="cov art cyan"><span class="badge app">App</span><span class="glyph">RETRO</span></div><b>RetroArch</b><span>App · Emulator</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div></div>
+  </section>
+</main>
+
+<script>
+  const overviewGrid = document.getElementById('overviewGrid');
+  const concepts = [
+    ['a', 'A', 'Resume Deck', 'کارت‌های بزرگ ادامه + تازه‌ها + بخش‌ها'],
+    ['b', 'B', 'Editorial Split', 'کاور بزرگ + لیست ادامه + تازه‌ها'],
+    ['c', 'C', 'Bento Home', 'بنتو: ادامه، موسیقی، تازه‌ها'],
+    ['d', 'D', 'Quick Board', 'کاشی بخش‌ها + جدول ادامه + تازه‌ها']
+  ];
+  concepts.forEach(([id, letter, title, desc]) => {
+    const source = document.querySelector(`[data-view="${id}"] .stage`);
+    const card = document.createElement('div');
+    card.className = 'mini-card';
+    card.innerHTML = `<div class="mini-frame"><div class="mini-inner"></div></div>
+      <div class="mini-label"><span class="mini-letter">${letter}</span><b>${title}</b><span>${desc}</span></div>`;
+    card.querySelector('.mini-inner').appendChild(source.cloneNode(true));
+    card.addEventListener('click', () => show(id));
+    overviewGrid.appendChild(card);
+  });
+
+  function fitActive() {
+    const view = document.querySelector('.view.active');
+    if (!view) return;
+    if (view.dataset.view === 'overview') {
+      document.querySelectorAll('#overviewGrid .mini-card').forEach(card => {
+        const frame = card.querySelector('.mini-frame');
+        const inner = card.querySelector('.mini-inner');
+        const s = frame.clientWidth / 1280;
+        inner.style.transform = `scale(${s})`;
+        frame.style.height = (800 * s) + 'px';
+      });
+      return;
+    }
+    const wrap = view.querySelector('.stage-wrap');
+    const stage = view.querySelector('.stage');
+    if (!wrap || !stage) return;
+    const s = Math.min(1, wrap.clientWidth / 1280);
+    stage.style.transform = `scale(${s})`;
+    wrap.style.height = (800 * s) + 'px';
+  }
+
+  function show(id) {
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.dataset.view === id));
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === id));
+    requestAnimationFrame(fitActive);
+  }
+  document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => show(tab.dataset.tab)));
+  document.querySelectorAll('[data-theme-btn]').forEach(btn => btn.addEventListener('click', () => {
+    document.documentElement.setAttribute('data-theme', btn.dataset.themeBtn);
+    document.querySelectorAll('[data-theme-btn]').forEach(b => b.classList.toggle('on', b === btn));
+    requestAnimationFrame(fitActive);
+  }));
+  const params = new URLSearchParams(location.search);
+  if (params.get('theme') === 'light') {
+    document.documentElement.setAttribute('data-theme', 'light');
+    document.querySelectorAll('[data-theme-btn]').forEach(b => b.classList.toggle('on', b.dataset.themeBtn === 'light'));
+  }
+  const startView = params.get('v');
+  if (startView && document.querySelector(`.view[data-view="${startView}"]`)) show(startView);
+  window.addEventListener('resize', fitActive);
+  requestAnimationFrame(fitActive);
+  window.addEventListener('load', fitActive);
+</script>
+</body>
+</html>

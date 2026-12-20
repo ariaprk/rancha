@@ -58,7 +58,7 @@ void testValues() {
                       {"sort", "nameDesc"}, {"readerDirection", "rtl"}, {"musicRepeat", "one"},
                       {"steamGridDbKey", "  abc123  "}, {"tmdbKey", " eyJ.a_b-c "}};
   const Settings s = sanitizeSettings(input);
-  CHECK(s.theme == "airy");
+  CHECK(s.theme == "light");  // the old Airy theme becomes the new Light
   CHECK(s.accent == "#abcdef");  // lower case
   CHECK(s.cardSize == 260);      // kept inside the range
   CHECK(s.uiScale == 80);        // 79.6 rounds to 80

@@ -28,12 +28,12 @@ Item {
   readonly property bool still: ThemeBridge.medMs === 0
 
   // Reader colours, from the Electron styles (theme-specific).
-  readonly property color readerBg: ThemeBridge.isDark ? "#0b0c10" : (ThemeBridge.mode === "airy" ? "#d6def2" : "#dfe3ec")
-  readonly property color readerBar: ThemeBridge.isDark ? Qt.rgba(20 / 255, 22 / 255, 28 / 255, 0.94)
-                                                       : Qt.rgba(247 / 255, 249 / 255, 252 / 255, 0.96)
-  readonly property color readerText: ThemeBridge.isDark ? "#e9ebf2" : (ThemeBridge.mode === "airy" ? "#1c2644" : "#1a1d26")
-  readonly property color readerDim: ThemeBridge.isDark ? "#9097a8" : (ThemeBridge.mode === "airy" ? "#5a6786" : "#5c6375")
-  readonly property color paper: ThemeBridge.isDark ? "#2a2d36" : (ThemeBridge.mode === "airy" ? "#f6f4ee" : "#f3f1ea")
+  readonly property color readerBg: ThemeBridge.isDark ? "#0d1424" : "#d9e2f3"
+  readonly property color readerBar: ThemeBridge.isDark ? Qt.rgba(16 / 255, 24 / 255, 42 / 255, 0.94)
+                                                       : Qt.rgba(248 / 255, 251 / 255, 255 / 255, 0.95)
+  readonly property color readerText: ThemeBridge.isDark ? "#e9eefb" : "#19233f"
+  readonly property color readerDim: ThemeBridge.isDark ? "#98a7c9" : "#5b6887"
+  readonly property color paper: ThemeBridge.isDark ? "#232d45" : "#f6f4ee"
 
   property int page: 0
   property real zoom: 1

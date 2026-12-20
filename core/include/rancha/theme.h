@@ -7,10 +7,10 @@
 
 namespace rancha {
 
-// The look of the app, as the Electron app has it (values copied from its stylesheet): three themes, accent color,
-// corner roundness, frosted-glass strength and how much things move. The core only computes the numbers and colors;
-// the window just shows them.
-enum class ThemeMode { Dark, Light, Airy };
+// The look of the app: two themes (Light, the airy frosted look with an accent halo, and its deep Dark
+// counterpart), accent color, corner roundness, frosted-glass strength and how much things move. The core only
+// computes the numbers and colors; the window just shows them.
+enum class ThemeMode { Dark, Light };
 enum class CornerStyle { Sharp, Soft, Round };
 enum class GlassLevel { Off, Normal, Strong };
 enum class MotionLevel { Full, Subtle, Off };
@@ -27,7 +27,8 @@ struct ThemeSettings {
 struct Palette {
   bool isDark = true;
   Rgba bg, surface, surface2, text, textDim, border, glass, glassBorder;
-  Rgba accent, accentFrom, accentTo;  // the accent and its two-tone gradient
+  Rgba sidebar, topBar, card, pill;    // calm frosted surfaces (sidebar, toolbar, cards, small pills)
+  Rgba accent, accentFrom, accentTo;   // the accent and its two-tone gradient
   Rgba lightCenter, shadeBottom;       // the soft light and shade drawn behind everything
   double ambientStrength = 0.0;        // the accent-colored glow in the background (0 = none)
   double radius = 12;                  // cards and panels
@@ -57,7 +58,8 @@ AccentGradient accentGradient(std::string_view accent);
 // A valid "#rrggbb" in lower case, or the default blue when the text is not a color.
 std::string sanitizeAccent(std::string_view accent);
 
-// Names as saved in settings.json ("dark", "soft", ...). Unknown text gives the default.
+// Names as saved in settings.json ("dark", "soft", ...). Unknown text gives the default. An old saved
+// "airy" theme reads as Light, since the airy look is the Light theme now.
 ThemeMode themeModeFromString(std::string_view text);
 const char* toString(ThemeMode mode);
 CornerStyle cornerStyleFromString(std::string_view text);

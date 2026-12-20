@@ -58,7 +58,7 @@ struct MusicSort {
 };
 
 struct Settings {
-  std::string theme = "dark";  // dark | light | airy
+  std::string theme = "dark";  // dark | light (an old "airy" is read as light)
   std::string accent = "#6c8cff";
   int cardSize = 170;
   std::string viewMode = "covers";  // covers | compact | list

@@ -7,6 +7,7 @@ void testColorTheme();
 void testLibraryView();
 void testLibraryQuery();
 void testBigPicture();
+void testHomeFeed();
 void testGamepadMath();
 void testNavHistory();
 void testSelection();
@@ -64,6 +65,7 @@ int main() {
   testLibraryView();
   testLibraryQuery();
   testBigPicture();
+  testHomeFeed();
   testGamepadMath();
   testNavHistory();
   testSelection();

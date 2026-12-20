@@ -27,17 +27,8 @@ Popup {
 
   background: Rectangle {
     color: ThemeBridge.bg
-    Rectangle {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.top: parent.top
-      height: parent.height * 0.5
-      visible: ThemeBridge.ambientStrength > 0
-      gradient: Gradient {
-        GradientStop { position: 0.0; color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, ThemeBridge.ambientStrength * 0.6) }
-        GradientStop { position: 1.0; color: "transparent" }
-      }
-    }
+    clip: true
+    AmbientBackground { anchors.fill: parent }
   }
   Overlay.modal: Item {}
 
@@ -161,7 +152,8 @@ Popup {
         Rectangle {
           Layout.preferredWidth: 248
           Layout.fillHeight: true
-          color: Qt.rgba(ThemeBridge.surface.r, ThemeBridge.surface.g, ThemeBridge.surface.b, ThemeBridge.isDark ? 0.55 : 0.7)
+          color: ThemeBridge.sidebarColor
+          Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
           ColumnLayout {
             anchors.fill: parent
             anchors.margins: 12
@@ -260,8 +252,8 @@ Popup {
                 title: "Colors"
                 Choices {
                   name: "Theme"
-                  note: "Dark is the default. Light is plain; Airy is a bright, frosted-glass look."
-                  options: [{ v: "dark", l: "Dark" }, { v: "light", l: "Light" }, { v: "airy", l: "Airy" }]
+                  note: "Both themes share the airy frosted-glass look and a soft halo of your accent color: Light is bright and pale, Dark is its deep blue-ink counterpart."
+                  options: [{ v: "dark", l: "Dark" }, { v: "light", l: "Light" }]
                   value: ThemeBridge.mode
                   onPicked: (value) => ThemeBridge.mode = value
                 }

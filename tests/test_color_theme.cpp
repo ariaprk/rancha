@@ -46,42 +46,49 @@ void testColorTheme() {
   CHECK(sanitizeAccent("blue") == "#6c8cff");
   CHECK(accentPresets().size() == 7);
 
-  // palettes: values from the stylesheet
+  // palettes: Airy Light and its deep Dark counterpart
   ThemeSettings dark;
   Palette d = makePalette(dark);
-  CHECK(d.isDark && toHex(d.bg) == "#1b1e25" && toHex(d.surface2) == "#232733" && toHex(d.text) == "#e9ebf2");
-  CHECK(d.glass.a == 0.62 && d.radius == 12 && d.radiusSmall == 8 && d.blurK == 1.0 && d.fastMs == 140 && d.medMs == 240);
-  CHECK(toHex(d.accent) == "#6c8cff" && d.ambientStrength == 0.22);
+  CHECK(d.isDark && toHex(d.bg) == "#0f1524" && toHex(d.surface) == "#182136" && toHex(d.surface2) == "#202c46" &&
+        toHex(d.text) == "#e9eefb");
+  CHECK(d.glass.a == 0.70 && d.radius == 12 && d.radiusSmall == 8 && d.blurK == 1.0 && d.fastMs == 140 && d.medMs == 240);
+  CHECK(toHex(d.accent) == "#6c8cff" && d.ambientStrength == 0.36);
+  CHECK(d.sidebar.a == 0.84 && d.card.a == 0.055 && d.pill.a == 0.075 && d.topBar.a == 0.04);
 
   ThemeSettings light;
   light.mode = ThemeMode::Light;
-  CHECK(!makePalette(light).isDark && toHex(makePalette(light).bg) == "#e4e7ee" && makePalette(light).glass.a == 0.70);
+  Palette l = makePalette(light);
+  CHECK(!l.isDark && toHex(l.bg) == "#e3eaf8" && toHex(l.surface) == "#ffffff" && toHex(l.surface2) == "#e9effb" &&
+        toHex(l.text) == "#19233f" && l.glass.a == 0.64 && l.ambientStrength == 0.28);
+  CHECK(l.sidebar.a == 0.66 && l.card.a == 0.68 && l.pill.a == 0.07 && l.topBar.a == 0.42);
 
-  ThemeSettings airy;
-  airy.mode = ThemeMode::Airy;
-  airy.corners = CornerStyle::Round;
-  airy.glass = GlassLevel::Strong;
-  airy.motion = MotionLevel::Subtle;
-  airy.ambientGlow = false;
-  Palette a = makePalette(airy);
-  CHECK(toHex(a.bg) == "#dde5f4" && a.radius == 22 && a.radiusSmall == 14 && a.blurK == 1.8 && a.fastMs == 100 && a.medMs == 160 && a.hoverScale == 1.015 && a.ambientStrength == 0.0);
+  ThemeSettings tuned;
+  tuned.mode = ThemeMode::Light;
+  tuned.corners = CornerStyle::Round;
+  tuned.glass = GlassLevel::Strong;
+  tuned.motion = MotionLevel::Subtle;
+  tuned.ambientGlow = false;
+  Palette a = makePalette(tuned);
+  CHECK(a.radius == 22 && a.radiusSmall == 14 && a.blurK == 1.8 && a.fastMs == 100 && a.medMs == 160 &&
+        a.hoverScale == 1.015 && a.ambientStrength == 0.0 && a.glass.a == 0.48);
 
   ThemeSettings off;
   off.glass = GlassLevel::Off;
   off.motion = MotionLevel::Off;
   off.corners = CornerStyle::Sharp;
   Palette o = makePalette(off);
-  CHECK(o.blurK == 0.0 && o.glass.a == 0.96 && o.fastMs == 0 && o.medMs == 0 && o.hoverScale == 1.0 && o.radius == 4 && o.radiusSmall == 3);
-  off.mode = ThemeMode::Airy;
+  CHECK(o.blurK == 0.0 && o.glass.a == 0.97 && o.fastMs == 0 && o.medMs == 0 && o.hoverScale == 1.0 && o.radius == 4 && o.radiusSmall == 3);
+  off.mode = ThemeMode::Light;
   CHECK(makePalette(off).glass.a == 0.97 && toHex(makePalette(off).glass) == "#fafcff");
 
   ThemeSettings bad;
   bad.accent = "nonsense";
   CHECK(toHex(makePalette(bad).accent) == "#6c8cff");
 
-  // names saved in settings.json
-  CHECK(themeModeFromString("airy") == ThemeMode::Airy && themeModeFromString("???") == ThemeMode::Dark);
-  CHECK(std::string(toString(ThemeMode::Light)) == "light");
+  // names saved in settings.json: the old "airy" reads as the new Light
+  CHECK(themeModeFromString("light") == ThemeMode::Light && themeModeFromString("airy") == ThemeMode::Light &&
+        themeModeFromString("???") == ThemeMode::Dark);
+  CHECK(std::string(toString(ThemeMode::Light)) == "light" && std::string(toString(ThemeMode::Dark)) == "dark");
   CHECK(cornerStyleFromString("round") == CornerStyle::Round && cornerStyleFromString("") == CornerStyle::Soft);
   CHECK(glassLevelFromString("off") == GlassLevel::Off && std::string(toString(GlassLevel::Strong)) == "strong");
   CHECK(motionLevelFromString("subtle") == MotionLevel::Subtle && std::string(toString(MotionLevel::Off)) == "off");

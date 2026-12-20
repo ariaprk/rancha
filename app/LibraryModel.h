@@ -214,6 +214,8 @@ class LibraryModel : public QAbstractListModel {
   // fields as itemById plus the labels the screen shows.
   Q_INVOKABLE QVariantList bigPictureCategories() const;  // [{id, kind, label, sectionId}]
   Q_INVOKABLE QVariantList bigPictureList(const QString& categoryId, const QString& folderId) const;
+  // The Spotlight Home page: sections, continue items, recently added items and media counts.
+  Q_INVOKABLE QVariantMap homeFeed() const;
   Q_INVOKABLE void activateItem(const QString& id);  // a game screen, a book, a video/app...
   Q_INVOKABLE void toggleFavoriteById(const QString& id);
 

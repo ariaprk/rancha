@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Shapes
 import Rancha
 
-// The soft light behind the whole window, ported from the Electron CSS (.ambient and .app::before in styles.css):
-//  - an accent glow in the top left and a fainter one in the bottom right (the "ambient" setting),
-//  - airy theme only: a glow of the accent mixed with white in the top right and one in the bottom left,
+// The soft light behind the whole window:
+//  - an accent glow in the top left (the "ambient" setting) and a fainter one in the bottom right,
+//  - the airy halos in both themes: the accent mixed with white in Light, laid over the deep blue ink in Dark,
+//    in the top right and a fainter one in the bottom left,
 //  - a soft light around the middle, and a gentle shade over the lower half.
 // Each glow is an ellipse (radii in pixels, like CSS radial-gradient(Rx Ry at X Y)): full color in the middle,
 // fully clear at 70% of the radius.
@@ -52,21 +53,24 @@ Item {
   }
 
   readonly property color accent: ThemeBridge.accentColor
-  readonly property bool airy: ThemeBridge.mode === "airy"
+  readonly property bool dark: ThemeBridge.isDark
   function accentOnWhite(share) {   // color-mix(in srgb, accent share, #fff)
     return Qt.rgba(accent.r * share + (1 - share), accent.g * share + (1 - share), accent.b * share + (1 - share), 1)
+  }
+  function accentAlpha(alpha) {
+    return Qt.rgba(accent.r, accent.g, accent.b, alpha)
   }
 
   // the accent light of the "ambient" setting: top left strong, bottom right faint
   Glow {
     visible: ThemeBridge.ambientStrength > 0
-    cx: root.width * 0.08; cy: root.height * -0.10; rx: 900; ry: 600
-    inner: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, ThemeBridge.ambientStrength)
+    cx: root.width * 0.08; cy: root.height * -0.10; rx: 980; ry: 660
+    inner: root.accentAlpha(ThemeBridge.ambientStrength)
   }
   Glow {
     visible: ThemeBridge.ambientStrength > 0
-    cx: root.width; cy: root.height * 1.10; rx: 700; ry: 500
-    inner: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.12)
+    cx: root.width; cy: root.height * 1.10; rx: 760; ry: 540
+    inner: root.accentAlpha(root.dark ? 0.18 : 0.12)
   }
 
   // the gentle shade over the lower half (linear-gradient(180deg, transparent 55%, shade-bottom))
@@ -81,20 +85,20 @@ Item {
 
   // the soft light around the middle
   Glow {
-    cx: root.width * 0.58; cy: root.height * (root.airy ? 0.40 : 0.44); rx: 1150; ry: 780
+    cx: root.width * 0.58; cy: root.height * 0.42; rx: 1180; ry: 800
     inner: ThemeBridge.lightCenter
     fade: 0.72
   }
 
-  // airy: the accent mixed with white, top right and bottom left
+  // the airy halos: accent mixed with white in Light, a low accent glow in Dark
   Glow {
-    visible: root.airy
-    cx: root.width * 0.92; cy: root.height * 0.04; rx: 760; ry: 560
-    inner: root.accentOnWhite(0.22)
+    visible: ThemeBridge.ambientStrength > 0
+    cx: root.width * 0.92; cy: root.height * 0.04; rx: 820; ry: 620
+    inner: root.dark ? root.accentAlpha(0.22) : root.accentOnWhite(0.26)
   }
   Glow {
-    visible: root.airy
-    cx: root.width * 0.04; cy: root.height; rx: 700; ry: 520
-    inner: root.accentOnWhite(0.14)
+    visible: ThemeBridge.ambientStrength > 0
+    cx: root.width * 0.04; cy: root.height; rx: 740; ry: 560
+    inner: root.dark ? root.accentAlpha(0.14) : root.accentOnWhite(0.16)
   }
 }

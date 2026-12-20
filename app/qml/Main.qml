@@ -87,6 +87,10 @@ ApplicationWindow {
   color: ThemeBridge.bg
 
   property string viewMode: "covers"   // covers | compact | list
+  // Home shows the Spotlight page while we are at the top of the library, not searching and not filtering by tag.
+  // Typing a search or opening Favorites/Recent/All items switches back to the regular grid/list.
+  readonly property bool homeMode: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""
+                                   && LibraryModel.query.trim() === "" && LibraryModel.selectedTags.length === 0
   // On while the music mini player pill is shown in the top bar of every page except the Music page itself
   // (toggled by the Music page's "Mini player" button or the button in Big Picture).
   property bool miniPlayerOn: false
@@ -214,7 +218,7 @@ ApplicationWindow {
 
   // Keys of the library (not while typing in a text field or while a dialog is open).
   readonly property bool libraryKeys: !gameScreen.visible && !LibraryModel.reader.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
-                                      && !deleteDialog.opened && !tagDialog.opened && !contentDialog.opened
+                                      && !deleteDialog.opened && !tagDialog.opened && !contentDialog.opened && !window.homeMode
   readonly property string singleId: LibraryModel.selectedCount === 1 ? LibraryModel.selectedIds[0] : ""
   Shortcut { sequence: "Ctrl+A"; enabled: window.libraryKeys; onActivated: LibraryModel.selectAllShown() }
   Shortcut { sequence: "Esc"; enabled: window.libraryKeys && LibraryModel.selectedCount > 0 && !reorderDrag.active; onActivated: LibraryModel.clearSelection() }
@@ -852,7 +856,7 @@ ApplicationWindow {
       TopBar {
         id: topBar
         Layout.fillWidth: true
-        musicMode: musicPage.visible
+        musicMode: musicPage.visible || window.homeMode
         miniPlayerOn: window.miniPlayerOn && !musicPage.visible
         viewMode: window.viewMode
         cardWidth: window.cardWidth
@@ -867,8 +871,9 @@ ApplicationWindow {
         onCreateClicked: (kind, rom) => editor.create(kind, rom)
       }
 
-      // breadcrumb: back / forward and the path
+      // breadcrumb: back / forward and the path (Home has its own heading instead)
       RowLayout {
+        visible: !window.homeMode
         Layout.fillWidth: true
         Layout.leftMargin: 24
         Layout.rightMargin: 24
@@ -972,9 +977,22 @@ ApplicationWindow {
         }
       }
 
+      // Home: the spotlight page (greeting, hero, Continue and Recently added) built from the real library.
+      HomePage {
+        id: homePage
+        visible: window.homeMode
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        onAddFolderRequested: contentDialog.ask("")
+        onAddFilesRequested: {
+          filesPicker.nameFilters = window.sectionFileFilters("")
+          filesPicker.open()
+        }
+      }
+
       // the items of the open folder
       Item {
-        visible: !musicPage.visible
+        visible: !musicPage.visible && !window.homeMode
         Layout.fillWidth: true
         Layout.fillHeight: true
         // The clip is here, around the margins of the grid, not on the grid itself: a hovered or selected card in the

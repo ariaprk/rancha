@@ -3,15 +3,16 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// The top bar: Add, search, tag filter, card size, sort and the three views.
+// The top bar: Add, search, tag filter, sort and the layout control (which also holds card size).
 // Q5: search (Ctrl+K, Esc clears), "only here / everywhere" and the tag filter work.
 // Q4: Add opens a small menu; "Add a folder…" works (adding one item comes with the item editor).
 Rectangle {
   id: root
   property string viewMode: "covers"
-  property real cardWidth: 190
-  // The Music section shows its own page: the library's card size, sort and view switcher do not apply there,
-  // so they hide and the search field takes their room. Its Add menu gets the music items (playlist, songs, folder).
+  property real cardWidth: 170
+  // On Home and on the Music page the library's sort and layout controls do not apply, so they hide
+  // and the search field takes their room. (The Music page has its own layout; Home is the spotlight page.)
+  // Music's Add menu gets the music items (playlist, songs, folder).
   property bool musicMode: false
   // The mini player pill (when on) sits left of the window buttons; the search gives up some of its width for it.
   property bool miniPlayerOn: false
@@ -30,7 +31,8 @@ Rectangle {
   implicitHeight: 56
   // A soft band of its own (a little darker than the page, fading out below, no hard line), so it reads as the top
   // of the window and still belongs to the page.
-  color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, ThemeBridge.isDark ? 0.05 : 0.035)
+  color: ThemeBridge.topBarColor
+  Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
   Rectangle {
     anchors.top: parent.bottom
     anchors.left: parent.left
@@ -138,8 +140,8 @@ Rectangle {
       radius: 16
       // frosted glass in every theme; clicking it does not change its color (as in Electron). No real blur yet.
       gradient: Gradient {
-        GradientStop { position: 0.0; color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, ThemeBridge.mode === "airy" ? 0.80 : 0.85) }
-        GradientStop { position: 1.0; color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, ThemeBridge.mode === "airy" ? 0.45 : 0.50) }
+        GradientStop { position: 0.0; color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.82) }
+        GradientStop { position: 1.0; color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.55) }
       }
       border.width: 1
       border.color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.95)
@@ -236,33 +238,26 @@ Rectangle {
 
     Item { Layout.fillWidth: true; visible: !root.musicMode }
 
-    RSlider {  // card size, as Toolbar.tsx: 130 px, step 5, not in list view, hidden below 1400 px; the Electron look
-      chunky: true
-      visible: !root.musicMode && root.viewMode !== "list" && Window.window !== null && Window.window.width > 1400
-      implicitWidth: 130
-      from: SettingsBridge.cardSizeMin
-      to: SettingsBridge.cardSizeMax
-      stepSize: 5
-      snapMode: Slider.SnapAlways
-      value: root.cardWidth
-      onMoved: root.cardWidthSelected(value)
-    }
-
     Rectangle {  // sort
       visible: !root.musicMode
-      implicitWidth: sortRow.implicitWidth + 28
-      implicitHeight: 32
-      radius: ThemeBridge.radiusSmall
+      implicitWidth: sortRow.implicitWidth + 24
+      implicitHeight: 34
+      radius: 10
       color: sortArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
-                                    : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
+                                    : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06)
+      border.width: 1
+      border.color: ThemeBridge.border
+      Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
       Row {
         id: sortRow
         anchors.centerIn: parent
-        spacing: 8
-        Text { anchors.verticalCenter: parent.verticalCenter; text: "Sort: " + root.sortNames[LibraryModel.sortMode]; color: ThemeBridge.text; font.pixelSize: 14 }
-        Icon { anchors.verticalCenter: parent.verticalCenter; name: "chevDown"; size: 14; color: ThemeBridge.textDim }
+        spacing: 7
+        Icon { anchors.verticalCenter: parent.verticalCenter; name: "sort"; size: 16; lineWidth: 1.9; color: ThemeBridge.textDim }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: "Sort: " + root.sortNames[LibraryModel.sortMode]; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.weight: Font.Medium; font.pixelSize: 13 }
+        Icon { anchors.verticalCenter: parent.verticalCenter; name: "chevDown"; size: 13; color: ThemeBridge.textDim }
       }
       MouseArea { id: sortArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sortMenu.popup() }
+      RToolTip { shown: sortArea.containsMouse && !sortMenu.opened; text: "Change the order of items in this folder"; delay: 600 }
       RMenu {
         id: sortMenu
         RMenuItem { text: "Custom order"; showCheck: true; on: LibraryModel.sortMode === "custom"; onTriggered: LibraryModel.sortMode = "custom" }
@@ -275,10 +270,12 @@ Rectangle {
       }
     }
 
-    ViewSwitcher {  // the three views: one capsule with a sliding accent thumb
+    ViewSwitcher {  // labelled layout button with previews and card size
       visible: !root.musicMode
       viewMode: root.viewMode
+      cardWidth: root.cardWidth
       onPicked: mode => root.pickView(mode)
+      onCardWidthSelected: value => root.cardWidthSelected(value)
     }
 
     MiniPlayer { open: root.miniPlayerOn; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 2 }

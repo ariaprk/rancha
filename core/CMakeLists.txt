@@ -7,6 +7,7 @@ add_library(rancha_core STATIC
   src/library_view.cpp
   src/library_query.cpp
   src/big_picture.cpp
+  src/home.cpp
   src/gamepad_math.cpp
   src/file_kinds.cpp
   src/folder_watch.cpp

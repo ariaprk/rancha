@@ -52,46 +52,46 @@ Palette makePalette(const ThemeSettings& s) {
   Palette p;
   switch (s.mode) {
     case ThemeMode::Dark:
+      // The deep counterpart of Airy Light: blue-ink glass with a cool accent halo.
       p.isDark = true;
-      p.bg = hex("#1b1e25");
-      p.surface = hex("#1a1d26");
-      p.surface2 = hex("#232733");
-      p.text = hex("#e9ebf2");
-      p.textDim = hex("#9097a8");
-      p.border = rgb(255, 255, 255, 0.08);
-      p.glass = rgb(24, 27, 36, s.glass == GlassLevel::Off ? 0.96 : 0.62);
-      p.glassBorder = rgb(255, 255, 255, 0.09);
-      p.ambientStrength = 0.22;
-      p.lightCenter = rgb(130, 142, 178, 0.13);
-      p.shadeBottom = rgb(0, 0, 0, 0.26);
+      p.bg = hex("#0f1524");
+      p.surface = hex("#182136");
+      p.surface2 = hex("#202c46");
+      p.text = hex("#e9eefb");
+      p.textDim = hex("#98a7c9");
+      p.border = rgb(166, 190, 255, 0.15);
+      p.glass = s.glass == GlassLevel::Off ? rgb(21, 29, 48, 0.97)
+              : s.glass == GlassLevel::Strong ? rgb(15, 22, 39, 0.54)
+              : rgb(17, 25, 44, 0.70);
+      p.glassBorder = rgb(190, 214, 255, 0.18);
+      p.sidebar = rgb(14, 21, 36, 0.84);
+      p.topBar = rgb(255, 255, 255, 0.04);
+      p.card = rgb(255, 255, 255, 0.055);
+      p.pill = rgb(255, 255, 255, 0.075);
+      p.ambientStrength = 0.36;
+      p.lightCenter = rgb(104, 130, 196, 0.17);
+      p.shadeBottom = rgb(2, 5, 14, 0.46);
       break;
     case ThemeMode::Light:
+      // Airy: a pale periwinkle canvas, frosted white glass, deep blue-gray text, a halo of the accent.
       p.isDark = false;
-      p.bg = hex("#e4e7ee");
+      p.bg = hex("#e3eaf8");
       p.surface = hex("#ffffff");
-      p.surface2 = hex("#e6e9f0");
-      p.text = hex("#1a1d26");
-      p.textDim = hex("#5c6375");
-      p.border = rgb(20, 24, 40, 0.10);
-      p.glass = rgb(255, 255, 255, s.glass == GlassLevel::Off ? 0.97 : 0.70);
-      p.glassBorder = rgb(20, 24, 40, 0.08);
-      p.ambientStrength = 0.16;
-      p.lightCenter = rgb(255, 255, 255, 0.60);
-      p.shadeBottom = rgb(60, 72, 110, 0.10);
-      break;
-    case ThemeMode::Airy:
-      p.isDark = false;
-      p.bg = hex("#dde5f4");
-      p.surface = hex("#fbfcff");
-      p.surface2 = hex("#e8eefa");
-      p.text = hex("#1c2644");
-      p.textDim = hex("#5a6786");
-      p.border = rgb(40, 60, 120, 0.12);
-      p.glass = s.glass == GlassLevel::Off ? rgb(250, 252, 255, 0.97) : rgb(255, 255, 255, 0.58);
-      p.glassBorder = rgb(255, 255, 255, 0.85);
-      p.ambientStrength = 0.20;
-      p.lightCenter = rgb(255, 255, 255, 0.80);
-      p.shadeBottom = rgb(120, 140, 200, 0.14);
+      p.surface2 = hex("#e9effb");
+      p.text = hex("#19233f");
+      p.textDim = hex("#5b6887");
+      p.border = rgb(38, 58, 112, 0.12);
+      p.glass = s.glass == GlassLevel::Off ? rgb(250, 252, 255, 0.97)
+              : s.glass == GlassLevel::Strong ? rgb(255, 255, 255, 0.48)
+              : rgb(255, 255, 255, 0.64);
+      p.glassBorder = rgb(255, 255, 255, 0.88);
+      p.sidebar = rgb(255, 255, 255, 0.66);
+      p.topBar = rgb(255, 255, 255, 0.42);
+      p.card = rgb(255, 255, 255, 0.68);
+      p.pill = rgb(28, 42, 82, 0.07);
+      p.ambientStrength = 0.28;
+      p.lightCenter = rgb(255, 255, 255, 0.90);
+      p.shadeBottom = rgb(86, 106, 166, 0.16);
       break;
   }
   if (!s.ambientGlow) p.ambientStrength = 0.0;
@@ -121,11 +121,10 @@ Palette makePalette(const ThemeSettings& s) {
 }
 
 ThemeMode themeModeFromString(std::string_view t) {
-  if (t == "light") return ThemeMode::Light;
-  if (t == "airy") return ThemeMode::Airy;
+  if (t == "light" || t == "airy") return ThemeMode::Light;  // "airy" was renamed to the new Light
   return ThemeMode::Dark;
 }
-const char* toString(ThemeMode m) { return m == ThemeMode::Light ? "light" : m == ThemeMode::Airy ? "airy" : "dark"; }
+const char* toString(ThemeMode m) { return m == ThemeMode::Light ? "light" : "dark"; }
 CornerStyle cornerStyleFromString(std::string_view t) {
   if (t == "sharp") return CornerStyle::Sharp;
   if (t == "round") return CornerStyle::Round;

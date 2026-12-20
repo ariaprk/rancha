@@ -99,10 +99,10 @@ Item {
   readonly property real catWidth: Math.max(108, Math.min(190, root.width * 0.12))
   readonly property real catIconSize: Math.max(52, Math.min(78, root.height * 0.08))
   readonly property real previewWidth: Math.min(Math.min(400, root.width * 0.23), root.height * 0.5 / 1.5)
-  readonly property color bpBackgroundTop: ThemeBridge.isDark ? "#0b0e15" : (ThemeBridge.mode === "airy" ? "#e2ebfd" : "#e9edf6")
-  readonly property color bpBackgroundMid: ThemeBridge.isDark ? "#131a2a" : (ThemeBridge.mode === "airy" ? "#eadff5" : "#dbe3f2")
-  readonly property color bpBackgroundBottom: ThemeBridge.isDark ? "#1a2440" : (ThemeBridge.mode === "airy" ? "#fbe6ee" : "#c9d6ee")
-  readonly property real waveAlpha: ThemeBridge.isDark ? 0.07 : (ThemeBridge.mode === "airy" ? 0.60 : 0.50)
+  readonly property color bpBackgroundTop: ThemeBridge.isDark ? "#0d1424" : "#e2ebfd"
+  readonly property color bpBackgroundMid: ThemeBridge.isDark ? "#171c35" : "#eadff5"
+  readonly property color bpBackgroundBottom: ThemeBridge.isDark ? "#281d40" : "#fbe6ee"
+  readonly property real waveAlpha: ThemeBridge.isDark ? 0.14 : 0.60
 
   function wavePath(amplitude, periods, width, height) {
     const steps = periods * 32

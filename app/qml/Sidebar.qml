@@ -29,8 +29,9 @@ Rectangle {
 
   implicitWidth: collapsed ? 72 : 250
   Behavior on implicitWidth { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
-  // one calm solid tone per theme, no blur and NO separator lines (the Electron app removed them all)
-  color: ThemeBridge.mode === "dark" ? "#14171e" : ThemeBridge.mode === "light" ? "#f5f7fb" : Qt.rgba(1, 1, 1, 0.78)
+  // a calm frosted tone from the theme (translucent, so the airy halos show through); no separator lines
+  color: ThemeBridge.sidebarColor
+  Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
   clip: true
 
   DragArea { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 56 }  // the brand row moves the window

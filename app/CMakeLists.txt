@@ -90,6 +90,7 @@ qt_add_qml_module(rancha
     qml/Sidebar.qml
     qml/TopBar.qml
     qml/ViewSwitcher.qml
+    qml/HomePage.qml
     qml/SettingsPanel.qml
     qml/ContentTypeDialog.qml
     qml/FolderImportDialog.qml
