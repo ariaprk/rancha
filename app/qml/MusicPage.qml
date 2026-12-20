@@ -1343,6 +1343,15 @@ Item {
               stepSize: 1
               value: MusicPlayer.volume
               onMoved: MusicPlayer.volume = Math.round(value)
+              // The wheel over the volume slider itself steps the volume (and stops the bar handler from
+              // stepping it a second time).
+              WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: (event) => {
+                  page.stepVolume(event.angleDelta.y)
+                  event.accepted = true
+                }
+              }
             }
             MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
             MusicTransportButton { iconName: "mini"; on: page.miniPlayerOn; tip: page.miniPlayerOn ? "Hide mini player" : "Show mini player"; onClicked: page.miniPlayerToggled() }

@@ -680,6 +680,15 @@ Item {
               stepSize: 1
               value: MusicPlayer.volume
               onMoved: MusicPlayer.volume = Math.round(value)
+              // The wheel over the volume slider itself steps the volume (and stops the controller panel
+              // handler from stepping it a second time).
+              WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: (event) => {
+                  root.stepVolume(event.angleDelta.y)
+                  event.accepted = true
+                }
+              }
             }
             Text {
               Layout.preferredWidth: 30
