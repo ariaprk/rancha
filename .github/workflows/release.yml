@@ -1,0 +1,246 @@
+# Builds Rancha (Qt) for Windows and Linux, runs the tests, attaches the files to a GitHub Release and puts the
+# download links into README.md.
+#
+# Normal release:        git tag v2.0.0        then  git push origin v2.0.0
+# Pre-release:           git tag v2.0.0-beta.1 then  git push origin v2.0.0-beta.1
+# (The part before "-" must equal the project version in CMakeLists.txt; the whole tag is the app's version.)
+# Run by hand from the Actions tab: fill "tag" to publish a release and choose "prerelease"; leave "tag" empty
+# to only test the builds. If docs/RELEASE_NOTES_<tag>.md exists, it becomes the release description.
+name: Build and release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish (e.g. v2.0.0 or v2.0.0-beta.1). Leave empty to only build the files.'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Publish as a pre-release (tags with a suffix like -beta.1 are always pre-releases)'
+        type: boolean
+        default: true
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      app_version: ${{ steps.v.outputs.app_version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag against CMakeLists.txt
+        id: v
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          version="$(sed -n 's/^project(RanchaQt VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n 1)"
+          if [ -z "$version" ]; then
+            echo "::error::No project version in CMakeLists.txt"
+            exit 1
+          fi
+          tag="$INPUT_TAG"
+          publish=false
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+            publish=true
+          fi
+          if [ -n "$tag" ]; then publish=true; fi
+          prerelease=false
+          app_version="$version"
+          if [ -n "$tag" ]; then
+            if [[ "$tag" != v* ]]; then
+              echo "::error::Tag $tag must start with v"
+              exit 1
+            fi
+            base="${tag#v}"
+            base="${base%%-*}"
+            if [ "$base" != "$version" ]; then
+              echo "::error::Tag $tag does not match project version $version in CMakeLists.txt"
+              exit 1
+            fi
+            app_version="${tag#v}"
+            if [[ "$tag" == *-* ]]; then prerelease=true; fi
+            if [ "$INPUT_PRERELEASE" = "true" ]; then prerelease=true; fi
+          fi
+          {
+            echo "version=$version"
+            echo "app_version=$app_version"
+            echo "tag=$tag"
+            echo "prerelease=$prerelease"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.*'
+          modules: 'qtpdf qtshadertools'
+          cache: true
+
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1 zlib1g-dev libarchive-dev libmpv-dev libsdl2-dev
+
+      # TagLib 2 (music tags): Ubuntu's libtag1-dev is TagLib 1, so build 2.1.1 from the pinned archive.
+      - name: Build TagLib 2 (Linux)
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -A Rancha -o taglib.tar.gz https://github.com/taglib/taglib/releases/download/v2.1.1/taglib-2.1.1.tar.gz
+          echo "3716d31f7c83cbf17b67c8cf44dd82b2a2f17e6780472287a16823e70305ddba  taglib.tar.gz" | sha256sum -c -
+          tar xzf taglib.tar.gz
+          cmake -S taglib-2.1.1 -B taglib-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF
+          cmake --build taglib-build
+          sudo cmake --install taglib-build
+          sudo ldconfig
+
+      - name: Install Windows build libraries
+        if: runner.os == 'Windows'
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows" "taglib:x64-windows"'
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake --preset windows "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DRANCHA_APP_VERSION=${{ needs.version.outputs.app_version }}"
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: cmake --build build/windows --config Release
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build/windows -C Release --output-on-failure
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = "stage/win"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item build/windows/app/Release/rancha.exe $stage
+          Copy-Item LICENSE $stage
+          & windeployqt --release --compiler-runtime --no-translations --qmldir app/qml "$stage/rancha.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = "Rancha-${{ needs.version.outputs.app_version }}-windows-portable.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake --preset linux "-DRANCHA_APP_VERSION=${{ needs.version.outputs.app_version }}"
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: cmake --build build/linux
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        run: ctest --test-dir build/linux --output-on-failure
+
+      - name: Package (Linux AppImage)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.version.outputs.app_version }}
+        run: |
+          set -euo pipefail
+          appdir="$PWD/AppDir"
+          rm -rf "$appdir"
+          mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" \
+                   "$appdir/usr/share/icons/hicolor/256x256/apps" "$appdir/usr/share/icons/hicolor/1024x1024/apps"
+          cp build/linux/app/rancha "$appdir/usr/bin/rancha"
+          cp packaging/rancha.desktop "$appdir/usr/share/applications/rancha.desktop"
+          cp app/assets/icons/rancha-256.png "$appdir/usr/share/icons/hicolor/256x256/apps/rancha.png"
+          cp app/assets/icons/rancha.png "$appdir/usr/share/icons/hicolor/1024x1024/apps/rancha.png"
+          tools="$RUNNER_TEMP/linuxdeploy"
+          mkdir -p "$tools"
+          curl -sSfL -o "$tools/linuxdeploy" https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -sSfL -o "$tools/linuxdeploy-plugin-qt" https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x "$tools/linuxdeploy" "$tools/linuxdeploy-plugin-qt"
+          export PATH="$tools:$PATH"
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export QMAKE="${QT_ROOT_DIR}/bin/qmake"
+          export QML_SOURCES_PATHS="$PWD/app/qml"
+          export OUTPUT="$PWD/Rancha-${APP_VERSION}-linux-x86_64.AppImage"
+          "$tools/linuxdeploy" --appdir "$appdir" \
+            --desktop-file "$appdir/usr/share/applications/rancha.desktop" \
+            --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/rancha.png" \
+            --plugin qt --output appimage
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rancha-${{ matrix.os }}
+          path: |
+            Rancha-*-windows-portable.zip
+            Rancha-*-linux-x86_64.AppImage
+          if-no-files-found: error
+
+  publish:
+    needs: [version, build]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # README.md is updated on main after the release is created.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Find the release notes
+        id: notes
+        shell: bash
+        run: |
+          file="docs/RELEASE_NOTES_${{ needs.version.outputs.tag }}.md"
+          if [ -f "$file" ]; then echo "path=$file" >> "$GITHUB_OUTPUT"; else echo "::warning::$file not found"; fi
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          # Normally the release is created in this same repository. To keep the code private
+          # but let people download the app, set the variable RELEASES_REPO (a public repository)
+          # and the secret RELEASES_TOKEN (see docs/RELEASING.md).
+          repository: ${{ vars.RELEASES_REPO || github.repository }}
+          token: ${{ secrets.RELEASES_TOKEN || github.token }}
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.version.outputs.tag }}
+          files: files/*
+          body_path: ${{ steps.notes.outputs.path }}
+          generate_release_notes: true
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
+      - name: Update README download links
+        shell: bash
+        env:
+          RELEASES_REPO: ${{ vars.RELEASES_REPO || github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          python3 scripts/update_readme_release.py README.md "$RELEASES_REPO" "$TAG" "$PRERELEASE" files
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if git diff --cached --quiet; then
+            echo "README.md already up to date"
+          else
+            git commit -m "README: download links for ${TAG}"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

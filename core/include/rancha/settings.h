@@ -73,6 +73,8 @@ struct Settings {
   std::string soundPack = "marimba";  // a folder under sounds/ (rancha/sound_packs.h)
   bool autoBackup = true;
   bool cleanOldDownloads = true;  // unfinished downloads older than kOldDownloadDays are removed at start
+  bool updateAutoCheck = true;    // check GitHub for a newer release on start and every 24 hours
+  long long updateLastCheck = 0;  // epoch milliseconds of the last update check
   std::string readerLayout = "double";  // single | double | scroll
   std::string readerFit = "page";       // page | width
   std::string readerDirection = "ltr";  // ltr | rtl

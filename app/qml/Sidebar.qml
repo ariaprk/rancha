@@ -138,15 +138,18 @@ Rectangle {
       Layout.fillWidth: true
       Layout.leftMargin: root.collapsed ? 0 : 11
       spacing: 10
-      Rectangle {
-        visible: !root.collapsed
-        width: 26
-        height: 26
-        radius: 8
-        gradient: Gradient {
-          GradientStop { position: 0.0; color: ThemeBridge.accentFrom }
-          GradientStop { position: 1.0; color: ThemeBridge.accentTo }
-        }
+      // The Rancha artwork (the Electron app's app icon). It stays in the top row when the sidebar is
+      // collapsed; only the name is hidden then.
+      Image {
+        source: "../assets/icons/rancha-256.png"
+        sourceSize.width: 56
+        sourceSize.height: 56
+        Layout.preferredWidth: 28
+        Layout.preferredHeight: 28
+        Layout.alignment: root.collapsed ? Qt.AlignHCenter | Qt.AlignVCenter : Qt.AlignVCenter
+        fillMode: Image.PreserveAspectFit
+        smooth: true
+        mipmap: true
       }
       Text {
         text: "Rancha"
@@ -157,13 +160,12 @@ Rectangle {
         visible: !root.collapsed
       }
       Item { Layout.fillWidth: true; visible: !root.collapsed }
-      // The collapse button is a NavItem like the others: same size, same icon color and tone, and when
-      // collapsed it takes the full width and lines up with their icons.
+      // The collapse button is a NavItem like the others: same size, same icon color and tone.
       NavItem {
-        iconName: root.collapsed ? "expand" : "collapse"
-        tip: root.collapsed ? "Expand the sidebar" : "Collapse the sidebar"
-        Layout.fillWidth: root.collapsed
-        Layout.preferredWidth: root.collapsed ? -1 : 44
+        visible: !root.collapsed
+        iconName: "collapse"
+        tip: "Collapse the sidebar"
+        Layout.preferredWidth: 44
         Layout.preferredHeight: 44
         Layout.alignment: Qt.AlignVCenter
         onClicked: SettingsBridge.sidebarCollapsed = !SettingsBridge.sidebarCollapsed
@@ -209,5 +211,14 @@ Rectangle {
 
     NavItem { label: "Big Picture"; pngName: "game"; onClicked: root.bigPictureClicked() }
     NavItem { label: "Settings"; iconName: "sliders"; onClicked: root.settingsClicked() }
+    // Collapsed: the brand row keeps the app icon, so the expand button sits at the bottom like Electron's.
+    NavItem {
+      visible: root.collapsed
+      label: "Expand"
+      iconName: "expand"
+      tip: "Expand the sidebar"
+      Layout.fillWidth: true
+      onClicked: SettingsBridge.sidebarCollapsed = false
+    }
   }
 }

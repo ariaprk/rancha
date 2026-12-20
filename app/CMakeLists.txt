@@ -72,6 +72,7 @@ qt_add_executable(rancha
   TagEditorBridge.cpp
   PlaylistModel.h
   PlaylistModel.cpp
+  UpdateBridge.cpp
 )
 
 qt_add_qml_module(rancha
@@ -137,6 +138,7 @@ qt_add_qml_module(rancha
     qml/LyricView.qml
     qml/LyricShowcase.qml
     qml/MiniPlayer.qml
+    qml/UpdateDialog.qml
   RESOURCES
     assets/fonts/inter-400.ttf
     assets/fonts/inter-500.ttf
@@ -151,6 +153,8 @@ qt_add_qml_module(rancha
     assets/icons/music.png
     assets/icons/play.png
     assets/icons/video-game.png
+    assets/icons/rancha.png
+    assets/icons/rancha-256.png
     assets/consoles/32x.svg
     assets/consoles/3do.svg
     assets/consoles/amiga.svg
@@ -292,8 +296,10 @@ endif()
 # On Windows this is a window program (no black console box); on macOS a plain program, not a bundle.
 set_target_properties(rancha PROPERTIES WIN32_EXECUTABLE TRUE MACOSX_BUNDLE FALSE)
 if(WIN32)
+  # The .exe icon (rancha.rc generated with the absolute path of assets/icons/rancha.ico).
+  configure_file(rancha.rc.in ${CMAKE_CURRENT_BINARY_DIR}/rancha.rc @ONLY)
   # the title bars as a system caption (smooth window moves, Aero Snap)
-  target_sources(rancha PRIVATE WindowDrag.h WindowDrag.cpp)
+  target_sources(rancha PRIVATE WindowDrag.h WindowDrag.cpp ${CMAKE_CURRENT_BINARY_DIR}/rancha.rc)
 endif()
 
 # MPRIS 2 (R11): media keys and the desktop's media controls on Linux, over Qt DBus. Optional.
@@ -307,4 +313,15 @@ if(UNIX AND NOT APPLE)
   else()
     message(STATUS "Rancha: Qt DBus not found; no MPRIS media controls")
   endif()
+endif()
+
+# Install rules (Linux packaging, AppImage; the release workflow packages the build output directly).
+include(GNUInstallDirs)
+install(TARGETS rancha RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(UNIX AND NOT APPLE)
+  install(FILES ${CMAKE_SOURCE_DIR}/packaging/rancha.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/rancha.png
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/1024x1024/apps)
+  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/rancha-256.png
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps RENAME rancha.png)
 endif()

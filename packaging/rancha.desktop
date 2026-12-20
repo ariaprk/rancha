@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rancha
+Comment=Your personal library and launcher
+Exec=rancha
+Icon=rancha
+Terminal=false
+Categories=Utility;
+StartupWMClass=rancha

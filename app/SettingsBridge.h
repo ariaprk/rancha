@@ -27,6 +27,7 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(QString soundPack READ soundPack WRITE setSoundPack NOTIFY changed)  // a SoundBridge pack id
   Q_PROPERTY(bool autoBackup READ autoBackup WRITE setAutoBackup NOTIFY changed)
   Q_PROPERTY(bool cleanOldDownloads READ cleanOldDownloads WRITE setCleanOldDownloads NOTIFY changed)
+  Q_PROPERTY(bool updateAutoCheck READ updateAutoCheck WRITE setUpdateAutoCheck NOTIFY changed)
 
   Q_PROPERTY(QString readerLayout READ readerLayout WRITE setReaderLayout NOTIFY changed)      // single | double | scroll
   Q_PROPERTY(QString readerFit READ readerFit WRITE setReaderFit NOTIFY changed)                // page | width
@@ -83,6 +84,7 @@ class SettingsBridge : public QObject {
   QString soundPack() const { return QString::fromStdString(settings_.soundPack); }
   bool autoBackup() const { return settings_.autoBackup; }
   bool cleanOldDownloads() const { return settings_.cleanOldDownloads; }
+  bool updateAutoCheck() const { return settings_.updateAutoCheck; }
   QString readerLayout() const { return QString::fromStdString(settings_.readerLayout); }
   QString readerFit() const { return QString::fromStdString(settings_.readerFit); }
   QString readerDirection() const { return QString::fromStdString(settings_.readerDirection); }
@@ -123,6 +125,7 @@ class SettingsBridge : public QObject {
   void setSoundPack(const QString& value);
   void setAutoBackup(bool value);
   void setCleanOldDownloads(bool value);
+  void setUpdateAutoCheck(bool value);
   void setReaderLayout(const QString& value);
   void setReaderFit(const QString& value);
   void setReaderDirection(const QString& value);

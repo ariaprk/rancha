@@ -4,6 +4,7 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QPointer>
 #include <QStyleHints>
 #include <QThread>
@@ -89,6 +90,9 @@ int main(int argc, char* argv[]) {
     if (percent != 100) qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.0, 'f', 2));
   }
   QGuiApplication app(argc, argv);
+  // The app icon (the same artwork the Electron app used): taskbar, window switcher and dialogs.
+  const QIcon appIcon(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png"));
+  QGuiApplication::setWindowIcon(appIcon);
   // Mouse wheel scrolling: Qt Quick Flickables move by the platform's "wheel scroll lines" per notch
   // (3 by default, about 72 px), which feels slow. 6 lines (about 144 px) scrolls better in every list
   // and grid of the app; wheel events themselves stay untouched, so delivery and focus behave as usual.
@@ -168,10 +172,12 @@ int main(int argc, char* argv[]) {
     if (ownRenderLoop) qunsetenv("QSG_RENDER_LOOP");
     if (ownRhiBackend) qunsetenv("QSG_RHI_BACKEND");
   };
-  if (auto* quickWindow = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(engine.rootObjects().first()))
+  if (auto* quickWindow = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(engine.rootObjects().first())) {
+    quickWindow->setIcon(appIcon);
     QObject::connect(quickWindow, &QQuickWindow::sceneGraphInitialized, &app, dropRenderVariables, Qt::QueuedConnection);
-  else
+  } else {
     dropRenderVariables();
+  }
 #ifdef RANCHA_MPRIS
   // Media keys (R11). The music page made the MusicPlayer singleton while Main loaded.
   if (MusicPlayer* player = MusicPlayer::instance()) new Mpris(player, &app);

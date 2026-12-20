@@ -138,6 +138,12 @@ ApplicationWindow {
   }
 
   ContentTypeDialog { id: contentDialog }  // "What are you adding?", then the folder picker
+  UpdateDialog { id: updateDialog }
+  // A newer release on GitHub (UpdateBridge checks on start and every 24 hours): the big popup.
+  Connections {
+    target: UpdateBridge
+    function onUpdateFound() { updateDialog.open() }
+  }
   FolderImportDialog {}                    // opens by itself while LibraryModel.folderImport is active
   SteamImportDialog {}                     // opens by itself while LibraryModel.steamImport is active (R10c)
   ItemEditorDialog { id: editor }

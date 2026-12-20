@@ -1061,6 +1061,48 @@ Popup {
                 note: "Version " + CoreInfo.version
               }
               SettingsCard {
+                title: "Updates"
+                note: "Rancha checks GitHub for a newer version when it starts and every 24 hours while it is open."
+                RowLayout {
+                  spacing: 10
+                  RButton {
+                    text: UpdateBridge.checking ? "Checking…" : "Check now"
+                    enabled: !UpdateBridge.checking
+                    onClicked: UpdateBridge.checkNow()
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    visible: UpdateBridge.status === "failed"
+                    text: "Update check failed"
+                    color: "#ff6b6b"
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    visible: UpdateBridge.status === "upToDate"
+                    text: "You have the latest version."
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    visible: UpdateBridge.status === "available"
+                    text: "Version " + UpdateBridge.latestVersion + " is available."
+                    color: ThemeBridge.accentColor
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                  }
+                }
+                ToggleRow {
+                  name: "Check for updates automatically"
+                  note: "Ask GitHub for the newest release every 24 hours (and at start) and tell you when one is available."
+                  checked: SettingsBridge.updateAutoCheck
+                  onToggled: (value) => SettingsBridge.updateAutoCheck = value
+                }
+              }
+              SettingsCard {
                 title: "Your data"
                 note: "Your library is saved here automatically after every change."
                 PathText { text: CoreInfo.dataFolder }

@@ -313,6 +313,12 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   }
   s.autoBackup = boolean(f("autoBackup"), base.autoBackup);
   s.cleanOldDownloads = boolean(f("cleanOldDownloads"), base.cleanOldDownloads);
+  s.updateAutoCheck = boolean(f("updateAutoCheck"), base.updateAutoCheck);
+  {
+    const json* last = f("updateLastCheck");
+    s.updateLastCheck = last && last->is_number_integer() && last->get<long long>() >= 0 ? last->get<long long>()
+                                                                                        : base.updateLastCheck;
+  }
   s.readerLayout = pick(f("readerLayout"), {"single", "double", "scroll"}, base.readerLayout);
   s.readerFit = pick(f("readerFit"), {"page", "width"}, base.readerFit);
   s.readerDirection = pick(f("readerDirection"), {"ltr", "rtl"}, base.readerDirection);
@@ -369,6 +375,8 @@ ordered_json toJson(const Settings& s) {
   out["soundPack"] = s.soundPack;
   out["autoBackup"] = s.autoBackup;
   out["cleanOldDownloads"] = s.cleanOldDownloads;
+  out["updateAutoCheck"] = s.updateAutoCheck;
+  out["updateLastCheck"] = s.updateLastCheck;
   out["readerLayout"] = s.readerLayout;
   out["readerFit"] = s.readerFit;
   out["readerDirection"] = s.readerDirection;

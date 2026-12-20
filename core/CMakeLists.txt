@@ -62,6 +62,7 @@ add_library(rancha_core STATIC
 )
 target_include_directories(rancha_core PUBLIC include)
 target_compile_features(rancha_core PUBLIC cxx_std_20)
+target_compile_definitions(rancha_core PUBLIC RANCHA_VERSION="${RANCHA_APP_VERSION}")
 if(MSVC)
   target_compile_options(rancha_core PRIVATE /W4 /utf-8)
 else()

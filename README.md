@@ -6,6 +6,12 @@ with libmpv inside the window. Windows and Linux are built together from the sta
 
 Status and decisions: `docs/STATUS.md`. Plan and order of the milestones: `docs/MILESTONES.md`.
 
+## Download
+
+<!-- LATEST-RELEASE:START -->
+Download links appear here after the first release; see the Releases page.
+<!-- LATEST-RELEASE:END -->
+
 ## Layout
 
 - `core/` - everything that does not need Qt (data, scanning, sorting, queues). Plain C++20, tested without a window.
