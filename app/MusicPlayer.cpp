@@ -702,6 +702,25 @@ std::optional<rancha::QueueEntry> MusicPlayer::peekNextEntry() const {
   return queue_.entries()[static_cast<std::size_t>(n)];
 }
 
+QVariantMap MusicPlayer::nextUp() const {
+  if (!loaded_ || !hasCur_) return {};
+  if (stopAfter_) return {};
+  const auto mapEntry = [this](const rancha::QueueEntry& e) {
+    const QString path = fromStd(e.path);
+    const QStringList label = labels_.value(path);
+    return QVariantMap{{QStringLiteral("path"), path},
+                       {QStringLiteral("itemId"), fromStd(e.itemId)},
+                       {QStringLiteral("title"), label.value(0).isEmpty() ? fileTitle(path) : label.value(0)},
+                       {QStringLiteral("artist"), label.value(1)}};
+  };
+  // A queued song comes first, even over repeat-one (the same order the player follows).
+  if (queueOn() && !upNext_.empty()) return mapEntry(upNext_.front());
+  if (repeat_ == rancha::RepeatMode::One) return {};  // "Repeat this song": there is no next song to show
+  const int n = queue_.peekNext();
+  if (n < 0) return {};
+  return mapEntry(queue_.entries()[static_cast<std::size_t>(n)]);
+}
+
 bool MusicPlayer::takeEntry(std::uint64_t id) {
   if (hasCur_ && cur_.id == id) return true;  // repeat one, or a one-song list that wraps
   const auto it = std::find_if(upNext_.begin(), upNext_.end(),

@@ -26,6 +26,7 @@ Item {
   property bool opened: false
   property bool overlayOpen: false  // set by Main: a game screen, the reader or a dialog is over it
   property bool miniPlayerOn: false  // Main: the mini player pill in the top bar while it is on
+  signal miniPlayerToggled             // the mini-mode button in the top bar: Main flips miniPlayerOn
   property var categories: []
   property int catIndex: 0
   property var paths: ({})        // category id -> folder ids opened inside it
@@ -52,6 +53,7 @@ Item {
   readonly property var pathIds: root.paths[root.category.id] || []
   readonly property string folderId: root.pathIds.length > 0 ? root.pathIds[root.pathIds.length - 1] : ""
   readonly property bool desktopRow: root.category.kind === "desktop"
+  readonly property bool onMusicCategory: root.category.id === "music"
   readonly property int rowCount: root.desktopRow ? 1 : root.list.length
   readonly property var focusedItem: (!root.desktopRow && root.list.length > 0)
       ? root.list[Math.max(0, Math.min(root.focusIndex, root.list.length - 1))] : null
@@ -76,9 +78,10 @@ Item {
     return out
   }
 
-  // The right panel: while a song plays it belongs to the song (cover, lyrics, seek, transport), as on the
-  // Music page; otherwise it previews the focused item.
-  readonly property bool nowPlaying: MusicPlayer.loaded && root.width > 1000
+  // The right panel: only on the Music tab while a song plays does it belong to the song (cover, lyrics,
+  // seek, transport), as on the Music page; every other tab (and Music with nothing loaded) previews the
+  // focused item.
+  readonly property bool nowPlaying: root.onMusicCategory && MusicPlayer.loaded && root.width > 1000
   property string bpLyricChoice: "word"  // plain | line | word; one the lyrics do not have falls back
   readonly property string bpLyricMode: {
     if (root.bpLyricChoice === "word" && LyricsBridge.wordSynced) return "word"
@@ -522,11 +525,56 @@ Item {
       }
     }
 
-    MiniPlayer {
+    RowLayout {
       anchors.right: clockBlock.left
       anchors.rightMargin: 24
       anchors.verticalCenter: parent.verticalCenter
-      open: root.miniPlayerOn
+      spacing: 12
+
+      MiniPlayer {
+        Layout.alignment: Qt.AlignVCenter
+        // the Music tab has its own big now-playing panel, so the pill is for every other tab
+        open: root.miniPlayerOn && !root.onMusicCategory
+      }
+
+      // Mini mode on/off, left of the clock: same as the "Mini player" button on the Music page.
+      Item {
+        id: miniToggle
+        Layout.alignment: Qt.AlignVCenter
+        Layout.preferredWidth: toggleSize
+        Layout.preferredHeight: toggleSize
+        readonly property real toggleSize: Math.max(40, Math.min(50, root.height * 0.05))
+        Rectangle {
+          anchors.fill: parent
+          radius: width / 2
+          color: root.miniPlayerOn
+                 ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.25)
+                 : (miniToggleArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.14)
+                                                 : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07))
+          border.width: 1
+          border.color: root.miniPlayerOn ? ThemeBridge.accentColor
+                      : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
+        }
+        Icon {
+          anchors.centerIn: parent
+          name: "mini"
+          size: Math.round(parent.width * 0.46)
+          lineWidth: 2.2
+          color: root.miniPlayerOn ? ThemeBridge.accentColor : ThemeBridge.text
+        }
+        MouseArea {
+          id: miniToggleArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: { SoundBridge.play("tap"); root.miniPlayerToggled() }
+        }
+        RToolTip {
+          shown: miniToggleArea.containsMouse
+          text: root.miniPlayerOn ? "Turn mini player off" : "Turn mini player on"
+          delay: 600
+        }
+      }
     }
   }
 

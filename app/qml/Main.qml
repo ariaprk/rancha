@@ -64,6 +64,18 @@ ApplicationWindow {
     out.push("All files (*)")
     return out
   }
+
+  // The mini player's song menu "Go to song in Music page": leave whatever is covering the library, open the
+  // Music section and scroll the song list to that song (switching playlist when the open one lacks it).
+  function showSongInMusic(itemId) {
+    if (itemId === "") return
+    if (bigPicture.opened) bigPicture.close()
+    if (lookPanel.opened) lookPanel.close()
+    if (LibraryModel.reader.active) readerView.closeReader()
+    if (gameScreen.visible) { gameScreen.cancelLaunch(); gameScreen.close() }
+    LibraryModel.open("music")
+    Qt.callLater(function () { musicPage.locateSong(itemId) })
+  }
   width: 1280
   height: 800
   minimumWidth: 900
@@ -75,7 +87,8 @@ ApplicationWindow {
   color: ThemeBridge.bg
 
   property string viewMode: "covers"   // covers | compact | list
-  // On while the music mini player pill is shown in the top bar of every page (Music page's "Mini player" button).
+  // On while the music mini player pill is shown in the top bar of every page except the Music page itself
+  // (toggled by the Music page's "Mini player" button or the button in Big Picture).
   property bool miniPlayerOn: false
   readonly property real cardWidth: SettingsBridge.cardSize  // wanted width of a card in "covers" view (the setting, as in Electron)
 
@@ -840,7 +853,7 @@ ApplicationWindow {
         id: topBar
         Layout.fillWidth: true
         musicMode: musicPage.visible
-        miniPlayerOn: window.miniPlayerOn
+        miniPlayerOn: window.miniPlayerOn && !musicPage.visible
         viewMode: window.viewMode
         cardWidth: window.cardWidth
         onViewModeSelected: (mode) => window.viewMode = mode
@@ -1164,6 +1177,7 @@ ApplicationWindow {
   BigPicture {
     id: bigPicture
     miniPlayerOn: window.miniPlayerOn
+    onMiniPlayerToggled: window.miniPlayerOn = !window.miniPlayerOn
     // Only a game screen, the reader or a real dialog disables Big Picture's keys and pad. The
     // screen itself is NOT part of `dialogOpen` (that would switch its own shortcuts off).
     overlayOpen: gameScreen.visible || LibraryModel.reader.active || window.dialogOpen

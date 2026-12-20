@@ -15,6 +15,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <array>
@@ -113,6 +114,9 @@ class MusicPlayer : public QObject {
   Q_INVOKABLE void previous();
   Q_INVOKABLE void seek(double seconds);
   Q_INVOKABLE QString formatTime(double seconds) const;
+  // The song that will play next (first user-queue entry, or the next list song with shuffle/repeat applied):
+  // {path, itemId, title, artist}; empty when nothing follows (end of list, stop after this song, repeat one).
+  Q_INVOKABLE QVariantMap nextUp() const;
 
   // Re-reads ReplayGain, gapless and crossfade from settings.json (QML calls it when SettingsBridge changes).
   Q_INVOKABLE void reloadSettings();

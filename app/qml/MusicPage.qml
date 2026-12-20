@@ -128,6 +128,14 @@ Item {
     if (songSearch.text !== "") songSearch.text = ""
   }
 
+  // Mouse wheel over the player bar: volume in small steps (5% a notch, faster for a fast wheel spin).
+  function stepVolume(deltaY) {
+    if (!deltaY) return
+    const dir = deltaY > 0 ? 1 : -1
+    const amount = Math.max(1, Math.min(3, Math.round(Math.abs(deltaY) / 120)))
+    MusicPlayer.volume = Math.max(0, Math.min(100, MusicPlayer.volume + dir * amount * 5))
+  }
+
   // A click on the song in the bottom bar: show it in the list. Switches to a playlist that has the song when
   // the open one does not, clears a search that hides it, then scrolls it to the middle.
   function locateCurrent() {
@@ -143,6 +151,26 @@ Item {
     let row = SongListModel.rowOfItem(id)
     if (row < 0) { page.showPlaylist(); row = SongListModel.rowOfItem(id) }
     if (row >= 0) songView.positionViewAtIndex(row, ListView.Center)
+  }
+
+  // "Go to song in Music page" from the mini player: same idea as locateCurrent, for a song picked in the
+  // mini player's list (which may be in another playlist).
+  function locateSong(itemId) {
+    if (itemId === "") return
+    if (PlaylistModel.currentId === "" || PlaylistModel.songsOf(PlaylistModel.currentId).indexOf(itemId) < 0) {
+      for (const pl of PlaylistModel.all()) {
+        if (PlaylistModel.songsOf(pl.id).indexOf(itemId) >= 0) { PlaylistModel.select(pl.id); break }
+      }
+    }
+    page.showPlaylist()
+    if (SongListModel.query !== "" && SongListModel.rowOfItem(itemId) < 0) page.clearSearch()
+    let row = SongListModel.rowOfItem(itemId)
+    if (row < 0) { page.showPlaylist(); row = SongListModel.rowOfItem(itemId) }
+    if (row >= 0) {
+      page.selection = [row]
+      page.anchorRow = row
+      Qt.callLater(() => songView.positionViewAtIndex(row, ListView.Center))
+    }
   }
 
   readonly property color tint: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
@@ -1197,6 +1225,8 @@ Item {
       implicitHeight: 104
       color: Qt.rgba(ThemeBridge.surface.r, ThemeBridge.surface.g, ThemeBridge.surface.b, 0.9)
       Rectangle { width: parent.width; height: 1; color: ThemeBridge.border }
+      // The mouse wheel over the player bar changes the volume (the slider stays for direct jumps).
+      WheelHandler { onWheel: (event) => page.stepVolume(event.angleDelta.y) }
       // both side blocks are equally wide, so the transport buttons sit in the middle of the bar; they
       // follow the window width
       readonly property real sideWidth: Math.max(180, Math.min(340, Math.round(width * 0.22)))
