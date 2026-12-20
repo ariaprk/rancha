@@ -31,6 +31,9 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(QString readerLayout READ readerLayout WRITE setReaderLayout NOTIFY changed)      // single | double | scroll
   Q_PROPERTY(QString readerFit READ readerFit WRITE setReaderFit NOTIFY changed)                // page | width
   Q_PROPERTY(QString readerDirection READ readerDirection WRITE setReaderDirection NOTIFY changed)  // ltr | rtl
+  Q_PROPERTY(QString readerPageTurn READ readerPageTurn WRITE setReaderPageTurn NOTIFY changed)        // full | subtle | off
+  Q_PROPERTY(QString readerPageTurnSpeed READ readerPageTurnSpeed WRITE setReaderPageTurnSpeed NOTIFY changed)  // slow | normal | fast
+  Q_PROPERTY(bool readerPageTurnEffects READ readerPageTurnEffects WRITE setReaderPageTurnEffects NOTIFY changed)
 
   Q_PROPERTY(QString musicOverlay READ musicOverlay WRITE setMusicOverlay NOTIFY changed)      // hidden | compact | expanded
   Q_PROPERTY(QString musicCorner READ musicCorner WRITE setMusicCorner NOTIFY changed)          // top-left...
@@ -83,6 +86,9 @@ class SettingsBridge : public QObject {
   QString readerLayout() const { return QString::fromStdString(settings_.readerLayout); }
   QString readerFit() const { return QString::fromStdString(settings_.readerFit); }
   QString readerDirection() const { return QString::fromStdString(settings_.readerDirection); }
+  QString readerPageTurn() const { return QString::fromStdString(settings_.readerPageTurn); }
+  QString readerPageTurnSpeed() const { return QString::fromStdString(settings_.readerPageTurnSpeed); }
+  bool readerPageTurnEffects() const { return settings_.readerPageTurnEffects; }
   QString musicOverlay() const { return QString::fromStdString(settings_.musicOverlay); }
   QString musicCorner() const { return QString::fromStdString(settings_.musicCorner); }
   bool musicAutoplayNext() const { return settings_.musicAutoplayNext; }
@@ -120,6 +126,9 @@ class SettingsBridge : public QObject {
   void setReaderLayout(const QString& value);
   void setReaderFit(const QString& value);
   void setReaderDirection(const QString& value);
+  void setReaderPageTurn(const QString& value);
+  void setReaderPageTurnSpeed(const QString& value);
+  void setReaderPageTurnEffects(bool value);
   void setMusicOverlay(const QString& value);
   void setMusicCorner(const QString& value);
   void setMusicAutoplayNext(bool value);

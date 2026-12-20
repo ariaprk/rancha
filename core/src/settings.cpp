@@ -316,6 +316,9 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.readerLayout = pick(f("readerLayout"), {"single", "double", "scroll"}, base.readerLayout);
   s.readerFit = pick(f("readerFit"), {"page", "width"}, base.readerFit);
   s.readerDirection = pick(f("readerDirection"), {"ltr", "rtl"}, base.readerDirection);
+  s.readerPageTurn = pick(f("readerPageTurn"), {"full", "subtle", "off"}, base.readerPageTurn);
+  s.readerPageTurnSpeed = pick(f("readerPageTurnSpeed"), {"slow", "normal", "fast"}, base.readerPageTurnSpeed);
+  s.readerPageTurnEffects = boolean(f("readerPageTurnEffects"), base.readerPageTurnEffects);
   {
     const json* emulators = f("emulators");
     s.emulators = emulators ? sanitizeEmulators(*emulators, base.emulators) : base.emulators;
@@ -369,6 +372,9 @@ ordered_json toJson(const Settings& s) {
   out["readerLayout"] = s.readerLayout;
   out["readerFit"] = s.readerFit;
   out["readerDirection"] = s.readerDirection;
+  out["readerPageTurn"] = s.readerPageTurn;
+  out["readerPageTurnSpeed"] = s.readerPageTurnSpeed;
+  out["readerPageTurnEffects"] = s.readerPageTurnEffects;
   out["emulators"] = ordered_json::array();
   for (const auto& profile : s.emulators) out["emulators"].push_back(emulatorJson(profile));
   out["iconTone"] = s.iconTone;

@@ -126,6 +126,19 @@ void testMusicFields() {
   CHECK(sanitizeSettings(json{{"musicLyricSources", "lrclib"}}).musicLyricSources == d.musicLyricSources);
   // Written to the file and read back unchanged.
   CHECK(sanitizeSettings(json::parse(toJson(m).dump())) == m);
+
+  // Page turn (Qt app only, R6).
+  CHECK(d.readerPageTurn == "full" && d.readerPageTurnSpeed == "normal" && d.readerPageTurnEffects);
+  const Settings turn = sanitizeSettings(json{{"readerPageTurn", "subtle"}, {"readerPageTurnSpeed", "fast"},
+                                              {"readerPageTurnEffects", false}});
+  CHECK(turn.readerPageTurn == "subtle" && turn.readerPageTurnSpeed == "fast" && !turn.readerPageTurnEffects);
+  CHECK(sanitizeSettings(json{{"readerPageTurn", "wild"}}).readerPageTurn == "full");
+  CHECK(sanitizeSettings(json{{"readerPageTurnSpeed", 3}}).readerPageTurnSpeed == "normal");
+  CHECK(sanitizeSettings(json{{"readerPageTurnEffects", 1}}).readerPageTurnEffects);
+  Settings baseTurn;
+  baseTurn.readerPageTurn = "off";
+  CHECK(sanitizeSettings(json{{"readerPageTurn", "nope"}}, baseTurn).readerPageTurn == "off");
+  CHECK(sanitizeSettings(json::parse(toJson(turn).dump())) == turn);
 }
 
 void testEmulators() {

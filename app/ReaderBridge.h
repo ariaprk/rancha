@@ -15,6 +15,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -86,6 +87,9 @@ class ReaderBridge : public QObject {
   Q_INVOKABLE int prevStart(int start, const QString& layout) const;
   Q_INVOKABLE QString pageLabel(const QVariantList& shown, int count) const;
   Q_INVOKABLE int clampPage(int page, int count) const;
+  /// True when the page picture is wider than it is tall (a double-page spread scan). Only the
+  /// picture header is read, and the answer is kept for the rest of the book's session.
+  Q_INVOKABLE bool pageIsWide(int index) const;
 
   /// For PageImageProvider. PDF pages are rendered on the bridge's own thread (QPdfDocument is
   /// not thread-safe); comic pages are decoded wherever the image loader asks.
@@ -114,4 +118,5 @@ class ReaderBridge : public QObject {
   int pageCount_ = 0;
   int startPage_ = 0;
   quint64 serial_ = 0;
+  mutable std::map<int, bool> wideCache_;
 };

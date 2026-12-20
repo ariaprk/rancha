@@ -9,26 +9,48 @@ int clampPage(int page, int count) {
   return std::min(count - 1, std::max(0, page));
 }
 
-int spreadStart(int page, ReaderLayout layout) {
+namespace {
+
+bool neverWide(int) { return false; }
+
+}  // namespace
+
+int spreadStart(int page, ReaderLayout layout) { return spreadStart(page, layout, neverWide); }
+
+int spreadStart(int page, ReaderLayout layout, const PageIsWide& isWide) {
   if (layout != ReaderLayout::Double) return page;
   if (page <= 0) return 0;
-  return page % 2 == 1 ? page : page - 1;
+  if (isWide(page)) return page;                 // a wide page stands alone
+  if (page % 2 == 1) return page;                // the first page of a pair
+  return isWide(page - 1) ? page : page - 1;     // a wide partner leaves this page alone too
 }
 
 std::vector<int> pagesInSpread(int start, int count, ReaderLayout layout) {
+  return pagesInSpread(start, count, layout, neverWide);
+}
+
+std::vector<int> pagesInSpread(int start, int count, ReaderLayout layout, const PageIsWide& isWide) {
   if (layout != ReaderLayout::Double || start == 0 || start >= count - 1) return {start};
+  if (start % 2 == 0) return {start};            // only valid as the lone half of a split pair or the cover
+  if (isWide(start) || isWide(start + 1)) return {start};
   return {start, start + 1};
 }
 
-int nextStart(int start, int count, ReaderLayout layout) {
-  const int next = start + static_cast<int>(pagesInSpread(start, count, layout).size());
+int nextStart(int start, int count, ReaderLayout layout) { return nextStart(start, count, layout, neverWide); }
+
+int nextStart(int start, int count, ReaderLayout layout, const PageIsWide& isWide) {
+  const int next = start + static_cast<int>(pagesInSpread(start, count, layout, isWide).size());
   return next >= count ? start : next;
 }
 
-int prevStart(int start, ReaderLayout layout) {
+int prevStart(int start, ReaderLayout layout) { return prevStart(start, layout, neverWide); }
+
+int prevStart(int start, ReaderLayout layout, const PageIsWide& isWide) {
   if (start <= 0) return 0;
   if (layout != ReaderLayout::Double) return start - 1;
-  return start <= 2 ? (start == 1 ? 0 : 1) : start - 2;
+  if (start % 2 == 0) return start - 1;  // the second page of a pair that was split (or page 2 after a wide page 1)
+  if (start == 1) return 0;
+  return (isWide(start - 1) || isWide(start - 2)) ? start - 1 : start - 2;
 }
 
 std::string pageLabel(const std::vector<int>& shown, int count) {

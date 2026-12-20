@@ -3,6 +3,7 @@
 // tested on its own. Pages are numbered from 0. Port of the Electron app's
 // src/renderer/src/lib/readerMath.ts.
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,16 @@ std::vector<int> pagesInSpread(int start, int count, ReaderLayout layout);
 
 int nextStart(int start, int count, ReaderLayout layout);
 int prevStart(int start, ReaderLayout layout);
+
+/// A page that is wider than it is tall ("wide"): a single scan of a double-page spread. `isWide` is
+/// told which pages those are. In two-page mode such a page is shown alone in the middle of the
+/// stage, and so is the page that would have been its partner in the pair; the pairing of the
+/// other pages does not move. Without `isWide` no page is wide (the Electron app's behaviour).
+using PageIsWide = std::function<bool(int page)>;
+int spreadStart(int page, ReaderLayout layout, const PageIsWide& isWide);
+std::vector<int> pagesInSpread(int start, int count, ReaderLayout layout, const PageIsWide& isWide);
+int nextStart(int start, int count, ReaderLayout layout, const PageIsWide& isWide);
+int prevStart(int start, ReaderLayout layout, const PageIsWide& isWide);
 
 /// What the page counter says: "5 / 40" or, for a pair, "5-6 / 40".
 std::string pageLabel(const std::vector<int>& shown, int count);

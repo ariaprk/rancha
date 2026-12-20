@@ -76,6 +76,10 @@ struct Settings {
   std::string readerLayout = "single";  // single | double | scroll
   std::string readerFit = "page";       // page | width
   std::string readerDirection = "ltr";  // ltr | rtl
+  // Qt app only (R6 page turn); the Electron app does not know these fields.
+  std::string readerPageTurn = "full";       // full | subtle | off
+  std::string readerPageTurnSpeed = "normal";  // slow | normal | fast
+  bool readerPageTurnEffects = true;         // soft shadow, paper edge highlight and blur under the leaf
   std::vector<EmulatorProfile> emulators;
   std::string iconTone = "accent";  // accent | white | black | colorful
   std::string steamGridDbKey;

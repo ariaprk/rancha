@@ -237,6 +237,7 @@ void ReaderBridge::reset() {
   source_.reset();
   pdf_.reset();
   pdfMode_ = false;
+  wideCache_.clear();
   itemId_.clear();
   title_.clear();
   format_.clear();
@@ -272,21 +273,49 @@ QString ReaderBridge::thumbUrl(int index) const {
 }
 
 int ReaderBridge::spreadStart(int page, const QString& layout) const {
-  return rancha::spreadStart(page, layoutOf(layout));
+  return rancha::spreadStart(page, layoutOf(layout), [this](int index) { return pageIsWide(index); });
 }
 
 QVariantList ReaderBridge::pagesInSpread(int start, int count, const QString& layout) const {
   QVariantList out;
-  for (int page : rancha::pagesInSpread(start, count, layoutOf(layout))) out << page;
+  for (int page : rancha::pagesInSpread(start, count, layoutOf(layout), [this](int index) { return pageIsWide(index); }))
+    out << page;
   return out;
 }
 
 int ReaderBridge::nextStart(int start, int count, const QString& layout) const {
-  return rancha::nextStart(start, count, layoutOf(layout));
+  return rancha::nextStart(start, count, layoutOf(layout), [this](int index) { return pageIsWide(index); });
 }
 
 int ReaderBridge::prevStart(int start, const QString& layout) const {
-  return rancha::prevStart(start, layoutOf(layout));
+  return rancha::prevStart(start, layoutOf(layout), [this](int index) { return pageIsWide(index); });
+}
+
+bool ReaderBridge::pageIsWide(int index) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (const auto found = wideCache_.find(index); found != wideCache_.end()) return found->second;
+  bool wide = false;
+  if (source_) {
+    if (index >= 0 && index < static_cast<int>(source_->pageNames().size())) {
+      try {
+        const std::vector<std::uint8_t> bytes = source_->readPage(static_cast<std::size_t>(index));
+        QBuffer buffer;
+        buffer.setData(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()));
+        if (buffer.open(QIODevice::ReadOnly)) {
+          QImageReader reader(&buffer);
+          const QSize size = reader.size();  // header only, the pixels are not decoded
+          wide = size.isValid() && size.width() > size.height();
+        }
+      } catch (const std::exception&) {
+        // an unreadable page is not wide (the image provider reports the error itself)
+      }
+    }
+  } else if (pdf_ && index >= 0 && index < pageCount_) {
+    const QSizeF size = pdf_->pagePointSize(index);
+    wide = size.width() > size.height();
+  }
+  wideCache_[index] = wide;
+  return wide;
 }
 
 QString ReaderBridge::pageLabel(const QVariantList& shown, int count) const {

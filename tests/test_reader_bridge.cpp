@@ -266,6 +266,38 @@ void testPdfBook() {
   CHECK(library.lastSave.pageCount == 2);
 }
 
+void testWidePages() {
+  QTemporaryDir dir;
+  CHECK(dir.isValid());
+  for (int i = 0; i < 6; ++i) {
+    const bool wide = i == 3;
+    QImage image(wide ? 120 : 80, wide ? 80 : 120, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    CHECK(image.save(pagePath(dir, QString("%1.png").arg(i + 1)), "PNG"));
+  }
+  FakeLibrary library;
+  library.items["comic"] = readable("comic", "Comic", dir.path().toStdString());
+  ReaderBridge bridge(library.hooks());
+  CHECK(bridge.open("comic").value("status").toString() == "reader");
+
+  CHECK(bridge.pageIsWide(3));
+  CHECK(!bridge.pageIsWide(0) && !bridge.pageIsWide(2) && !bridge.pageIsWide(5));
+  CHECK(!bridge.pageIsWide(99));  // out of range: not wide
+  // 0 | 1,2 | 3 (wide, alone) | 4 (alone) | 5
+  CHECK(bridge.spreadStart(3, "double") == 3);
+  CHECK(bridge.spreadStart(4, "double") == 4);
+  CHECK(bridge.spreadStart(2, "double") == 1);
+  CHECK((bridge.pagesInSpread(1, 6, "double") == QVariantList{1, 2}));
+  CHECK((bridge.pagesInSpread(3, 6, "double") == QVariantList{3}));
+  CHECK((bridge.pagesInSpread(4, 6, "double") == QVariantList{4}));
+  CHECK(bridge.nextStart(3, 6, "double") == 4);
+  CHECK(bridge.prevStart(4, "double") == 3);
+  const QString label = bridge.pageLabel(QVariantList{3}, 6);
+  CHECK(label == QStringLiteral("4 / 6"));
+  // Single and strip layouts ignore the picture shape.
+  CHECK((bridge.pagesInSpread(3, 6, "single") == QVariantList{3}));
+}
+
 void testFailures() {
   QTemporaryDir dir;
   CHECK(writePng(pagePath(dir, "1.png"), Qt::red));
@@ -303,6 +335,7 @@ int main(int argc, char** argv) {
   testChapterArchive();
   testChapterFolder();
   testPdfBook();
+  testWidePages();
   testFailures();
 
   if (testing::failures() > 0) {

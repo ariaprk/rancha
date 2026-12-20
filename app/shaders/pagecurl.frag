@@ -20,6 +20,7 @@ layout(std140, binding = 0) uniform buf {
   float marginY;     // page y = item y - marginY
   float radius0;     // the curl radius when the page is well lifted (pixels)
   float hasBack;     // 1 when the back of the leaf is a real page, 0 for blank paper
+  float effects;     // 1 when the extra details are on (soft shadow, paper edge highlight)
   vec4 paper;        // color of the blank back
 };
 
@@ -37,6 +38,20 @@ float coverage(vec2 q) {
 // premultiplied "a over b"
 vec4 over(vec4 a, vec4 b) { return a + b * (1.0 - a.a); }
 
+// Texture coordinates of a point in page coordinates. The page pictures are drawn left to right, so in
+// a right-to-left book (the outer edge on the left) the page coordinate x runs against the picture.
+vec2 pageUv(vec2 q) {
+  float u = q.x / pageSize.x;
+  if (dirSign < 0.0) u = 1.0 - u;
+  return vec2(u, q.y / pageSize.y);
+}
+
+// 1 on the cut edge of the sheet, 0 inside it: the light catching the paper edge.
+float edgeGlow(vec2 q) {
+  vec2 e = min(q, pageSize - q);
+  return 1.0 - clamp(min(e.x, e.y) / 1.6, 0.0, 1.0);
+}
+
 void main() {
   // this pixel in page coordinates
   vec2 px = vec2(qt_TexCoord0.x * itemSize.x, qt_TexCoord0.y * itemSize.y);
@@ -46,7 +61,7 @@ void main() {
   vec2 C = heldPos;
   float D = length(K - C);
   if (D < 0.5) {            // not lifted yet: the flat front of the page, as it was before the turn
-    vec4 t0 = texture(frontTex, vec2(p.x / pageSize.x, p.y / pageSize.y));
+    vec4 t0 = texture(frontTex, pageUv(p));
     fragColor = vec4(t0.rgb, 1.0) * (coverage(p) * t0.a * qt_Opacity);
     return;
   }
@@ -70,7 +85,7 @@ void main() {
     vec2 q = p + d * (uf - x);
     float cov = coverage(q);
     if (cov > 0.0) {
-      vec4 t = texture(frontTex, vec2(q.x / pageSize.x, q.y / pageSize.y));
+      vec4 t = texture(frontTex, pageUv(q));
       float shade = 1.0;
       if (x >= 0.0) {
         float s = x / r;                          // 0 at the foot of the roll, 1 at the top
@@ -82,6 +97,7 @@ void main() {
         float halo = clamp(1.0 + min(e.x, e.y) / (0.06 * W + 10.0), 0.0, 1.0);
         shade = 1.0 - 0.30 * halo * halo;
       }
+      shade *= 1.0 + 0.16 * edgeGlow(q) * effects;
       frontLayer = vec4(t.rgb * shade, 1.0) * (cov * t.a);
     }
   }
@@ -93,16 +109,19 @@ void main() {
       vec2 q = p + d * (ub - x);
       float cov = coverage(q);
       if (cov > 0.0) {
-        vec4 t = texture(backTex, vec2(1.0 - q.x / pageSize.x, q.y / pageSize.y));
+        vec2 uvb = pageUv(q);
+        vec4 t = texture(backTex, vec2(1.0 - uvb.x, uvb.y));
         vec3 col = mix(paper.rgb, t.rgb, t.a * hasBack);
         float shade = 1.0;
         if (x >= 0.0) {
           float s = x / r;
           shade = 0.80 + 0.20 * (1.0 - s);        // darker toward the top of the roll, light again at the fold
           shade += 0.10 * pow(max(1.0 - abs(s - 0.35) * 3.0, 0.0), 2.0);   // a soft highlight on the roll
+          shade += 0.08 * effects * pow(clamp(s, 0.0, 1.0), 6.0);          // the lit ridge of the paper at the top
         } else {
           shade = 0.97;                           // the back is a little less bright than the front
         }
+        shade *= 1.0 + 0.14 * edgeGlow(q) * effects;
         backLayer = vec4(col * shade, 1.0) * cov;
       }
     }
@@ -111,8 +130,14 @@ void main() {
   // --- the shadow of the roll on what is under the leaf (the next page, revealed as the leaf goes)
   if (x > 0.0) {
     float cov = coverage(p);
-    float reach = r * 1.8 + 12.0;
-    float s = 0.42 * exp(-max(x - 0.4 * r, 0.0) / reach);
+    float d2 = max(x - 0.4 * r, 0.0);
+    float s;
+    if (effects > 0.5) {
+      // a tight core under the roll and a wide, soft fringe around it
+      s = 0.27 * exp(-d2 / (r * 1.4 + 12.0)) + 0.13 * exp(-d2 / (r * 4.5 + 54.0));
+    } else {
+      s = 0.34 * exp(-d2 / (r * 1.8 + 12.0));
+    }
     shadowLayer = vec4(0.0, 0.0, 0.0, s * cov);
   }
 

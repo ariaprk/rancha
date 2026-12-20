@@ -499,6 +499,32 @@ Popup {
                 onPicked: (value) => SettingsBridge.readerDirection = value
               }
             }
+            SettingsCard {
+              visible: root.tab === "reader"
+              title: "Turning pages"
+              note: "The page curl when you click, drag or use the arrow keys. Wide (double-page) scans always stand alone."
+              Choices {
+                name: "Page turn"
+                options: [{ v: "full", l: "Curl" }, { v: "subtle", l: "Subtle" }, { v: "off", l: "Off" }]
+                value: SettingsBridge.readerPageTurn
+                onPicked: (value) => SettingsBridge.readerPageTurn = value
+              }
+              Choices {
+                Layout.topMargin: 6
+                name: "Speed"
+                note: "Off when Motion is off (Size and motion)."
+                options: [{ v: "slow", l: "Slow" }, { v: "normal", l: "Normal" }, { v: "fast", l: "Fast" }]
+                value: SettingsBridge.readerPageTurnSpeed
+                onPicked: (value) => SettingsBridge.readerPageTurnSpeed = value
+              }
+              ToggleRow {
+                Layout.topMargin: 4
+                name: "Extra detail"
+                note: "A softer shadow under the leaf, a light edge on the paper and a short blur on the page beneath it at the top of the turn."
+                checked: SettingsBridge.readerPageTurnEffects
+                onToggled: (value) => SettingsBridge.readerPageTurnEffects = value
+              }
+            }
 
             // ===== Music =====
             SettingsCard {

@@ -1,4 +1,5 @@
 // Tests for core/src/reader_math.cpp (port of src/renderer/src/lib/readerMath.ts).
+#include <algorithm>
 #include <vector>
 
 #include "check.h"
@@ -58,6 +59,57 @@ void testNextPrevStart() {
   CHECK(prevStart(0, ReaderLayout::Double) == 0);
 }
 
+void testWidePages() {
+  // Two-page mode with a wide scan (a double-page spread in one picture): the wide page is shown
+  // alone and so is the partner it would have had; every other pair stays where it was.
+  auto wideAt = [](std::vector<int> pages) { return [pages](int p) { return std::find(pages.begin(), pages.end(), p) != pages.end(); }; };
+
+  // Wide page 3 (first page of pair 3+4): spreads 0 | 1,2 | 3 | 4 | 5,6 | 7,8 | 9
+  const auto w3 = wideAt({3});
+  CHECK(spreadStart(3, ReaderLayout::Double, w3) == 3);
+  CHECK(spreadStart(4, ReaderLayout::Double, w3) == 4);
+  CHECK((pagesInSpread(3, 10, ReaderLayout::Double, w3) == std::vector<int>{3}));
+  CHECK((pagesInSpread(4, 10, ReaderLayout::Double, w3) == std::vector<int>{4}));
+  CHECK((pagesInSpread(5, 10, ReaderLayout::Double, w3) == std::vector<int>{5, 6}));
+  CHECK(nextStart(1, 10, ReaderLayout::Double, w3) == 3);
+  CHECK(nextStart(3, 10, ReaderLayout::Double, w3) == 4);
+  CHECK(nextStart(4, 10, ReaderLayout::Double, w3) == 5);
+  CHECK(prevStart(5, ReaderLayout::Double, w3) == 4);
+  CHECK(prevStart(4, ReaderLayout::Double, w3) == 3);
+  CHECK(prevStart(3, ReaderLayout::Double, w3) == 1);
+
+  // Wide page 4 (second page of pair 3+4): spreads 0 | 1,2 | 3 | 4 | 5,6
+  const auto w4 = wideAt({4});
+  CHECK(spreadStart(3, ReaderLayout::Double, w4) == 3);
+  CHECK(spreadStart(4, ReaderLayout::Double, w4) == 4);
+  CHECK((pagesInSpread(3, 10, ReaderLayout::Double, w4) == std::vector<int>{3}));
+  CHECK((pagesInSpread(4, 10, ReaderLayout::Double, w4) == std::vector<int>{4}));
+  CHECK(nextStart(3, 10, ReaderLayout::Double, w4) == 4);
+  CHECK(nextStart(4, 10, ReaderLayout::Double, w4) == 5);
+  CHECK(prevStart(5, ReaderLayout::Double, w4) == 4);
+  CHECK(prevStart(4, ReaderLayout::Double, w4) == 3);
+
+  // Wide page 1 and 2 (the pair after the cover splits into two single pages): 0 | 1 | 2 | 3,4
+  const auto w12 = wideAt({1, 2});
+  CHECK(spreadStart(1, ReaderLayout::Double, w12) == 1);
+  CHECK(spreadStart(2, ReaderLayout::Double, w12) == 2);
+  CHECK((pagesInSpread(1, 10, ReaderLayout::Double, w12) == std::vector<int>{1}));
+  CHECK((pagesInSpread(2, 10, ReaderLayout::Double, w12) == std::vector<int>{2}));
+  CHECK((pagesInSpread(3, 10, ReaderLayout::Double, w12) == std::vector<int>{3, 4}));
+  CHECK(nextStart(0, 10, ReaderLayout::Double, w12) == 1);
+  CHECK(nextStart(1, 10, ReaderLayout::Double, w12) == 2);
+  CHECK(nextStart(2, 10, ReaderLayout::Double, w12) == 3);
+  CHECK(prevStart(3, ReaderLayout::Double, w12) == 2);
+  CHECK(prevStart(2, ReaderLayout::Double, w12) == 1);
+  CHECK(prevStart(1, ReaderLayout::Double, w12) == 0);
+
+  // Wide pages do not change single or strip mode.
+  CHECK(spreadStart(3, ReaderLayout::Single, w3) == 3);
+  CHECK((pagesInSpread(3, 10, ReaderLayout::Single, w3) == std::vector<int>{3}));
+  CHECK(nextStart(3, 10, ReaderLayout::Scroll, w3) == 4);
+  CHECK(prevStart(3, ReaderLayout::Single, w3) == 2);
+}
+
 void testPageLabel() {
   CHECK(pageLabel({4}, 40) == "5 / 40");  // 0-based page 4 -> "5"
   // "5-6 / 40" with an actual en dash, built the same way the code does (avoids a typo in a literal).
@@ -72,5 +124,6 @@ void testReaderMath() {
   testSpreadStart();
   testPagesInSpread();
   testNextPrevStart();
+  testWidePages();
   testPageLabel();
 }
