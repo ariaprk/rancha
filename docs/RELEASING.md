@@ -27,7 +27,7 @@ and updates the download table in `README.md` (the part between `<!-- LATEST-REL
      suffix is always a pre-release),
    - leave `tag` empty to only build and upload the artifacts without publishing a release.
 
-The README commit is made by `github-actions[bot]` on `main`. The workflow needs **Settings → Actions → General →
+The README download table is only updated for normal releases, never for pre-releases. The README commit is made by `github-actions[bot]` on `main`. The workflow needs **Settings → Actions → General →
 Workflow permissions → Read and write permissions** so it can create releases and push the README commit.
 
 ## Keeping the code private while people download the app
@@ -39,7 +39,7 @@ that repository and the README links point there.
 ## In-app update check
 
 The app (`app/UpdateBridge.cpp`) asks `https://api.github.com/repos/ariaprk/rancha/releases?per_page=30` on start and
-every 24 hours while open (unless **Settings → About → Updates → Check for updates automatically** is off). Stable
-builds only consider stable releases; pre-release builds also consider pre-releases. If the newest eligible release is
-newer than the app version, the big **Update available** popup opens; if the request fails, Settings shows
+every 24 hours while open (unless **Settings → About → Updates → Check for updates automatically** is off). Only
+normal (stable) releases are considered; pre-releases are ignored (even by pre-release builds). If the newest stable
+release is newer than the app version, the big **Update available** popup opens; if the request fails, Settings shows
 **Update check failed** in red. Change the repository in `UpdateBridge.cpp` if releases move.

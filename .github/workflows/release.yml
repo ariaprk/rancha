@@ -227,6 +227,7 @@ jobs:
           generate_release_notes: true
           prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
       - name: Update README download links
+        if: needs.version.outputs.prerelease != 'true'
         shell: bash
         env:
           RELEASES_REPO: ${{ vars.RELEASES_REPO || github.repository }}

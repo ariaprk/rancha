@@ -136,7 +136,8 @@ Rectangle {
       Layout.preferredHeight: 56
       Layout.bottomMargin: 4
       Layout.fillWidth: true
-      Layout.leftMargin: root.collapsed ? 0 : 11
+      // Collapsed: the icon lines up with the nav icons below (NavItem's iconBox sits at x 14, 28 px wide).
+      Layout.leftMargin: root.collapsed ? 14 : 11
       spacing: 10
       // The Rancha artwork (the Electron app's app icon). It stays in the top row when the sidebar is
       // collapsed; only the name is hidden then.
@@ -146,7 +147,7 @@ Rectangle {
         sourceSize.height: 56
         Layout.preferredWidth: 28
         Layout.preferredHeight: 28
-        Layout.alignment: root.collapsed ? Qt.AlignHCenter | Qt.AlignVCenter : Qt.AlignVCenter
+        Layout.alignment: Qt.AlignVCenter
         fillMode: Image.PreserveAspectFit
         smooth: true
         mipmap: true
@@ -170,6 +171,17 @@ Rectangle {
         Layout.alignment: Qt.AlignVCenter
         onClicked: SettingsBridge.sidebarCollapsed = !SettingsBridge.sidebarCollapsed
       }
+    }
+
+    // Collapsed: the brand row keeps the app icon, so the expand button sits right under it (still at the top).
+    NavItem {
+      visible: root.collapsed
+      label: "Expand"
+      iconName: "expand"
+      tip: "Expand the sidebar"
+      Layout.fillWidth: true
+      Layout.bottomMargin: 4
+      onClicked: SettingsBridge.sidebarCollapsed = false
     }
 
     NavItem { id: navHome; dropId: "@home"; label: "Home"; iconName: "home"; active: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""; onClicked: LibraryModel.open("") }
@@ -211,14 +223,5 @@ Rectangle {
 
     NavItem { label: "Big Picture"; pngName: "game"; onClicked: root.bigPictureClicked() }
     NavItem { label: "Settings"; iconName: "sliders"; onClicked: root.settingsClicked() }
-    // Collapsed: the brand row keeps the app icon, so the expand button sits at the bottom like Electron's.
-    NavItem {
-      visible: root.collapsed
-      label: "Expand"
-      iconName: "expand"
-      tip: "Expand the sidebar"
-      Layout.fillWidth: true
-      onClicked: SettingsBridge.sidebarCollapsed = false
-    }
   }
 }

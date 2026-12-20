@@ -189,8 +189,8 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
   for (const QJsonValue& value : doc.array()) {
     const QJsonObject release = value.toObject();
     if (release.value(QStringLiteral("draft")).toBool()) continue;
-    const bool preRelease = release.value(QStringLiteral("prerelease")).toBool();
-    if (preRelease && !current.hasPre) continue;  // stable builds are only offered stable releases
+    // Only normal (stable) releases count; pre-releases are never offered as an update.
+    if (release.value(QStringLiteral("prerelease")).toBool()) continue;
     const Version candidate = parseVersion(release.value(QStringLiteral("tag_name")).toString());
     if (!candidate.valid) continue;
     if (!haveBest || compareVersions(candidate, best) > 0) {
