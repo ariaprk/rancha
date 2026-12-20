@@ -230,7 +230,7 @@ Item {
   // blank picture; then the old spread is copied over the new one and one page swings around the
   // book's spine. Every rectangle comes from the pages actually on screen, so the effect lines up
   // with the reader exactly (the old version guessed the size and was clipped by the bars).
-  readonly property bool flipPossible: layout === "double" && fit === "page" && zoom === 1 && !still
+  readonly property bool flipPossible: layout === "double" && fit === "page" && zoom === 1 && renderZoom === 1 && !still
 
   function turnTo(target) {
     if (count <= 0) return
@@ -293,14 +293,21 @@ Item {
     const oldStay = rtl ? turn.oldOrdered[1] : turn.oldOrdered[0]
     const newTurn = rtl ? turn.targetOrdered[0] : turn.targetOrdered[1]
     const newStay = rtl ? turn.targetOrdered[1] : turn.targetOrdered[0]
-    const leafRect = forward ? turn.oldRects[oldTurn] : targetRects[newTurn]
-    const staticRect = forward ? turn.oldRects[oldStay] : turn.oldRects[oldTurn]
-    if (!leafRect || !staticRect) { applyTurn(turn.target); return }
+    const oldStayRect = turn.oldRects[oldStay]
+    const oldTurnRect = turn.oldRects[oldTurn]
+    const newStayRect = targetRects[newStay]
+    const newTurnRect = targetRects[newTurn]
+    if (!oldStayRect || !oldTurnRect || !newStayRect || !newTurnRect) { applyTurn(turn.target); return }
     pendingTurn = null
     preloadTimer.stop()
+    flipOverlay.oldStayRect = oldStayRect
+    flipOverlay.oldTurnRect = oldTurnRect
+    flipOverlay.newStayRect = newStayRect
+    flipOverlay.newTurnRect = newTurnRect
+    flipOverlay.newStayPage = newStay
+    flipOverlay.newTurnPage = newTurn
     flipOverlay.staticPage = forward ? oldStay : oldTurn
-    flipOverlay.staticRect = staticRect
-    flipOverlay.leafRect = leafRect
+    flipOverlay.staticRect = forward ? oldStayRect : oldTurnRect
     flipOverlay.frontPage = forward ? oldTurn : newTurn
     flipOverlay.backPage = forward ? newStay : oldStay
     flipOverlay.forwardTurn = forward
@@ -363,38 +370,125 @@ Item {
     visible: false
     enabled: false
     property int staticPage: -1
-    property var staticRect: null
-    property var leafRect: null
+    property var staticRect: null        // where the old page that stays put sits (stage coordinates)
     property int frontPage: -1
     property int backPage: -1
+    property int newStayPage: -1
+    property int newTurnPage: -1
+    property var oldStayRect: null       // the old spread's two page rectangles
+    property var oldTurnRect: null
+    property var newStayRect: null       // the new spread's two page rectangles
+    property var newTurnRect: null
     property bool forwardTurn: true
     property real t: 0                 // how far the leaf is turned: 0 = lying on its own side, 1 = turned over
     readonly property real slotWidth: stage.width / 2
     readonly property real slotHeight: stage.height
 
-    // The page that stays put: the old stay page when turning forward, the old turn page back.
-    Image {
+    function lerpRect(a, b, s) {
+      if (!a || !b) return { x: 0, y: 0, w: 0, h: 0 }
+      return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s,
+               w: a.w + (b.w - a.w) * s, h: a.h + (b.h - a.h) * s }
+    }
+    readonly property real clampedT: Math.max(0, Math.min(1, t))
+    // 0 while the old spread is still fully on screen, 1 once the new spread is (follows the animation).
+    readonly property real pass: forwardTurn ? clampedT : 1 - clampedT
+    // The new pages are only shown inside masks that start exactly at the old pages and grow with the
+    // turn: nothing of the incoming spread can peek out before the leaf has moved, and nothing jumps
+    // in at the end either. Pages whose size differs from the old ones settle into their own rectangle
+    // while the leaf turns, instead of sticking out or being letterboxed.
+    readonly property var maskStay: lerpRect(oldStayRect, newStayRect, pass)
+    readonly property var maskTurn: lerpRect(oldTurnRect, newTurnRect, pass)
+    readonly property var staticMask: forwardTurn ? maskStay : maskTurn
+    // The leaf itself: it starts lying on its slot of the old spread and lands on the stay slot of the
+    // new one, so its rectangle eases from the old page's size/aspect to the new page's while it turns.
+    readonly property var turnRect: forwardTurn ? oldTurnRect : newTurnRect
+    readonly property var stayRect: forwardTurn ? newStayRect : oldStayRect
+    readonly property var sheet: lerpRect(turnRect, stayRect, clampedT)
+
+    // Opaque backdrop: the real spread underneath already holds the new pages (so the turn is instant
+    // if the effect is interrupted); the overlay composes the whole picture by itself until it ends.
+    Rectangle {
+      anchors.fill: parent
+      color: root.readerBg
+    }
+
+    // The new spread at its real place, clipped to the masks: one copy per slot.
+    Item {
+      id: stayReveal
+      visible: flipOverlay.newStayPage >= 0 && flipOverlay.newStayRect !== null
+      x: flipOverlay.maskStay.x
+      y: flipOverlay.maskStay.y
+      width: Math.max(0, flipOverlay.maskStay.w)
+      height: Math.max(0, flipOverlay.maskStay.h)
+      clip: true
+      Image {
+        x: (flipOverlay.newStayRect ? flipOverlay.newStayRect.x : 0) - stayReveal.x
+        y: (flipOverlay.newStayRect ? flipOverlay.newStayRect.y : 0) - stayReveal.y
+        width: flipOverlay.newStayRect ? flipOverlay.newStayRect.w : 0
+        height: flipOverlay.newStayRect ? flipOverlay.newStayRect.h : 0
+        source: flipOverlay.newStayPage >= 0 ? root.reader.pageUrl(flipOverlay.newStayPage) : ""
+        sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
+        sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        cache: true
+      }
+    }
+    Item {
+      id: turnReveal
+      visible: flipOverlay.newTurnPage >= 0 && flipOverlay.newTurnRect !== null
+      x: flipOverlay.maskTurn.x
+      y: flipOverlay.maskTurn.y
+      width: Math.max(0, flipOverlay.maskTurn.w)
+      height: Math.max(0, flipOverlay.maskTurn.h)
+      clip: true
+      Image {
+        x: (flipOverlay.newTurnRect ? flipOverlay.newTurnRect.x : 0) - turnReveal.x
+        y: (flipOverlay.newTurnRect ? flipOverlay.newTurnRect.y : 0) - turnReveal.y
+        width: flipOverlay.newTurnRect ? flipOverlay.newTurnRect.w : 0
+        height: flipOverlay.newTurnRect ? flipOverlay.newTurnRect.h : 0
+        source: flipOverlay.newTurnPage >= 0 ? root.reader.pageUrl(flipOverlay.newTurnPage) : ""
+        sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
+        sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        cache: true
+      }
+    }
+
+    // The old page that stays put (the old stay page when turning forward, the old turn page back),
+    // clipped to its own mask so it can never outlive the new page that replaces it.
+    Item {
+      id: staticClip
       visible: flipOverlay.staticPage >= 0 && flipOverlay.staticRect !== null
-      x: flipOverlay.staticRect ? flipOverlay.staticRect.x : 0
-      y: flipOverlay.staticRect ? flipOverlay.staticRect.y : 0
-      width: flipOverlay.staticRect ? flipOverlay.staticRect.w : 0
-      height: flipOverlay.staticRect ? flipOverlay.staticRect.h : 0
-      source: flipOverlay.staticPage >= 0 ? root.reader.pageUrl(flipOverlay.staticPage) : ""
-      sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
-      sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
-      fillMode: Image.PreserveAspectFit
-      asynchronous: true
-      cache: true
+      x: flipOverlay.staticMask.x
+      y: flipOverlay.staticMask.y
+      width: Math.max(0, flipOverlay.staticMask.w)
+      height: Math.max(0, flipOverlay.staticMask.h)
+      clip: true
+      Image {
+        x: (flipOverlay.staticRect ? flipOverlay.staticRect.x : 0) - staticClip.x
+        y: (flipOverlay.staticRect ? flipOverlay.staticRect.y : 0) - staticClip.y
+        width: flipOverlay.staticRect ? flipOverlay.staticRect.w : 0
+        height: flipOverlay.staticRect ? flipOverlay.staticRect.h : 0
+        source: flipOverlay.staticPage >= 0 ? root.reader.pageUrl(flipOverlay.staticPage) : ""
+        sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
+        sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        cache: true
+      }
     }
 
     // The two faces of the swinging leaf, only used as pictures for the curl shader: front is the old turn page
-    // (forward) or the new one (backward), back is the page that lands on the other side.
+    // (forward) or the new one (backward), back is the page that lands on the other side. Each is drawn at the
+    // size of the place it rests at, so the shader maps it onto the sheet without bars.
     Image {
       id: frontImg
       visible: false
       layer.enabled: true
-      width: flipOverlay.leafRect ? flipOverlay.leafRect.w : 1
-      height: flipOverlay.leafRect ? flipOverlay.leafRect.h : 1
+      width: flipOverlay.turnRect ? flipOverlay.turnRect.w : 1
+      height: flipOverlay.turnRect ? flipOverlay.turnRect.h : 1
       source: flipOverlay.frontPage >= 0 ? root.reader.pageUrl(flipOverlay.frontPage) : ""
       sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
       sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
@@ -406,8 +500,8 @@ Item {
       id: backImg
       visible: false
       layer.enabled: true
-      width: flipOverlay.leafRect ? flipOverlay.leafRect.w : 1
-      height: flipOverlay.leafRect ? flipOverlay.leafRect.h : 1
+      width: flipOverlay.stayRect ? flipOverlay.stayRect.w : 1
+      height: flipOverlay.stayRect ? flipOverlay.stayRect.h : 1
       source: flipOverlay.backPage >= 0 ? root.reader.pageUrl(flipOverlay.backPage) : ""
       sourceSize.width: Math.ceil(flipOverlay.slotWidth * root.dpr)
       sourceSize.height: Math.ceil(flipOverlay.slotHeight * root.dpr)
@@ -417,33 +511,40 @@ Item {
     }
 
     // The leaf, curled by shaders/pagecurl.frag. The item is two pages wide (the back of the leaf lands on the
-    // other side of the spine) and taller than the page (a lifted corner goes above or below it). The held
-    // corner is the outer bottom corner; its path (the finger) comes from t, so a drag can later drive the
-    // same shader with the real mouse position.
+    // other side of the spine) and taller than the page (a lifted corner goes above or below it); it is sized
+    // for the larger of the old and new pages, since the sheet itself grows or shrinks while it turns. The
+    // held corner is the outer bottom corner; its path (the finger) comes from t, so a drag can later drive
+    // the same shader with the real mouse position.
     ShaderEffect {
       id: curl
-      visible: flipOverlay.leafRect !== null
-      readonly property real pw: flipOverlay.leafRect ? flipOverlay.leafRect.w : 1
-      readonly property real ph: flipOverlay.leafRect ? flipOverlay.leafRect.h : 1
-      readonly property real spineX: flipOverlay.leafRect ? (root.rtl ? flipOverlay.leafRect.x + pw : flipOverlay.leafRect.x) : 0
-      readonly property real margin: 0.35 * pw
+      readonly property var turnR: flipOverlay.turnRect
+      readonly property var stayR: flipOverlay.stayRect
+      readonly property var sh: flipOverlay.sheet
+      readonly property real sw: sh && sh.w > 0 ? sh.w : 1
+      readonly property real shh: sh && sh.h > 0 ? sh.h : 1
+      visible: flipOverlay.turnRect !== null && flipOverlay.stayRect !== null
+      readonly property real spineX: turnR ? (root.rtl ? turnR.x + turnR.w : turnR.x) : 0
+      readonly property real maxW: Math.max(turnR ? turnR.w : 1, stayR ? stayR.w : 1)
+      readonly property real margin: 0.35 * maxW
+      readonly property real areaTop: Math.min(turnR ? turnR.y : 0, stayR ? stayR.y : 0)
+      readonly property real areaBottom: Math.max(turnR ? turnR.y + turnR.h : 0, stayR ? stayR.y + stayR.h : 0)
       readonly property real prog: Math.max(0.0005, Math.min(1, flipOverlay.t))
-      readonly property real reach: 2 * pw * prog                // how far the corner has been carried
+      readonly property real reach: 2 * sw * prog                // how far the corner has been carried
       readonly property real slant: 0.45 * (1 - prog)             // the corner starts out lifted at an angle and ends level
-      x: spineX - pw
-      y: (flipOverlay.leafRect ? flipOverlay.leafRect.y : 0) - margin
-      width: 2 * pw
-      height: ph + 2 * margin
+      x: spineX - maxW
+      y: areaTop - margin
+      width: 2 * maxW
+      height: (areaBottom - areaTop) + 2 * margin
       property variant frontTex: frontImg
       property variant backTex: backImg
       property vector2d itemSize: Qt.vector2d(width, height)
-      property real spine: pw
+      property real spine: maxW
       property real dirSign: root.rtl ? -1 : 1
-      property vector2d pageSize: Qt.vector2d(pw, ph)
-      property vector2d cornerPos: Qt.vector2d(pw, ph)
-      property vector2d heldPos: Qt.vector2d(pw - reach * Math.cos(slant), ph - reach * Math.sin(slant))
-      property real marginY: margin
-      property real radius0: Math.max(14, 0.06 * pw)
+      property vector2d pageSize: Qt.vector2d(sw, shh)
+      property vector2d cornerPos: Qt.vector2d(sw, shh)
+      property vector2d heldPos: Qt.vector2d(sw - reach * Math.cos(slant), shh - reach * Math.sin(slant))
+      property real marginY: sh ? sh.y - y : 0
+      property real radius0: Math.max(14, 0.06 * sw)
       property real hasBack: flipOverlay.backPage >= 0 ? 1 : 0
       property color paper: root.paper
       fragmentShader: "qrc:/shaders/pagecurl.frag.qsb"
