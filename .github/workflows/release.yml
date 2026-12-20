@@ -96,23 +96,52 @@ jobs:
 
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1 zlib1g-dev libarchive-dev libmpv-dev libsdl2-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache libgl1-mesa-dev libxkbcommon-dev libegl1 zlib1g-dev libarchive-dev libmpv-dev libsdl2-dev libarchive-tools zstd fakeroot
+
+      - name: Cache TagLib 2 build (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/taglib-build
+            ${{ runner.temp }}/taglib-2.1.1
+          key: taglib-2.1.1-linux
 
       # TagLib 2 (music tags): Ubuntu's libtag1-dev is TagLib 1, so build 2.1.1 from the pinned archive.
       - name: Build TagLib 2 (Linux)
         if: runner.os == 'Linux'
         working-directory: ${{ runner.temp }}
         run: |
-          curl -sSfL -A Rancha -o taglib.tar.gz https://github.com/taglib/taglib/releases/download/v2.1.1/taglib-2.1.1.tar.gz
-          echo "3716d31f7c83cbf17b67c8cf44dd82b2a2f17e6780472287a16823e70305ddba  taglib.tar.gz" | sha256sum -c -
-          tar xzf taglib.tar.gz
-          cmake -S taglib-2.1.1 -B taglib-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF
+          if [ ! -f taglib-build/build.ninja ] || [ ! -d taglib-2.1.1 ]; then
+            curl -sSfL -A Rancha -o taglib.tar.gz https://github.com/taglib/taglib/releases/download/v2.1.1/taglib-2.1.1.tar.gz
+            echo "3716d31f7c83cbf17b67c8cf44dd82b2a2f17e6780472287a16823e70305ddba  taglib.tar.gz" | sha256sum -c -
+            tar xzf taglib.tar.gz
+            cmake -S taglib-2.1.1 -B taglib-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF
+          fi
           cmake --build taglib-build
           sudo cmake --install taglib-build
           sudo ldconfig
 
+      - name: Cache ccache (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: ccache-${{ runner.os }}-
+
+      - name: Enable vcpkg binary cache (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
       - name: Install Windows build libraries
         if: runner.os == 'Windows'
+        env:
+          VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
         run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows" "taglib:x64-windows"'
 
       - name: Configure (Windows)
@@ -121,7 +150,7 @@ jobs:
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
-        run: cmake --build build/windows --config Release
+        run: cmake --build build/windows --config Release --parallel
 
       - name: Test (Windows)
         if: runner.os == 'Windows'
@@ -139,10 +168,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $zip = "Rancha-${{ needs.version.outputs.app_version }}-windows-portable.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) {
+            Write-Error "Inno Setup (ISCC.exe) not found"
+            exit 1
+          }
+          $stagePath = (Resolve-Path $stage).Path
+          $repoPath = (Get-Location).Path
+          & $iscc "/DAppVersion=${{ needs.version.outputs.app_version }}" "/DSourceDir=$stagePath" "/DIconFile=$repoPath\app\assets\icons\rancha.ico" "/DOutputDir=$repoPath" "packaging\windows\rancha.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Configure (Linux)
         if: runner.os == 'Linux'
-        run: cmake --preset linux "-DRANCHA_APP_VERSION=${{ needs.version.outputs.app_version }}"
+        run: cmake --preset linux "-DRANCHA_APP_VERSION=${{ needs.version.outputs.app_version }}" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build (Linux)
         if: runner.os == 'Linux'
@@ -182,12 +221,59 @@ jobs:
             --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/rancha.png" \
             --plugin qt --output appimage
 
+      # Arch package: not linked against Arch's libraries, it carries the same bundled libraries as the AppImage
+      # under /opt/rancha and installs with `sudo pacman -U`. Only glibc comes from the system.
+      - name: Package (Linux Arch)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.version.outputs.app_version }}
+        run: |
+          set -euo pipefail
+          # Arch pkgver must not contain a hyphen (-beta.1 becomes .beta.1).
+          pkgver="${APP_VERSION//-/.}"
+          root="pkg/rancha-${APP_VERSION}"
+          rm -rf pkg
+          mkdir -p "$root/opt/rancha" "$root/usr/bin" "$root/usr/share/applications" \
+                   "$root/usr/share/icons/hicolor/256x256/apps" "$root/usr/share/icons/hicolor/1024x1024/apps" \
+                   "$root/usr/share/licenses/rancha"
+          cp -a AppDir/. "$root/opt/rancha/"
+          cat > "$root/usr/bin/rancha" <<'EOF'
+          #!/bin/sh
+          export APPDIR=/opt/rancha
+          exec /opt/rancha/AppRun "$@"
+          EOF
+          chmod 755 "$root/usr/bin/rancha"
+          cp packaging/rancha.desktop "$root/usr/share/applications/rancha.desktop"
+          cp app/assets/icons/rancha-256.png "$root/usr/share/icons/hicolor/256x256/apps/rancha.png"
+          cp app/assets/icons/rancha.png "$root/usr/share/icons/hicolor/1024x1024/apps/rancha.png"
+          cp LICENSE "$root/usr/share/licenses/rancha/LICENSE"
+          cat > "$root/.PKGINFO" <<EOF
+          pkgname = rancha
+          pkgbase = rancha
+          xdata = pkgtype=pkg
+          pkgver = ${pkgver}-1
+          pkgdesc = Rancha - personal digital library, manga reader and launcher
+          url = https://github.com/ariaprk/rancha
+          builddate = $(date +%s)
+          packager = Rancha
+          size = $(du -sb "$root" | cut -f1)
+          arch = x86_64
+          license = custom
+          depend = glibc
+          EOF
+          fakeroot bash -c 'cd "$1" && bsdtar -czf .MTREE --format=mtree --options="!all,use-set,type,uid,gid,mode,time,size,md5,sha256,link" .PKGINFO opt usr' _ "$root"
+          out="$PWD/Rancha-${APP_VERSION}-linux-x86_64.pkg.tar.zst"
+          tar --zstd --owner=0 --group=0 --numeric-owner -cf "$out" -C "$root" .PKGINFO .MTREE opt usr
+
       - uses: actions/upload-artifact@v7
         with:
           name: rancha-${{ matrix.os }}
           path: |
+            Rancha-*-windows-setup.exe
             Rancha-*-windows-portable.zip
             Rancha-*-linux-x86_64.AppImage
+            Rancha-*-linux-x86_64.pkg.tar.zst
           if-no-files-found: error
 
   publish:

@@ -23,7 +23,7 @@ rows = []
 for name in files:
     low = name.lower()
     if low.endswith(".exe"):
-        system, note = "Windows 10/11", "Installer."
+        system, note = "Windows 10/11", "Setup installer (no admin needed)."
     elif low.endswith(".zip"):
         system, note = "Windows 10/11", notes[".zip"]
     elif low.endswith(".appimage"):

@@ -10,6 +10,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(WIN32)
   enable_language(RC)  # the .ico of the Windows executable (app/rancha.rc)
 endif()
+if(MSVC)
+  # Compile several .cpp files in parallel (much faster Windows builds; MSBuild alone only parallelizes projects).
+  add_compile_options(/MP)
+endif()
 
 # The Qt window is optional so the Qt-free core and its tests can be built and run on any machine with a C++ compiler.
 option(RANCHA_BUILD_APP "Build the Qt Quick application (needs Qt 6.8 or newer)" ON)

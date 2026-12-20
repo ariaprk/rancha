@@ -3,8 +3,14 @@ name: CI
 # Builds the Qt app on Windows and Linux and runs the core tests.
 on:
   push:
+    branches: ['**']   # branch pushes only: a v* tag starts the Build and release workflow instead
   pull_request:
   workflow_dispatch:
+
+# A newer push on the same branch cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -28,7 +34,16 @@ jobs:
 
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libegl1 zlib1g-dev libarchive-dev libmpv-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache libgl1-mesa-dev libxkbcommon-dev libegl1 zlib1g-dev libarchive-dev libmpv-dev
+
+      - name: Cache TagLib 2 build (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/taglib-build
+            ${{ runner.temp }}/taglib-2.1.1
+          key: taglib-2.1.1-linux
 
       # TagLib 2 (music tags, R11; LGPL 2.1 / MPL 1.1). Ubuntu's libtag1-dev is TagLib 1, so build the
       # official 2.1.1 release (it carries its own utfcpp) and check the archive against a pinned SHA-256.
@@ -36,18 +51,38 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: ${{ runner.temp }}
         run: |
-          curl -sSfL -A Rancha -o taglib.tar.gz https://github.com/taglib/taglib/releases/download/v2.1.1/taglib-2.1.1.tar.gz
-          echo "3716d31f7c83cbf17b67c8cf44dd82b2a2f17e6780472287a16823e70305ddba  taglib.tar.gz" | sha256sum -c -
-          tar xzf taglib.tar.gz
-          cmake -S taglib-2.1.1 -B taglib-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF
+          if [ ! -f taglib-build/build.ninja ] || [ ! -d taglib-2.1.1 ]; then
+            curl -sSfL -A Rancha -o taglib.tar.gz https://github.com/taglib/taglib/releases/download/v2.1.1/taglib-2.1.1.tar.gz
+            echo "3716d31f7c83cbf17b67c8cf44dd82b2a2f17e6780472287a16823e70305ddba  taglib.tar.gz" | sha256sum -c -
+            tar xzf taglib.tar.gz
+            cmake -S taglib-2.1.1 -B taglib-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF
+          fi
           cmake --build taglib-build
           sudo cmake --install taglib-build
           sudo ldconfig
+
+      - name: Cache ccache (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: ccache-${{ runner.os }}-
+
+      - name: Enable vcpkg binary cache (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
       # zlib, libarchive (ZIP/CBZ deflate and RAR/CBR) and TagLib 2 (music tags) come from the runner's vcpkg on Windows.
       # "[core]" skips libarchive's default extras (OpenSSL, lzma, zstd, ...) that Rancha does not use.
       - name: Install Windows build libraries
         if: runner.os == 'Windows'
+        env:
+          VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
         run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows" "taglib:x64-windows"'
 
       - name: Configure (Windows)
@@ -56,7 +91,7 @@ jobs:
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
-        run: cmake --build build/windows --config Release
+        run: cmake --build build/windows --config Release --parallel
 
       - name: Test (Windows)
         if: runner.os == 'Windows'
@@ -64,7 +99,7 @@ jobs:
 
       - name: Configure (Linux)
         if: runner.os == 'Linux'
-        run: cmake --preset linux
+        run: cmake --preset linux -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build (Linux)
         if: runner.os == 'Linux'

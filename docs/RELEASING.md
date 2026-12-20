@@ -1,9 +1,12 @@
 # Releasing Rancha (Qt)
 
 The release workflow is `.github/workflows/release.yml`. It builds the app on Windows and Linux, runs `ctest` on both,
-packs `Rancha-<version>-windows-portable.zip` and `Rancha-<version>-linux-x86_64.AppImage`, creates the GitHub Release
-and updates the download table in `README.md` (the part between `<!-- LATEST-RELEASE:START -->` and
-`<!-- LATEST-RELEASE:END -->`).
+packs `Rancha-<version>-windows-setup.exe` (Inno Setup installer, `packaging/windows/rancha.iss`),
+`Rancha-<version>-windows-portable.zip`, `Rancha-<version>-linux-x86_64.AppImage` and
+`Rancha-<version>-linux-x86_64.pkg.tar.zst` (Arch package: `sudo pacman -U Rancha-*.pkg.tar.zst`), creates the GitHub
+Release and updates the download table in `README.md` (the part between `<!-- LATEST-RELEASE:START -->` and
+`<!-- LATEST-RELEASE:END -->`). The Windows installer is per-user (no admin prompt) and can change the install folder,
+like the Electron NSIS installer used to.
 
 ## Version
 
