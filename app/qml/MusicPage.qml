@@ -28,6 +28,8 @@ Item {
   signal addFolderRequested
   signal addFilesRequested
   signal musicSettingsRequested  // the gear in the lyric pane: Settings > Music
+  property bool miniPlayerOn: false
+  signal miniPlayerToggled
   // Lyric text size: Settings > Music (small | medium | large). Fixed sizes close to the rest of the app's text,
   // as in Tauon; the Interface size setting scales them with everything else. A narrow pane only steps them
   // down so a long line wraps instead of crowding the edges.
@@ -309,7 +311,6 @@ Item {
     onSaved: (ids) => { for (const i of ids) SongListModel.refreshSong(i); MusicPlayer.refreshCurrentInfo() }
   }
   LyricEditorDialog { id: lyricEditor; onClosed: LyricsBridge.loadCurrent() }
-  MiniPlayer { id: miniPlayer }
   LyricShowcase {  // full-screen lyrics: a big cover and the lyrics, for when you only listen
     id: lyricShowcase
     mode: page.lyricMode
@@ -1314,7 +1315,7 @@ Item {
               onMoved: MusicPlayer.volume = Math.round(value)
             }
             MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
-            MusicTransportButton { iconName: "mini"; on: miniPlayer.visible; tip: "Mini player"; onClicked: miniPlayer.visible ? miniPlayer.close() : miniPlayer.show() }
+            MusicTransportButton { iconName: "mini"; on: page.miniPlayerOn; tip: page.miniPlayerOn ? "Hide mini player" : "Show mini player"; onClicked: page.miniPlayerToggled() }
           }
         }
         }

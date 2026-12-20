@@ -42,6 +42,7 @@ Popup {
   Overlay.modal: Item {}
 
   property string tab: "appearance"
+  property bool miniPlayerOn: false  // Main: the mini player stays in the title bar while Settings is open
   function pickTab(id: string) {
     if (root.tab !== id) SoundBridge.play("tap")
     root.tab = id
@@ -145,6 +146,7 @@ Popup {
             font.pixelSize: 20
           }
           Item { Layout.fillWidth: true }
+          MiniPlayer { open: root.miniPlayerOn; Layout.alignment: Qt.AlignVCenter }
           WindowControls {}
         }
       }

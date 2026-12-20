@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import QtQuick.Layouts
 import QtQuick.Shapes
 import QtQuick.Window
 import Rancha
@@ -24,6 +25,7 @@ Item {
 
   property bool opened: false
   property bool overlayOpen: false  // set by Main: a game screen, the reader or a dialog is over it
+  property bool miniPlayerOn: false  // Main: the mini player pill in the top bar while it is on
   property var categories: []
   property int catIndex: 0
   property var paths: ({})        // category id -> folder ids opened inside it
@@ -64,13 +66,29 @@ Item {
   readonly property var previewBadges: {
     const item = root.focusedItem
     if (!item) return []
-    const out = [item.kindText || ""]
+    const out = []
+    if (item.durationText) out.push(item.durationText)
+    if (item.kindText) out.push(item.kindText)
     if (item.isFavorite) out.push("★ Favorite")
     if (item.progressText) out.push("Read " + item.progressText)
     if (item.isDone) out.push("Done")
     if (item.lastPlayed && !item.isFolder) out.push(item.lastPlayed)
     return out
   }
+
+  // The right panel: while a song plays it belongs to the song (cover, lyrics, seek, transport), as on the
+  // Music page; otherwise it previews the focused item.
+  readonly property bool nowPlaying: MusicPlayer.loaded && root.width > 1000
+  property string bpLyricChoice: "word"  // plain | line | word; one the lyrics do not have falls back
+  readonly property string bpLyricMode: {
+    if (root.bpLyricChoice === "word" && LyricsBridge.wordSynced) return "word"
+    if (root.bpLyricChoice !== "plain" && LyricsBridge.synced) return "line"
+    return "plain"
+  }
+  readonly property string nowCoverUrl: MusicPlayer.hasCover && MusicPlayer.currentPath !== ""
+      ? "image://rancha-songcover/" + encodeURIComponent(MusicPlayer.currentPath) + "#" + MusicPlayer.coverVersion : ""
+  readonly property real nowWidth: Math.min(Math.min(460, root.width * 0.28), root.height * 0.62)
+  function bpLyricPx() { return Math.max(15, Math.min(24, root.height * 0.022)) }
 
   // the sizes from the Electron CSS (clamp(56px, 7.8vh, 86px) and friends)
   readonly property real rowHeight: Math.max(56, Math.min(86, root.height * 0.078))
@@ -272,7 +290,7 @@ Item {
   function subtitleFor(item, focused) {
     if (!item) return ""
     if (item.isFolder) return item.kindText || ""
-    if (item.kind === "audio" && focused) return item.lastPlayed || item.kindText || ""
+    if (item.kind === "audio") return item.artist || item.album || item.kindText || ""
     if (item.progressText) return "Read " + item.progressText
     return item.lastPlayed || item.kindText || ""
   }
@@ -482,6 +500,7 @@ Item {
     }
 
     Column {
+      id: clockBlock
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       spacing: 2
@@ -501,6 +520,13 @@ Item {
         font.pixelSize: Math.max(12, Math.min(17, root.height * 0.018))
         font.weight: Font.Medium
       }
+    }
+
+    MiniPlayer {
+      anchors.right: clockBlock.left
+      anchors.rightMargin: 24
+      anchors.verticalCenter: parent.verticalCenter
+      open: root.miniPlayerOn
     }
   }
 
@@ -756,7 +782,7 @@ Item {
     font.weight: Font.DemiBold
   }
 
-  // ---------------------------------------------------------------- preview
+  // ---------------------------------------------------------------- preview / now playing
   Item {
     id: preview
     anchors.right: parent.right
@@ -764,7 +790,7 @@ Item {
     anchors.rightMargin: root.width * 0.07
     anchors.topMargin: root.height * 0.21
     width: root.previewWidth
-    visible: root.focusedItem !== null && root.width > 1000
+    visible: !root.nowPlaying && root.focusedItem !== null && root.width > 1000
 
     BpCover {
       id: previewCover
@@ -801,11 +827,13 @@ Item {
     }
 
     Text {
+      id: previewSubtitle
       anchors.top: previewTitle.bottom
       anchors.topMargin: 6
       width: parent.width
-      visible: root.focusedItem && root.focusedItem.kind === "audio"
-      text: visible ? (root.focusedItem.location || "") : ""
+      visible: root.focusedItem && root.focusedItem.kind === "audio" && text !== ""
+      text: root.focusedItem ? (root.focusedItem.artist || "")
+            + (root.focusedItem.album ? "  •  " + root.focusedItem.album : "") : ""
       color: ThemeBridge.textDim
       wrapMode: Text.Wrap
       font.pixelSize: Math.max(14, Math.min(20, root.height * 0.02))
@@ -814,7 +842,7 @@ Item {
 
     Flow {
       id: badges
-      anchors.top: previewTitle.bottom
+      anchors.top: previewSubtitle.visible ? previewSubtitle.bottom : previewTitle.bottom
       anchors.topMargin: 12
       width: parent.width
       spacing: 8
@@ -857,7 +885,216 @@ Item {
     }
   }
 
+  // While a song plays, the right side belongs to it: cover, title, lyrics (synced like the Music page),
+  // a seek bar and the transport, with big targets that suit a TV or a controller screen.
+  Item {
+    id: nowPanel
+    anchors.right: parent.right
+    anchors.top: parent.top
+    anchors.rightMargin: root.width * 0.07
+    anchors.topMargin: root.height * 0.16
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: root.height * 0.10
+    width: root.nowWidth
+    visible: root.nowPlaying
+
+    ColumnLayout {
+      anchors.fill: parent
+      spacing: Math.max(6, root.height * 0.01)
+
+      BpCover {
+        id: npCover
+        Layout.alignment: Qt.AlignHCenter
+        readonly property real side: Math.max(96, Math.min(nowPanel.width * 0.52, nowPanel.height * 0.28))
+        Layout.preferredWidth: side
+        Layout.preferredHeight: side
+        radius: 22
+        url: root.nowCoverUrl
+        initials: MusicPlayer.title.slice(0, 1).toUpperCase()
+        kind: "audio"
+        iconScale: 0.40
+      }
+
+      ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 2
+        Text {
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
+          text: MusicPlayer.title
+          color: ThemeBridge.text
+          elide: Text.ElideRight
+          font.family: ThemeBridge.fontBold
+          font.weight: Font.Bold
+          font.pixelSize: Math.max(19, Math.min(30, root.height * 0.028))
+        }
+        Text {
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
+          visible: text !== ""
+          text: MusicPlayer.artist + (MusicPlayer.album !== "" ? "  •  " + MusicPlayer.album : "")
+          color: ThemeBridge.textDim
+          elide: Text.ElideRight
+          font.pixelSize: Math.max(13, Math.min(18, root.height * 0.017))
+          font.weight: Font.Medium
+        }
+      }
+
+      Row {
+        Layout.alignment: Qt.AlignHCenter
+        spacing: 6
+        visible: LyricsBridge.status === "found"
+        BpModeButton { label: "Plain"; chosen: root.bpLyricMode === "plain"; onClicked: root.bpLyricChoice = "plain" }
+        BpModeButton { label: "Line"; chosen: root.bpLyricMode === "line"; enabled: LyricsBridge.synced; onClicked: root.bpLyricChoice = "line" }
+        BpModeButton { label: "Word"; chosen: root.bpLyricMode === "word"; enabled: LyricsBridge.wordSynced; onClicked: root.bpLyricChoice = "word" }
+      }
+
+      LyricView {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.minimumHeight: 64
+        mode: root.bpLyricMode
+        fontPx: root.bpLyricPx()
+        fade: 0.16
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+        RSlider {
+          id: bpSeek
+          Layout.fillWidth: true
+          from: 0
+          to: Math.max(1, MusicPlayer.duration)
+          enabled: MusicPlayer.loaded && MusicPlayer.duration > 0
+          property real heldAt: -1
+          Binding on value {
+            when: !bpSeek.pressed && bpSeek.heldAt < 0
+            value: MusicPlayer.position
+            restoreMode: Binding.RestoreNone
+          }
+          onPressedChanged: {
+            if (pressed) return
+            heldAt = value
+            MusicPlayer.seek(value)
+            bpSeekHold.restart()
+          }
+          Timer { id: bpSeekHold; interval: 450; onTriggered: bpSeek.heldAt = -1 }
+        }
+        Text {
+          text: MusicPlayer.formatTime(bpSeek.pressed ? bpSeek.value : MusicPlayer.position)
+                + " / " + MusicPlayer.formatTime(MusicPlayer.duration)
+          color: ThemeBridge.textDim
+          font.pixelSize: Math.max(12, Math.min(15, root.height * 0.015))
+        }
+      }
+
+      Row {
+        Layout.alignment: Qt.AlignHCenter
+        spacing: Math.max(7, root.width * 0.008)
+        BpTransportButton {
+          iconName: "shuffle"; active: MusicPlayer.shuffle
+          tip: MusicPlayer.shuffle ? "Shuffle: on" : "Shuffle: off"
+          onClicked: MusicPlayer.shuffle = !MusicPlayer.shuffle
+        }
+        BpTransportButton { iconName: "prev"; tip: "Previous"; onClicked: MusicPlayer.previous() }
+        BpTransportButton {
+          iconName: MusicPlayer.playing ? "pause" : "play"; primary: true; big: true
+          tip: MusicPlayer.playing ? "Pause" : "Play"; onClicked: MusicPlayer.togglePause()
+        }
+        BpTransportButton { iconName: "next"; tip: "Next"; onClicked: MusicPlayer.next() }
+        BpTransportButton {
+          iconName: "repeat"; active: MusicPlayer.repeat !== "off"
+          badge: MusicPlayer.repeat === "one" ? "1" : ""
+          tip: MusicPlayer.repeat === "off" ? "Repeat: off"
+               : MusicPlayer.repeat === "all" ? "Repeat: all" : "Repeat: this song"
+          onClicked: MusicPlayer.repeat = MusicPlayer.repeat === "off" ? "all"
+                      : MusicPlayer.repeat === "all" ? "one" : "off"
+        }
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- hints
+  component BpTransportButton: Item {
+    id: btn
+    property string iconName: ""
+    property string tip: ""
+    property bool active: false
+    property bool primary: false
+    property bool big: false
+    property string badge: ""
+    signal clicked
+    width: big ? Math.max(52, Math.min(64, root.height * 0.052))
+               : Math.max(42, Math.min(52, root.height * 0.042))
+    height: width
+
+    Rectangle {
+      anchors.fill: parent
+      radius: width / 2
+      color: btn.primary
+             ? (area.containsMouse ? Qt.lighter(ThemeBridge.accentColor, 1.1) : ThemeBridge.accentColor)
+             : area.containsMouse ? Qt.rgba(1, 1, 1, ThemeBridge.isDark ? 0.14 : 0.5)
+             : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
+      border.width: btn.primary ? 0 : 1
+      border.color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.10)
+    }
+    Icon {
+      anchors.centerIn: parent
+      name: btn.iconName
+      size: btn.width * (btn.big ? 0.48 : 0.46)
+      lineWidth: btn.big ? 2.4 : 2.0
+      color: btn.primary ? "white" : btn.active ? ThemeBridge.accentColor : ThemeBridge.text
+    }
+    Text {
+      visible: btn.badge !== ""
+      text: btn.badge
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.margins: 4
+      color: ThemeBridge.accentColor
+      font.pixelSize: 11
+      font.bold: true
+    }
+    MouseArea {
+      id: area
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { SoundBridge.play("tap"); btn.clicked() }
+    }
+    RToolTip { shown: btn.tip !== "" && area.containsMouse; text: btn.tip; delay: 600 }
+  }
+
+  component BpModeButton: Rectangle {
+    id: modeBtn
+    property string label: ""
+    property bool chosen: false
+    signal clicked
+    implicitWidth: labelText.implicitWidth + 22
+    implicitHeight: 28
+    radius: height / 2
+    opacity: enabled ? 1 : 0.4
+    color: chosen ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
+                  : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, modeArea.containsMouse ? 0.12 : 0.06)
+    Text {
+      id: labelText
+      anchors.centerIn: parent
+      text: modeBtn.label
+      color: modeBtn.chosen ? ThemeBridge.text : ThemeBridge.textDim
+      font.pixelSize: 12
+      font.weight: Font.DemiBold
+    }
+    MouseArea {
+      id: modeArea
+      anchors.fill: parent
+      hoverEnabled: true
+      enabled: modeBtn.enabled
+      cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: { SoundBridge.play("tap"); modeBtn.clicked() }
+    }
+  }
+
   component Hint: Item {
     id: hint
     property string glyph: ""
@@ -910,7 +1147,9 @@ Item {
 
     Hint {
       glyph: root.device === "pad" ? "A" : "Enter"
-      label: root.focusedItem && root.focusedItem.isFolder ? "Open folder" : root.desktopRow ? "Leave" : "Open"
+      label: root.focusedItem && root.focusedItem.isFolder ? "Open folder"
+           : root.desktopRow ? "Leave"
+           : root.focusedItem && root.focusedItem.kind === "audio" ? "Play" : "Open"
       actionName: "confirm"
     }
     Hint {

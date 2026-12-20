@@ -31,6 +31,8 @@
 #include "BiosFolders.h"
 #include "GameRunner.h"
 #include "GamingAccess.h"
+#include "MusicPlayer.h"
+#include "SongListModel.h"
 #include "ThemeBridge.h"
 #include "rancha/game_options.h"
 #include "rancha/big_picture.h"
@@ -41,6 +43,7 @@
 #include "rancha/file_kinds.h"
 #include "rancha/gaming_settings.h"
 #include "rancha/launch.h"
+#include "rancha/music_list.h"
 #include "rancha/settings.h"
 #include "rancha/wine.h"
 #include "rancha/winetricks.h"
@@ -111,6 +114,31 @@ QImage readPicture(const QString& path, QString* error) {
   QImage image = reader.read();
   if (image.isNull() && error) *error = QStringLiteral("This picture could not be opened (%1).").arg(reader.errorString());
   return image;
+}
+
+QString songCoverUrl(const QString& path) {
+  if (path.isEmpty()) return {};
+  return QStringLiteral("image://rancha-songcover/") + QString::fromLatin1(QUrl::toPercentEncoding(path));
+}
+
+// Plays a song in the app's own player (Big Picture, the library grid, the context menu), with every song
+// of the library as the list around it so Previous / Next / Shuffle keep working.
+bool playAudioItem(const rancha::Item& item) {
+  MusicPlayer* player = MusicPlayer::instance();
+  SongListModel* songs = SongListModel::instance();
+  if (!player || !songs) return false;
+  const QString wanted = QString::fromStdString(item.id);
+  QVariantList playable;
+  int start = -1;
+  for (const QVariant& value : songs->allSongs()) {
+    const QVariantMap song = value.toMap();
+    if (song.value(QStringLiteral("missing")).toBool()) continue;
+    if (song.value(QStringLiteral("itemId")).toString() == wanted) start = static_cast<int>(playable.size());
+    playable.append(song);
+  }
+  if (start < 0) return false;
+  player->playList(playable, start);
+  return true;
 }
 
 }  // namespace
@@ -209,6 +237,32 @@ QVariantMap LibraryModel::bigPictureItemMap(const rancha::Item& item) const {
   m[QStringLiteral("topColor")] = ThemeBridge::toQt(colors.top);
   m[QStringLiteral("bottomColor")] = ThemeBridge::toQt(colors.bottom);
   m[QStringLiteral("glowColor")] = ThemeBridge::toQt(colors.glow);
+  // A song shows its tags (title, artist, album, embedded cover) like the Music page, not its file name.
+  if (item.kind == rancha::ItemKind::Audio)
+    if (SongListModel* songs = SongListModel::instance()) {
+      const QVariantMap song = songs->songById(QString::fromStdString(item.id));
+      if (!song.isEmpty()) {
+        const QString title = song.value(QStringLiteral("title")).toString();
+        if (!title.isEmpty()) {
+          m[QStringLiteral("name")] = title;
+          m[QStringLiteral("initials")] = QString::fromStdString(rancha::initials(title.toStdString()));
+        }
+        const QString artist = song.value(QStringLiteral("artist")).toString();
+        const QString album = song.value(QStringLiteral("album")).toString();
+        const double duration = song.value(QStringLiteral("duration")).toDouble();
+        m[QStringLiteral("artist")] = artist;
+        m[QStringLiteral("album")] = album;
+        m[QStringLiteral("duration")] = duration;
+        m[QStringLiteral("durationText")] =
+            QString::fromStdString(rancha::formatSongDuration(duration));
+        m[QStringLiteral("songPath")] = song.value(QStringLiteral("path"));
+        m[QStringLiteral("missing")] = song.value(QStringLiteral("missing"));
+        if (song.value(QStringLiteral("hasCover")).toBool() &&
+            m.value(QStringLiteral("coverUrl")).toString().isEmpty())
+          m[QStringLiteral("coverUrl")] =
+              songCoverUrl(song.value(QStringLiteral("path")).toString());
+      }
+    }
   return m;
 }
 
@@ -232,6 +286,29 @@ QVariantList LibraryModel::bigPictureList(const QString& categoryId, const QStri
   if (!category) return {};
   const std::optional<std::string> folder =
       folderId.isEmpty() ? std::nullopt : std::optional(folderId.toStdString());
+  // The Music section is the whole library's songs, as on the Music page: music added from a folder or
+  // from another collection is not under the section in the library tree, but it still belongs here.
+  if (!folder && category->kind == rancha::BigPictureCategoryKind::Section && category->sectionId &&
+      *category->sectionId == "music") {
+    QVariantList list;
+    std::unordered_set<std::string> seen;
+    if (SongListModel* songs = SongListModel::instance()) {
+      for (const QVariant& value : songs->allSongs()) {
+        const QString id = value.toMap().value(QStringLiteral("itemId")).toString();
+        const auto at = byId_.find(id.toStdString());
+        if (id.isEmpty() || at == byId_.end()) continue;
+        const std::string& itemId = items_[at->second].id;
+        if (!seen.insert(itemId).second) continue;
+        list.append(bigPictureItemMap(items_[at->second]));
+      }
+    }
+    // A song the song cache does not know yet (or before the Music page loaded): still show it.
+    for (const auto& item : items_) {
+      if (item.kind != rancha::ItemKind::Audio || !seen.insert(item.id).second) continue;
+      list.append(bigPictureItemMap(item));
+    }
+    return list;
+  }
   QVariantList list;
   for (const std::size_t at : rancha::bigPictureList(items_, *category, folder))
     list.append(bigPictureItemMap(items_[at]));
@@ -814,6 +891,12 @@ QString LibraryModel::launch(const QString& id) {
     const QString text = QStringLiteral("Could not open “%1”: %2").arg(name, message);
     setStatus(text);
     return text;
+  }
+
+  // Songs play in the app's own player (the Music page and the mini player), not in the system's music app.
+  if (item.kind == rancha::ItemKind::Audio && playAudioItem(item)) {
+    setStatus(QStringLiteral("Playing “%1”…").arg(name));
+    return {};
   }
 
   // Console games run with their emulator profile (launcher.ts / ipc.ts runWithEmulator), read once here.

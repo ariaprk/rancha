@@ -75,6 +75,8 @@ ApplicationWindow {
   color: ThemeBridge.bg
 
   property string viewMode: "covers"   // covers | compact | list
+  // On while the music mini player pill is shown in the top bar of every page (Music page's "Mini player" button).
+  property bool miniPlayerOn: false
   readonly property real cardWidth: SettingsBridge.cardSize  // wanted width of a card in "covers" view (the setting, as in Electron)
 
   Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
@@ -135,6 +137,7 @@ ApplicationWindow {
 
   SettingsPanel {
     id: lookPanel
+    miniPlayerOn: window.miniPlayerOn
   }
 
   ContentTypeDialog { id: contentDialog }  // "What are you adding?", then the folder picker
@@ -837,6 +840,7 @@ ApplicationWindow {
         id: topBar
         Layout.fillWidth: true
         musicMode: musicPage.visible
+        miniPlayerOn: window.miniPlayerOn
         viewMode: window.viewMode
         cardWidth: window.cardWidth
         onViewModeSelected: (mode) => window.viewMode = mode
@@ -946,6 +950,8 @@ ApplicationWindow {
         Layout.fillWidth: true
         Layout.fillHeight: true
         onAddFolderRequested: contentDialog.ask("music")
+        miniPlayerOn: window.miniPlayerOn
+        onMiniPlayerToggled: window.miniPlayerOn = !window.miniPlayerOn
         onMusicSettingsRequested: { lookPanel.pickTab("music"); if (!lookPanel.opened) lookPanel.open() }
         onAddFilesRequested: {
           filesPicker.nameFilters = window.sectionFileFilters("music")
@@ -1151,12 +1157,13 @@ ApplicationWindow {
   }
 
   // The console-style screen of a game (double-click a game; apps in Applications start at once). Above everything.
-  GameScreen { id: gameScreen }
-  ReaderView { id: readerView }  // the built-in comic / manga / PDF reader (R6); shows itself while a book is open
+  GameScreen { id: gameScreen; miniPlayerOn: window.miniPlayerOn }
+  ReaderView { id: readerView; miniPlayerOn: window.miniPlayerOn }  // the built-in comic / manga / PDF reader (R6); shows itself while a book is open
 
   // Big Picture (R7): full-screen cross menu, opened from the sidebar. Games and the reader stay above it.
   BigPicture {
     id: bigPicture
+    miniPlayerOn: window.miniPlayerOn
     // Only a game screen, the reader or a real dialog disables Big Picture's keys and pad. The
     // screen itself is NOT part of `dialogOpen` (that would switch its own shortcuts off).
     overlayOpen: gameScreen.visible || LibraryModel.reader.active || window.dialogOpen

@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "rancha/music_list.h"
@@ -100,11 +101,12 @@ class SongListModel : public QAbstractListModel {
   // Show only these songs (a playlist), in this order; an empty id = the whole library.
   Q_INVOKABLE void showPlaylist(const QString& id, const QStringList& itemIds);
 
-  // For the player and the menus: {path, itemId, title, artist, album, duration, rating, hasLyrics}.
+  // For the player and the menus: {path, itemId, title, artist, album, duration, rating, hasLyrics, hasCover}.
   Q_INVOKABLE QVariantMap songAt(int row) const;
   Q_INVOKABLE QVariantMap songById(const QString& itemId) const;
   Q_INVOKABLE QVariantList songsAt(const QVariantList& rows) const;  // the selection
   Q_INVOKABLE QVariantList allShown() const;                         // "Play all" / double-click: the whole view
+  Q_INVOKABLE QVariantList allSongs() const;                         // every song of the library (title order)
   Q_INVOKABLE int rowOfItem(const QString& itemId) const;            // -1 when not shown
 
   Q_INVOKABLE void setRating(const QString& itemId, int stars);  // 0..5, saved in song-stats.json
@@ -146,6 +148,7 @@ class SongListModel : public QAbstractListModel {
   int widthOf(const std::string& column) const;
 
   std::vector<rancha::SongRow> rows_;
+  std::unordered_map<std::string, std::size_t> rowById_;  // item id -> index in rows_
   std::vector<std::size_t> view_;  // indexes into rows_, in the order shown
   std::unique_ptr<rancha::SongInfoCache> infoCache_;
   std::unique_ptr<rancha::SongStatsStore> stats_;

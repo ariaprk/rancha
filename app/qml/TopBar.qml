@@ -13,6 +13,8 @@ Rectangle {
   // The Music section shows its own page: the library's card size, sort and view switcher do not apply there,
   // so they hide and the search field takes their room. Its Add menu gets the music items (playlist, songs, folder).
   property bool musicMode: false
+  // The mini player pill (when on) sits left of the window buttons; the search gives up some of its width for it.
+  property bool miniPlayerOn: false
   signal viewModeSelected(string mode)
   function pickView(mode: string) {
     if (root.viewMode !== mode) SoundBridge.play("tap")
@@ -130,8 +132,8 @@ Rectangle {
     Rectangle {  // search
       Layout.fillWidth: true
       // on the Music page the card size, sort and view buttons are hidden, so the search stretches into that room
-      Layout.maximumWidth: root.musicMode ? 100000 : 440
-      Layout.minimumWidth: 140
+      Layout.maximumWidth: root.musicMode ? 100000 : (root.miniPlayerOn ? 280 : 440)
+      Layout.minimumWidth: root.miniPlayerOn ? 110 : 140
       implicitHeight: 32
       radius: 16
       // frosted glass in every theme; clicking it does not change its color (as in Electron). No real blur yet.
@@ -279,6 +281,7 @@ Rectangle {
       onPicked: mode => root.pickView(mode)
     }
 
-    WindowControls { Layout.leftMargin: 10 }
+    MiniPlayer { open: root.miniPlayerOn; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 2 }
+    WindowControls { Layout.leftMargin: root.miniPlayerOn ? 4 : 10 }
   }
 }

@@ -37,6 +37,7 @@ Item {
 
   property int page: 0
   property real zoom: 1
+  property bool miniPlayerOn: false  // Main: the mini player pill in the reader's top bar while it is on
   // The page is decoded/rendered at this size; it follows `zoom` after a short pause (so a PDF is
   // not re-rendered on every wheel tick), capped at 2x for pictures and 6x for PDFs.
   property real renderZoom: 1
@@ -975,9 +976,17 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
     }
 
+    MiniPlayer {
+      id: miniPill
+      anchors.right: windowButtons.left
+      anchors.rightMargin: 8
+      anchors.verticalCenter: parent.verticalCenter
+      open: root.miniPlayerOn
+    }
+
     RowLayout {
       anchors.left: parent.left
-      anchors.right: windowButtons.left
+      anchors.right: root.miniPlayerOn ? miniPill.left : windowButtons.left
       anchors.top: parent.top
       anchors.bottom: parent.bottom
       anchors.leftMargin: 12

@@ -157,6 +157,9 @@ void SongListModel::reload() {
 
   beginResetModel();
   rows_ = std::move(rows);
+  rowById_.clear();
+  rowById_.reserve(rows_.size());
+  for (std::size_t i = 0; i < rows_.size(); ++i) rowById_.emplace(rows_[i].itemId, i);
   rebuildView();
   endResetModel();
   emit viewChanged();
@@ -419,6 +422,7 @@ QVariantMap songMap(const rancha::SongRow& row) {
           {"duration", row.info.duration},
           {"rating", row.stats.rating},
           {"hasLyrics", row.hasLyrics},
+          {"hasCover", row.info.hasPicture},
           {"missing", row.missing}};
 }
 }  // namespace
@@ -429,9 +433,8 @@ QVariantMap SongListModel::songAt(int row) const {
 }
 
 QVariantMap SongListModel::songById(const QString& itemId) const {
-  const std::string id = itemId.toStdString();
-  for (const auto& r : rows_)
-    if (r.itemId == id) return songMap(r);
+  const auto it = rowById_.find(itemId.toStdString());
+  if (it != rowById_.end()) return songMap(rows_[it->second]);
   return {};
 }
 
@@ -448,6 +451,14 @@ QVariantList SongListModel::allShown() const {
   QVariantList out;
   for (std::size_t i : view_)
     if (!rows_[i].missing) out << songMap(rows_[i]);
+  return out;
+}
+
+QVariantList SongListModel::allSongs() const {
+  QVariantList out;
+  const auto order = rancha::sortedSongOrder(rows_, "title", false);
+  out.reserve(static_cast<int>(order.size()));
+  for (std::size_t i : order) out << songMap(rows_[i]);
   return out;
 }
 

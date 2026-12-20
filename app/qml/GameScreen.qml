@@ -35,6 +35,7 @@ Item {
   property string problem: ''
   property bool busy: false
   property bool leaving: false
+  property bool miniPlayerOn: false  // Main: the mini player pill stays in the top bar while it is on
   property bool started: false   // has the game been started yet?
   property int run: 0            // numbers each Play, so a cancelled one can tell it was cancelled
   readonly property bool launching: phase !== 'idle'
@@ -291,8 +292,20 @@ Item {
       }
 
       WindowControls {  // the window has no frame of its own, so the screen carries its own buttons (as in Electron)
+        id: windowButtons
         anchors.right: parent.right
         anchors.top: parent.top
+        opacity: root.shown ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: root.ms(520); easing.type: Easing.OutCubic } }
+      }
+
+      MiniPlayer {
+        id: miniPill
+        anchors.right: windowButtons.left
+        anchors.rightMargin: 8
+        anchors.top: parent.top
+        anchors.topMargin: -2
+        open: root.miniPlayerOn
         opacity: root.shown ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: root.ms(520); easing.type: Easing.OutCubic } }
       }
