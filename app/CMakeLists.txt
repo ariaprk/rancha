@@ -27,6 +27,8 @@ qt_add_executable(rancha
   GamingBridge.cpp
   ToolDownloadsBridge.h
   ToolDownloadsBridge.cpp
+  GraphicsToolsBridge.h
+  GraphicsToolsBridge.cpp
   DownloadCacheBridge.h
   DownloadCacheBridge.cpp
   EmulatorDownloadsBridge.h
@@ -101,6 +103,7 @@ qt_add_qml_module(rancha
     qml/ContentTypeDialog.qml
     qml/FolderImportDialog.qml
     qml/SteamImportDialog.qml
+    qml/StoreImportDialog.qml
     qml/CropDialog.qml
     qml/ItemEditorDialog.qml
     qml/MoveDialog.qml
@@ -133,6 +136,7 @@ qt_add_qml_module(rancha
     qml/GameSettings.qml
     qml/LinuxGamingSettings.qml
     qml/ToolDownloads.qml
+    qml/GraphicsTools.qml
     qml/EmulatorDownloads.qml
     qml/TagEditorDialog.qml
     qml/MusicPage.qml

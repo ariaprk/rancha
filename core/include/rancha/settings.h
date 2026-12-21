@@ -119,8 +119,11 @@ struct Settings {
   bool closeToTray = true;      // the window's close button hides to the tray instead of quitting
   bool minimizeToTray = false;  // the minimize button hides to the tray
   bool startInTray = false;     // start hidden with only the tray icon
+  bool startMinimized = false;  // start minimized to the taskbar (no tray needed)
   bool startWithSystem = false; // start Rancha when the user signs in
   bool showTrayIcon = true;     // show the tray icon while Rancha runs
+  bool musicTrackNotifications = true;  // desktop notification when the track changes while Rancha is not focused
+  bool gameEndNotifications = true;     // desktop notification when a game closes
   bool operator==(const Settings&) const = default;
 };
 

@@ -31,6 +31,8 @@
 #include "BiosFolders.h"
 #include "GameRunner.h"
 #include "GamingAccess.h"
+#include "rancha/graphics_tools.h"
+#include "rancha/game_imports.h"
 #include "MusicPlayer.h"
 #include "SongListModel.h"
 #include "ThemeBridge.h"
@@ -441,7 +443,7 @@ std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha
   deps.list = rancha::listFolderNames;
   deps.exists = [](const std::string& path) { return QFileInfo::exists(QString::fromStdString(path)); };
   deps.isFolder = [](const std::string& path) { return QFileInfo(QString::fromStdString(path)).isDir(); };
-  deps.start = [itemId = item.id](const rancha::LaunchCommand& command) -> std::string {
+  deps.start = [itemId = item.id, itemName = item.name](const rancha::LaunchCommand& command) -> std::string {
     // Emulators go through GameRunner too, so start options (arguments, folder, commands, while-playing, tray)
     // work for console games just like for native and Wine games (R10).
     rancha::LaunchPlan plan;
@@ -452,6 +454,7 @@ std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha
     rancha::GameOptions options;
     if (rancha::GamingStore* store = sharedGamingStoreOrNull()) options = rancha::gameGaming(store->get(), itemId).start;
     GameRunner::Job job;
+    job.name = itemName;
     job.start = rancha::applyGameOptions(std::move(plan), options, rancha::kPlatform, false);
     job.extraEnv = job.start.env;
     job.failText = "The emulator could not be started: " + command.command;
@@ -489,10 +492,12 @@ std::string startWithWine(const rancha::Item& item, const std::string& exe) {
   }
 
   // The prefix is made once and remembered, so renaming the game later does not move it.
+  bool madePrefix = false;
   if (game.prefix.empty()) {
     const std::string folder =
         gaming.prefixesFolder.empty() ? rancha::defaultPrefixesFolder(host) : gaming.prefixesFolder;
     game.prefix = rancha::defaultPrefix(folder, item.name, item.id);
+    madePrefix = true;
     try {
       if (store) store->setGame(item.id, game);
     } catch (const std::exception& error) {
@@ -511,15 +516,114 @@ std::string startWithWine(const rancha::Item& item, const std::string& exe) {
     }
   }
 
-  const rancha::WineLaunch launch =
-      rancha::buildWineLaunch(exe, *build, game.options, game.prefix, steamClient, umuRun, installedWrapperTools());
-  for (const std::string& note : launch.notes) qInfo("%s", note.c_str());
+  // R10x: a new prefix can start from the user's template prefix (its files are copied in first).
+  if (madePrefix && !gaming.prefixTemplate.empty()) {
+    if (QFileInfo(QString::fromStdString(gaming.prefixTemplate)).isDir()) {
+      std::error_code copyError;
+      const std::filesystem::path from = rancha::pathFromUtf8(gaming.prefixTemplate);
+      const std::filesystem::path to = rancha::pathFromUtf8(game.prefix);
+      std::filesystem::create_directories(to, copyError);
+      if (!copyError) {
+        for (const auto& entry : std::filesystem::directory_iterator(from, copyError)) {
+          if (copyError) break;
+          std::filesystem::copy(entry.path(), to / entry.path().filename(),
+                                std::filesystem::copy_options::recursive |
+                                    std::filesystem::copy_options::copy_symlinks |
+                                    std::filesystem::copy_options::overwrite_existing,
+                                copyError);
+          if (copyError) break;
+        }
+      }
+      if (copyError) qWarning("Could not copy the prefix template: %s", copyError.message().c_str());
+    } else {
+      qWarning("The prefix template folder was not found: %s", gaming.prefixTemplate.c_str());
+    }
+  }
+
+  // R10x: a chosen DXVK / VKD3D-Proton version is copied into a Wine prefix; Proton ships and refreshes its own.
+  rancha::WineOptions effective = game.options;
+  std::vector<std::string> layerNotes;
+  auto chooseLayer = [&](rancha::GraphicsLayer layer, std::string& version, const char* name) {
+    if (version.empty()) return;
+    if (build->kind != rancha::WineKind::Wine) {
+      layerNotes.push_back(std::string(name) + " " + version +
+                           " skipped: Proton uses its own bundled DXVK/VKD3D (choose a Wine build for a custom version).");
+      version.clear();
+      return;
+    }
+    const std::string folder = rancha::graphicsLayerFolder(host, layer) + "/" + version;
+    if (!rancha::isInstalledGraphicsLayer(layer, folder, fs)) {
+      layerNotes.push_back(std::string(name) + " " + version + " is not installed any more; using the build's own.");
+      version.clear();
+    }
+  };
+  chooseLayer(rancha::GraphicsLayer::Dxvk, effective.dxvkVersion, "DXVK");
+  chooseLayer(rancha::GraphicsLayer::Vkd3dProton, effective.vkd3dVersion, "VKD3D-Proton");
+  const bool umu = rancha::usesUmu(*build, effective, umuRun);
   // umu-run makes the prefix itself; Wine and Proton want the folder to be there.
-  if (!rancha::usesUmu(*build, game.options, umuRun)) {
+  if (!umu) {
     std::error_code error;
     std::filesystem::create_directories(rancha::pathFromUtf8(game.prefix), error);
     if (error) return "Could not make the Wine prefix folder " + game.prefix + ": " + error.message();
   }
+  if (!effective.dxvkVersion.empty() || !effective.vkd3dVersion.empty()) {
+    const std::filesystem::path windows =
+        rancha::pathFromUtf8(rancha::winePrefixFolder(game.prefix, *build, umu)) / "drive_c/windows";
+    std::error_code dirError;
+    const bool hasSyswow = std::filesystem::is_directory(windows / "syswow64", dirError);
+    const bool hasSystem32 = std::filesystem::is_directory(windows / "system32", dirError);
+    const bool is64 = hasSyswow || !hasSystem32;
+    auto copyLayer = [&](rancha::GraphicsLayer layer, std::string& version, const char* name) {
+      if (version.empty()) return;
+      const std::string folder = rancha::graphicsLayerFolder(host, layer) + "/" + version;
+      bool any = false;
+      bool failed = false;
+      auto copyArch = [&](const char* arch, const char* dest) {
+        const std::filesystem::path from = rancha::pathFromUtf8(folder + "/" + arch);
+        std::error_code error;
+        if (!std::filesystem::is_directory(from, error)) return;
+        const std::filesystem::path to = windows / dest;
+        std::filesystem::create_directories(to, error);
+        int count = 0;
+        if (!error) {
+          for (const auto& entry : std::filesystem::directory_iterator(from, error)) {
+            if (error) break;
+            if (!entry.is_regular_file(error) || entry.path().extension() != ".dll") continue;
+            std::filesystem::copy_file(entry.path(), to / entry.path().filename(),
+                                       std::filesystem::copy_options::overwrite_existing, error);
+            if (error) break;
+            ++count;
+          }
+        }
+        if (error) {
+          failed = true;
+          layerNotes.push_back(std::string(name) + " " + version + ": could not copy into " + dest + ": " +
+                               error.message());
+        } else if (count > 0) {
+          any = true;
+          layerNotes.push_back(std::string(name) + " " + version + ": copied " + std::to_string(count) +
+                               " DLL(s) into " + dest + ".");
+        }
+      };
+      if (is64) {
+        copyArch("x64", "system32");
+        copyArch("x86", "syswow64");
+      } else {
+        copyArch("x86", "system32");
+      }
+      if (failed || !any) {
+        if (!any && !failed) layerNotes.push_back(std::string(name) + " " + version + " has no DLLs to copy.");
+        version.clear();
+      }
+    };
+    copyLayer(rancha::GraphicsLayer::Dxvk, effective.dxvkVersion, "DXVK");
+    copyLayer(rancha::GraphicsLayer::Vkd3dProton, effective.vkd3dVersion, "VKD3D-Proton");
+  }
+
+  const rancha::WineLaunch launch =
+      rancha::buildWineLaunch(exe, *build, effective, game.prefix, steamClient, umuRun, installedWrapperTools());
+  for (const std::string& note : launch.notes) qInfo("%s", note.c_str());
+  for (const std::string& note : layerNotes) qInfo("%s", note.c_str());
 
   // The game's start options (R10e) add the folder, the commands before/after and "while playing"; its arguments
   // and variables already come from the Wine options.
@@ -529,6 +633,7 @@ std::string startWithWine(const rancha::Item& item, const std::string& exe) {
   plan.args = launch.args;
   plan.cwd = launch.cwd;
   GameRunner::Job job;
+  job.name = item.name;
   job.start = rancha::applyGameOptions(std::move(plan), game.start, rancha::kPlatform, true);
   job.extraEnv = launch.env;
   job.failText = "Could not start " + build->name + ": " + launch.command;
@@ -542,13 +647,13 @@ std::string startWithWine(const rancha::Item& item, const std::string& exe) {
     for (const std::string& arg : launch.args) command += " " + arg;
     job.logHeader.push_back(command);
     for (const std::string& note : launch.notes) job.logHeader.push_back("Note: " + note);
+    for (const std::string& note : layerNotes) job.logHeader.push_back("Note: " + note);
   }
 
   // The game's winetricks verbs (its known fixes) that the prefix's winetricks.log does not list yet are installed
   // first, through the same Wine/Proton (and umu, when it is on) as the game. Nothing runs when all are there.
   const std::vector<std::string> wanted = rancha::splitVerbs(game.options.verbs);
   if (!wanted.empty()) {
-    const bool umu = rancha::usesUmu(*build, game.options, umuRun);
     QFile logFile(QString::fromStdString(rancha::winePrefixFolder(game.prefix, *build, umu) + "/winetricks.log"));
     std::string doneLog;
     if (logFile.open(QIODevice::ReadOnly)) doneLog = logFile.read(1 << 20).toStdString();
@@ -671,6 +776,62 @@ bool LibraryModel::hasWallpaper(const QString& kind, const QString& parentId) co
   const std::optional<std::string> parent = parentId.isEmpty() ? std::nullopt : std::optional(parentId.toStdString());
   const auto section = rancha::topSectionOf(items_, byId_, parent);
   return !section || !rancha::isAppsSection(items_[*section]);
+}
+
+QVariantList LibraryModel::storeImportList() const {
+  if (!repo_) return {};
+  const std::string home = QDir::homePath().toStdString();
+  const std::string configHome = qEnvironmentVariable("XDG_CONFIG_HOME").toStdString();
+  const std::string dataHome = qEnvironmentVariable("XDG_DATA_HOME").toStdString();
+  std::vector<rancha::imports::StoreGame> found = rancha::imports::scanHeroic(home, configHome);
+  for (rancha::imports::StoreGame& game : rancha::imports::scanLutris(home, configHome, dataHome)) found.push_back(std::move(game));
+  const auto existing = repo_->existingTargets();
+  QVariantList out;
+  for (const rancha::imports::StoreGame& game : found) {
+    out.push_back(QVariantMap{{QStringLiteral("store"), QString::fromStdString(game.store)},
+                              {QStringLiteral("name"), QString::fromStdString(game.name)},
+                              {QStringLiteral("target"), QString::fromStdString(game.target)},
+                              {QStringLiteral("prefix"), QString::fromStdString(game.prefix)},
+                              {QStringLiteral("duplicate"),
+                               existing.count(rancha::pathKey(game.target)) > 0}});
+  }
+  return out;
+}
+
+QString LibraryModel::importStoreGames(const QVariantList& games) {
+  if (!repo_) return notOpen();
+  auto known = repo_->existingTargets();
+  int added = 0;
+  for (const QVariant& entry : games) {
+    const QVariantMap map = entry.toMap();
+    const QString name = map.value(QStringLiteral("name")).toString().trimmed();
+    const QString target = map.value(QStringLiteral("target")).toString().trimmed();
+    if (name.isEmpty() || target.isEmpty()) continue;
+    const std::string key = rancha::pathKey(target.toStdString());
+    if (!known.insert(key).second) continue;
+    rancha::NewItem item;
+    item.kind = rancha::ItemKind::Launchable;
+    item.name = name.toStdString();
+    item.target = target.toStdString();
+    try {
+      const rancha::Item created = repo_->createItem(item);
+      const QString prefix = map.value(QStringLiteral("prefix")).toString().trimmed();
+      if (!prefix.isEmpty()) {
+        if (rancha::GamingStore* store = sharedGamingStoreOrNull()) {
+          rancha::GameGaming game = rancha::gameGaming(store->get(), created.id);
+          game.prefix = prefix.toStdString();
+          store->setGame(created.id, game);
+        }
+      }
+      ++added;
+    } catch (const std::exception& error) {
+      refresh();
+      return QStringLiteral("Could not add “%1”: %2").arg(name, QString::fromUtf8(error.what()));
+    }
+  }
+  refresh();
+  setStatus(added == 1 ? QStringLiteral("Added 1 game.") : QStringLiteral("Added %1 games.").arg(added));
+  return {};
 }
 
 QString LibraryModel::saveItem(const QVariantMap& data) {
@@ -976,6 +1137,7 @@ QString LibraryModel::launch(const QString& id) {
       if (rancha::GamingStore* store = sharedGamingStoreOrNull()) options = rancha::gameGaming(store->get(), it.id).start;
     }
     GameRunner::Job job;
+    job.name = it.name;
     job.start = rancha::applyGameOptions(plan, options, rancha::kPlatform, false);
     job.extraEnv = job.start.env;
     return GameRunner::instance().run(std::move(job));

@@ -375,8 +375,11 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.closeToTray = boolean(f("closeToTray"), base.closeToTray);
   s.minimizeToTray = boolean(f("minimizeToTray"), base.minimizeToTray);
   s.startInTray = boolean(f("startInTray"), base.startInTray);
+  s.startMinimized = boolean(f("startMinimized"), base.startMinimized);
   s.startWithSystem = boolean(f("startWithSystem"), base.startWithSystem);
   s.showTrayIcon = boolean(f("showTrayIcon"), base.showTrayIcon);
+  s.musicTrackNotifications = boolean(f("musicTrackNotifications"), base.musicTrackNotifications);
+  s.gameEndNotifications = boolean(f("gameEndNotifications"), base.gameEndNotifications);
   return s;
 }
 
@@ -443,8 +446,11 @@ ordered_json toJson(const Settings& s) {
   out["closeToTray"] = s.closeToTray;
   out["minimizeToTray"] = s.minimizeToTray;
   out["startInTray"] = s.startInTray;
+  out["startMinimized"] = s.startMinimized;
   out["startWithSystem"] = s.startWithSystem;
   out["showTrayIcon"] = s.showTrayIcon;
+  out["musicTrackNotifications"] = s.musicTrackNotifications;
+  out["gameEndNotifications"] = s.gameEndNotifications;
   return out;
 }
 
@@ -501,8 +507,11 @@ const Settings& SettingsStore::reset() {
   fresh.closeToTray = current_.closeToTray;
   fresh.minimizeToTray = current_.minimizeToTray;
   fresh.startInTray = current_.startInTray;
+  fresh.startMinimized = current_.startMinimized;
   fresh.startWithSystem = current_.startWithSystem;
   fresh.showTrayIcon = current_.showTrayIcon;
+  fresh.musicTrackNotifications = current_.musicTrackNotifications;
+  fresh.gameEndNotifications = current_.gameEndNotifications;
   current_ = std::move(fresh);
   save();
   return current_;

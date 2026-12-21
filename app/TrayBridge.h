@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QSystemTrayIcon>
 #include <QWindow>
 #include <QtQml/qqmlregistration.h>
@@ -45,6 +46,9 @@ class TrayBridge : public QObject {
   Q_INVOKABLE void toggleWindow();
   Q_INVOKABLE void quitApp();
   Q_INVOKABLE void toggleMusic();
+  /// A desktop notification (Windows: tray balloon; Linux: org.freedesktop.Notifications). Ignored silently
+  /// when the desktop has none.
+  Q_INVOKABLE void showNotification(const QString& title, const QString& body);
 
   /// Settings changed (showTrayIcon, closeToTray, autostart): refresh the tray icon and login entry.
   void applySettings();
@@ -65,13 +69,17 @@ class TrayBridge : public QObject {
   void updateMenu();
   void updateMusic();
   void connectMusic();
+  void connectRunner();
   void onActivated(QSystemTrayIcon::ActivationReason reason);
   void rememberVisibility();
+  void onGameStarted(const QString& name);
+  void onGameFinished(const QString& name);
 
   QPointer<QWindow> window_;
   QSystemTrayIcon* tray_ = nullptr;
   QMenu* menu_ = nullptr;
   QAction* showAction_ = nullptr;
+  QAction* runningAction_ = nullptr;
   QAction* nowAction_ = nullptr;
   QAction* playAction_ = nullptr;
   QAction* prevAction_ = nullptr;
@@ -85,4 +93,7 @@ class TrayBridge : public QObject {
   bool lastPlaying_ = false;
   bool lastLoaded_ = false;
   int musicRetries_ = 0;
+  QString lastTrackKey_;
+  bool pendingTrackNotify_ = false;
+  QStringList runningGames_;
 };

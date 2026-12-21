@@ -131,6 +131,18 @@ void testValues() {
     CHECK(toJson(tray).dump(2).find("\"closeToTray\": false") != std::string::npos);
     CHECK(toJson(tray).dump(2).find("\"startWithSystem\": true") != std::string::npos);
   }
+  // Starting minimized and desktop notifications (R10).
+  CHECK(!Settings{}.startMinimized && Settings{}.musicTrackNotifications && Settings{}.gameEndNotifications);
+  {
+    const Settings s = sanitizeSettings(json{{"startMinimized", true}, {"musicTrackNotifications", false},
+                                             {"gameEndNotifications", false}});
+    CHECK(s.startMinimized && !s.musicTrackNotifications && !s.gameEndNotifications);
+    CHECK(sanitizeSettings(json{{"startMinimized", "yes"}, {"musicTrackNotifications", 0},
+                                {"gameEndNotifications", nullptr}}) == Settings{});
+    CHECK(sanitizeSettings(json::parse(toJson(s).dump())) == s);
+    CHECK(toJson(s).dump(2).find("\"musicTrackNotifications\": false") != std::string::npos);
+    CHECK(toJson(s).dump(2).find("\"startMinimized\": true") != std::string::npos);
+  }
 }
 
 void testMusicFields() {
@@ -291,7 +303,8 @@ void testStore() {
     // reset keeps the backup choice, the keys and the emulators.
     CHECK(store.get().cleanOldDownloads);  // on unless the user turns it off
     store.update(json{{"autoBackup", false}, {"cleanOldDownloads", false}, {"tmdbKey", "k1"},
-                      {"closeToTray", false}, {"startWithSystem", true},
+                      {"closeToTray", false}, {"startWithSystem", true}, {"startMinimized", true},
+                      {"musicTrackNotifications", false}, {"gameEndNotifications", false},
                       {"emulators", json::array({{{"id", "e"}, {"name", "E"}, {"exe", "x"}, {"args", ""}}})}});
     store.reset();
     CHECK(store.get().theme == "dark");
@@ -303,6 +316,8 @@ void testStore() {
     CHECK(store.get().emulators.size() == 1);
     CHECK(!store.get().closeToTray);
     CHECK(store.get().startWithSystem);
+    CHECK(store.get().startMinimized);
+    CHECK(!store.get().musicTrackNotifications && !store.get().gameEndNotifications);
   }
   // A damaged file is moved aside as settings.damaged-<time>.json and the defaults are used.
   writeAll(file, "{ not json");

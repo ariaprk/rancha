@@ -168,6 +168,10 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QString kindLabel(const QString& kind) const;            // "App / Game"...
   Q_INVOKABLE QString markLabel(const QString& kind, bool done) const;  // "Mark as watched"...
   Q_INVOKABLE QVariantList emulatorProfiles() const;                    // [{id, name, retroarch}] from settings.json
+  // Installed games from Heroic (Epic, GOG) and Lutris: [{store, name, target, prefix, duplicate}].
+  Q_INVOKABLE QVariantList storeImportList() const;
+  // Adds the chosen ones ([{name, target, prefix}]) as PC games; a Lutris/Heroic Wine prefix is remembered for them.
+  Q_INVOKABLE QString importStoreGames(const QVariantList& games);
   // The installed RetroArch cores of a profile, the likely ones for this ROM first (ipc.ts emulatorCores):
   // {cores: [{core, label, likely}], likely: the core to fill in by itself, "" = none (never for .iso, .chd...)}.
   Q_INVOKABLE QVariantMap emulatorCores(const QString& profileId, const QString& romPath) const;

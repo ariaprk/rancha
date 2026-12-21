@@ -20,6 +20,7 @@ class GameRunner : public QObject {
 
  public:
   struct Job {
+    std::string name;          // the game's name (tray menu, "the game has closed" notification); "" = the program
     rancha::GameStart start;   // from applyGameOptions
     rancha::EnvVars extraEnv;  // added to Rancha's own environment (the game's and the Wine launch's variables)
     std::string failText;      // shown when the program cannot be started ("" = a plain text)
@@ -41,6 +42,9 @@ class GameRunner : public QObject {
 
  signals:
   void failed(const QString& message);
+  /// A watched game has started (after the command before it) or has closed.
+  void gameStarted(const QString& name);
+  void gameFinished(const QString& name);
 
  private:
   explicit GameRunner(QObject* parent);
@@ -48,6 +52,7 @@ class GameRunner : public QObject {
   struct Watch {
     qint64 pid = 0;
     void* handle = nullptr;  // Windows: the process handle
+    std::string name;        // shown in the tray menu and the closed notification
     std::vector<std::string> after;
     std::string cwd;
     rancha::EnvVars env;

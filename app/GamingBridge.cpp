@@ -4,6 +4,7 @@
 #include <QDebug>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -17,6 +18,11 @@
 #include "rancha/launch_diagnosis.h"
 #include "rancha/winetricks.h"
 #include "rancha/file_kinds.h"  // kPlatform
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QStandardPaths>
+#include <filesystem>
+#include <system_error>
 
 namespace {
 
@@ -67,6 +73,14 @@ QVariantMap optionsMap(const rancha::WineOptions& options) {
       {QStringLiteral("fsrStrength"), options.fsrStrength},
       {QStringLiteral("showFps"), options.showFps},
       {QStringLiteral("useUmu"), options.useUmu},
+      {QStringLiteral("vsync"), options.vsync},
+      {QStringLiteral("hdr"), options.hdr},
+      {QStringLiteral("nvidiaOffload"), options.nvidiaOffload},
+      {QStringLiteral("wayland"), options.wayland},
+      {QStringLiteral("wow64"), options.wow64},
+      {QStringLiteral("verboseLogs"), options.verboseLogs},
+      {QStringLiteral("dxvkVersion"), qt(options.dxvkVersion)},
+      {QStringLiteral("vkd3dVersion"), qt(options.vkd3dVersion)},
       {QStringLiteral("env"), env},
       {QStringLiteral("args"), qt(options.args)},
       {QStringLiteral("verbs"), qt(options.verbs)},
@@ -220,6 +234,7 @@ QString GamingBridge::defaultBuild() const { return qt(current().defaultBuild); 
 bool GamingBridge::useUmu() const { return current().useUmu; }
 bool GamingBridge::showValveProton() const { return current().showValveProton; }
 QString GamingBridge::prefixesFolder() const { return qt(current().prefixesFolder); }
+QString GamingBridge::prefixTemplate() const { return qt(current().prefixTemplate); }
 QString GamingBridge::defaultPrefixesFolder() const { return qt(rancha::defaultPrefixesFolder(currentWineHost())); }
 
 QStringList GamingBridge::customBuilds() const {
@@ -264,6 +279,12 @@ void GamingBridge::setShowValveProton(bool value) {
 void GamingBridge::setPrefixesFolder(const QString& value) {
   rancha::GamingSettings next = current();
   next.prefixesFolder = value.trimmed().toStdString();
+  commit(next);
+}
+
+void GamingBridge::setPrefixTemplate(const QString& value) {
+  rancha::GamingSettings next = current();
+  next.prefixTemplate = value.trimmed().toStdString();
   commit(next);
 }
 
@@ -328,6 +349,169 @@ QString GamingBridge::plannedPrefix(const QString& id, const QString& name) cons
   const std::string folder =
       settings.prefixesFolder.empty() ? rancha::defaultPrefixesFolder(currentWineHost()) : settings.prefixesFolder;
   return qt(rancha::defaultPrefix(folder, name.trimmed().toStdString(), id.toStdString()));
+}
+
+// ---- prefix tools (R10x)
+
+namespace {
+
+QString gamePrefixPath(const QString& id) {
+  const std::string key = id.toStdString();
+  const rancha::GamingSettings& settings = current();
+  const auto it = settings.games.find(key);
+  if (it == settings.games.end()) return qt(rancha::gameGaming(settings, key).prefix);
+  return qt(it->second.prefix);
+}
+
+/// The DXVK shader cache folders inside a prefix: drive_c/users/*/AppData/Local/dxvk (also inside pfx/ for Proton).
+QStringList prefixDxvkCacheDirs(const QString& root) {
+  QStringList out;
+  for (const QString& base : {root, root + QStringLiteral("/pfx")}) {
+    const QDir users(base + QStringLiteral("/drive_c/users"));
+    if (!users.exists()) continue;
+    for (const QString& user : users.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      const QString dir = users.filePath(user + QStringLiteral("/AppData/Local/dxvk"));
+      if (QFileInfo(dir).isDir()) out << dir;
+    }
+  }
+  return out;
+}
+
+QString globalDxvkCacheDir() {
+  QString cache = qEnvironmentVariable("XDG_CACHE_HOME");
+  if (cache.isEmpty()) cache = QDir::homePath() + QStringLiteral("/.cache");
+  return cache + QStringLiteral("/dxvk");
+}
+
+void dirSize(const QString& path, qint64* bytes, int* files) {
+  QDirIterator it(path, QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    it.next();
+    if (bytes) *bytes += it.fileInfo().size();
+    if (files) ++*files;
+  }
+}
+
+}  // namespace
+
+void GamingBridge::openGamePrefix(const QString& id) const {
+  const QString prefix = gamePrefixPath(id);
+  if (!prefix.isEmpty() && QFileInfo(prefix).isDir()) QDesktopServices::openUrl(QUrl::fromLocalFile(prefix));
+}
+
+QString GamingBridge::openGamePrefixTerminal(const QString& id) const {
+  const QString prefix = gamePrefixPath(id);
+  if (prefix.isEmpty() || !QFileInfo(prefix).isDir()) return QStringLiteral("This game has no Wine prefix yet.");
+#ifdef Q_OS_LINUX
+  const QStringList terminals{QStringLiteral("x-terminal-emulator"), QStringLiteral("konsole"),
+                              QStringLiteral("gnome-terminal"), QStringLiteral("xfce4-terminal"),
+                              QStringLiteral("alacritty"), QStringLiteral("kitty"), QStringLiteral("foot"),
+                              QStringLiteral("wezterm"), QStringLiteral("xterm")};
+  for (const QString& name : terminals) {
+    const QString program = QStandardPaths::findExecutable(name);
+    if (program.isEmpty()) continue;
+    QProcess process;
+    process.setProgram(program);
+    process.setWorkingDirectory(prefix);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("WINEPREFIX"), prefix);
+    process.setProcessEnvironment(env);
+    if (process.startDetached()) return {};
+  }
+  return QStringLiteral("No terminal program was found. Open the prefix folder instead.");
+#else
+  return QStringLiteral("The prefix terminal is only available on Linux.");
+#endif
+}
+
+QString GamingBridge::cloneGamePrefix(const QString& id, const QString& destination) {
+  const QString prefix = gamePrefixPath(id);
+  if (prefix.isEmpty() || !QFileInfo(prefix).isDir()) return QStringLiteral("This game has no Wine prefix yet.");
+  const QString target = QDir::cleanPath(destination.trimmed());
+  if (destination.trimmed().isEmpty()) return QStringLiteral("Choose a folder for the copy.");
+  const QString source = QDir::cleanPath(prefix);
+  if (target == source) return QStringLiteral("The copy must go to a different folder.");
+  if (QFileInfo::exists(target)) {
+    const QDir dir(target);
+    if (!dir.exists() || !dir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden).isEmpty())
+      return QStringLiteral("That folder already has files in it. Choose a new or empty folder.");
+  }
+  std::error_code ec;
+  if (QFileInfo::exists(target)) std::filesystem::remove(target.toStdString(), ec);
+  if (QFileInfo(target).absolutePath() != target)
+    std::filesystem::create_directories(QFileInfo(target).absolutePath().toStdString(), ec);
+  if (ec) return QStringLiteral("Could not make the copy: %1").arg(qt(ec.message()));
+  std::filesystem::copy(source.toStdString(), target.toStdString(),
+                        std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks, ec);
+  if (ec) {
+    std::error_code ignored;
+    std::filesystem::remove_all(target.toStdString(), ignored);
+    return QStringLiteral("Could not copy the prefix: %1").arg(qt(ec.message()));
+  }
+  // Remember the copy as this game's prefix.
+  rancha::GamingStore* store = sharedGamingStoreOrNull();
+  if (!store) return QStringLiteral("The copy was made, but the settings file cannot be used.");
+  rancha::GameGaming game = rancha::gameGaming(store->get(), id.toStdString());
+  game.prefix = target.toStdString();
+  try {
+    store->setGame(id.toStdString(), game);
+  } catch (const std::exception& error) {
+    return QStringLiteral("The copy was made, but could not be remembered: %1").arg(QString::fromUtf8(error.what()));
+  }
+  emit changed();
+  return {};
+}
+
+QString GamingBridge::useGamePrefixAsTemplate(const QString& id) {
+  const QString prefix = gamePrefixPath(id);
+  if (prefix.isEmpty() || !QFileInfo(prefix).isDir()) return QStringLiteral("This game has no Wine prefix yet.");
+  rancha::GamingSettings next = current();
+  next.prefixTemplate = prefix.toStdString();
+  return commit(next);
+}
+
+void GamingBridge::clearPrefixTemplate() {
+  rancha::GamingSettings next = current();
+  if (next.prefixTemplate.empty()) return;
+  next.prefixTemplate.clear();
+  commit(next);
+}
+
+QVariantMap GamingBridge::shaderCacheInfo(const QString& id) const {
+  qint64 prefixBytes = 0;
+  int prefixFiles = 0;
+  for (const QString& dir : prefixDxvkCacheDirs(gamePrefixPath(id))) dirSize(dir, &prefixBytes, &prefixFiles);
+  qint64 globalBytes = 0;
+  int globalFiles = 0;
+  const QString global = globalDxvkCacheDir();
+  if (QFileInfo(global).isDir()) dirSize(global, &globalBytes, &globalFiles);
+  return QVariantMap{
+      {QStringLiteral("prefixBytes"), static_cast<double>(prefixBytes)},
+      {QStringLiteral("prefixFiles"), prefixFiles},
+      {QStringLiteral("globalBytes"), static_cast<double>(globalBytes)},
+      {QStringLiteral("globalFiles"), globalFiles},
+      {QStringLiteral("globalPath"), global},
+  };
+}
+
+QString GamingBridge::clearGameShaderCache(const QString& id) const {
+  const QStringList dirs = prefixDxvkCacheDirs(gamePrefixPath(id));
+  if (dirs.isEmpty()) return {};
+  for (const QString& dir : dirs) {
+    std::error_code ec;
+    std::filesystem::remove_all(dir.toStdString(), ec);
+    if (ec) return QStringLiteral("Could not remove %1: %2").arg(dir, qt(ec.message()));
+  }
+  return {};
+}
+
+QString GamingBridge::clearGlobalShaderCache() const {
+  const QString dir = globalDxvkCacheDir();
+  if (!QFileInfo(dir).isDir()) return {};
+  std::error_code ec;
+  std::filesystem::remove_all(dir.toStdString(), ec);
+  if (ec) return QStringLiteral("Could not remove %1: %2").arg(dir, qt(ec.message()));
+  return {};
 }
 
 // ---- small helpers for QML

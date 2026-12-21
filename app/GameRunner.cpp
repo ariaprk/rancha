@@ -236,6 +236,7 @@ void GameRunner::whileRunning(const Job& job, qint64 pid, void* handle) {
   Watch watch;
   watch.pid = pid;
   watch.handle = handle;
+  watch.name = !job.name.empty() ? job.name : QFileInfo(q(job.start.plan.command)).completeBaseName().toStdString();
   watch.after = job.start.after;
   watch.cwd = job.start.plan.cwd;
   watch.env = job.extraEnv;
@@ -245,6 +246,7 @@ void GameRunner::whileRunning(const Job& job, qint64 pid, void* handle) {
   if (trayHidden) ++trayGames_;
   watches_.push_back(std::move(watch));
   if (!timer_.isActive()) timer_.start();
+  emit gameStarted(QString::fromStdString(watches_.back().name));
 }
 
 bool GameRunner::minimizeWindow() {
@@ -313,6 +315,7 @@ void GameRunner::poll() {
     if (watch.trayHidden && --trayGames_ == 0) {
       if (TrayBridge* tray = TrayBridge::instance()) tray->restoreAfterGame();
     }
+    emit gameFinished(QString::fromStdString(watch.name));
   }
 }
 

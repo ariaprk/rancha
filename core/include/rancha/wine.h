@@ -124,6 +124,15 @@ struct WineOptions {
   int fsrStrength = 2;  // 0 (sharpest) - 5
   bool showFps = false;
   bool useUmu = true;   // run Proton through umu-run when it is installed; never required, can be turned off
+  // R10 extras (R10x): graphics, drivers, debugging and custom DX translation layers.
+  bool vsync = true;          // false = turn vertical sync off (vblank_mode / __GL_SYNC_TO_VBLANK)
+  bool hdr = false;           // HDR output (gamescope --hdr-enabled, PROTON_FORCE_HDR / DXVK_HDR)
+  bool nvidiaOffload = false; // NVIDIA Prime render offload variables
+  bool wayland = false;       // Proton Wayland driver (PROTON_ENABLE_WAYLAND=1)
+  bool wow64 = false;         // Proton WoW64 (PROTON_USE_WOW64=1)
+  bool verboseLogs = false;   // detailed logs: PROTON_LOG=1 (Proton) or a full WINEDEBUG (Wine)
+  std::string dxvkVersion;    // installed DXVK version folder ("" = the build's own)
+  std::string vkd3dVersion;   // installed VKD3D-Proton version folder ("" = the build's own)
   std::vector<std::pair<std::string, std::string>> env;  // the user's own variables; they win over Rancha's
   std::string args;     // extra arguments for the game, split like a command line
   std::string verbs;    // winetricks verbs installed in the prefix before the game starts ("vcrun2022 d3dx9")

@@ -128,6 +128,13 @@ Rectangle {
         RMenuItem { text: root.addSection === "music" ? "Add a folder…" : "Add a whole folder…"; visible: root.adds("folder"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.addFolderClicked() }
         RMenuSeparator { visible: root.adds("steam"); height: visible ? implicitHeight : 0 }
         RMenuItem { text: "Steam games…"; visible: root.adds("steam"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: LibraryModel.steamImport.start() }
+        RMenuItem {
+          text: "Heroic / Lutris games…"
+          visible: root.adds("steam") && GamingBridge.available
+          height: visible ? implicitHeight : 0
+          enabled: LibraryModel.canAdd
+          onTriggered: storeImport.openScan()
+        }
       }
     }
 
@@ -281,4 +288,6 @@ Rectangle {
     MiniPlayer { open: root.miniPlayerOn; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 2 }
     WindowControls { Layout.leftMargin: root.miniPlayerOn ? 4 : 10 }
   }
+
+  StoreImportDialog { id: storeImport }
 }

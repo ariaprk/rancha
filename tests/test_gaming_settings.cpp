@@ -98,6 +98,25 @@ void testSanitize() {
   CHECK(!rancha::isEnvVarName("A=B"));
   CHECK(!rancha::isEnvVarName("A B"));
 
+  // Wine options added in R10: vsync, HDR, Prime, Wayland, WoW64, logs, layer versions, prefix template.
+  CHECK(defaults.defaults.vsync && !defaults.defaults.hdr && !defaults.defaults.nvidiaOffload &&
+        !defaults.defaults.wayland && !defaults.defaults.wow64 && !defaults.defaults.verboseLogs);
+  CHECK(defaults.defaults.dxvkVersion.empty() && defaults.defaults.vkd3dVersion.empty());
+  CHECK(defaults.prefixTemplate.empty());
+  const GamingSettings extras = sanitizeGaming(json{
+      {"prefixTemplate", " /pf/tpl "},
+      {"defaults", {{"vsync", false}, {"hdr", true}, {"nvidiaOffload", true}, {"wayland", true}, {"wow64", true},
+                    {"verboseLogs", true}, {"dxvkVersion", " v3.2.1 "}, {"vkd3dVersion", "../bad"}}}});
+  CHECK(extras.prefixTemplate == "/pf/tpl");
+  CHECK(!extras.defaults.vsync && extras.defaults.hdr && extras.defaults.nvidiaOffload && extras.defaults.wayland &&
+        extras.defaults.wow64 && extras.defaults.verboseLogs);
+  CHECK(extras.defaults.dxvkVersion == "v3.2.1");
+  CHECK(extras.defaults.vkd3dVersion.empty());  // an unsafe version is ignored
+  CHECK(sanitizeGaming(json{{"defaults", {{"dxvkVersion", ".."}}}}).defaults.dxvkVersion.empty());
+  CHECK(sanitizeGaming(json{{"defaults", {{"dxvkVersion", 5}}}}).defaults.dxvkVersion.empty());
+  CHECK(sanitizeGaming(json{{"defaults", {{"hdr", "yes"}}}}).defaults.hdr == defaults.defaults.hdr);
+  CHECK(sanitizeGaming(json::parse(rancha::toJson(extras).dump())) == extras);
+
   // What is written reads back the same, and the version comes first.
   CHECK(sanitizeGaming(json::parse(rancha::toJson(s).dump())) == s);
   CHECK(rancha::toJson(s).begin().key() == "version");

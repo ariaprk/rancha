@@ -49,6 +49,20 @@ Popup {
   property var wineOptions: ({})
   property bool wineOwn: false       // the game already has its own choices
   property bool wineTouched: false
+  property string prefixError: ""
+  property bool confirmCache: false
+  property var cacheInfo: ({})
+  function refreshPrefixTools() {
+    prefixError = ""
+    confirmCache = false
+    cacheInfo = original ? GamingBridge.shaderCacheInfo(original.id) : ({})
+  }
+  function prefixCacheText() {
+    const bytes = Number(cacheInfo.prefixBytes || 0)
+    if (bytes <= 0) return "No shader cache in the prefix yet."
+    const mb = bytes / 1048576
+    return (mb >= 1024 ? (mb / 1024).toFixed(2) + " GB" : Math.max(1, Math.round(mb)) + " MB") + " in " + Number(cacheInfo.prefixFiles || 0) + " files"
+  }
   // "Why didn't it start?": the fixes found by the Look button, and using one (it changes wineOptions like an edit).
   property var fixes: []
   // AreWeAntiCheatYet entry for a Windows game, {} when not listed (re-read when the cached list changes).
@@ -110,6 +124,7 @@ Popup {
     startTouched = false
     startEditor.loadRows()
     if (wineShown) GamingBridge.ensureScanned()
+    refreshPrefixTools()
   }
   function wineToDefaults() {
     wineBuild = ""
@@ -564,6 +579,52 @@ Popup {
                 onClicked: GamingBridge.openFolder(root.winePrefix)
               }
             }
+            RowLayout {
+              visible: root.original !== null && root.winePrefix !== "" && GamingBridge.folderExists(root.winePrefix)
+              Layout.fillWidth: true
+              spacing: 8
+              RButton {
+                small: true
+                text: "Terminal here"
+                tip: "Open a terminal in the prefix folder with WINEPREFIX set"
+                onClicked: root.prefixError = GamingBridge.openGamePrefixTerminal(root.original.id)
+              }
+              RButton {
+                small: true
+                icon: "folder"
+                text: "Make a copy…"
+                tip: "Copy this prefix to another folder and use the copy for this game"
+                onClicked: clonePrefixPicker.open()
+              }
+              RButton {
+                small: true
+                text: "Use as template"
+                tip: "Copy this prefix into each new game's prefix when it starts for the first time (Settings > Linux gaming > Prefixes)"
+                onClicked: root.prefixError = GamingBridge.useGamePrefixAsTemplate(root.original.id)
+              }
+            }
+            RowLayout {
+              visible: root.original !== null && root.winePrefix !== "" && GamingBridge.folderExists(root.winePrefix)
+              Layout.fillWidth: true
+              spacing: 8
+              Hint { Layout.fillWidth: true; text: "Shader cache: " + root.prefixCacheText() }
+              RButton {
+                small: true
+                icon: "close"
+                enabled: Number(root.cacheInfo.prefixBytes || 0) > 0
+                text: root.confirmCache ? "Clear for sure" : "Clear cache"
+                onClicked: {
+                  if (!root.confirmCache) { root.confirmCache = true; return }
+                  root.prefixError = GamingBridge.clearGameShaderCache(root.original.id)
+                  root.refreshPrefixTools()
+                }
+              }
+            }
+            Hint {
+              visible: root.prefixError !== ""
+              text: root.prefixError
+              color: "#ff6b6b"
+            }
             Hint {
               visible: root.winePrefix === ""
               text: root.original ? "Made here when the game starts for the first time."
@@ -751,6 +812,21 @@ Popup {
       if (path === "") return
       root.winePrefix = path
       root.wineTouched = true
+      root.refreshPrefixTools()
+    }
+  }
+  FolderDialog {
+    id: clonePrefixPicker
+    title: "Choose a new or empty folder for the copy of this prefix"
+    onAccepted: {
+      const path = LibraryModel.localPath(selectedFolder)
+      if (path === "") return
+      root.prefixError = GamingBridge.cloneGamePrefix(root.original.id, path)
+      if (root.prefixError === "") {
+        root.winePrefix = path
+        root.wineTouched = true
+        root.refreshPrefixTools()
+      }
     }
   }
 }

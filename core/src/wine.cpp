@@ -413,6 +413,48 @@ std::string winePrefixFolder(const std::string& prefix, const WineBuild& build, 
   return build.kind == WineKind::Proton && !umu ? join(prefix, "pfx") : prefix;
 }
 
+namespace {
+
+std::vector<std::string> overrideParts(std::string_view text) {
+  std::vector<std::string> parts;
+  std::size_t start = 0;
+  while (start <= text.size()) {
+    const auto semi = text.find(';', start);
+    std::string part = trim(text.substr(start, semi == npos ? npos : semi - start));
+    if (!part.empty()) parts.push_back(std::move(part));
+    if (semi == npos) break;
+    start = semi + 1;
+  }
+  return parts;
+}
+
+std::string overrideKey(std::string_view part) {
+  const auto eq = part.find('=');
+  return lower(trim(eq == npos ? part : part.substr(0, eq)));
+}
+
+/// The native overrides for the chosen DXVK / VKD3D-Proton versions, unless the user chose their own value for
+/// that DLL (the user's variables win).
+std::string dxvkOverrides(const WineOptions& options, const std::string& userRaw) {
+  std::set<std::string> userKeys;
+  for (const std::string& part : overrideParts(userRaw)) userKeys.insert(overrideKey(part));
+  std::string out;
+  auto add = [&](const std::string& name) {
+    if (userKeys.count(name)) return;
+    if (!out.empty()) out += ';';
+    out += name + "=n";
+  };
+  if (!options.dxvkVersion.empty()) {
+    for (const char* name : {"d3d8", "d3d9", "d3d10core", "d3d11", "dxgi"}) add(name);
+  }
+  if (!options.vkd3dVersion.empty()) {
+    for (const char* name : {"d3d12", "d3d12core"}) add(name);
+  }
+  return out;
+}
+
+}  // namespace
+
 EnvVars wineEnv(const WineBuild& build, const WineOptions& options, const std::string& prefix,
                 const std::string& steamClient, bool umu) {
   EnvVars env;
@@ -438,6 +480,27 @@ EnvVars wineEnv(const WineBuild& build, const WineOptions& options, const std::s
   }
   // Proton-GE, Proton-CachyOS and some Wine builds read this one themselves.
   if (!options.ntsync) env["PROTON_NO_NTSYNC"] = "1";
+  // R10 extras: vsync, HDR, NVIDIA Prime offload, the Proton Wayland driver, WoW64 and detailed logs.
+  if (!options.vsync) {
+    env["vblank_mode"] = "0";
+    env["__GL_SYNC_TO_VBLANK"] = "0";
+    env["DXVK_CONFIG"] = "dxgi.syncInterval = 0; d3d9.presentInterval = 0";  // DXVK's own Vsync switch
+  }
+  if (options.nvidiaOffload) {
+    env["__NV_PRIME_RENDER_OFFLOAD"] = "1";
+    env["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia";
+    env["__VK_LAYER_NV_optimus"] = "NVIDIA_only";
+  }
+  if (options.hdr) env[proton ? "PROTON_FORCE_HDR" : "DXVK_HDR"] = "1";
+  if (options.wayland && proton) env["PROTON_ENABLE_WAYLAND"] = "1";
+  if (options.wow64 && proton) env["PROTON_USE_WOW64"] = "1";
+  if (options.verboseLogs) {
+    if (proton) {
+      env["PROTON_LOG"] = "1";
+    } else {
+      env["WINEDEBUG"] = "+timestamp,+pid,+tid,+seh,+loaddll,+err,+warn,+fixme";
+    }
+  }
 
   // The user's own variables come last and win (they know their game), except that plain Wine always keeps
   // winemenubuilder off, so games do not fill the desktop menu with Wine entries.
@@ -451,12 +514,20 @@ EnvVars wineEnv(const WineBuild& build, const WineOptions& options, const std::s
     }
     env[key] = unquote(rawValue);
   }
+  const std::string layerOverrides = dxvkOverrides(options, userOverrides.value_or(""));
   if (!proton) {
     std::string value = userOverrides.value_or("");
     while (!value.empty() && (value.back() == ';' || isBlank(value.back()))) value.pop_back();
-    env["WINEDLLOVERRIDES"] = value.empty() ? "winemenubuilder.exe=d" : value + ";winemenubuilder.exe=d";
+    if (layerOverrides.empty()) {
+      env["WINEDLLOVERRIDES"] = value.empty() ? "winemenubuilder.exe=d" : value + ";winemenubuilder.exe=d";
+    } else {
+      env["WINEDLLOVERRIDES"] =
+          layerOverrides + (value.empty() ? "" : ";" + value) + ";winemenubuilder.exe=d";
+    }
   } else if (userOverrides) {
-    env["WINEDLLOVERRIDES"] = *userOverrides;
+    env["WINEDLLOVERRIDES"] = layerOverrides.empty() ? *userOverrides : layerOverrides + ";" + *userOverrides;
+  } else if (!layerOverrides.empty()) {
+    env["WINEDLLOVERRIDES"] = layerOverrides;
   }
   return env;
 }
@@ -485,8 +556,8 @@ WineLaunch buildWineLaunch(const std::string& exe, const WineBuild& build, const
     if (!key.empty()) userKeys.insert(lower(key) == "winedlloverrides" ? "WINEDLLOVERRIDES" : key);
   }
   WrappedLaunch inner{std::move(launch.command), std::move(launch.args), std::move(launch.env), {}};
-  WrappedLaunch wrapped =
-      wrapLaunch(std::move(inner), userKeys, options.wrappers, tools, true, options.fsr, options.fsrStrength);
+  WrappedLaunch wrapped = wrapLaunch(std::move(inner), userKeys, options.wrappers, tools, true, options.fsr,
+                                     options.fsrStrength, options.hdr);
   launch.command = std::move(wrapped.command);
   launch.args = std::move(wrapped.args);
   launch.env = std::move(wrapped.env);

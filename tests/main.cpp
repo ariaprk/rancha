@@ -59,6 +59,8 @@ void testZipArchive();
 void testRarArchive();
 void testPageSource();
 void testOnlineArt();
+void testGraphicsTools();
+void testGameImports();
 
 int main() {
   testNaturalCompare();
@@ -118,6 +120,8 @@ int main() {
   testRarArchive();
   testPageSource();
   testOnlineArt();
+  testGraphicsTools();
+  testGameImports();
   std::printf("%d checks, %d failed\n", testing::checks(), testing::failures());
   return testing::failures() == 0 ? 0 : 1;
 }

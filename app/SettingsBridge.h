@@ -53,6 +53,7 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(QStringList musicLyricSources READ musicLyricSources WRITE setMusicLyricSources NOTIFY changed)
   Q_PROPERTY(bool musicLyricsAutoFetch READ musicLyricsAutoFetch WRITE setMusicLyricsAutoFetch NOTIFY changed)
   Q_PROPERTY(bool musicWatchFolders READ musicWatchFolders WRITE setMusicWatchFolders NOTIFY changed)
+  Q_PROPERTY(bool musicTrackNotifications READ musicTrackNotifications WRITE setMusicTrackNotifications NOTIFY changed)
   Q_PROPERTY(int musicRowHeight READ musicRowHeight WRITE setMusicRowHeight NOTIFY changed)
   Q_PROPERTY(bool musicRowStripes READ musicRowStripes WRITE setMusicRowStripes NOTIFY changed)
   // Every lyric source the app knows: [{id, name}], in the default order.
@@ -62,8 +63,10 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY changed)
   Q_PROPERTY(bool minimizeToTray READ minimizeToTray WRITE setMinimizeToTray NOTIFY changed)
   Q_PROPERTY(bool startInTray READ startInTray WRITE setStartInTray NOTIFY changed)
+  Q_PROPERTY(bool startMinimized READ startMinimized WRITE setStartMinimized NOTIFY changed)
   Q_PROPERTY(bool startWithSystem READ startWithSystem WRITE setStartWithSystem NOTIFY changed)
   Q_PROPERTY(bool showTrayIcon READ showTrayIcon WRITE setShowTrayIcon NOTIFY changed)
+  Q_PROPERTY(bool gameEndNotifications READ gameEndNotifications WRITE setGameEndNotifications NOTIFY changed)
 
   Q_PROPERTY(QString steamGridDbKey READ steamGridDbKey WRITE setSteamGridDbKey NOTIFY changed)
   Q_PROPERTY(QString tmdbKey READ tmdbKey WRITE setTmdbKey NOTIFY changed)
@@ -119,14 +122,17 @@ class SettingsBridge : public QObject {
   QStringList musicLyricSources() const;
   bool musicLyricsAutoFetch() const { return settings_.musicLyricsAutoFetch; }
   bool musicWatchFolders() const { return settings_.musicWatchFolders; }
+  bool musicTrackNotifications() const { return settings_.musicTrackNotifications; }
   int musicRowHeight() const { return settings_.musicRowHeight; }
   bool musicRowStripes() const { return settings_.musicRowStripes; }
   QVariantList lyricSourceChoices() const;
   bool closeToTray() const { return settings_.closeToTray; }
   bool minimizeToTray() const { return settings_.minimizeToTray; }
   bool startInTray() const { return settings_.startInTray; }
+  bool startMinimized() const { return settings_.startMinimized; }
   bool startWithSystem() const { return settings_.startWithSystem; }
   bool showTrayIcon() const { return settings_.showTrayIcon; }
+  bool gameEndNotifications() const { return settings_.gameEndNotifications; }
   QString steamGridDbKey() const { return QString::fromStdString(settings_.steamGridDbKey); }
   QString tmdbKey() const { return QString::fromStdString(settings_.tmdbKey); }
 
@@ -153,13 +159,16 @@ class SettingsBridge : public QObject {
   void setMusicLyricSources(const QStringList& value);
   void setMusicLyricsAutoFetch(bool value);
   void setMusicWatchFolders(bool value);
+  void setMusicTrackNotifications(bool value);
   void setMusicRowHeight(int value);
   void setMusicRowStripes(bool value);
   void setCloseToTray(bool value);
   void setMinimizeToTray(bool value);
   void setStartInTray(bool value);
+  void setStartMinimized(bool value);
   void setStartWithSystem(bool value);
   void setShowTrayIcon(bool value);
+  void setGameEndNotifications(bool value);
   void setSteamGridDbKey(const QString& value);
   void setTmdbKey(const QString& value);
 
@@ -177,6 +186,12 @@ class SettingsBridge : public QObject {
   Q_INVOKABLE QString addEmulator(const QString& presetId, const QString& exe);  // exe "" = choose it later
   Q_INVOKABLE QString changeEmulator(const QString& id, const QString& field, const QString& value);  // name|exe|args|entry
   Q_INVOKABLE void removeEmulator(const QString& id);
+  // Emulators found on this PC by their usual program names on PATH and in the common bin folders:
+  // [{preset, name, path, added}]. Rancha never guesses a program that is not there.
+  Q_INVOKABLE QVariantList detectEmulators() const;
+  // Adds every detected emulator that is not in the list yet (an emulator of the same kind without a program gets
+  // it). Returns "" or the first problem.
+  Q_INVOKABLE QString addDetectedEmulators();
 
   Q_INVOKABLE void resetAppearance();  // SettingsStore::reset(); also used by LookPanel's "Reset" button
 

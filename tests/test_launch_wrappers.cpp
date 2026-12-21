@@ -221,6 +221,28 @@ void testLaunchWrappers() {
     const rancha::GamingSettings old = rancha::sanitizeGaming(nlohmann::json::parse(R"({"defaults": {"esync": false}})"));
     CHECK(old.defaults.wrappers == WrapperOptions{});
   }
+  // HDR: gamescope gets --hdr-enabled once, unless the user already put it in gamescopeArgs.
+  {
+    WrapperOptions o;
+    o.gamescope = true;
+    o.gamescopeFullscreen = false;
+    const WrappedLaunch l = rancha::wrapLaunch(game(), {}, o, all(), true, false, 2, true);
+    CHECK(hasArg(l, "--hdr-enabled"));
+    CHECK(std::count(l.args.begin(), l.args.end(), "--hdr-enabled") == 1);
+    // Not asked: never added.
+    const WrappedLaunch off = rancha::wrapLaunch(game(), {}, o, all(), true, false, 2, false);
+    CHECK(!hasArg(off, "--hdr-enabled"));
+    // Already in gamescopeArgs: not repeated.
+    o.gamescopeArgs = "--hdr-enabled --adaptive-sync";
+    const WrappedLaunch theirs = rancha::wrapLaunch(game(), {}, o, all(), true, false, 2, true);
+    CHECK(std::count(theirs.args.begin(), theirs.args.end(), "--hdr-enabled") == 1);
+    CHECK(hasArg(theirs, "--adaptive-sync"));
+    // Without gamescope there is nowhere for the flag to go.
+    WrapperOptions noScope = o;
+    noScope.gamescope = false;
+    const WrappedLaunch plain = rancha::wrapLaunch(game(), {}, noScope, all(), true, false, 2, true);
+    CHECK(!hasArg(plain, "--hdr-enabled"));
+  }
   // Limiter names.
   CHECK(rancha::fpsLimiterFromName("mangohud") == FpsLimiter::MangoHud);
   CHECK(rancha::fpsLimiterFromName("bogus") == FpsLimiter::Auto);

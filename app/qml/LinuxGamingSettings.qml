@@ -18,6 +18,7 @@ ColumnLayout {
   readonly property var sections: [
     { id: "versions", label: "Versions", icon: "wine" },
     { id: "downloads", label: "Downloads", icon: "save" },
+    { id: "graphics", label: "Graphics", icon: "image" },
     { id: "umu", label: "umu-launcher", icon: "play" },
     { id: "prefixes", label: "Prefixes", icon: "folder" },
     { id: "options", label: "Game options", icon: "sliders" },
@@ -25,10 +26,23 @@ ColumnLayout {
   ]
   // Read when the System section is first opened (vulkaninfo and the --version calls take a moment).
   property var systemLines: []
+  property var cacheInfo: ({})
+  property bool confirmCache: false
+  function refreshCache() { confirmCache = false; cacheInfo = GamingBridge.shaderCacheInfo("") }
+  function cacheSizeText(info) {
+    const bytes = Number(info.globalBytes || 0)
+    const files = Number(info.globalFiles || 0)
+    if (bytes <= 0) return "Empty"
+    const mb = bytes / 1048576
+    return (mb >= 1024 ? (mb / 1024).toFixed(2) + " GB" : Math.max(1, Math.round(mb)) + " MB") + "  ·  " + files + " files"
+  }
   function pick(id) {
     error = ""
     section = id
-    if (id === "system" && systemLines.length === 0) systemLines = GamingBridge.systemInfo(false)
+    if (id === "system") {
+      if (systemLines.length === 0) systemLines = GamingBridge.systemInfo(false)
+      refreshCache()
+    }
   }
 
   readonly property bool umuFound: GamingBridge.umuRun !== ""
@@ -258,6 +272,12 @@ ColumnLayout {
     Layout.fillWidth: true
   }
 
+  // ===== Graphics (DXVK / VKD3D-Proton) =====
+  GraphicsTools {
+    visible: gaming.section === "graphics"
+    Layout.fillWidth: true
+  }
+
   // ===== umu-launcher =====
   SettingsCard {
     visible: gaming.section === "umu"
@@ -321,6 +341,33 @@ ColumnLayout {
     Note { text: "Only new prefixes go to a new folder; games that have one keep it. A game can also use its own folder, chosen in its edit window." }
   }
 
+  SettingsCard {
+    visible: gaming.section === "prefixes"
+    title: "New prefix from a template"
+    note: "A prefix you prepared (for example with winetricks or a DirectX package) is copied into each new game's prefix the first time it starts. Existing prefixes are not changed."
+
+    Text {
+      Layout.fillWidth: true
+      text: GamingBridge.prefixTemplate !== "" ? GamingBridge.prefixTemplate : "No template chosen."
+      color: GamingBridge.prefixTemplate !== "" ? ThemeBridge.text : ThemeBridge.textDim
+      font.pixelSize: 13
+      wrapMode: Text.WrapAnywhere
+    }
+    Flow {
+      Layout.fillWidth: true
+      spacing: 8
+      RButton { small: true; icon: "folder"; text: "Change…"; onClicked: templatePicker.open() }
+      RButton {
+        small: true
+        visible: GamingBridge.prefixTemplate !== "" && GamingBridge.folderExists(GamingBridge.prefixTemplate)
+        text: "Open"
+        onClicked: GamingBridge.openFolder(GamingBridge.prefixTemplate)
+      }
+      RButton { small: true; visible: GamingBridge.prefixTemplate !== ""; text: "Clear"; onClicked: GamingBridge.clearPrefixTemplate() }
+    }
+    Note { text: "In a game's edit window you can use that game's prefix as the template, or make a copy of it." }
+  }
+
   // ===== Game options =====
   SettingsCard {
     visible: gaming.section === "options"
@@ -358,6 +405,45 @@ ColumnLayout {
     }
   }
 
+  SettingsCard {
+    visible: gaming.section === "system"
+    title: "Shader cache"
+    note: "DXVK saves compiled shaders here so games start faster the next time. Clearing it frees space; games rebuild it as they run."
+
+    Text {
+      Layout.fillWidth: true
+      text: GamingBridge.shaderCacheInfo("").globalPath || ""
+      color: ThemeBridge.textDim
+      font.pixelSize: 11
+      elide: Text.ElideMiddle
+    }
+    RowLayout {
+      Layout.fillWidth: true
+      spacing: 8
+      Text { Layout.fillWidth: true; text: gaming.cacheSizeText(gaming.cacheInfo); color: ThemeBridge.text; font.pixelSize: 13 }
+      RButton {
+        small: true
+        icon: "refresh"
+        text: "Read again"
+        onClicked: gaming.refreshCache()
+      }
+      RButton {
+        small: true
+        icon: "close"
+        enabled: Number(gaming.cacheInfo.globalBytes || 0) > 0
+        text: gaming.confirmCache ? "Clear for sure" : "Clear"
+        onClicked: {
+          if (!gaming.confirmCache) { gaming.confirmCache = true; return }
+          gaming.confirmCache = false
+          gaming.error = GamingBridge.clearGlobalShaderCache()
+          gaming.refreshCache()
+        }
+      }
+    }
+    Note { text: "A game's own cache in its prefix can be cleared from the game's edit window." }
+    Note { visible: gaming.error !== ""; text: gaming.error; color: "#ff6b6b" }
+  }
+
   FileDialog {
     id: customPicker
     title: "Choose the \"proton\" file of a Proton build, or bin/wine of a Wine build"
@@ -367,5 +453,10 @@ ColumnLayout {
     id: prefixesPicker
     title: "Choose the folder for new prefixes"
     onAccepted: GamingBridge.prefixesFolder = LibraryModel.localPath(selectedFolder)
+  }
+  FolderDialog {
+    id: templatePicker
+    title: "Choose a prepared Wine prefix to copy into new games"
+    onAccepted: GamingBridge.prefixTemplate = LibraryModel.localPath(selectedFolder)
   }
 }

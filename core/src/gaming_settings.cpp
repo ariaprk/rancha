@@ -70,6 +70,19 @@ std::string pathText(const json* value) {
   return raw ? jsTrim(*raw) : std::string();
 }
 
+/// A DXVK / VKD3D version folder name: letters, digits, '.', '_' and '-', never "." / ".." or a path.
+std::string versionText(const json* value, const std::string& fallback) {
+  const auto raw = text(value, 64);
+  if (!raw) return fallback;
+  const std::string clean = jsTrim(*raw);
+  if (clean.empty()) return std::string();
+  if (clean == "." || clean == "..") return fallback;
+  const bool ok = std::all_of(clean.begin(), clean.end(), [](char c) {
+    return isLetter(c) || isDigit(c) || c == '.' || c == '_' || c == '-';
+  });
+  return ok ? clean : fallback;
+}
+
 WineOptions optionsFrom(const json* raw, const WineOptions& base) {
   if (!raw || !raw->is_object()) return base;
   WineOptions options = base;
@@ -80,6 +93,14 @@ WineOptions optionsFrom(const json* raw, const WineOptions& base) {
   options.fsrStrength = whole(field(*raw, "fsrStrength"), kFsrStrengthRange, base.fsrStrength);
   options.showFps = flag(field(*raw, "showFps"), base.showFps);
   options.useUmu = flag(field(*raw, "useUmu"), base.useUmu);
+  options.vsync = flag(field(*raw, "vsync"), base.vsync);
+  options.hdr = flag(field(*raw, "hdr"), base.hdr);
+  options.nvidiaOffload = flag(field(*raw, "nvidiaOffload"), base.nvidiaOffload);
+  options.wayland = flag(field(*raw, "wayland"), base.wayland);
+  options.wow64 = flag(field(*raw, "wow64"), base.wow64);
+  options.verboseLogs = flag(field(*raw, "verboseLogs"), base.verboseLogs);
+  options.dxvkVersion = versionText(field(*raw, "dxvkVersion"), base.dxvkVersion);
+  options.vkd3dVersion = versionText(field(*raw, "vkd3dVersion"), base.vkd3dVersion);
   if (const json* env = field(*raw, "env"); env && env->is_array()) {
     options.env.clear();
     for (const json& row : *env) {
@@ -127,6 +148,14 @@ ordered_json optionsJson(const WineOptions& options) {
   out["fsrStrength"] = options.fsrStrength;
   out["showFps"] = options.showFps;
   out["useUmu"] = options.useUmu;
+  out["vsync"] = options.vsync;
+  out["hdr"] = options.hdr;
+  out["nvidiaOffload"] = options.nvidiaOffload;
+  out["wayland"] = options.wayland;
+  out["wow64"] = options.wow64;
+  out["verboseLogs"] = options.verboseLogs;
+  out["dxvkVersion"] = options.dxvkVersion;
+  out["vkd3dVersion"] = options.vkd3dVersion;
   ordered_json env = ordered_json::array();
   for (const auto& [key, value] : options.env) {
     ordered_json row;
@@ -164,6 +193,7 @@ GamingSettings sanitizeGaming(const nlohmann::json& raw) {
   if (!raw.is_object()) return s;
   s.defaultBuild = pathText(field(raw, "defaultBuild"));
   s.prefixesFolder = pathText(field(raw, "prefixesFolder"));
+  s.prefixTemplate = pathText(field(raw, "prefixTemplate"));
   s.useUmu = flag(field(raw, "useUmu"), s.useUmu);
   s.showValveProton = flag(field(raw, "showValveProton"), s.showValveProton);
   if (const json* list = field(raw, "customBuilds"); list && list->is_array()) {
@@ -198,6 +228,7 @@ nlohmann::ordered_json toJson(const GamingSettings& settings) {
   out["version"] = 1;
   out["defaultBuild"] = settings.defaultBuild;
   out["prefixesFolder"] = settings.prefixesFolder;
+  out["prefixTemplate"] = settings.prefixTemplate;
   out["useUmu"] = settings.useUmu;
   out["showValveProton"] = settings.showValveProton;
   out["customBuilds"] = settings.customBuilds;

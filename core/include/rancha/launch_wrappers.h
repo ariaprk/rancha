@@ -70,7 +70,7 @@ struct WrappedLaunch {
 /// are never overwritten. `fsr`/`fsrStrength` = Wine's fullscreen FSR: inside gamescope it becomes gamescope's FSR, so
 /// the picture is never upscaled twice.
 WrappedLaunch wrapLaunch(WrappedLaunch inner, const std::set<std::string>& userKeys, const WrapperOptions& options,
-                         const WrapperTools& tools, bool wine, bool fsr, int fsrStrength);
+                         const WrapperTools& tools, bool wine, bool fsr, int fsrStrength, bool hdr = false);
 
 /// Reads/writes a limiter name ("auto", "gamescope", "mangohud", "dxvk"); unknown = Auto.
 FpsLimiter fpsLimiterFromName(const std::string& name);

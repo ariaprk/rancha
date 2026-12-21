@@ -3,11 +3,19 @@
 #include <QAction>
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QMenu>
 #include <QTimer>
+#include <QVariantMap>
+
+#ifdef RANCHA_MPRIS
+#include <QDBusConnection>
+#include <QDBusMessage>
+#endif
 
 #include "Autostart.h"
+#include "GameRunner.h"
 #include "MusicPlayer.h"
 #include "SettingsAccess.h"
 #include "rancha/settings.h"
@@ -20,6 +28,7 @@ TrayBridge* TrayBridge::instance() { return g_instance; }
 
 TrayBridge::TrayBridge(QObject* parent) : QObject(parent) {
   g_instance = this;
+  connectRunner();
 }
 
 TrayBridge::~TrayBridge() {
@@ -35,6 +44,9 @@ void TrayBridge::ensureTray() {
   tray_->setToolTip(QStringLiteral("Rancha"));
   menu_ = new QMenu();
   showAction_ = menu_->addAction(QStringLiteral("Hide Rancha"), this, &TrayBridge::toggleWindow);
+  runningAction_ = menu_->addAction(QStringLiteral("Running: none"));
+  runningAction_->setEnabled(false);
+  runningAction_->setVisible(false);
   nowAction_ = menu_->addAction(QStringLiteral("Nothing playing"));
   nowAction_->setEnabled(false);
   nowAction_->setVisible(false);
@@ -64,14 +76,18 @@ void TrayBridge::attachWindow(QObject* object) {
   ensureTray();
   connectMusic();
   const rancha::Settings settings = sharedSettingsStoreOrNull() ? sharedSettingsStoreOrNull()->get() : rancha::Settings{};
-  if (settings.startWithSystem) Autostart::apply(true, settings.startInTray);
+  if (settings.startWithSystem) Autostart::apply(true, settings.startInTray || settings.startMinimized);
   const bool hiddenAtStart = QCoreApplication::arguments().contains(QStringLiteral("--minimized"));
   applySettings();
-  if (trayAvailable_ && (settings.startInTray || hiddenAtStart)) {
+  if (settings.startInTray && trayAvailable_) {
     if (window_->isVisible()) {
       rememberVisibility();
       window_->hide();
     }
+  } else if (settings.startInTray || settings.startMinimized || hiddenAtStart) {
+    // No tray icon (or "start minimized"): the taskbar button is the way back.
+    if (!window_->isVisible()) window_->show();
+    window_->showMinimized();
   } else if (!window_->isVisible()) {
     window_->show();
   }
@@ -162,6 +178,53 @@ void TrayBridge::toggleMusic() {
   if (music_ && music_->loaded()) music_->togglePause();
 }
 
+void TrayBridge::showNotification(const QString& title, const QString& body) {
+  if (title.isEmpty() && body.isEmpty()) return;
+#ifdef Q_OS_WIN
+  if (tray_ && trayAvailable_ && QSystemTrayIcon::supportsMessages())
+    tray_->showMessage(title, body, QSystemTrayIcon::Information, 5000);
+  return;
+#else
+#ifdef RANCHA_MPRIS
+  // The desktop's own notification service: works with and without a tray icon (GNOME, KDE, Xfce, ...).
+  QDBusConnection bus = QDBusConnection::sessionBus();
+  if (bus.isConnected()) {
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
+        QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
+    QVariantMap hints;
+    hints[QStringLiteral("desktop-entry")] = QStringLiteral("rancha");
+    call << QStringLiteral("Rancha") << 0u << QStringLiteral("rancha") << title << body << QStringList() << hints
+         << 5000;
+    if (bus.send(call)) return;
+  }
+#endif
+  if (tray_ && trayAvailable_ && QSystemTrayIcon::supportsMessages())
+    tray_->showMessage(title, body, QSystemTrayIcon::Information, 5000);
+#endif
+}
+
+void TrayBridge::connectRunner() {
+  GameRunner* runner = &GameRunner::instance();
+  connect(runner, &GameRunner::gameStarted, this, &TrayBridge::onGameStarted);
+  connect(runner, &GameRunner::gameFinished, this, &TrayBridge::onGameFinished);
+}
+
+void TrayBridge::onGameStarted(const QString& name) {
+  runningGames_.append(name);
+  updateMenu();
+}
+
+void TrayBridge::onGameFinished(const QString& name) {
+  const int index = runningGames_.indexOf(name);
+  if (index >= 0) runningGames_.removeAt(index);
+  updateMenu();
+  if (quitting_) return;
+  const rancha::Settings settings = sharedSettingsStoreOrNull() ? sharedSettingsStoreOrNull()->get() : rancha::Settings{};
+  if (!settings.gameEndNotifications || name.isEmpty()) return;
+  showNotification(QStringLiteral("Game closed"), QStringLiteral("%1 has closed.").arg(name));
+}
+
 bool TrayBridge::hideForGame() {
   if (!window_ || !trayAvailable_) return false;
   if (!window_->isVisible()) {
@@ -215,6 +278,28 @@ void TrayBridge::updateMusic() {
   const QString now = nowPlaying();
   const bool isPlaying = playing();
   const bool isLoaded = loaded();
+  // A different song (the queue's id or its path changed): note it when one song gives way to another.
+  const QString trackKey =
+      music_ ? music_->currentPath() + QLatin1Char('|') + music_->currentItemId() : QString();
+  if (trackKey != lastTrackKey_) {
+    if (!lastTrackKey_.isEmpty() && !trackKey.isEmpty()) pendingTrackNotify_ = true;
+    lastTrackKey_ = trackKey;
+    if (trackKey.isEmpty()) pendingTrackNotify_ = false;
+  }
+  if (pendingTrackNotify_ && isPlaying) {
+    pendingTrackNotify_ = false;
+    const rancha::Settings settings =
+        sharedSettingsStoreOrNull() ? sharedSettingsStoreOrNull()->get() : rancha::Settings{};
+    if (settings.musicTrackNotifications && QGuiApplication::applicationState() != Qt::ApplicationActive) {
+      QString title = music_->title();
+      if (title.isEmpty() && !music_->currentPath().isEmpty())
+        title = QFileInfo(music_->currentPath()).completeBaseName();
+      QString body = music_->artist();
+      if (!music_->album().isEmpty()) body = body.isEmpty() ? music_->album() : body + QStringLiteral(" — ") + music_->album();
+      if (body.isEmpty()) body = QStringLiteral("Now playing");
+      showNotification(title.isEmpty() ? QStringLiteral("Now playing") : title, body);
+    }
+  }
   if (now == lastNowPlaying_ && isPlaying == lastPlaying_ && isLoaded == lastLoaded_) return;
   lastNowPlaying_ = now;
   lastPlaying_ = isPlaying;
@@ -228,6 +313,10 @@ void TrayBridge::updateMusic() {
 void TrayBridge::updateMenu() {
   if (!menu_) return;
   if (showAction_) showAction_->setText(windowHidden() ? QStringLiteral("Show Rancha") : QStringLiteral("Hide Rancha"));
+  if (runningAction_) {
+    runningAction_->setText(QStringLiteral("Running: ") + runningGames_.join(QStringLiteral(", ")));
+    runningAction_->setVisible(!runningGames_.isEmpty());
+  }
   const QString now = nowPlaying();
   if (nowAction_) {
     nowAction_->setText(now.isEmpty() ? QStringLiteral("Nothing playing") : now);

@@ -71,6 +71,7 @@ class RetroArchDownloadsBridge : public QObject {
   // into each emulator's own BIOS folder when a game starts (R10h, see BiosFolders.h).
   Q_INVOKABLE QString biosFolder() const;                      // where RetroArch looks for them
   Q_INVOKABLE QVariantMap biosOf(const QString& system) const;  // {state, rule, files: [{name, region, found}]}
+  Q_INVOKABLE QString firmwareGuide(const QString& system) const;  // "" = none; legal guidance for 3DS/Switch/PS3/Vita
   Q_INVOKABLE QString addBios(const QString& system, const QList<QUrl>& files);  // "" = copied
   Q_INVOKABLE void openBiosFolder(const QString& system) const;  // Rancha's folder for this console (R10h)
   /// Looks through a folder the user picked (and its subfolders) for the BIOS files of every console, and copies

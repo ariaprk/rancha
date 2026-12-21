@@ -272,4 +272,10 @@ void testBios() {
   other.preset = "ppsspp";
   other.exe = "/usr/bin/ppsspp";
   CHECK(biosLaunchPlan(other, "/r/bios", lin, list).empty());
+
+  // Consoles that need keys or firmware instead of BIOS files get legal guidance, never a download.
+  for (const char* id : {"3ds", "switch", "ps3", "vita"}) CHECK(!firmwareGuide(id).empty());
+  CHECK(firmwareGuide("snes").empty());
+  CHECK(firmwareGuide("psx").empty());
+  CHECK(firmwareGuide("").empty());
 }

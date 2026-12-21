@@ -817,6 +817,12 @@ Popup {
                 checked: SettingsBridge.musicWatchFolders
                 onToggled: (value) => SettingsBridge.musicWatchFolders = value
               }
+              ToggleRow {
+                name: "Notify when the song changes"
+                note: "While a song is playing and Rancha is not the focused window, a desktop notification shows the new song (Windows and Linux)."
+                checked: SettingsBridge.musicTrackNotifications
+                onToggled: (value) => SettingsBridge.musicTrackNotifications = value
+              }
             }
 
             // ===== Music: the song list, its columns and the panes (the same choices as Edit layout) =====
@@ -899,6 +905,89 @@ Popup {
               property string pickFor: ""    // the profile whose program is chosen, "" = a new one
               property string addPreset: ""
               property var openIds: ({})     // profiles with "Advanced" open (kept when the list is read again)
+              property var detected: []
+              property bool looked: false
+
+              // ===== Emulators already installed on this PC (found by their usual program names) =====
+              SettingsCard {
+                title: "Emulators on this PC"
+                note: "Look for emulators that are already installed, by their usual program names (PATH and the common bin folders). Nothing is guessed: only programs found there are shown."
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Text {
+                    Layout.fillWidth: true
+                    visible: emulatorsTab.looked
+                    text: emulatorsTab.detected.length === 0 ? "No new emulator was found."
+                          : emulatorsTab.detected.length === 1 ? "1 emulator found." : emulatorsTab.detected.length + " emulators found."
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 12
+                  }
+                  RButton {
+                    small: true
+                    icon: "search"
+                    text: "Look for emulators"
+                    onClicked: { emulatorsTab.error = ""; emulatorsTab.detected = SettingsBridge.detectEmulators(); emulatorsTab.looked = true }
+                  }
+                  RButton {
+                    small: true
+                    primary: true
+                    visible: emulatorsTab.detected.some(d => !d.added)
+                    icon: "plus"
+                    text: "Add all"
+                    onClicked: {
+                      emulatorsTab.error = SettingsBridge.addDetectedEmulators()
+                      emulatorsTab.detected = SettingsBridge.detectEmulators()
+                    }
+                  }
+                }
+                Repeater {
+                  model: emulatorsTab.detected
+                  delegate: Rectangle {
+                    id: detectedRow
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 44
+                    radius: ThemeBridge.radiusSmall
+                    color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+                    border.color: ThemeBridge.border
+                    RowLayout {
+                      anchors.fill: parent
+                      anchors.leftMargin: 10
+                      anchors.rightMargin: 8
+                      spacing: 8
+                      EmulatorLogo { preset: detectedRow.modelData.preset || ""; name: detectedRow.modelData.name || ""; size: 28 }
+                      ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Text { Layout.fillWidth: true; text: detectedRow.modelData.name || ""; color: ThemeBridge.text; font.pixelSize: 13; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; text: detectedRow.modelData.path || ""; color: ThemeBridge.textDim; font.pixelSize: 11; elide: Text.ElideMiddle }
+                      }
+                      Text {
+                        visible: detectedRow.modelData.added === true
+                        text: "Added"
+                        color: ThemeBridge.accentColor
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                      }
+                      Text {
+                        visible: detectedRow.modelData.added !== true
+                        text: "Found"
+                        color: ThemeBridge.textDim
+                        font.pixelSize: 12
+                      }
+                    }
+                  }
+                }
+                Text {
+                  Layout.fillWidth: true
+                  visible: emulatorsTab.error !== ""
+                  text: emulatorsTab.error
+                  color: "#ff6b6b"
+                  font.pixelSize: 12
+                  wrapMode: Text.WordWrap
+                }
+              }
 
               // ===== Every emulator Rancha knows (R10f): pick one, then download it or point to its program =====
               EmulatorDownloads {
@@ -1093,15 +1182,27 @@ Popup {
                 }
                 ToggleRow {
                   name: "Start hidden in the tray"
-                  note: "Rancha opens with only its tray icon. If the tray icon is off or unavailable, the window opens normally."
+                  note: "Rancha opens with only its tray icon. If the tray icon is off or unavailable, the window opens minimized."
                   checked: SettingsBridge.startInTray
                   onToggled: (value) => SettingsBridge.startInTray = value
+                }
+                ToggleRow {
+                  name: "Start minimized"
+                  note: "Rancha opens minimized to the taskbar instead of a full window (no tray icon needed)."
+                  checked: SettingsBridge.startMinimized
+                  onToggled: (value) => SettingsBridge.startMinimized = value
                 }
               }
 
               SettingsCard {
                 title: "While a game runs"
                 note: "Each game and the defaults for new games can choose Stay open, Minimize, Hide to the tray, or Close Rancha when it starts."
+                ToggleRow {
+                  name: "Notify when a game closes"
+                  note: "A desktop notification with the game's name when Rancha sees it close (Windows and Linux)."
+                  checked: SettingsBridge.gameEndNotifications
+                  onToggled: (value) => SettingsBridge.gameEndNotifications = value
+                }
                 RButton {
                   icon: "gamepad"
                   text: "Open game start settings"

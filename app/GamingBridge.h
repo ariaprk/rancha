@@ -32,6 +32,7 @@ class GamingBridge : public QObject {
   Q_PROPERTY(bool useUmu READ useUmu WRITE setUseUmu NOTIFY changed)
   Q_PROPERTY(bool showValveProton READ showValveProton WRITE setShowValveProton NOTIFY changed)
   Q_PROPERTY(QString prefixesFolder READ prefixesFolder WRITE setPrefixesFolder NOTIFY changed)  // "" = default
+  Q_PROPERTY(QString prefixTemplate READ prefixTemplate WRITE setPrefixTemplate NOTIFY changed)  // "" = none
   Q_PROPERTY(QString defaultPrefixesFolder READ defaultPrefixesFolder CONSTANT)
   Q_PROPERTY(QStringList customBuilds READ customBuilds NOTIFY changed)
   // {esync, fsync, ntsync, fsr, fsrStrength, showFps, useUmu, env: [{key, value}], args}
@@ -58,6 +59,7 @@ class GamingBridge : public QObject {
   bool useUmu() const;
   bool showValveProton() const;
   QString prefixesFolder() const;
+  QString prefixTemplate() const;
   QString defaultPrefixesFolder() const;
   QStringList customBuilds() const;
   QVariantMap defaults() const;
@@ -65,6 +67,7 @@ class GamingBridge : public QObject {
   void setUseUmu(bool value);
   void setShowValveProton(bool value);
   void setPrefixesFolder(const QString& value);
+  void setPrefixTemplate(const QString& value);
 
   int fsrMin() const { return rancha::kFsrStrengthRange.min; }
   int fsrMax() const { return rancha::kFsrStrengthRange.max; }
@@ -87,6 +90,18 @@ class GamingBridge : public QObject {
   Q_INVOKABLE QString saveGame(const QString& id, const QVariantMap& game);
   // Where the game's prefix is made at its first start, unless it already has one.
   Q_INVOKABLE QString plannedPrefix(const QString& id, const QString& name) const;
+
+  // ---- prefix tools (R10x): open, terminal, clone, template and DXVK shader caches
+  Q_INVOKABLE void openGamePrefix(const QString& id) const;
+  Q_INVOKABLE QString openGamePrefixTerminal(const QString& id) const;  // "" = opened, else the problem
+  /// Copies the game's prefix to `destination` and makes the copy the game's prefix. "" = done, else the problem.
+  Q_INVOKABLE QString cloneGamePrefix(const QString& id, const QString& destination);
+  Q_INVOKABLE QString useGamePrefixAsTemplate(const QString& id);  // "" = done, else the problem
+  Q_INVOKABLE void clearPrefixTemplate();
+  // {prefixBytes, prefixFiles, globalBytes, globalFiles, globalPath} of the DXVK shader caches.
+  Q_INVOKABLE QVariantMap shaderCacheInfo(const QString& id) const;
+  Q_INVOKABLE QString clearGameShaderCache(const QString& id) const;
+  Q_INVOKABLE QString clearGlobalShaderCache() const;
 
   Q_INVOKABLE bool runsWithWine(const QString& path) const;  // a Windows program (.exe)
   Q_INVOKABLE bool isEnvName(const QString& key) const;

@@ -320,6 +320,54 @@ void testWineLaunch() {
   CHECK(envOf(mineProton.env, "PROTON_NO_NTSYNC") == "1");
   CHECK(envOf(mineProton.env, "WINEDLLOVERRIDES") == "d3d11=n,b;");  // Proton keeps the user's value as it is
 
+  // R10 extras: vsync off, HDR, Prime offload, Wayland/WoW64 (Proton), verbose logs, DXVK/VKD3D versions.
+  WineOptions extras;
+  extras.vsync = false;
+  extras.hdr = true;
+  extras.nvidiaOffload = true;
+  extras.wayland = true;
+  extras.wow64 = true;
+  extras.verboseLogs = true;
+  extras.dxvkVersion = "v3.2.1";
+  extras.vkd3dVersion = "v3.2";
+  const auto wineExtras = rancha::buildWineLaunch(exe, wine, extras, "/pf/w", "", "");
+  CHECK(envOf(wineExtras.env, "vblank_mode") == "0");
+  CHECK(envOf(wineExtras.env, "__GL_SYNC_TO_VBLANK") == "0");
+  CHECK(envOf(wineExtras.env, "DXVK_CONFIG") == "dxgi.syncInterval = 0; d3d9.presentInterval = 0");
+  CHECK(envOf(wineExtras.env, "__NV_PRIME_RENDER_OFFLOAD") == "1");
+  CHECK(envOf(wineExtras.env, "__GLX_VENDOR_LIBRARY_NAME") == "nvidia");
+  CHECK(envOf(wineExtras.env, "__VK_LAYER_NV_optimus") == "NVIDIA_only");
+  CHECK(envOf(wineExtras.env, "DXVK_HDR") == "1");
+  CHECK(envOf(wineExtras.env, "PROTON_FORCE_HDR") == "<none>");
+  CHECK(envOf(wineExtras.env, "PROTON_ENABLE_WAYLAND") == "<none>");  // Proton only
+  CHECK(envOf(wineExtras.env, "PROTON_USE_WOW64") == "<none>");
+  CHECK(envOf(wineExtras.env, "PROTON_LOG") == "<none>");
+  CHECK(envOf(wineExtras.env, "WINEDEBUG") == "+timestamp,+pid,+tid,+seh,+loaddll,+err,+warn,+fixme");
+  CHECK(envOf(wineExtras.env, "WINEDLLOVERRIDES") ==
+        "d3d8=n;d3d9=n;d3d10core=n;d3d11=n;dxgi=n;d3d12=n;d3d12core=n;winemenubuilder.exe=d");
+  const auto protonExtras = rancha::buildWineLaunch(exe, proton, extras, "/pf/x", "/s", "");
+  CHECK(envOf(protonExtras.env, "PROTON_FORCE_HDR") == "1");
+  CHECK(envOf(protonExtras.env, "DXVK_HDR") == "<none>");
+  CHECK(envOf(protonExtras.env, "PROTON_ENABLE_WAYLAND") == "1");
+  CHECK(envOf(protonExtras.env, "PROTON_USE_WOW64") == "1");
+  CHECK(envOf(protonExtras.env, "PROTON_LOG") == "1");
+  CHECK(envOf(protonExtras.env, "WINEDEBUG") == "<none>");
+  CHECK(envOf(protonExtras.env, "WINEDLLOVERRIDES") ==
+        "d3d8=n;d3d9=n;d3d10core=n;d3d11=n;dxgi=n;d3d12=n;d3d12core=n");
+  // The user's own override survives next to the layer overrides (Wine) or is kept as it is (Proton).
+  WineOptions extrasMine = extras;
+  extrasMine.env = {{"WINEDLLOVERRIDES", "d3d11=b;foo=n"}};
+  const auto wineMine = rancha::buildWineLaunch(exe, wine, extrasMine, "/pf/w", "", "");
+  CHECK(envOf(wineMine.env, "WINEDLLOVERRIDES") ==
+        "d3d8=n;d3d9=n;d3d10core=n;dxgi=n;d3d12=n;d3d12core=n;d3d11=b;foo=n;winemenubuilder.exe=d");
+  const auto protonMine = rancha::buildWineLaunch(exe, proton, extrasMine, "/pf/x", "/s", "");
+  CHECK(envOf(protonMine.env, "WINEDLLOVERRIDES") ==
+        "d3d8=n;d3d9=n;d3d10core=n;dxgi=n;d3d12=n;d3d12core=n;d3d11=b;foo=n");
+  // Defaults leave vsync, HDR and the rest off.
+  CHECK(envOf(direct.env, "vblank_mode") == "<none>" && envOf(direct.env, "PROTON_FORCE_HDR") == "<none>");
+  CHECK(envOf(direct.env, "PROTON_ENABLE_WAYLAND") == "<none>" && envOf(direct.env, "PROTON_USE_WOW64") == "<none>");
+  CHECK(envOf(direct.env, "PROTON_LOG") == "<none>" && envOf(direct.env, "WINEDEBUG") == "<none>");
+
   const auto fails = [&](const std::string& program, const WineBuild& build, const std::string& prefix) {
     try {
       rancha::buildWineLaunch(program, build, defaults, prefix, "", "");

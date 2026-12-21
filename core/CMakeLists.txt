@@ -33,6 +33,8 @@ add_library(rancha_core STATIC
   src/launch_diagnosis.cpp
   src/gaming_settings.cpp
   src/wine_downloads.cpp
+  src/game_imports.cpp
+  src/graphics_tools.cpp
   src/emulator_downloads.cpp
   src/retroarch_downloads.cpp
   src/retroarch_systems.cpp

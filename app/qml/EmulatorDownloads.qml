@@ -101,6 +101,7 @@ ColumnLayout {
   // The picked console's BIOS files: {} or {state, rule, folder, files: [{name, region, found}]}.
   // Read again whenever the bridge changes (a rescan, or a file the user added).
   readonly property var bios: RetroArchDownloadsBridge.systems.length >= 0 ? RetroArchDownloadsBridge.biosOf(consoleId) : ({})
+  readonly property string firmwareGuideText: consoleId !== "" ? RetroArchDownloadsBridge.firmwareGuide(consoleId) : ""
   // The emulators of the picked console that are added with a program: the console menu opens these.
   readonly property var openable: {
     const out = []
@@ -1285,6 +1286,14 @@ ColumnLayout {
               text: "The list is full. Remove an emulator to add another one."
             }
           }
+        }
+
+        // ===== Firmware and keys for consoles whose files are not simple BIOS files (3DS, Switch, PS3, Vita) =====
+        SettingsCard {
+          visible: downloads.pickedHere && downloads.firmwareGuideText !== ""
+          title: "Firmware and keys for " + (downloads.picked.name || "")
+          Note { text: downloads.firmwareGuideText }
+          Note { text: "Rancha does not include, check or download firmware, keys or games. Use only files from your own console or the maker's official update." }
         }
 
         // ===== The picked console's BIOS (the idea comes from Irori). The user brings the files: Rancha never downloads them =====

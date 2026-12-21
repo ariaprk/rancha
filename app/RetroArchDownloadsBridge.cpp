@@ -694,6 +694,10 @@ QString RetroArchDownloadsBridge::biosFolder() const {
   return {};
 }
 
+QString RetroArchDownloadsBridge::firmwareGuide(const QString& system) const {
+  return QString::fromStdString(rancha::firmwareGuide(system.toStdString()));
+}
+
 QVariantMap RetroArchDownloadsBridge::biosOf(const QString& system) const {
   QVariantMap out;
   const rancha::BiosSpec* spec = rancha::findBiosSpec(system.toStdString());

@@ -22,6 +22,7 @@ struct GameGaming {
 struct GamingSettings {
   std::string defaultBuild;      // "" = the recommended build
   std::string prefixesFolder;    // "" = <data home>/rancha/prefixes
+  std::string prefixTemplate;    // "" = none; an existing prefix whose contents a new prefix starts with
   bool useUmu = true;            // umu-run for Proton games when it is installed; never required
   bool showValveProton = false;  // also list Valve's own Proton from steamapps/common
   std::vector<std::string> customBuilds;

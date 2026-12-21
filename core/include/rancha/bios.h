@@ -60,6 +60,10 @@ BiosStatus biosStatus(std::string_view system, const std::string& folder, const 
 /// this console's BIOS files.
 std::string biosTargetName(std::string_view system, std::string_view fileName);
 
+/// Legal guidance for consoles whose emulators need firmware or keys that are not simple BIOS files (3DS, Switch,
+/// PS3, Vita). "" when the console is not one of them. The user brings these files from their own console or the
+/// maker's official update: Rancha never downloads them.
+std::string firmwareGuide(std::string_view system);
 /// Whether `md5` is a known good copy of this BIOS file. True when Rancha knows no MD5 for it.
 bool biosMd5Known(std::string_view system, std::string_view fileName, std::string_view md5);
 

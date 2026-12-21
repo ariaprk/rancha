@@ -205,6 +205,26 @@ const std::vector<BiosSpec>& biosSpecs() {
   return specs;
 }
 
+std::string firmwareGuide(std::string_view system) {
+  if (system == "3ds")
+    return "Nintendo 3DS: Azahar needs the AES keys and system files dumped from your own 3DS (keys and the NAND "
+           "system data). Rancha cannot check or download them; put them in Azahar's user folder as its documentation "
+           "describes. Using files from your own console is the legal way.";
+  if (system == "switch")
+    return "Nintendo Switch: Ryujinx needs the console keys (prod.keys) and the system firmware dumped from your own "
+           "Switch. Rancha cannot check or download them; put them in Ryujinx's system folder as its documentation "
+           "describes. Using files from your own console is the legal way.";
+  if (system == "ps3")
+    return "PlayStation 3: RPCS3 needs the PS3 firmware. Install it in RPCS3 (Tools > Install Firmware) from the "
+           "official PS3 system software update file (PS3UPDAT.PUP) from Sony's PlayStation support page, or the same "
+           "file copied from your own PS3. Rancha never downloads firmware.";
+  if (system == "vita")
+    return "PlayStation Vita: Vita3K needs the PS Vita firmware. Install it in Vita3K (Tools > Install Firmware) from "
+           "the official PS Vita system software update file (PSVUPDAT.PUP) from Sony's support page, or copied from "
+           "your own PS Vita. Rancha never downloads firmware.";
+  return {};
+}
+
 const BiosSpec* findBiosSpec(std::string_view system) {
   for (const auto& spec : biosSpecs()) {
     if (spec.system == system) return &spec;

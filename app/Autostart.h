@@ -6,7 +6,8 @@
 
 namespace Autostart {
 
-/// Writes (or removes) the login entry. `startMinimized` adds --minimized, so Rancha starts in the tray.
+/// Writes (or removes) the login entry. `startMinimized` adds --minimized, so Rancha starts hidden
+/// (in the tray when "start hidden in the tray" is on, otherwise minimized to the taskbar).
 /// Returns false when the entry could not be written or removed.
 bool apply(bool enabled, bool startMinimized);
 

@@ -1,7 +1,10 @@
 #include "SettingsBridge.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QVariant>
 
 #include <QVariantMap>
@@ -15,6 +18,70 @@
 #include "rancha/lyric_sources.h"
 
 namespace {
+
+struct EmulatorCandidate {
+  const char* preset;
+  QStringList names;
+};
+// The program names the emulators use on Linux and Windows. Only exact names are looked for: a program that is not
+// there is never guessed.
+const QList<EmulatorCandidate>& emulatorCandidates() {
+  static const QList<EmulatorCandidate> list = {
+      {"retroarch", {"retroarch", "retroarch.exe"}},
+      {"dolphin", {"dolphin-emu", "dolphin-emu-qt2", "Dolphin.exe"}},
+      {"pcsx2", {"pcsx2", "pcsx2-qt", "pcsx2-qtx64", "pcsx2-qtx64-avx2", "pcsx2-qtx64-sse4", "pcsx2-qtx64-sse2", "pcsx2.exe", "pcsx2-qtx64.exe", "pcsx2-qtx64-avx2.exe", "pcsx2-qtx64-sse4.exe"}},
+      {"duckstation", {"duckstation-qt", "duckstation-nogui", "duckstation.exe"}},
+      {"ppsspp", {"PPSSPPSDL", "ppsspp", "PPSSPPWindows64.exe", "PPSSPPWindows.exe"}},
+      {"rpcs3", {"rpcs3", "rpcs3.exe"}},
+      {"cemu", {"Cemu", "cemu", "Cemu.exe"}},
+      {"ryujinx", {"Ryujinx", "ryujinx", "Ryujinx.exe"}},
+      {"melonds", {"melonDS", "melonds", "melonDS.exe"}},
+      {"mgba", {"mgba-qt", "mGBA", "mGBA.exe", "mgba.exe"}},
+      {"azahar", {"azahar", "azahar.exe"}},
+      {"xemu", {"xemu", "xemu.exe"}},
+      {"flycast", {"flycast", "flycast.exe"}},
+      {"vita3k", {"Vita3K", "vita3k", "Vita3K.exe"}},
+  };
+  return list;
+}
+
+QVariantList detectEmulatorPaths(const rancha::Settings& settings) {
+  QStringList dirs;
+  const QString dataHome = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+  if (!dataHome.isEmpty()) {
+    dirs << dataHome + QStringLiteral("/flatpak/exports/bin");
+    dirs << QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/bin");
+  }
+  dirs << QStringLiteral("/var/lib/flatpak/exports/bin");
+  dirs << QDir::homePath() + QStringLiteral("/.local/bin");
+  dirs << QStringLiteral("/usr/local/bin");
+  dirs << QStringLiteral("/usr/bin");
+  dirs << QStringLiteral("/snap/bin");
+  QVariantList out;
+  for (const EmulatorCandidate& candidate : emulatorCandidates()) {
+    QString found;
+    for (const QString& name : candidate.names) {
+      found = QStandardPaths::findExecutable(name, dirs);
+      if (!found.isEmpty()) break;
+    }
+    if (found.isEmpty()) continue;
+#ifdef Q_OS_WIN
+    found = QDir::toNativeSeparators(found);
+#endif
+    const QString presetId = QString::fromLatin1(candidate.preset);
+    const rancha::EmulatorPreset* preset = rancha::findPreset(candidate.preset);
+    if (!preset) continue;
+    bool added = false;
+    for (const rancha::EmulatorProfile& profile : settings.emulators) {
+      if (profile.exe == found.toStdString()) { added = true; break; }
+    }
+    out.push_back(QVariantMap{{QStringLiteral("preset"), presetId},
+                              {QStringLiteral("name"), QString::fromStdString(preset->name)},
+                              {QStringLiteral("path"), found},
+                              {QStringLiteral("added"), added}});
+  }
+  return out;
+}
 
 nlohmann::json profileJson(const rancha::EmulatorProfile& p) {
   return nlohmann::json{{"id", p.id},     {"name", p.name},           {"preset", p.preset}, {"exe", p.exe},
@@ -68,6 +135,7 @@ void SettingsBridge::setMusicNowWidth(int value) { save("musicNowWidth", value);
 void SettingsBridge::setMusicCrossfade(int value) { save("musicCrossfade", value); }
 void SettingsBridge::setMusicLyricsAutoFetch(bool value) { save("musicLyricsAutoFetch", value); }
 void SettingsBridge::setMusicWatchFolders(bool value) { save("musicWatchFolders", value); }
+void SettingsBridge::setMusicTrackNotifications(bool value) { save("musicTrackNotifications", value); }
 void SettingsBridge::setMusicRowHeight(int value) { save("musicRowHeight", value); }
 void SettingsBridge::setMusicRowStripes(bool value) { save("musicRowStripes", value); }
 
@@ -97,16 +165,21 @@ void SettingsBridge::setCloseToTray(bool value) { save("closeToTray", value); }
 void SettingsBridge::setMinimizeToTray(bool value) { save("minimizeToTray", value); }
 void SettingsBridge::setStartInTray(bool value) {
   save("startInTray", value);
-  if (settings_.startWithSystem) Autostart::apply(true, settings_.startInTray);
+  if (settings_.startWithSystem) Autostart::apply(true, settings_.startInTray || settings_.startMinimized);
+}
+void SettingsBridge::setStartMinimized(bool value) {
+  save("startMinimized", value);
+  if (settings_.startWithSystem) Autostart::apply(true, settings_.startInTray || settings_.startMinimized);
 }
 void SettingsBridge::setStartWithSystem(bool value) {
   save("startWithSystem", value);
-  Autostart::apply(settings_.startWithSystem, settings_.startInTray);
+  Autostart::apply(settings_.startWithSystem, settings_.startInTray || settings_.startMinimized);
 }
 void SettingsBridge::setShowTrayIcon(bool value) {
   save("showTrayIcon", value);
   if (TrayBridge* tray = TrayBridge::instance()) tray->applySettings();
 }
+void SettingsBridge::setGameEndNotifications(bool value) { save("gameEndNotifications", value); }
 void SettingsBridge::setSteamGridDbKey(const QString& value) { save("steamGridDbKey", value.toStdString()); }
 void SettingsBridge::setTmdbKey(const QString& value) { save("tmdbKey", value.toStdString()); }
 
@@ -195,6 +268,31 @@ void SettingsBridge::removeEmulator(const QString& id) {
                                 [&](const rancha::EmulatorProfile& p) { return p.id == id.toStdString(); }),
                  profiles.end());
   if (profiles.size() != settings_.emulators.size()) saveEmulators(profiles);
+}
+
+QVariantList SettingsBridge::detectEmulators() const { return detectEmulatorPaths(settings_); }
+
+QString SettingsBridge::addDetectedEmulators() {
+  reload();
+  for (const QVariant& item : detectEmulatorPaths(settings_)) {
+    const QVariantMap map = item.toMap();
+    if (map.value(QStringLiteral("added")).toBool()) continue;
+    const QString preset = map.value(QStringLiteral("preset")).toString();
+    const QString path = map.value(QStringLiteral("path")).toString();
+    const rancha::EmulatorPreset* known = rancha::findPreset(preset.toStdString());
+    if (!known) continue;
+    // An emulator of the same kind that has no program yet gets it; otherwise a new one is added.
+    const auto waiting = std::find_if(settings_.emulators.begin(), settings_.emulators.end(),
+                                      [&](const rancha::EmulatorProfile& p) {
+                                        return p.preset == known->id && p.exe.empty();
+                                      });
+    const QString problem = waiting != settings_.emulators.end()
+                                ? changeEmulator(QString::fromStdString(waiting->id), QStringLiteral("exe"), path)
+                                : addEmulator(preset, path);
+    if (problem != QString()) return problem;
+    reload();
+  }
+  return {};
 }
 
 int SettingsBridge::uiScaleAtStart() const {

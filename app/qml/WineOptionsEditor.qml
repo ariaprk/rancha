@@ -19,6 +19,21 @@ ColumnLayout {
   spacing: 2
 
   function flag(name) { return options !== null && options !== undefined && options[name] === true }
+  function flagDefault(name, fallback) {
+    return options !== null && options !== undefined && options[name] !== undefined ? options[name] === true : fallback
+  }
+  function version(name) {
+    return options !== null && options !== undefined && options[name] !== undefined ? String(options[name]) : ""
+  }
+  function versionChoices(list, current) {
+    const choices = [{ label: "The build's own", value: "" }]
+    const seen = {}
+    for (const v of (list || [])) { seen[v] = true; choices.push({ label: v, value: v }) }
+    if (current !== "" && !seen[current]) choices.push({ label: current + " (not installed)", value: current })
+    return choices
+  }
+  readonly property var dxvkChoices: versionChoices(GraphicsToolsBridge.versions.dxvk, version("dxvkVersion"))
+  readonly property var vkd3dChoices: versionChoices(GraphicsToolsBridge.versions.vkd3d, version("vkd3dVersion"))
   function number(name, fallback) {
     return options !== null && options !== undefined && options[name] !== undefined ? Number(options[name]) : fallback
   }
@@ -37,6 +52,19 @@ ColumnLayout {
   function commitRows() {
     patch("env", rows.filter(r => validKey(r.key)).map(r => ({ key: r.key.trim(), value: r.value })))
   }
+  function addEnv(key, value) {
+    if (rows.some(r => r.key.trim() === key)) return
+    if (rows.length >= GamingBridge.maxEnvVars) return
+    rows = rows.concat([{ key: key, value: value }])
+    commitRows()
+  }
+  readonly property var envPresets: [
+    { key: "DXVK_HUD", value: "1", tip: "DXVK overlay: FPS, frame times and GPU load" },
+    { key: "MANGOHUD", value: "1", tip: "Show MangoHud without its wrapper" },
+    { key: "DXVK_FRAME_RATE", value: "60", tip: "Limit frames a second through DXVK and VKD3D" },
+    { key: "PROTON_USE_WINED3D", value: "1", tip: "Proton: run DirectX through Wine's OpenGL instead of Vulkan" },
+    { key: "WINEDEBUG", value: "-all", tip: "Quiet Wine's own error messages" }
+  ]
   Component.onCompleted: loadRows()
 
   // gamescope, MangoHud, GameMode and the frame limit live in options.wrappers.
@@ -136,6 +164,74 @@ ColumnLayout {
     note: "A frame counter in the corner (DXVK, so games that use DirectX 9 to 11)."
     checked: editor.flag("showFps")
     onToggled: (value) => editor.patch("showFps", value)
+  }
+  ToggleRow {
+    name: "VSync"
+    note: "Off lets games draw as fast as the PC can (tearing possible). On keeps frames in step with the screen; turn it off for more frames or when a game has its own setting."
+    checked: editor.flagDefault("vsync", true)
+    onToggled: (value) => editor.patch("vsync", value)
+  }
+  ToggleRow {
+    name: "HDR"
+    note: "Needs an HDR screen and a compositor that supports it (gamescope with --hdr-enabled gets it when it runs the game). Proton and GE versions, or DXVK in plain Wine."
+    checked: editor.flag("hdr")
+    onToggled: (value) => editor.patch("hdr", value)
+  }
+  ToggleRow {
+    name: "NVIDIA Prime render offload"
+    note: "For a laptop with Intel/AMD and NVIDIA: makes the game run on the NVIDIA card instead of the built-in one."
+    checked: editor.flag("nvidiaOffload")
+    onToggled: (value) => editor.patch("nvidiaOffload", value)
+  }
+
+  Heading { text: "DirectX layers (DXVK and VKD3D-Proton)" }
+  Note { text: "Rancha copies the chosen version into the game's prefix when it starts. Only plain Wine builds use this: Proton always brings and updates its own DXVK and VKD3D-Proton." }
+  RowLayout {
+    Layout.fillWidth: true
+    spacing: 8
+    Text { Layout.preferredWidth: 110; text: "DXVK"; color: ThemeBridge.text; font.pixelSize: 13 }
+    RComboBox {
+      Layout.fillWidth: true
+      textRole: "label"
+      valueRole: "value"
+      model: editor.dxvkChoices
+      currentIndex: Math.max(0, editor.dxvkChoices.findIndex(c => c.value === editor.version("dxvkVersion")))
+      onActivated: editor.patch("dxvkVersion", currentValue)
+    }
+  }
+  RowLayout {
+    Layout.fillWidth: true
+    spacing: 8
+    Text { Layout.preferredWidth: 110; text: "VKD3D-Proton"; color: ThemeBridge.text; font.pixelSize: 13 }
+    RComboBox {
+      Layout.fillWidth: true
+      textRole: "label"
+      valueRole: "value"
+      model: editor.vkd3dChoices
+      currentIndex: Math.max(0, editor.vkd3dChoices.findIndex(c => c.value === editor.version("vkd3dVersion")))
+      onActivated: editor.patch("vkd3dVersion", currentValue)
+    }
+  }
+  Note { text: "Versions are downloaded in Settings > Linux gaming > Graphics. DXVK is for DirectX 8–11; VKD3D-Proton is for DirectX 12." }
+
+  Heading { text: "Wine features" }
+  ToggleRow {
+    name: "Wine Wayland driver"
+    note: "Proton and GE builds: uses the Wayland driver when the desktop runs Wayland (better scaling and input in some games). Plain Wine ignores it."
+    checked: editor.flag("wayland")
+    onToggled: (value) => editor.patch("wayland", value)
+  }
+  ToggleRow {
+    name: "WoW64 (32-bit on 64-bit)"
+    note: "Proton builds that support it: 32-bit Windows programs run without 32-bit libraries, which can help on newer Wine builds."
+    checked: editor.flag("wow64")
+    onToggled: (value) => editor.patch("wow64", value)
+  }
+  ToggleRow {
+    name: "Verbose logs"
+    note: "Writes Wine's own detailed messages to the game's log, for finding why a game fails. Slower and longer; turn it off for normal play."
+    checked: editor.flag("verboseLogs")
+    onToggled: (value) => editor.patch("verboseLogs", value)
   }
 
   Heading { text: "Steam runtime" }
@@ -238,6 +334,20 @@ ColumnLayout {
 
   Heading { text: "Environment variables" }
   Note { text: "Set when the game starts; yours win over the ones Rancha sets. A name is a letter or _ first, then letters, digits and _ (a name in red is not used)." }
+  Flow {
+    Layout.fillWidth: true
+    Layout.topMargin: 4
+    spacing: 6
+    Repeater {
+      model: editor.envPresets
+      delegate: Chip {
+        required property var modelData
+        label: modelData.key + "=" + modelData.value
+        tip: modelData.tip || ""
+        onClicked: editor.addEnv(modelData.key, modelData.value)
+      }
+    }
+  }
   Repeater {
     model: editor.rows
     delegate: RowLayout {

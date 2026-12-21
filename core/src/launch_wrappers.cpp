@@ -84,7 +84,7 @@ std::optional<FrameLimit> resolveFrameLimit(const WrapperOptions& options, const
 }
 
 WrappedLaunch wrapLaunch(WrappedLaunch inner, const std::set<std::string>& userKeys, const WrapperOptions& options,
-                         const WrapperTools& tools, bool wine, bool fsr, int fsrStrength) {
+                         const WrapperTools& tools, bool wine, bool fsr, int fsrStrength, bool hdr) {
   WrappedLaunch out;
   out.env = std::move(inner.env);
   out.notes = std::move(inner.notes);
@@ -150,15 +150,18 @@ WrappedLaunch wrapLaunch(WrappedLaunch inner, const std::set<std::string>& userK
                                std::to_string(options.gamescopeGameHeight)});
     }
     if (options.gamescopeFullscreen) argv.push_back("-f");
+    const std::vector<std::string> extra = tokenize(options.gamescopeArgs);
+    if (hdr && std::find(extra.begin(), extra.end(), "--hdr-enabled") == extra.end())
+      argv.push_back("--hdr-enabled");
     if (limit && limit->by == FpsLimiter::Gamescope) argv.insert(argv.end(), {"-r", std::to_string(limit->fps)});
     if (gamescopeFsr) {
       // Wine's strength 0 (sharpest) - 5 maps onto gamescope's sharpness 0 (sharpest) - 20.
       const int strength = std::clamp(fsrStrength, 0, 5);
       argv.insert(argv.end(), {"-F", "fsr", "--fsr-sharpness", std::to_string(strength * 4)});
     }
-    for (std::string& word : tokenize(options.gamescopeArgs)) {
+    for (const std::string& word : extra) {
       if (word == "--") break;  // the separator is Rancha's; anything after it would land before the game
-      argv.push_back(std::move(word));
+      argv.push_back(word);
     }
     argv.push_back("--");
   }
