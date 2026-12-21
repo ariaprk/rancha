@@ -52,6 +52,7 @@ class GameRunner : public QObject {
     std::string cwd;
     rancha::EnvVars env;
     bool minimized = false;
+    bool trayHidden = false;
   };
 
   std::string startGame(const Job& job);
@@ -67,4 +68,5 @@ class GameRunner : public QObject {
   QPointer<QWindow> window_;
   QWindow::Visibility savedVisibility_ = QWindow::Windowed;
   int minimizedGames_ = 0;
+  int trayGames_ = 0;
 };

@@ -441,12 +441,21 @@ std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha
   deps.list = rancha::listFolderNames;
   deps.exists = [](const std::string& path) { return QFileInfo::exists(QString::fromStdString(path)); };
   deps.isFolder = [](const std::string& path) { return QFileInfo(QString::fromStdString(path)).isDir(); };
-  deps.start = [](const rancha::LaunchCommand& command) -> std::string {
-    QStringList args;
-    for (const auto& a : command.args) args << QString::fromStdString(a);
-    return QProcess::startDetached(QString::fromStdString(command.command), args, QString::fromStdString(command.cwd))
-               ? std::string()
-               : "The emulator could not be started: " + command.command;
+  deps.start = [itemId = item.id](const rancha::LaunchCommand& command) -> std::string {
+    // Emulators go through GameRunner too, so start options (arguments, folder, commands, while-playing, tray)
+    // work for console games just like for native and Wine games (R10).
+    rancha::LaunchPlan plan;
+    plan.type = rancha::LaunchPlan::Type::Spawn;
+    plan.command = command.command;
+    plan.args = command.args;
+    plan.cwd = command.cwd;
+    rancha::GameOptions options;
+    if (rancha::GamingStore* store = sharedGamingStoreOrNull()) options = rancha::gameGaming(store->get(), itemId).start;
+    GameRunner::Job job;
+    job.start = rancha::applyGameOptions(std::move(plan), options, rancha::kPlatform, false);
+    job.extraEnv = job.start.env;
+    job.failText = "The emulator could not be started: " + command.command;
+    return GameRunner::instance().run(std::move(job));
   };
   deps.home = QDir::homePath().toStdString();
   deps.ranchaCores = ranchaCoresFolders();

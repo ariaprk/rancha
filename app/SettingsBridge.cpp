@@ -8,7 +8,9 @@
 
 #include <algorithm>
 
+#include "Autostart.h"
 #include "SettingsAccess.h"
+#include "TrayBridge.h"
 #include "rancha/emulators.h"
 #include "rancha/lyric_sources.h"
 
@@ -90,6 +92,20 @@ QVariantList SettingsBridge::lyricSourceChoices() const {
     list.append(m);
   }
   return list;
+}
+void SettingsBridge::setCloseToTray(bool value) { save("closeToTray", value); }
+void SettingsBridge::setMinimizeToTray(bool value) { save("minimizeToTray", value); }
+void SettingsBridge::setStartInTray(bool value) {
+  save("startInTray", value);
+  if (settings_.startWithSystem) Autostart::apply(true, settings_.startInTray);
+}
+void SettingsBridge::setStartWithSystem(bool value) {
+  save("startWithSystem", value);
+  Autostart::apply(settings_.startWithSystem, settings_.startInTray);
+}
+void SettingsBridge::setShowTrayIcon(bool value) {
+  save("showTrayIcon", value);
+  if (TrayBridge* tray = TrayBridge::instance()) tray->applySettings();
 }
 void SettingsBridge::setSteamGridDbKey(const QString& value) { save("steamGridDbKey", value.toStdString()); }
 void SettingsBridge::setTmdbKey(const QString& value) { save("tmdbKey", value.toStdString()); }

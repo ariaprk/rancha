@@ -29,10 +29,12 @@ void testNames() {
   CHECK(std::string(toString(WhilePlaying::Minimize)) == "minimize");
   CHECK(std::string(toString(WhilePlaying::Stay)) == "stay");
   CHECK(std::string(toString(WhilePlaying::Close)) == "close");
+  CHECK(std::string(toString(WhilePlaying::Tray)) == "tray");
   CHECK(parsePriority("high") == ProcessPriority::High);
   CHECK(!parsePriority("High").has_value());
   CHECK(!parsePriority("").has_value());
   CHECK(parseWhilePlaying("close") == WhilePlaying::Close);
+  CHECK(parseWhilePlaying("tray") == WhilePlaying::Tray);
   CHECK(!parseWhilePlaying("hide").has_value());
 }
 
@@ -59,6 +61,7 @@ void testSanitize() {
   CHECK(o.runAsAdmin);
   CHECK(o.priority == ProcessPriority::High);
   CHECK(o.whilePlaying == WhilePlaying::Close);
+  CHECK(sanitizeGameOptions(nlohmann::json{{"whilePlaying", "tray"}}).whilePlaying == WhilePlaying::Tray);
 
   // wrong types and unknown values fall back
   auto bad = nlohmann::json::parse(R"({"args": 5, "workingDir": [], "env": {}, "runAsAdmin": "yes",
@@ -85,6 +88,10 @@ void testSanitize() {
   CHECK(sanitizeGameOptions(nlohmann::json::parse(toJson(GameOptions{}).dump())) == GameOptions{});
   CHECK(toJson(GameOptions{})["priority"] == "normal");
   CHECK(toJson(GameOptions{})["whilePlaying"] == "stay");
+  GameOptions tray;
+  tray.whilePlaying = WhilePlaying::Tray;
+  CHECK(toJson(tray)["whilePlaying"] == "tray");
+  CHECK(sanitizeGameOptions(toJson(tray)) == tray);
 }
 
 void testApply() {

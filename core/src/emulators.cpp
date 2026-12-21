@@ -170,6 +170,10 @@ const std::vector<EmulatorPreset>& emulatorPresets() {
       {"ryujinx", "Ryujinx / Switch emulator", "Switch", "\"{rom}\"", false, ""},
       {"melonds", "melonDS", "Nintendo DS", "\"{rom}\"", false, ""},
       {"mgba", "mGBA", "Game Boy / GBA", "-f \"{rom}\"", false, ""},
+      {"azahar", "Azahar", "Nintendo 3DS", "-f \"{rom}\"", false, ""},
+      {"xemu", "xemu", "Xbox", "-dvd_path \"{rom}\"", false, ""},
+      {"flycast", "Flycast", "Dreamcast", "\"{rom}\"", false, ""},
+      {"vita3k", "Vita3K", "PlayStation Vita", "\"{rom}\"", false, ""},
       {"custom", "Other emulator", "Anything with a command line", "\"{rom}\"", false, ""},
   };
   return presets;

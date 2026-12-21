@@ -16,6 +16,7 @@ const std::vector<RetroArchSystem>& retroArchSystems() {
       {"wii", "Wii", "Nintendo", {}, {"dolphin"}},
       {"wiiu", "Wii U", "Nintendo", {}, {"cemu"}},
       {"switch", "Switch", "Nintendo", {}, {"ryujinx"}},
+      {"3ds", "Nintendo 3DS", "Nintendo", {}, {"azahar"}},
       {"gb", "Game Boy", "Nintendo", {"gambatte", "sameboy"}, {"mgba"}},
       {"gbc", "Game Boy Color", "Nintendo", {"gambatte", "sameboy"}, {"mgba"}},
       {"gba", "Game Boy Advance", "Nintendo", {"mgba"}, {"mgba"}},
@@ -27,6 +28,7 @@ const std::vector<RetroArchSystem>& retroArchSystems() {
       {"ps2", "PlayStation 2", "Sony", {}, {"pcsx2"}},
       {"ps3", "PlayStation 3", "Sony", {}, {"rpcs3"}},
       {"psp", "PlayStation Portable", "Sony", {"ppsspp"}, {"ppsspp"}},
+      {"vita", "PlayStation Vita", "Sony", {}, {"vita3k"}},
       // Sega
       {"sg1000", "SG-1000", "Sega", {"genesis_plus_gx"}, {}},
       {"sms", "Master System", "Sega", {"genesis_plus_gx", "picodrive"}, {}},
@@ -35,7 +37,7 @@ const std::vector<RetroArchSystem>& retroArchSystems() {
       {"segacd", "Sega CD / Mega-CD", "Sega", {"genesis_plus_gx", "picodrive"}, {}},
       {"32x", "32X", "Sega", {"picodrive"}, {}},
       {"saturn", "Saturn", "Sega", {"mednafen_saturn", "yabasanshiro"}, {}},
-      {"dreamcast", "Dreamcast", "Sega", {"flycast"}, {}},
+      {"dreamcast", "Dreamcast", "Sega", {"flycast"}, {"flycast"}},
       // NEC
       {"pce", "PC Engine / TurboGrafx-16", "NEC", {"mednafen_pce_fast", "mednafen_pce"}, {}},
       {"pcecd", "PC Engine CD / TurboGrafx-CD", "NEC", {"mednafen_pce_fast", "mednafen_pce"}, {}},
@@ -55,6 +57,7 @@ const std::vector<RetroArchSystem>& retroArchSystems() {
       {"arcade", "Arcade (FinalBurn Neo)", "Arcade", {"fbneo", "mame"}, {}},
       {"naomi", "Sega NAOMI", "Arcade", {"flycast"}, {}},
       // Others
+      {"xbox", "Xbox", "Microsoft", {}, {"xemu"}},
       {"wonderswan", "WonderSwan / Color", "Bandai", {"mednafen_wswan"}, {}},
       {"3do", "3DO", "Panasonic", {"opera"}, {}},
       {"cdi", "CD-i", "Philips", {"same_cdi"}, {}},

@@ -372,6 +372,11 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.musicLyricSources = lyricSourceList(f("musicLyricSources"), base.musicLyricSources);
   s.musicLyricsAutoFetch = boolean(f("musicLyricsAutoFetch"), base.musicLyricsAutoFetch);
   s.musicWatchFolders = boolean(f("musicWatchFolders"), base.musicWatchFolders);
+  s.closeToTray = boolean(f("closeToTray"), base.closeToTray);
+  s.minimizeToTray = boolean(f("minimizeToTray"), base.minimizeToTray);
+  s.startInTray = boolean(f("startInTray"), base.startInTray);
+  s.startWithSystem = boolean(f("startWithSystem"), base.startWithSystem);
+  s.showTrayIcon = boolean(f("showTrayIcon"), base.showTrayIcon);
   return s;
 }
 
@@ -434,6 +439,12 @@ ordered_json toJson(const Settings& s) {
   out["themePack"] = s.themePack;
   out["themeVariant"] = s.themeVariant;
   out["themeFollowSystem"] = s.themeFollowSystem;
+  // Qt app only (tray and startup).
+  out["closeToTray"] = s.closeToTray;
+  out["minimizeToTray"] = s.minimizeToTray;
+  out["startInTray"] = s.startInTray;
+  out["startWithSystem"] = s.startWithSystem;
+  out["showTrayIcon"] = s.showTrayIcon;
   return out;
 }
 
@@ -487,6 +498,11 @@ const Settings& SettingsStore::reset() {
   fresh.steamGridDbKey = current_.steamGridDbKey;
   fresh.tmdbKey = current_.tmdbKey;
   fresh.emulators = current_.emulators;
+  fresh.closeToTray = current_.closeToTray;
+  fresh.minimizeToTray = current_.minimizeToTray;
+  fresh.startInTray = current_.startInTray;
+  fresh.startWithSystem = current_.startWithSystem;
+  fresh.showTrayIcon = current_.showTrayIcon;
   current_ = std::move(fresh);
   save();
   return current_;

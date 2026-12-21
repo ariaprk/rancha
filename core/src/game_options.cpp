@@ -17,6 +17,7 @@ const char* toString(WhilePlaying mode) {
   switch (mode) {
     case WhilePlaying::Stay: return "stay";
     case WhilePlaying::Close: return "close";
+    case WhilePlaying::Tray: return "tray";
     case WhilePlaying::Minimize: break;
   }
   return "minimize";
@@ -33,6 +34,7 @@ std::optional<WhilePlaying> parseWhilePlaying(std::string_view text) {
   if (text == "minimize") return WhilePlaying::Minimize;
   if (text == "stay") return WhilePlaying::Stay;
   if (text == "close") return WhilePlaying::Close;
+  if (text == "tray") return WhilePlaying::Tray;
   return std::nullopt;
 }
 

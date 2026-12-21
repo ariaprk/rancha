@@ -113,6 +113,24 @@ void testValues() {
     CHECK(toJson(fresh).dump(2).find("\"themePack\": \"catppuccin\"") != std::string::npos);
     CHECK(toJson(fresh).dump(2).find("\"themeVariant\": \"mocha\"") != std::string::npos);
   }
+  // Tray and startup settings: valid booleans, anything else keeps the default or base.
+  CHECK(Settings{}.closeToTray && !Settings{}.minimizeToTray && !Settings{}.startInTray &&
+        !Settings{}.startWithSystem && Settings{}.showTrayIcon);
+  {
+    const Settings tray = sanitizeSettings(json{{"closeToTray", false}, {"minimizeToTray", true},
+                                                {"startInTray", true}, {"startWithSystem", true},
+                                                {"showTrayIcon", false}});
+    CHECK(!tray.closeToTray && tray.minimizeToTray && tray.startInTray && tray.startWithSystem && !tray.showTrayIcon);
+    CHECK(sanitizeSettings(json{{"closeToTray", "no"}, {"minimizeToTray", 1}, {"showTrayIcon", nullptr}}) == Settings{});
+    Settings trayBase;
+    trayBase.closeToTray = false;
+    trayBase.minimizeToTray = true;
+    CHECK(!sanitizeSettings(json{{"closeToTray", "nope"}}, trayBase).closeToTray);
+    CHECK(sanitizeSettings(json{{"minimizeToTray", "nope"}}, trayBase).minimizeToTray);
+    CHECK(sanitizeSettings(json::parse(toJson(tray).dump())) == tray);
+    CHECK(toJson(tray).dump(2).find("\"closeToTray\": false") != std::string::npos);
+    CHECK(toJson(tray).dump(2).find("\"startWithSystem\": true") != std::string::npos);
+  }
 }
 
 void testMusicFields() {
@@ -273,6 +291,7 @@ void testStore() {
     // reset keeps the backup choice, the keys and the emulators.
     CHECK(store.get().cleanOldDownloads);  // on unless the user turns it off
     store.update(json{{"autoBackup", false}, {"cleanOldDownloads", false}, {"tmdbKey", "k1"},
+                      {"closeToTray", false}, {"startWithSystem", true},
                       {"emulators", json::array({{{"id", "e"}, {"name", "E"}, {"exe", "x"}, {"args", ""}}})}});
     store.reset();
     CHECK(store.get().theme == "dark");
@@ -282,6 +301,8 @@ void testStore() {
     CHECK(!store.get().cleanOldDownloads);
     CHECK(store.get().tmdbKey == "k1");
     CHECK(store.get().emulators.size() == 1);
+    CHECK(!store.get().closeToTray);
+    CHECK(store.get().startWithSystem);
   }
   // A damaged file is moved aside as settings.damaged-<time>.json and the defaults are used.
   writeAll(file, "{ not json");
@@ -314,6 +335,8 @@ void testFileFormat() {
   CHECK(text.find("\"themePack\": \"rancha\"") != std::string::npos);
   CHECK(text.find("\"themeVariant\": \"dark\"") != std::string::npos);
   CHECK(text.find("\"themeFollowSystem\": false") != std::string::npos);
+  CHECK(text.find("\"closeToTray\": true") != std::string::npos);
+  CHECK(text.find("\"showTrayIcon\": true") != std::string::npos);
   CHECK(text.find("\"musicColumnWidths\": {\n    \"artist\": 150,\n    \"year\": 70\n  },") != std::string::npos);
   CHECK(text.find("\"musicSort\": {\n    \"column\": \"title\",\n    \"desc\": false\n  },") != std::string::npos);
   CHECK(text.size() > 2 && text.substr(text.size() - 2) == "\n}");

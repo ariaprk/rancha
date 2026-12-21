@@ -133,7 +133,7 @@ ColumnLayout {
         || (c.installed && SettingsBridge.emulators.some(e => e.preset === "retroarch" && e.exe !== ""))
   }
 
-  // One entry per preset, plus downloads whose preset is the generic "custom" one (Azahar), each on its own.
+  // One entry per preset, plus downloads whose preset is unknown (for example an old custom "custom" profile).
   readonly property var items: {
     const list = []
     const presets = SettingsBridge.emulatorPresets
@@ -735,20 +735,33 @@ ColumnLayout {
                 y: 10
                 width: parent.width - 20
                 spacing: 6
-                Text {
+                RowLayout {
                   Layout.fillWidth: true
-                  text: emuCard.modelData.name || ""
-                  color: ThemeBridge.text
-                  font.pixelSize: 14
-                  font.weight: Font.DemiBold
-                  elide: Text.ElideRight
-                }
-                Text {
-                  Layout.fillWidth: true
-                  text: emuCard.hasExe ? emuCard.modelData.exe : "Program not chosen yet"
-                  color: emuCard.hasExe ? ThemeBridge.textDim : "#ffb454"
-                  font.pixelSize: 12
-                  elide: Text.ElideMiddle
+                  spacing: 10
+                  EmulatorLogo {
+                    preset: emuCard.modelData.preset || ""
+                    name: emuCard.modelData.name || ""
+                    size: 38
+                  }
+                  ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text {
+                      Layout.fillWidth: true
+                      text: emuCard.modelData.name || ""
+                      color: ThemeBridge.text
+                      font.pixelSize: 14
+                      font.weight: Font.DemiBold
+                      elide: Text.ElideRight
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      text: emuCard.hasExe ? emuCard.modelData.exe : "Program not chosen yet"
+                      color: emuCard.hasExe ? ThemeBridge.textDim : "#ffb454"
+                      font.pixelSize: 12
+                      elide: Text.ElideMiddle
+                    }
+                  }
                 }
                 RowLayout {
                   Layout.fillWidth: true
@@ -866,7 +879,12 @@ ColumnLayout {
                 x: 12
                 y: 10
                 width: parent.width - 24
-                spacing: 8
+                spacing: 10
+                EmulatorLogo {
+                  preset: wayCard.modelData.preset || ""
+                  name: wayCard.modelData.name || ""
+                  size: 42
+                }
                 ColumnLayout {
                   Layout.fillWidth: true
                   spacing: 3

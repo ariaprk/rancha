@@ -58,6 +58,13 @@ class SettingsBridge : public QObject {
   // Every lyric source the app knows: [{id, name}], in the default order.
   Q_PROPERTY(QVariantList lyricSourceChoices READ lyricSourceChoices CONSTANT)
 
+  // Tray and startup (R10, Qt app only).
+  Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY changed)
+  Q_PROPERTY(bool minimizeToTray READ minimizeToTray WRITE setMinimizeToTray NOTIFY changed)
+  Q_PROPERTY(bool startInTray READ startInTray WRITE setStartInTray NOTIFY changed)
+  Q_PROPERTY(bool startWithSystem READ startWithSystem WRITE setStartWithSystem NOTIFY changed)
+  Q_PROPERTY(bool showTrayIcon READ showTrayIcon WRITE setShowTrayIcon NOTIFY changed)
+
   Q_PROPERTY(QString steamGridDbKey READ steamGridDbKey WRITE setSteamGridDbKey NOTIFY changed)
   Q_PROPERTY(QString tmdbKey READ tmdbKey WRITE setTmdbKey NOTIFY changed)
 
@@ -115,6 +122,11 @@ class SettingsBridge : public QObject {
   int musicRowHeight() const { return settings_.musicRowHeight; }
   bool musicRowStripes() const { return settings_.musicRowStripes; }
   QVariantList lyricSourceChoices() const;
+  bool closeToTray() const { return settings_.closeToTray; }
+  bool minimizeToTray() const { return settings_.minimizeToTray; }
+  bool startInTray() const { return settings_.startInTray; }
+  bool startWithSystem() const { return settings_.startWithSystem; }
+  bool showTrayIcon() const { return settings_.showTrayIcon; }
   QString steamGridDbKey() const { return QString::fromStdString(settings_.steamGridDbKey); }
   QString tmdbKey() const { return QString::fromStdString(settings_.tmdbKey); }
 
@@ -143,6 +155,11 @@ class SettingsBridge : public QObject {
   void setMusicWatchFolders(bool value);
   void setMusicRowHeight(int value);
   void setMusicRowStripes(bool value);
+  void setCloseToTray(bool value);
+  void setMinimizeToTray(bool value);
+  void setStartInTray(bool value);
+  void setStartWithSystem(bool value);
+  void setShowTrayIcon(bool value);
   void setSteamGridDbKey(const QString& value);
   void setTmdbKey(const QString& value);
 

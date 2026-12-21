@@ -20,10 +20,10 @@ namespace rancha {
 inline constexpr std::size_t kMaxCommandLength = 4096;
 
 enum class ProcessPriority { Normal, High, Low };     // Windows only
-enum class WhilePlaying { Minimize, Stay, Close };     // what Rancha does while the game runs
+enum class WhilePlaying { Minimize, Stay, Tray, Close };  // what Rancha does while the game runs
 
 const char* toString(ProcessPriority priority);  // "normal" | "high" | "low"
-const char* toString(WhilePlaying mode);         // "minimize" | "stay" | "close"
+const char* toString(WhilePlaying mode);         // "minimize" | "stay" | "tray" | "close"
 std::optional<ProcessPriority> parsePriority(std::string_view text);
 std::optional<WhilePlaying> parseWhilePlaying(std::string_view text);
 

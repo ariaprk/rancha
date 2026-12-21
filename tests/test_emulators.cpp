@@ -46,13 +46,18 @@ Item rom(std::string target, std::optional<std::string> emulator, std::optional<
 }
 
 void testPresets() {
-  CHECK(emulatorPresets().size() == 11);
+  CHECK(emulatorPresets().size() == 15);
   CHECK(emulatorPresets().front().id == "retroarch");
   CHECK(emulatorPresets().front().retroarch);
   CHECK(emulatorPresets().back().id == "custom");
   const EmulatorPreset* cemu = findPreset("cemu");
   CHECK(cemu != nullptr && cemu->entry == "code\\*.rpx" && cemu->args == "-f -g \"{entry}\"");
   CHECK(findPreset("nope") == nullptr);
+  CHECK(findPreset("azahar") != nullptr && findPreset("azahar")->args == "-f \"{rom}\"");
+  CHECK(findPreset("xemu") != nullptr && findPreset("xemu")->args == "-dvd_path \"{rom}\"");
+  CHECK(findPreset("flycast") != nullptr && findPreset("flycast")->args == "\"{rom}\"");
+  CHECK(findPreset("vita3k") != nullptr && findPreset("vita3k")->args == "\"{rom}\"");
+  CHECK(findPreset("azahar")->name == "Azahar" && findPreset("xemu")->name == "xemu");
 
   const EmulatorPreset& retroarch = *findPreset("retroarch");
   const EmulatorProfile first = newProfile(retroarch, {});

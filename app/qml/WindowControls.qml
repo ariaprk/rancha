@@ -55,7 +55,11 @@ Row {
 
   WcButton {  // minimize
     id: minBtn
-    onClicked: if (root.win) root.win.showMinimized()
+    onClicked: {
+      if (!root.win) return
+      if (TrayBridge.available && SettingsBridge.minimizeToTray) TrayBridge.hideToTray()
+      else root.win.showMinimized()
+    }
     Rectangle {
       anchors.centerIn: parent
       width: 11; height: 2; radius: 1; antialiasing: true

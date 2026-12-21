@@ -3,6 +3,7 @@
 #include <QEvent>
 #include <QFont>
 #include <QFontDatabase>
+#include <QApplication>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QPointer>
@@ -89,7 +90,7 @@ int main(int argc, char* argv[]) {
     startScale = percent;
     if (percent != 100) qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.0, 'f', 2));
   }
-  QGuiApplication app(argc, argv);
+  QApplication app(argc, argv);  // QApplication: the tray menu uses Qt Widgets (QMenu)
   // The app icon (the same artwork the Electron app used): taskbar, window switcher and dialogs.
   const QIcon appIcon(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png"));
   QGuiApplication::setWindowIcon(appIcon);

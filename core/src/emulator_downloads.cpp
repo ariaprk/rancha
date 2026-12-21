@@ -68,13 +68,13 @@ const std::vector<EmulatorDownload>& emulatorDownloads() {
        "melonDS*.AppImage", "melonDS-emu/melonDS", "melonDS-*-windows-x86_64.zip", "melonDS.exe"},
       {"mgba", "mGBA", "mgba", "MPL-2.0", "mgba-emu/mgba", "mGBA-*-appimage-x64.appimage", "", "mgba-emu/mgba",
        "mGBA-*-win64.7z", "mGBA.exe"},
-      {"azahar", "Azahar (3DS)", "custom", "GPL-2.0-or-later", "azahar-emu/azahar", "azahar.AppImage", "",
+      {"azahar", "Azahar (3DS)", "azahar", "GPL-2.0-or-later", "azahar-emu/azahar", "azahar.AppImage", "",
        "azahar-emu/azahar", "azahar-windows-msvc-*.zip", "azahar.exe"},
-      {"xemu", "xemu (Xbox)", "custom", "GPL-2.0-only", "xemu-project/xemu", "xemu-*-x86_64.AppImage", "",
+      {"xemu", "xemu (Xbox)", "xemu", "GPL-2.0-only", "xemu-project/xemu", "xemu-*-x86_64.AppImage", "",
        "xemu-project/xemu", "xemu-*-windows-x86_64.zip", "xemu.exe"},
-      {"flycast", "Flycast (Dreamcast)", "custom", "GPL-2.0-only", "flyinghead/flycast", "flycast-x86_64*.AppImage",
+      {"flycast", "Flycast (Dreamcast)", "flycast", "GPL-2.0-only", "flyinghead/flycast", "flycast-x86_64*.AppImage",
        "", "flyinghead/flycast", "flycast-win64-*.zip", "flycast.exe"},
-      {"vita3k", "Vita3K (PS Vita)", "custom", "GPL-2.0-or-later", "Vita3K/Vita3K", "Vita3K-x86_64.AppImage", "",
+      {"vita3k", "Vita3K (PS Vita)", "vita3k", "GPL-2.0-or-later", "Vita3K/Vita3K", "Vita3K-x86_64.AppImage", "",
        "Vita3K/Vita3K", "windows-latest.zip", "Vita3K.exe"},
   };
   return list;

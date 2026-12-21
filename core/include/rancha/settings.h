@@ -115,6 +115,12 @@ struct Settings {
   std::vector<std::string> musicLyricSources{"local", "lrclib", "lrcmux", "lyricsovh"};  // order = priority
   bool musicLyricsAutoFetch = false;  // look online when a song has no lyrics
   bool musicWatchFolders = true;     // songs added to imported folders show up on their own
+  // Qt app only (R10): tray and startup behaviour; the Electron app does not know these fields.
+  bool closeToTray = true;      // the window's close button hides to the tray instead of quitting
+  bool minimizeToTray = false;  // the minimize button hides to the tray
+  bool startInTray = false;     // start hidden with only the tray icon
+  bool startWithSystem = false; // start Rancha when the user signs in
+  bool showTrayIcon = true;     // show the tray icon while Rancha runs
   bool operator==(const Settings&) const = default;
 };
 

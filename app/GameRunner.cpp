@@ -11,6 +11,8 @@
 #include <QStringList>
 #include <QUrl>
 
+#include "TrayBridge.h"
+
 #include <utility>
 
 #ifdef Q_OS_WIN
@@ -19,6 +21,7 @@
 #else
 #include <cerrno>
 #include <signal.h>
+#include <sys/wait.h>
 #endif
 
 namespace {
@@ -207,10 +210,22 @@ void GameRunner::whileRunning(const Job& job, qint64 pid, void* handle) {
 #ifdef Q_OS_WIN
     if (handle) CloseHandle(static_cast<HANDLE>(handle));
 #endif
-    QTimer::singleShot(1500, QCoreApplication::instance(), &QCoreApplication::quit);
+    if (TrayBridge* tray = TrayBridge::instance()) {
+      QTimer::singleShot(1500, tray, &TrayBridge::quitApp);
+    } else {
+      QTimer::singleShot(1500, QCoreApplication::instance(), &QCoreApplication::quit);
+    }
     return;
   }
-  const bool minimized = mode == rancha::WhilePlaying::Minimize && minimizeWindow();
+  bool minimized = false;
+  bool trayHidden = false;
+  if (mode == rancha::WhilePlaying::Tray) {
+    TrayBridge* tray = TrayBridge::instance();
+    if (tray && tray->hideForGame()) trayHidden = true;
+    else minimized = minimizeWindow();  // no tray icon available: minimize instead
+  } else if (mode == rancha::WhilePlaying::Minimize) {
+    minimized = minimizeWindow();
+  }
 
   // A file or link the system opened cannot be watched: Rancha stays minimized until the user brings it back.
   if (pid <= 0 && !handle) return;
@@ -225,7 +240,9 @@ void GameRunner::whileRunning(const Job& job, qint64 pid, void* handle) {
   watch.cwd = job.start.plan.cwd;
   watch.env = job.extraEnv;
   watch.minimized = minimized;
+  watch.trayHidden = trayHidden;
   if (minimized) ++minimizedGames_;
+  if (trayHidden) ++trayGames_;
   watches_.push_back(std::move(watch));
   if (!timer_.isActive()) timer_.start();
 }
@@ -256,7 +273,19 @@ void GameRunner::poll() {
 #ifdef Q_OS_WIN
     const bool running = WaitForSingleObject(static_cast<HANDLE>(it->handle), 0) == WAIT_TIMEOUT;
 #else
-    const bool running = ::kill(static_cast<pid_t>(it->pid), 0) == 0 || errno == EPERM;
+    // Wait for the detached child too: a finished child left as a zombie would still answer kill(pid, 0).
+    int status = 0;
+    const pid_t pid = static_cast<pid_t>(it->pid);
+    const pid_t waited = ::waitpid(pid, &status, WNOHANG);
+    bool running;
+    if (waited == pid) {
+      running = false;
+    } else if (waited == 0) {
+      running = true;
+    } else {
+      // Not our child (ECHILD): fall back to the signal check; a real error retries next time.
+      running = errno == ECHILD ? (::kill(pid, 0) == 0 || errno == EPERM) : true;
+    }
 #endif
     if (running) {
       ++it;
@@ -281,6 +310,9 @@ void GameRunner::poll() {
         emit failed(QStringLiteral("Could not run the command after the game: %1").arg(q(watch.after.front())));
     }
     if (watch.minimized && --minimizedGames_ == 0) restoreWindow();
+    if (watch.trayHidden && --trayGames_ == 0) {
+      if (TrayBridge* tray = TrayBridge::instance()) tray->restoreAfterGame();
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 # The Qt Quick application. Needs Qt 6.8 or newer (modules: Quick, Quick Controls and Pdf).
-find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickControls2 Pdf Network ShaderTools)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickControls2 Pdf Network ShaderTools Widgets)
 # Qt6::GuiPrivate (main.cpp's input smoke test uses qpa headers): up to Qt 6.9 the Qt6Gui package
 # defines it itself; newer Qt versions ship it as a separate "GuiPrivate" package.
 if(NOT TARGET Qt6::GuiPrivate)
@@ -17,6 +17,10 @@ qt_add_executable(rancha
   SettingsAccess.cpp
   SettingsBridge.h
   SettingsBridge.cpp
+  Autostart.h
+  Autostart.cpp
+  TrayBridge.h
+  TrayBridge.cpp
   GamingAccess.h
   GamingAccess.cpp
   GamingBridge.h
@@ -124,6 +128,7 @@ qt_add_qml_module(rancha
     qml/WineOptionsEditor.qml
     qml/LaunchFixList.qml
     qml/ConsoleLogo.qml
+    qml/EmulatorLogo.qml
     qml/GameStartEditor.qml
     qml/GameSettings.qml
     qml/LinuxGamingSettings.qml
@@ -204,12 +209,27 @@ qt_add_qml_module(rancha
     assets/consoles/wonderswan.svg
     assets/consoles/x68000.svg
     assets/consoles/zxspectrum.svg
+    assets/emulators/azahar.png
+    assets/emulators/cemu.png
+    assets/emulators/dolphin.png
+    assets/emulators/duckstation.png
+    assets/emulators/flycast.png
+    assets/emulators/melonds.png
+    assets/emulators/mgba.png
+    assets/emulators/pcsx2.png
+    assets/emulators/ppsspp.png
+    assets/emulators/retroarch.png
+    assets/emulators/rpcs3.png
+    assets/emulators/ryujinx.png
+    assets/emulators/vita3k.png
+    assets/emulators/xemu.png
+    assets/emulators/CREDITS.txt
 )
 
 if(WIN32)
   target_link_libraries(rancha PRIVATE shell32 winmm)  # winmm: the sounds (waveOut, see SoundBridge.cpp)
 endif()
-target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate rancha_core)
+target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate Qt6::Widgets rancha_core)
 
 # SDL2 for the game controller (zlib license). Optional: without it Big Picture still works with
 # the keyboard and the mouse, and GamepadWatcher reports `available: false`.

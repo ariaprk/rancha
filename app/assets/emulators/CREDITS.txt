@@ -1,0 +1,23 @@
+Official emulator logos used on Settings > Emulators and emulator download cards.
+
+Each file is the project's own logo from its public source repository, copied or
+rendered from the SVG at the same aspect ratio between 241 and 512 pixels. The
+logos and emulator names are trademarks of their respective projects; they are
+shown only to identify the emulator. Rancha is not affiliated with these projects.
+
+duckstation.png  DuckStation       stenzek/duckstation       scripts/appimage/org.duckstation.DuckStation.png
+pcsx2.png        PCSX2             PCSX2/pcsx2               bin/resources/icons/AppIconLarge.png
+ppsspp.png       PPSSPP            hrydgard/ppsspp           icons/hicolor/512x512/apps/ppsspp.png
+rpcs3.png        RPCS3             RPCS3/rpcs3               rpcs3/rpcs3.svg (rendered at 512 px)
+cemu.png         Cemu              cemu-project/Cemu         src/resource/logo_1.png
+ryujinx.png      Ryujinx           alula/Ryujinx (qlaunch)   distribution/misc/Logo.svg (rendered at 512 px)
+melonds.png      melonDS           melonDS-emu/melonDS       res/icon/melon_256x256.png / icon SVG (rendered at 512 px)
+mgba.png         mGBA              mgba-emu/mgba             res/mgba-512.png
+azahar.png       Azahar            azahar-emu/azahar         dist/azahar.svg (rendered at 512 px)
+xemu.png         xemu              xemu-project/xemu         ui/icons/xemu.svg (rendered at 512 px)
+flycast.png      Flycast           flyinghead/flycast        shell/linux/flycast.png
+vita3k.png       Vita3K            Vita3K/Vita3K             vita3k/org.vita3k.vita3k.svg (rendered at 512 px)
+retroarch.png    RetroArch         libretro/RetroArch        media/ico_src/icon.svg (rendered at 512 px)
+dolphin.png      Dolphin           dolphin-emu/dolphin       Data/dolphin-emu.png
+
+The projects keep their own licenses; only their logo artwork is included here.

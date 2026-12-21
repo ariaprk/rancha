@@ -50,7 +50,8 @@ Popup {
     { id: "reader", label: "Comic reader", icon: "book", note: "How comics, manga and PDFs open." },
     { id: "music", label: "Music", icon: "note", note: "Playback, lyrics, folders and the small player." },
     { id: "emulators", label: "Emulators", icon: "gamepad", note: "The programs that run your console games." },
-    { id: "games", label: "Games", icon: "play", note: "How games and apps are started." }
+    { id: "games", label: "Games", icon: "play", note: "How games and apps are started." },
+    { id: "tray", label: "Tray & startup", icon: "tray", note: "Tray icon, closing to the tray and starting with the system." }
   ].concat(GamingBridge.available ? [{ id: "gaming", label: "Linux gaming", icon: "wine", note: "Wine and Proton for Windows games." }] : [])
    .concat([
     { id: "covers", label: "Online covers", icon: "image", note: "Keys for finding covers and wallpapers online." },
@@ -937,7 +938,11 @@ Popup {
                   RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
-                    Icon { name: "gamepad"; size: 20; color: ThemeBridge.accentColor }
+                    EmulatorLogo {
+                      preset: card.modelData.preset || ""
+                      name: card.modelData.name || ""
+                      size: 36
+                    }
                     ColumnLayout {
                       Layout.fillWidth: true
                       spacing: 2
@@ -1046,6 +1051,64 @@ Popup {
 
             // ===== Games: how games are started (R10e, every platform) =====
             GameSettings { visible: root.tab === "games" }
+
+            // ===== Tray and startup (R10): close/minimize to the tray, tray icon, login entry =====
+            ColumnLayout {
+              visible: root.tab === "tray"
+              Layout.fillWidth: true
+              spacing: 16
+
+              SettingsCard {
+                title: "System tray"
+                note: TrayBridge.available
+                      ? "Rancha's tray icon has Show/Hide Rancha, music controls (previous, play/pause, next) and Quit. Click the icon to show or hide the window; middle-click toggles music."
+                      : "This desktop did not provide a system tray right now. Without a tray icon, closing and minimizing behave as usual and games fall back to minimizing."
+                ToggleRow {
+                  name: "Show the tray icon"
+                  note: "Needed for closing to the tray, minimizing to the tray and starting hidden."
+                  checked: SettingsBridge.showTrayIcon
+                  onToggled: (value) => SettingsBridge.showTrayIcon = value
+                }
+                ToggleRow {
+                  name: "Hide in the tray when closing the window"
+                  note: "The Close button hides Rancha instead of quitting, so music and running tasks keep going. Use Quit Rancha in the tray menu to really close it."
+                  checked: SettingsBridge.closeToTray
+                  onToggled: (value) => SettingsBridge.closeToTray = value
+                }
+                ToggleRow {
+                  name: "Minimize to the tray"
+                  note: "The Minimize button hides Rancha in the tray instead of the taskbar."
+                  checked: SettingsBridge.minimizeToTray
+                  onToggled: (value) => SettingsBridge.minimizeToTray = value
+                }
+              }
+
+              SettingsCard {
+                title: "Startup"
+                ToggleRow {
+                  name: "Start with the system"
+                  note: "Starts Rancha when you sign in (the Windows Run key, or ~/.config/autostart/rancha.desktop on Linux)."
+                  checked: SettingsBridge.startWithSystem
+                  onToggled: (value) => SettingsBridge.startWithSystem = value
+                }
+                ToggleRow {
+                  name: "Start hidden in the tray"
+                  note: "Rancha opens with only its tray icon. If the tray icon is off or unavailable, the window opens normally."
+                  checked: SettingsBridge.startInTray
+                  onToggled: (value) => SettingsBridge.startInTray = value
+                }
+              }
+
+              SettingsCard {
+                title: "While a game runs"
+                note: "Each game and the defaults for new games can choose Stay open, Minimize, Hide to the tray, or Close Rancha when it starts."
+                RButton {
+                  icon: "gamepad"
+                  text: "Open game start settings"
+                  onClicked: root.pickTab("games")
+                }
+              }
+            }
 
             // ===== Online covers =====
             ColumnLayout {

@@ -40,6 +40,7 @@ ColumnLayout {
   readonly property var whileChoices: [
     { label: "Stay open", value: "stay" },
     { label: "Minimize, and come back when the game closes", value: "minimize" },
+    { label: "Hide to the tray, and come back when the game closes", value: "tray" },
     { label: "Close Rancha", value: "close" }
   ]
   readonly property var priorityChoices: [
@@ -69,7 +70,7 @@ ColumnLayout {
     currentIndex: Math.max(0, editor.whileChoices.findIndex(c => c.value === (editor.text("whilePlaying") || "stay")))
     onActivated: editor.patchText("whilePlaying", currentValue)
   }
-  Note { text: "Rancha can only tell when a program it starts itself has closed; a game opened through Steam or a link stays minimized until you bring Rancha back." }
+  Note { text: "Rancha can only tell when a program it starts itself has closed; a game opened through Steam or a link stays minimized or hidden until you bring Rancha back. If the tray icon is unavailable, \"Hide to the tray\" minimizes the window instead." }
 
   Heading { text: "Game arguments"; visible: !editor.withWine }
   RTextField {
