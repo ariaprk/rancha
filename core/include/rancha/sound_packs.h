@@ -7,11 +7,13 @@
 //     "name": "Soft Marimba",
 //     "author": "Rancha",
 //     "description": "…",
+//     "preview": "preview.wav",
 //     "sounds": { "tap": "tap.wav", "bp_move": "move.wav", … }
 //   }
 //
 // A pack does not have to have every sound: the ones it leaves out come from the pack Rancha ships
-// (kDefaultSoundPack). Only plain file names in the pack's own folder are taken, only .wav.
+// (kDefaultSoundPack). Only plain file names in the pack's own folder are taken, only .wav. "preview" is an
+// optional sample .wav (same folder) that the Store and sound settings play to show what the pack sounds like.
 
 #include <map>
 #include <optional>
@@ -40,6 +42,7 @@ struct SoundPack {
   std::string name;
   std::string author;
   std::string description;
+  std::string preview;  // optional sample .wav shown as "Play sample" in the Store; empty when absent
   std::map<std::string, std::string> files;  // sound id -> file name in the pack's folder
 };
 

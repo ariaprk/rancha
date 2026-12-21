@@ -58,7 +58,12 @@ struct MusicSort {
 };
 
 struct Settings {
-  std::string theme = "dark";  // dark | light (an old "airy" is read as light)
+  std::string theme = "dark";  // dark | light (an old "airy" is read as light; mirrors the Rancha pack's variant)
+  // Qt app only: the chosen theme pack (rancha/theme_packs.h) and its variant. Older files have neither; their
+  // "theme" becomes the Rancha pack's variant.
+  std::string themePack = "rancha";
+  std::string themeVariant = "dark";
+  bool themeFollowSystem = false;  // pick the active pack's dark/light variant from the system's light or dark mode
   std::string accent = "#6c8cff";
   int cardSize = 170;
   std::string viewMode = "covers";  // covers | compact | list

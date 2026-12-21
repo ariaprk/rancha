@@ -84,6 +84,9 @@ std::optional<SoundPack> parseSoundPack(std::string_view id, std::string_view te
   pack.author = textOf(doc, "author", 100);
   pack.description = textOf(doc, "description", 400);
   if (pack.name.empty()) return fail("pack.json has no \"name\".");
+  const auto preview = doc.find("preview");
+  if (preview != doc.end() && preview->is_string() && validSoundFileName(preview->get<std::string>()))
+    pack.preview = preview->get<std::string>();
 
   const auto sounds = doc.find("sounds");
   if (sounds == doc.end() || !sounds->is_object()) return fail("pack.json has no \"sounds\".");

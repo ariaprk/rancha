@@ -43,6 +43,7 @@ class SoundBridge : public QObject {
  public:
   explicit SoundBridge(QObject* parent = nullptr);
   ~SoundBridge() override;
+  static SoundBridge* instance() { return s_instance; }
 
   bool available() const;
   bool enabled() const { return enabled_; }
@@ -59,6 +60,9 @@ class SoundBridge : public QObject {
   Q_INVOKABLE void play(const QString& id);
   /// Plays a few sounds of the active pack, even when sounds are off (the Settings "Try" button).
   Q_INVOKABLE void preview();
+  /// Plays a single .wav file, even when sounds are off (the Store's "Play sample" button). A path may be a local file
+  /// or a Qt resource (:/sounds/...).
+  Q_INVOKABLE void playFile(const QString& path);
   /// Looks at the sound packs folder again (after the user added or changed a pack).
   Q_INVOKABLE void rescan();
   /// Opens the sound packs folder (made when it is not there yet).
@@ -101,6 +105,8 @@ class SoundBridge : public QObject {
     int format = 0;  // rancha::WavSound::Format
     QByteArray samples;
   };
+  bool readSound(const QString& path, Sound& out) const;
+  void playSoundOnWorker(const Sound& sound);
   // These four belong to the audio thread (worker_ lives on thread_); the main thread never touches them.
   QHash<QString, Sound> sounds_;
   QList<QAudioSink*> playing_;  // at most a few at once
@@ -127,4 +133,5 @@ class SoundBridge : public QObject {
   std::atomic<bool> deviceReady_{false};  // the audio thread has opened the device: until then play() drops sounds
   quint64 waitTicket_ = 0;  // a waiting "tap"/"pop"/"close" plays only if this is unchanged
   QElapsedTimer lastAny_;   // when the last sound (any) started
+  static inline SoundBridge* s_instance = nullptr;
 };

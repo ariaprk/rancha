@@ -48,6 +48,28 @@ AccentGradient accentGradient(std::string_view accent) {
   return {mixColors(main, rgb(255, 255, 255), 0.3), mixColors(main, rgb(0, 0, 0), 0.18)};
 }
 
+namespace {
+
+void applyShapeAndMotion(const ThemeSettings& s, Palette& p) {
+  switch (s.corners) {
+    case CornerStyle::Sharp: p.radius = 4; p.radiusSmall = 3; break;
+    case CornerStyle::Soft: p.radius = 12; p.radiusSmall = 8; break;
+    case CornerStyle::Round: p.radius = 22; p.radiusSmall = 14; break;
+  }
+  switch (s.glass) {
+    case GlassLevel::Off: p.blurK = 0.0; break;
+    case GlassLevel::Normal: p.blurK = 1.0; break;
+    case GlassLevel::Strong: p.blurK = 1.8; break;
+  }
+  switch (s.motion) {
+    case MotionLevel::Full: p.fastMs = 140; p.medMs = 240; p.hoverScale = 1.03; break;
+    case MotionLevel::Subtle: p.fastMs = 100; p.medMs = 160; p.hoverScale = 1.015; break;
+    case MotionLevel::Off: p.fastMs = 0; p.medMs = 0; p.hoverScale = 1.0; break;
+  }
+}
+
+}  // namespace
+
 Palette makePalette(const ThemeSettings& s) {
   Palette p;
   switch (s.mode) {
@@ -102,21 +124,42 @@ Palette makePalette(const ThemeSettings& s) {
   p.accentFrom = gradient.from;
   p.accentTo = gradient.to;
 
-  switch (s.corners) {
-    case CornerStyle::Sharp: p.radius = 4; p.radiusSmall = 3; break;
-    case CornerStyle::Soft: p.radius = 12; p.radiusSmall = 8; break;
-    case CornerStyle::Round: p.radius = 22; p.radiusSmall = 14; break;
+  applyShapeAndMotion(s, p);
+  return p;
+}
+
+Palette makePalette(const ThemeSettings& s, const ThemeDesign& design) {
+  Palette p;
+  p.isDark = design.isDark;
+  p.bg = design.bg;
+  p.surface = design.surface;
+  p.surface2 = design.surface2;
+  p.text = design.text;
+  p.textDim = design.textDim;
+  p.border = design.border;
+  p.glass = s.glass == GlassLevel::Off ? design.glassOff
+          : s.glass == GlassLevel::Strong ? design.glassStrong
+          : design.glass;
+  p.glassBorder = design.glassBorder;
+  p.sidebar = design.sidebar;
+  p.topBar = design.topBar;
+  p.card = design.card;
+  p.pill = design.pill;
+  p.lightCenter = design.lightCenter;
+  p.shadeBottom = design.shadeBottom;
+  p.ambientStrength = s.ambientGlow ? design.ambientStrength : 0.0;
+  if (design.hasAccent) {
+    p.accent = design.accent;
+    p.accentFrom = design.accentFrom;
+    p.accentTo = design.accentTo;
+  } else {
+    const std::string accent = sanitizeAccent(s.accent);
+    const AccentGradient gradient = accentGradient(accent);
+    p.accent = hex(accent);
+    p.accentFrom = gradient.from;
+    p.accentTo = gradient.to;
   }
-  switch (s.glass) {
-    case GlassLevel::Off: p.blurK = 0.0; break;
-    case GlassLevel::Normal: p.blurK = 1.0; break;
-    case GlassLevel::Strong: p.blurK = 1.8; break;
-  }
-  switch (s.motion) {
-    case MotionLevel::Full: p.fastMs = 140; p.medMs = 240; p.hoverScale = 1.03; break;
-    case MotionLevel::Subtle: p.fastMs = 100; p.medMs = 160; p.hoverScale = 1.015; break;
-    case MotionLevel::Off: p.fastMs = 0; p.medMs = 0; p.hoverScale = 1.0; break;
-  }
+  applyShapeAndMotion(s, p);
   return p;
 }
 

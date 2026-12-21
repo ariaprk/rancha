@@ -73,6 +73,8 @@ qt_add_executable(rancha
   PlaylistModel.h
   PlaylistModel.cpp
   UpdateBridge.cpp
+  StoreBridge.h
+  StoreBridge.cpp
 )
 
 qt_add_qml_module(rancha
@@ -140,6 +142,7 @@ qt_add_qml_module(rancha
     qml/LyricShowcase.qml
     qml/MiniPlayer.qml
     qml/UpdateDialog.qml
+    qml/StorePage.qml
   RESOURCES
     assets/fonts/inter-400.ttf
     assets/fonts/inter-500.ttf
@@ -269,11 +272,19 @@ endif()
 # silent and SoundBridge reports `available: false`.
 set(RANCHA_SOUND_IDS tap toggle_on toggle_off open close pop lift drop whoosh delete success notify error page
     bp_move bp_row bp_edge bp_select bp_back bp_launch bp_enter bp_exit queue_add queue_move)
-set(RANCHA_SOUND_FILES sounds/marimba/pack.json)
+set(RANCHA_SOUND_FILES sounds/marimba/pack.json sounds/marimba/preview.wav)
 foreach(sound IN LISTS RANCHA_SOUND_IDS)
   list(APPEND RANCHA_SOUND_FILES sounds/marimba/${sound}.wav)
 endforeach()
 qt_add_resources(rancha "rancha_sounds" PREFIX "/" FILES ${RANCHA_SOUND_FILES})
+
+# Rancha's own theme pack (app/themes/rancha): the Dark and Light looks and their Store previews, in the
+# resources as :/themes/rancha/. ThemeBridge always finds it; the Store lists it too.
+set(RANCHA_THEME_FILES
+    themes/rancha/pack.json
+    themes/rancha/preview-dark.png
+    themes/rancha/preview-light.png)
+qt_add_resources(rancha "rancha_themes" PREFIX "/" FILES ${RANCHA_THEME_FILES})
 
 # The page curl of the reader (shaders/pagecurl.frag) is compiled by Qt's shader tool (qsb) at build time and ends up
 # in the program as qrc:/shaders/pagecurl.frag.qsb.

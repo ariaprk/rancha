@@ -1,0 +1,4 @@
+[submodule "rancha-store"]
+	path = rancha-store
+	url = git@github.com:MrJavadGG/rancha-store.git
+	branch = main

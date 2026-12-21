@@ -76,6 +76,43 @@ void testValues() {
   Settings base;
   base.theme = "light";
   CHECK(sanitizeSettings(json{{"theme", "nope"}}, base).theme == "light");
+
+  // Theme packs: old files (only "theme") become the Rancha pack's variant; new files carry both fields.
+  CHECK(Settings{}.themePack == "rancha" && Settings{}.themeVariant == "dark");
+  {
+    const Settings old = sanitizeSettings(json{{"theme", "light"}});
+    CHECK(old.theme == "light" && old.themePack == "rancha" && old.themeVariant == "light");
+    const Settings oldAiry = sanitizeSettings(json{{"theme", "airy"}});
+    CHECK(oldAiry.theme == "light" && oldAiry.themePack == "rancha" && oldAiry.themeVariant == "light");
+    const Settings fresh = sanitizeSettings(json{{"themePack", "catppuccin"}, {"themeVariant", "mocha"}});
+    CHECK(fresh.themePack == "catppuccin" && fresh.themeVariant == "mocha");
+    CHECK(sanitizeSettings(json{{"themePack", "Bad Pack"}}).themePack == "rancha");
+    CHECK(sanitizeSettings(json{{"themePack", "../x"}}).themePack == "rancha");
+    CHECK(sanitizeSettings(json{{"themePack", 3}}).themePack == "rancha");
+    CHECK(sanitizeSettings(json{{"themeVariant", "Mocha"}}).themeVariant == "dark");
+    Settings withBase;
+    withBase.themePack = "aurora";
+    withBase.themeVariant = "night";
+    CHECK(sanitizeSettings(json{{"themeVariant", "BAD"}}, withBase).themeVariant == "night");
+    CHECK(sanitizeSettings(json{{"accent", "#ffffff"}}, withBase).themePack == "aurora");
+    CHECK(sanitizeSettings(json{{"themePack", "other"}, {"themeVariant", "day"}}, withBase).themePack == "other");
+    CHECK(sanitizeSettings(json{{"themePack", "other"}, {"themeVariant", "day"}}, withBase).themeVariant == "day");
+    // System default theme mode.
+    CHECK(!Settings{}.themeFollowSystem);
+    CHECK(sanitizeSettings(json{{"themeFollowSystem", true}}).themeFollowSystem);
+    CHECK(!sanitizeSettings(json{{"themeFollowSystem", false}}, Settings{}).themeFollowSystem);
+    CHECK(!sanitizeSettings(json{{"themeFollowSystem", "yes"}}).themeFollowSystem);
+    Settings followBase;
+    followBase.themeFollowSystem = true;
+    CHECK(sanitizeSettings(json{{"themeFollowSystem", "nope"}}, followBase).themeFollowSystem);
+    const Settings follow = sanitizeSettings(json{{"themeFollowSystem", true}});
+    // Saved and read back unchanged
+    CHECK(sanitizeSettings(json::parse(toJson(follow).dump())) == follow);
+    CHECK(toJson(follow).dump(2).find("\"themeFollowSystem\": true") != std::string::npos);
+    CHECK(sanitizeSettings(json::parse(toJson(fresh).dump())) == fresh);
+    CHECK(toJson(fresh).dump(2).find("\"themePack\": \"catppuccin\"") != std::string::npos);
+    CHECK(toJson(fresh).dump(2).find("\"themeVariant\": \"mocha\"") != std::string::npos);
+  }
 }
 
 void testMusicFields() {
@@ -204,6 +241,11 @@ void testStore() {
     CHECK(!fs::exists(file));  // nothing is written until something changes
     store.update(json{{"theme", "light"}, {"cardSize", 200}, {"musicColumnWidths", {{"artist", 120}}}});
     CHECK(store.get().theme == "light");
+    CHECK(store.get().themeVariant == "light");  // an old-style theme patch also picks the Rancha variant
+    store.update(json{{"themePack", "aurora"}, {"themeVariant", "night"}});
+    CHECK(store.get().themePack == "aurora" && store.get().themeVariant == "night");
+    store.update(json{{"themeFollowSystem", true}});
+    CHECK(store.get().themeFollowSystem);
     CHECK(fs::exists(file));
     CHECK(!fs::exists(folder / "settings.json.tmp"));
     // A nested object replaces the whole field (a top-level merge, as { ...current, ...patch }).
@@ -225,6 +267,8 @@ void testStore() {
     rancha::SettingsStore store(file);
     CHECK(store.existed());
     CHECK(store.get().theme == "light");
+    CHECK(store.get().themePack == "aurora" && store.get().themeVariant == "night");
+    CHECK(store.get().themeFollowSystem);
     CHECK(store.get().cardSize == 200);
     // reset keeps the backup choice, the keys and the emulators.
     CHECK(store.get().cleanOldDownloads);  // on unless the user turns it off
@@ -232,6 +276,8 @@ void testStore() {
                       {"emulators", json::array({{{"id", "e"}, {"name", "E"}, {"exe", "x"}, {"args", ""}}})}});
     store.reset();
     CHECK(store.get().theme == "dark");
+    CHECK(store.get().themePack == "rancha" && store.get().themeVariant == "dark");
+    CHECK(!store.get().themeFollowSystem);
     CHECK(!store.get().autoBackup);
     CHECK(!store.get().cleanOldDownloads);
     CHECK(store.get().tmdbKey == "k1");
@@ -265,6 +311,9 @@ void testFileFormat() {
   const std::string text = readAll(file);
   CHECK(text.rfind("{\n  \"theme\": \"dark\",\n  \"accent\": \"#6c8cff\",\n  \"cardSize\": 170,", 0) == 0);
   CHECK(text.find("\"emulators\": [],") != std::string::npos);
+  CHECK(text.find("\"themePack\": \"rancha\"") != std::string::npos);
+  CHECK(text.find("\"themeVariant\": \"dark\"") != std::string::npos);
+  CHECK(text.find("\"themeFollowSystem\": false") != std::string::npos);
   CHECK(text.find("\"musicColumnWidths\": {\n    \"artist\": 150,\n    \"year\": 70\n  },") != std::string::npos);
   CHECK(text.find("\"musicSort\": {\n    \"column\": \"title\",\n    \"desc\": false\n  },") != std::string::npos);
   CHECK(text.size() > 2 && text.substr(text.size() - 2) == "\n}");

@@ -174,6 +174,7 @@ struct SoundBridge::WinVoice {
 #endif
 
 SoundBridge::SoundBridge(QObject* parent) : QObject(parent), pack_(defaultPack()), active_(defaultPack()) {
+  s_instance = this;
   rescan();
 }
 
@@ -355,37 +356,52 @@ void SoundBridge::loadSounds(const QHash<QString, QString>& own, const QHash<QSt
     // The pack's own file, or (when it has none or it cannot be played) Rancha's.
     for (const QString& path : {own.value(id), base.value(id)}) {
       if (path.isEmpty()) continue;
-      QFile file(path);
-      if (file.size() > qint64(rancha::kSoundFileLimit) || !file.open(QIODevice::ReadOnly)) continue;
-      std::string why;
-      const auto wav = rancha::parseWav(file.readAll().toStdString(), &why);
-      if (!wav) {
-        qWarning("Rancha: the sound %s cannot be played: %s", qPrintable(path), why.c_str());
-        continue;
+      Sound loaded;
+      if (readSound(path, loaded)) {
+        sounds_.insert(id, std::move(loaded));
+        break;
       }
-      QByteArray samples(wav->samples.data(), qsizetype(wav->samples.size()));
-      int channels = wav->channels;
-      // A mono sound is sent to the speakers as stereo (each sample twice): PipeWire plays a one-channel stream
-      // only in the left ear of headphones.
-      if (channels == 1) {
-        using F = rancha::WavSound::Format;
-        const qsizetype width = wav->format == F::UInt8 ? 1 : wav->format == F::Int16 ? 2 : 4;
-        QByteArray stereo;
-        stereo.reserve(samples.size() * 2);
-        for (qsizetype i = 0; i + width <= samples.size(); i += width) {
-          stereo.append(samples.constData() + i, width);
-          stereo.append(samples.constData() + i, width);
-        }
-        samples = std::move(stereo);
-        channels = 2;
-      }
-      sounds_.insert(id, Sound{wav->sampleRate, channels, int(wav->format), std::move(samples)});
-      break;
     }
   }
 #else
   Q_UNUSED(own);
   Q_UNUSED(base);
+#endif
+}
+
+// Reads one sound file for the audio thread. A mono sound is sent to the speakers as stereo (each sample twice):
+// PipeWire plays a one-channel stream only in the left ear of headphones.
+bool SoundBridge::readSound(const QString& path, Sound& out) const {
+#ifdef RANCHA_HAVE_MULTIMEDIA
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) return false;
+  if (file.size() > qint64(rancha::kSoundFileLimit) || file.size() <= 44) return false;
+  std::string why;
+  const auto wav = rancha::parseWav(file.readAll().toStdString(), &why);
+  if (!wav) {
+    qWarning("Rancha: the sound %s cannot be played: %s", qPrintable(path), why.c_str());
+    return false;
+  }
+  QByteArray samples(wav->samples.data(), qsizetype(wav->samples.size()));
+  int channels = wav->channels;
+  if (channels == 1) {
+    using F = rancha::WavSound::Format;
+    const qsizetype width = wav->format == F::UInt8 ? 1 : wav->format == F::Int16 ? 2 : 4;
+    QByteArray stereo;
+    stereo.reserve(samples.size() * 2);
+    for (qsizetype i = 0; i + width <= samples.size(); i += width) {
+      stereo.append(samples.constData() + i, width);
+      stereo.append(samples.constData() + i, width);
+    }
+    samples = std::move(stereo);
+    channels = 2;
+  }
+  out = Sound{wav->sampleRate, channels, int(wav->format), std::move(samples)};
+  return true;
+#else
+  Q_UNUSED(path);
+  Q_UNUSED(out);
+  return false;
 #endif
 }
 
@@ -495,25 +511,17 @@ void SoundBridge::playNow(const QString& id) {
 #endif
 }
 
-// Audio thread.
-void SoundBridge::playOnWorker(const QString& id) {
+// Audio thread: plays one already-read sound.
+void SoundBridge::playSoundOnWorker(const Sound& sound) {
 #ifdef RANCHA_HAVE_MULTIMEDIA
-  const auto found = sounds_.constFind(id);
 #ifdef Q_OS_WIN
-  if (found == sounds_.constEnd() || winPlaying_.size() >= kAtOnce) return;
+  if (winPlaying_.size() >= kAtOnce) return;
+  playWin(sound);
 #else
-  if (found == sounds_.constEnd() || playing_.size() >= kAtOnce) return;
-#endif
-  QElapsedTimer& last = lastPlayed_[id];
-  if (last.isValid() && last.elapsed() < kRepeatMs) return;
-  last.start();
-#ifdef Q_OS_WIN
-  playWin(*found);
-#else
-
-  const QAudioFormat format = audioFormat(found->sampleRate, found->channels, found->format);
+  if (playing_.size() >= kAtOnce) return;
+  const QAudioFormat format = audioFormat(sound.sampleRate, sound.channels, sound.format);
   auto* buffer = new QBuffer;
-  buffer->setData(found->samples);
+  buffer->setData(sound.samples);
   buffer->open(QIODevice::ReadOnly);
   auto* sink = new QAudioSink(outputDevice(), format);
   sink->setVolume(kVolume);
@@ -531,6 +539,20 @@ void SoundBridge::playOnWorker(const QString& id) {
   sink->start(buffer);
   if (sink->state() == QAudio::StoppedState) finish();
 #endif  // !Q_OS_WIN
+#else
+  Q_UNUSED(sound);
+#endif
+}
+
+// Audio thread.
+void SoundBridge::playOnWorker(const QString& id) {
+#ifdef RANCHA_HAVE_MULTIMEDIA
+  const auto found = sounds_.constFind(id);
+  if (found == sounds_.constEnd()) return;
+  QElapsedTimer& last = lastPlayed_[id];
+  if (last.isValid() && last.elapsed() < kRepeatMs) return;
+  last.start();
+  playSoundOnWorker(*found);
 #else
   Q_UNUSED(id);
 #endif
@@ -555,6 +577,17 @@ void SoundBridge::play(const QString& id) {
     return;
   }
   playNow(id);
+}
+
+void SoundBridge::playFile(const QString& path) {
+#ifdef RANCHA_HAVE_MULTIMEDIA
+  Sound sound;
+  if (!readSound(path, sound)) return;
+  ensureThread();
+  QMetaObject::invokeMethod(worker_, [this, sound = std::move(sound)] { playSoundOnWorker(sound); }, Qt::QueuedConnection);
+#else
+  Q_UNUSED(path);
+#endif
 }
 
 void SoundBridge::preview() {

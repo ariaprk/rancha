@@ -1,16 +1,192 @@
 #include "ThemeBridge.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QPalette>
+#include <QStandardPaths>
 #include <QStringList>
-#include <QVariantMap>
+#include <QStyleHints>
+#include <QUrl>
+
+#include <algorithm>
 
 #include "SettingsAccess.h"
 
-ThemeBridge::ThemeBridge(QObject* parent) : QObject(parent) { load(); }
+namespace {
+
+constexpr qint64 kPackJsonLimit = 64 * 1024;
+
+QString sourceFor(const QString& folder, bool builtIn, const QString& id, const QString& preview) {
+  if (preview.isEmpty()) return {};
+  const QString path = folder + QLatin1Char('/') + preview;
+  if (!QFileInfo::exists(path)) return {};
+  if (builtIn) return QStringLiteral("qrc:/themes/") + id + QLatin1Char('/') + preview;
+  return QUrl::fromLocalFile(path).toString();
+}
+
+}  // namespace
+
+ThemeBridge::ThemeBridge(QObject* parent) : QObject(parent) {
+  s_instance = this;
+  scanPacks();
+  load();
+  // System default mode: follow the desktop's light/dark setting while the app is open.
+  if (auto* hints = QGuiApplication::styleHints()) {
+    connect(hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
+      if (followSystem_) {
+        const QString beforeVariant = activeVariant_;
+        const bool beforeDark = palette_.isDark;
+        applyActive();
+        if (activeVariant_ != beforeVariant || palette_.isDark != beforeDark) {
+          nlohmann::json patch{{"theme", std::string(rancha::toString(settings_.mode))}};
+          if (!activeVariant_.isEmpty()) patch["themeVariant"] = activeVariant_.toStdString();
+          savePatch(patch);
+        }
+      }
+      emit changed();
+    });
+  }
+}
+
+bool ThemeBridge::systemDark() const {
+  if (auto* hints = QGuiApplication::styleHints()) {
+    const Qt::ColorScheme scheme = hints->colorScheme();
+    if (scheme == Qt::ColorScheme::Dark) return true;
+    if (scheme == Qt::ColorScheme::Light) return false;
+  }
+  if (QGuiApplication::instance()) {
+    const QColor window = QGuiApplication::palette().color(QPalette::Window);
+    if (window.isValid()) return window.lightness() < 128;
+  }
+  return settings_.mode == rancha::ThemeMode::Dark;
+}
+
+QString ThemeBridge::themesFolder() const {
+  return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/rancha/themes");
+}
 
 // Re-reads the look from settings.json (after "Reset appearance to defaults", which resets the store directly).
 void ThemeBridge::reload() {
+  scanPacks();
   load();
+  emit packsChanged();
   emit changed();
+}
+
+void ThemeBridge::rescanPacks() {
+  scanPacks();
+  load();
+  emit packsChanged();
+  emit changed();
+}
+
+void ThemeBridge::scanPacks() {
+  loaded_.clear();
+  packs_.clear();
+  addPack(QStringLiteral(":/themes/rancha"), QStringLiteral("rancha"), true);
+  const QDir dir(themesFolder());
+  for (const QFileInfo& folder : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    const QString id = folder.fileName();
+    if (id == QLatin1String("rancha")) {
+      packs_.append(QVariantMap{{"id", id}, {"name", id}, {"author", QString()}, {"description", QString()},
+                                {"builtIn", false}, {"error", tr("Rancha's own theme pack has this name; rename the folder.")},
+                                {"variants", QVariantList{}}});
+      continue;
+    }
+    addPack(folder.absoluteFilePath(), id, false);
+  }
+  // Rancha's pack first, then by name; the broken ones last.
+  if (packs_.size() > 1) {
+    std::stable_sort(packs_.begin() + 1, packs_.end(), [](const QVariant& a, const QVariant& b) {
+      const QVariantMap x = a.toMap(), y = b.toMap();
+      const bool xBad = !x["error"].toString().isEmpty(), yBad = !y["error"].toString().isEmpty();
+      if (xBad != yBad) return yBad;
+      return x["name"].toString().compare(y["name"].toString(), Qt::CaseInsensitive) < 0;
+    });
+  }
+}
+
+void ThemeBridge::addPack(const QString& folder, const QString& id, bool builtIn) {
+  QVariantMap entry{{"id", id}, {"name", id}, {"author", QString()}, {"description", QString()},
+                    {"builtIn", builtIn}, {"error", QString()}, {"variants", QVariantList{}}};
+  QString error;
+  rancha::ThemePack parsed;
+  bool ok = false;
+  QFile json(folder + QStringLiteral("/pack.json"));
+  if (!rancha::validThemePackId(id.toStdString())) {
+    error = tr("The folder name can only have a-z, 0-9, - and _.");
+  } else if (!json.exists()) {
+    error = tr("There is no pack.json in the folder.");
+  } else if (json.size() > kPackJsonLimit || !json.open(QIODevice::ReadOnly)) {
+    error = tr("pack.json cannot be read.");
+  } else {
+    std::string why;
+    const auto result = rancha::parseThemePack(id.toStdString(), json.readAll().toStdString(), &why);
+    if (!result) {
+      error = QString::fromStdString(why);
+    } else {
+      parsed = *result;
+      ok = true;
+    }
+  }
+  if (ok) {
+    entry["name"] = QString::fromStdString(parsed.name);
+    entry["author"] = QString::fromStdString(parsed.author);
+    entry["description"] = QString::fromStdString(parsed.description);
+    QVariantList variants;
+    for (const auto& v : parsed.variants) {
+      const QString preview = QString::fromStdString(v.preview);
+      variants.append(QVariantMap{{"id", QString::fromStdString(v.id)},
+                                  {"name", QString::fromStdString(v.name)},
+                                  {"dark", v.isDark},
+                                  {"preview", sourceFor(folder, builtIn, id, preview)}});
+    }
+    entry["variants"] = variants;
+    loaded_.push_back(LoadedPack{std::move(parsed), builtIn, folder});
+  }
+  entry["error"] = error;
+  packs_.append(entry);
+}
+
+const ThemeBridge::LoadedPack* ThemeBridge::findUsable(const QString& id) const {
+  for (const LoadedPack& p : loaded_)
+    if (QString::fromStdString(p.pack.id) == id) return &p;
+  return nullptr;
+}
+
+const rancha::ThemeVariant* ThemeBridge::findVariant(const LoadedPack& pack, const QString& id) {
+  for (const auto& v : pack.pack.variants)
+    if (QString::fromStdString(v.id) == id) return &v;
+  return nullptr;
+}
+
+QVariantList ThemeBridge::variants() const {
+  for (const QVariant& value : packs_) {
+    const QVariantMap map = value.toMap();
+    if (map.value(QStringLiteral("id")).toString() == activePack_)
+      return map.value(QStringLiteral("variants")).toList();
+  }
+  return {};
+}
+
+QString ThemeBridge::activePackName() const {
+  for (const QVariant& value : packs_) {
+    const QVariantMap map = value.toMap();
+    if (map.value(QStringLiteral("id")).toString() == activePack_ && map.value(QStringLiteral("error")).toString().isEmpty())
+      return map.value(QStringLiteral("name")).toString();
+  }
+  return {};
+}
+
+QString ThemeBridge::activePackAuthor() const {
+  for (const QVariant& value : packs_) {
+    const QVariantMap map = value.toMap();
+    if (map.value(QStringLiteral("id")).toString() == activePack_ && map.value(QStringLiteral("error")).toString().isEmpty())
+      return map.value(QStringLiteral("author")).toString();
+  }
+  return {};
 }
 
 void ThemeBridge::load() {
@@ -22,26 +198,105 @@ void ThemeBridge::load() {
     settings_.glass = rancha::glassLevelFromString(saved.glass);
     settings_.motion = rancha::motionLevelFromString(saved.motion);
     settings_.ambientGlow = saved.ambientGlow;
+    pack_ = QString::fromStdString(saved.themePack);
+    if (pack_.isEmpty()) pack_ = QString::fromLatin1(rancha::kDefaultThemePack);
+    variant_ = QString::fromStdString(saved.themeVariant);
+    followSystem_ = saved.themeFollowSystem;
     iconTone_ = QString::fromStdString(saved.iconTone);  // already checked by the settings store
   }
-  palette_ = rancha::makePalette(settings_);
+  if (pack_.isEmpty()) pack_ = QString::fromLatin1(rancha::kDefaultThemePack);
+  if (variant_.isEmpty()) variant_ = QString::fromLatin1(rancha::toString(settings_.mode));
+  applyActive();
+}
+
+void ThemeBridge::applyActive() {
+  const LoadedPack* chosen = findUsable(pack_);
+  if (!chosen) {
+    pack_ = QString::fromLatin1(rancha::kDefaultThemePack);
+    chosen = findUsable(pack_);
+  }
+  if (!chosen) {
+    activePack_.clear();
+    activeVariant_.clear();
+    palette_ = rancha::makePalette(settings_);
+    return;
+  }
+  QString wanted = variant_;
+  const rancha::ThemeVariant* v = nullptr;
+  if (followSystem_) {
+    // System default: the first variant whose dark flag matches the system's dark/light mode.
+    const bool wantDark = systemDark();
+    for (const auto& item : chosen->pack.variants) {
+      if (item.isDark == wantDark) {
+        v = &item;
+        break;
+      }
+    }
+    if (v) wanted = QString::fromStdString(v->id);
+  }
+  if (!v) v = findVariant(*chosen, wanted);
+  if (!v) {
+    if (chosen->pack.id == rancha::kDefaultThemePack) {
+      wanted = QString::fromLatin1(rancha::toString(settings_.mode));
+      v = findVariant(*chosen, wanted);
+    }
+    if (!v && !chosen->pack.variants.empty()) {
+      wanted = QString::fromStdString(chosen->pack.variants.front().id);
+      v = &chosen->pack.variants.front();
+    }
+  }
+  activePack_ = QString::fromStdString(chosen->pack.id);
+  if (v) {
+    variant_ = wanted;
+    activeVariant_ = wanted;
+    settings_.mode = v->isDark ? rancha::ThemeMode::Dark : rancha::ThemeMode::Light;
+    palette_ = rancha::makePalette(settings_, v->design);
+  } else {
+    variant_.clear();
+    activeVariant_.clear();
+    palette_ = rancha::makePalette(settings_);
+  }
+}
+
+bool ThemeBridge::usePack(const QString& id, const QString& variant) {
+  const LoadedPack* chosen = findUsable(id);
+  if (!chosen) return false;
+  QString wanted = variant;
+  const rancha::ThemeVariant* v = findVariant(*chosen, wanted);
+  if (!v && chosen->pack.id == rancha::kDefaultThemePack) {
+    wanted = wanted.isEmpty() ? QString::fromLatin1(rancha::toString(settings_.mode)) : wanted;
+    v = findVariant(*chosen, wanted);
+  }
+  if (!v && !chosen->pack.variants.empty()) {
+    wanted = QString::fromStdString(chosen->pack.variants.front().id);
+    v = &chosen->pack.variants.front();
+  }
+  if (!v) return false;
+  pack_ = id;
+  variant_ = wanted;
+  followSystem_ = false;  // a specific look was picked by hand
+  nlohmann::json patch{{"themePack", pack_.toStdString()}, {"themeVariant", variant_.toStdString()},
+                       {"theme", std::string(rancha::toString(v->isDark ? rancha::ThemeMode::Dark : rancha::ThemeMode::Light))},
+                       {"themeFollowSystem", false}};
+  savePatch(patch);
+  applyActive();
+  emit changed();
+  return true;
 }
 
 void ThemeBridge::save(const char* key, const std::string& value) {
-  auto* store = sharedSettingsStoreOrNull();
-  if (!store) return;
-  try {
-    store->update(nlohmann::json{{key, value}});
-  } catch (const std::exception& error) {
-    qWarning("Could not save the settings: %s", error.what());
-  }
+  savePatch(nlohmann::json{{key, value}});
 }
 
 void ThemeBridge::save(const char* key, bool value) {
+  savePatch(nlohmann::json{{key, value}});
+}
+
+void ThemeBridge::savePatch(const nlohmann::json& patch) {
   auto* store = sharedSettingsStoreOrNull();
   if (!store) return;
   try {
-    store->update(nlohmann::json{{key, value}});
+    store->update(patch);
   } catch (const std::exception& error) {
     qWarning("Could not save the settings: %s", error.what());
   }
@@ -54,9 +309,48 @@ QString ThemeBridge::glass() const { return QString::fromLatin1(rancha::toString
 QString ThemeBridge::motion() const { return QString::fromLatin1(rancha::toString(settings_.motion)); }
 
 void ThemeBridge::setMode(const QString& v) {
-  settings_.mode = rancha::themeModeFromString(v.toStdString());
-  save("theme", std::string(rancha::toString(settings_.mode)));
-  recompute();
+  usePack(QString::fromLatin1(rancha::kDefaultThemePack),
+          v == QLatin1String("light") || v == QLatin1String("airy") ? QStringLiteral("light") : QStringLiteral("dark"));
+}
+void ThemeBridge::setPack(const QString& v) {
+  const LoadedPack* chosen = findUsable(v);
+  if (!chosen) return;
+  if (followSystem_) {
+    pack_ = v;
+    applyActive();
+    nlohmann::json patch{{"themePack", pack_.toStdString()}};
+    if (!activeVariant_.isEmpty()) {
+      patch["themeVariant"] = activeVariant_.toStdString();
+      patch["theme"] = std::string(rancha::toString(settings_.mode));
+    }
+    savePatch(patch);
+    emit changed();
+    return;
+  }
+  QString wanted = variant_;
+  const rancha::ThemeVariant* found = findVariant(*chosen, wanted);
+  if (!found && chosen->pack.id == rancha::kDefaultThemePack) {
+    wanted = QString::fromLatin1(rancha::toString(settings_.mode));
+    found = findVariant(*chosen, wanted);
+  }
+  if (!found && !chosen->pack.variants.empty())
+    wanted = QString::fromStdString(chosen->pack.variants.front().id);
+  usePack(v, wanted);
+}
+void ThemeBridge::setVariant(const QString& v) {
+  usePack(activePack_.isEmpty() ? pack_ : activePack_, v);
+}
+void ThemeBridge::setFollowSystem(bool value) {
+  if (followSystem_ == value) return;
+  followSystem_ = value;
+  applyActive();
+  nlohmann::json patch{{"themeFollowSystem", followSystem_}};
+  if (!activeVariant_.isEmpty()) {
+    patch["themeVariant"] = activeVariant_.toStdString();
+    patch["theme"] = std::string(rancha::toString(settings_.mode));
+  }
+  savePatch(patch);
+  emit changed();
 }
 void ThemeBridge::setAccent(const QString& v) {
   settings_.accent = rancha::sanitizeAccent(v.toStdString());
@@ -125,7 +419,7 @@ QVariantMap ThemeBridge::sectionTones() const {
 }
 
 void ThemeBridge::recompute() {
-  palette_ = rancha::makePalette(settings_);
+  applyActive();
   emit changed();
 }
 

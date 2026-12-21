@@ -9,7 +9,10 @@ import Rancha
 // cards on the right. Appearance uses ThemeBridge; everything else SettingsBridge, the Backup tab LibraryModel.backup
 // and the Linux gaming tab (Linux only) GamingBridge.
 Popup {
-  onAboutToShow: SoundBridge.play("open")
+  onAboutToShow: {
+    SoundBridge.play("open")
+    if (root.tab === "store" && StoreBridge.status === "idle") StoreBridge.refresh()
+  }
   onAboutToHide: SoundBridge.play("close")
   id: root
   parent: Overlay.overlay
@@ -38,9 +41,11 @@ Popup {
     if (root.tab !== id) SoundBridge.play("tap")
     root.tab = id
     settingsScroll.contentItem.contentY = 0
+    if (id === "store" && StoreBridge.status === "idle") StoreBridge.refresh()
   }
   readonly property var tabs: [
     { id: "appearance", label: "Appearance", icon: "palette", note: "Colors, shapes and effects." },
+    { id: "store", label: "Store", icon: "store", note: "Theme and sound packs from the Rancha Store." },
     { id: "size", label: "Size and motion", icon: "sliders", note: "How big things are, and how they move and sound." },
     { id: "reader", label: "Comic reader", icon: "book", note: "How comics, manga and PDFs open." },
     { id: "music", label: "Music", icon: "note", note: "Playback, lyrics, folders and the small player." },
@@ -250,12 +255,143 @@ Popup {
               spacing: 16
               SettingsCard {
                 title: "Colors"
-                Choices {
-                  name: "Theme"
-                  note: "Both themes share the airy frosted-glass look and a soft halo of your accent color: Light is bright and pale, Dark is its deep blue-ink counterpart."
-                  options: [{ v: "dark", l: "Dark" }, { v: "light", l: "Light" }]
-                  value: ThemeBridge.mode
-                  onPicked: (value) => ThemeBridge.mode = value
+                Label { text: "Theme pack" }
+                Note { text: "Each pack brings one or more looks. The Rancha pack comes with the app; download more packs from the Store. Your accent color, corners and effects still shape the look." }
+                ToggleRow {
+                  name: "System default"
+                  note: "Pick the active theme pack's dark or light look from whether your system is in dark or light mode."
+                  checked: ThemeBridge.followSystem
+                  onToggled: (value) => ThemeBridge.followSystem = value
+                }
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: 6
+                  Repeater {
+                    model: ThemeBridge.packs
+                    delegate: Rectangle {
+                      id: themePackRow
+                      required property var modelData
+                      readonly property bool broken: modelData.error !== ""
+                      readonly property bool chosen: !broken && ThemeBridge.activePack === modelData.id
+                      readonly property var variants: modelData.variants || []
+                      readonly property var shownVariant: {
+                        if (chosen) {
+                          const current = variants.find(v => v.id === ThemeBridge.activeVariant)
+                          if (current) return current
+                        }
+                        return variants.length ? variants[0] : ({})
+                      }
+                      readonly property string thumb: shownVariant && shownVariant.preview ? shownVariant.preview : ""
+                      Layout.fillWidth: true
+                      implicitHeight: packBody.implicitHeight + 16
+                      radius: ThemeBridge.radius
+                      color: chosen ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.12)
+                                    : "transparent"
+                      border.color: chosen ? ThemeBridge.accentColor : ThemeBridge.border
+                      opacity: broken ? 0.6 : 1
+
+                      MouseArea {
+                        anchors.fill: parent
+                        enabled: !themePackRow.broken
+                        cursorShape: themePackRow.broken ? Qt.ArrowCursor : Qt.PointingHandCursor
+                        onClicked: {
+                          ThemeBridge.pack = themePackRow.modelData.id
+                          SoundBridge.play("tap")
+                        }
+                      }
+                      RowLayout {
+                        id: packBody
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 8
+                        spacing: 10
+                        Rectangle {
+                          Layout.preferredWidth: 78
+                          Layout.preferredHeight: 50
+                          Layout.alignment: Qt.AlignTop
+                          radius: ThemeBridge.radiusSmall
+                          color: ThemeBridge.surface2
+                          clip: true
+                          Image {
+                            anchors.fill: parent
+                            visible: themePackRow.thumb !== ""
+                            source: themePackRow.thumb
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            cache: true
+                            sourceSize: Qt.size(156, 100)
+                          }
+                          Icon {
+                            anchors.centerIn: parent
+                            visible: themePackRow.thumb === "" || !themePackRow.variants.length
+                            name: "palette"
+                            size: 20
+                            color: ThemeBridge.textDim
+                          }
+                        }
+                        ColumnLayout {
+                          Layout.fillWidth: true
+                          spacing: 2
+                          RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                              Layout.fillWidth: true
+                              text: themePackRow.modelData.name
+                                  + (themePackRow.modelData.author !== "" ? "  ·  " + themePackRow.modelData.author : "")
+                              color: ThemeBridge.text
+                              font.pixelSize: 13
+                              font.bold: themePackRow.chosen
+                              elide: Text.ElideRight
+                            }
+                            RButton {
+                              visible: themePackRow.chosen
+                              small: true
+                              icon: "check"
+                              text: "In use"
+                              enabled: false
+                            }
+                          }
+                          Text {
+                            Layout.fillWidth: true
+                            text: themePackRow.broken ? themePackRow.modelData.error
+                                : (themePackRow.modelData.description !== "" ? themePackRow.modelData.description + "  " : "")
+                                  + (themePackRow.modelData.builtIn ? "Comes with Rancha."
+                                     : (themePackRow.variants.length === 1 ? "1 look." : themePackRow.variants.length + " looks."))
+                            color: themePackRow.broken ? (ThemeBridge.isDark ? "#ff8080" : "#c0392b") : ThemeBridge.textDim
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                          }
+                          Flow {
+                            visible: themePackRow.chosen && themePackRow.variants.length > 1
+                            Layout.fillWidth: true
+                            Layout.topMargin: 4
+                            spacing: 6
+                            Repeater {
+                              model: themePackRow.variants
+                              delegate: Chip {
+                                required property var modelData
+                                label: modelData.name
+                                selected: ThemeBridge.activePack === themePackRow.modelData.id && ThemeBridge.activeVariant === modelData.id
+                                onClicked: ThemeBridge.usePack(themePackRow.modelData.id, modelData.id)
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                RowLayout {
+                  Layout.topMargin: 4
+                  spacing: 8
+                  RButton {
+                    icon: "store"
+                    text: "Browse the Store"
+                    tip: "Download more theme packs"
+                    onClicked: root.pickTab("store")
+                  }
                 }
                 Label { text: "Accent color"; Layout.topMargin: 6 }
                 Note { text: "Used for highlights, selection and glow."; Layout.topMargin: -4 }
@@ -464,6 +600,12 @@ Popup {
                   }
                 }
               }
+            }
+
+            // ===== Store =====
+            StorePage {
+              visible: root.tab === "store"
+              Layout.fillWidth: true
             }
 
             // ===== Comic reader =====

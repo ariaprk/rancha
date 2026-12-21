@@ -3,6 +3,7 @@
   "name": "Soft Marimba",
   "author": "Rancha",
   "description": "Soft wooden notes on one scale: short, quiet, and never out of tune with each other.",
+  "preview": "preview.wav",
   "sounds": {
     "tap": "tap.wav",
     "toggle_on": "toggle_on.wav",

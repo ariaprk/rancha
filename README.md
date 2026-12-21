@@ -18,6 +18,94 @@ Download links appear here after the first release; see the Releases page.
 - `app/` - the Qt Quick application (window, QML, bridges to the core).
 - `tests/` - the core tests (no outside test library; run by `ctest`).
 
+## Rancha Store (theme and sound packs)
+
+Themes and sounds are packs. Rancha's own Dark and Light looks are the `rancha` theme pack (`app/themes/rancha/`,
+compiled into the app); Soft Marimba is the `marimba` sound pack (`app/sounds/marimba/`). Settings → **Store** has
+**Themes** and **Sounds** tabs that read `catalog.json` from the separate Rancha Store repository, show each pack with a
+preview picture or a sample sound, and let the user download and use it. The Store address is
+`https://raw.githubusercontent.com/MrJavadGG/rancha-store/main` (constant `kStoreBaseUrl` in `app/StoreBridge.cpp`;
+change it there if the repository owner, name or branch differs). The separate repository is
+<https://github.com/MrJavadGG/rancha-store>.
+
+The **`rancha-store/`** folder in this repository is a git submodule of
+<https://github.com/MrJavadGG/rancha-store> (branch `main`): it contains `catalog.json`, `themes/rancha/` (Dark and
+Light with previews), `sounds/marimba/` (all 24 sounds and `preview.wav`), empty templates in `themes/_template/` and
+`sounds/_template/`, and `tools/build_catalog.py`. Its [`README.md`](rancha-store/README.md) has the complete pack
+format and rules.
+
+### Store repository workflow
+
+`rancha-store/` is a git submodule, so the main repository records a specific commit of the store repository rather
+than storing its files directly. Clone the main repository with its submodules:
+
+    git clone --recurse-submodules git@github.com:ariaprk/rancha.git
+    cd rancha
+
+If you already have the main repository cloned without the submodule, run once:
+
+    git submodule update --init --recursive
+
+Make pack changes inside the `rancha-store/` submodule, then commit and push them to the store repository first, and
+record the new submodule commit in this repository:
+
+    cd rancha-store
+    # ... add or edit a pack folder, then:
+    python3 tools/build_catalog.py
+    python3 tools/build_catalog.py --check
+    git add .
+    git commit -m "Add <Pack Name> theme pack"
+    git push
+    cd ..
+    git add rancha-store
+    git commit -m "Update Rancha Store packs"
+
+Keep the store branch as `main` and `catalog.json` at the submodule root. The app reads the pushed files straight from
+`raw.githubusercontent.com`, so never commit a hand-edited `catalog.json` — always regenerate it with
+`tools/build_catalog.py`. To bring an existing checkout up to date later, pull the main repository and run
+`git submodule update --init --recursive`; `git submodule update --remote rancha-store` moves the submodule to the
+latest store `main` commit (then commit the updated pointer in the main repository). If the store repository URL ever
+changes, run `git submodule set-url rancha-store <url>` and update `kStoreBaseUrl` in `app/StoreBridge.cpp` to match.
+
+### Add a theme or sound pack and push it
+
+1. Inside `rancha-store/`, copy `themes/_template/` to `themes/<pack-id>/` for a theme. For a sound pack, copy
+   `sounds/_template/` to `sounds/<pack-id>/`. The folder name (`<pack-id>`) is lowercase
+   `a-z`, `0-9`, `-`, `_`, up to 64 characters.
+2. Edit that folder's `pack.json` (name, author, description, variant colors and preview names for themes; sound map and
+   optional preview for sounds) and add the files:
+   - themes: variant entries with `id`, `name`, `dark` and optional `preview`, the required colors (listed in the
+     template README), and preview pictures (`.png`, `.jpg`, `.jpeg`, `.webp` or `.svg`, 16:10 looks best);
+   - sounds: `.wav` files (plain names; 48 kHz 16-bit mono is ideal, each under 4 MB) and an optional `preview.wav`
+     sample made from a few of the sounds. Any sound a pack leaves out comes from Soft Marimba.
+3. From the `rancha-store/` submodule root, rebuild the catalog, push to the store repository, then record the new
+   submodule commit in the main repository:
+
+       cd rancha-store
+       python3 tools/build_catalog.py
+       python3 tools/build_catalog.py --check
+       git add themes/<pack-id> catalog.json     # or: git add sounds/<pack-id> catalog.json
+       git commit -m "Add <Pack Name> theme pack"  # or "... sound pack"
+       git push
+       cd ..
+       git add rancha-store
+       git commit -m "Update Rancha Store packs"
+
+`tools/build_catalog.py` skips folders starting with `_`/`.` and refuses to write `catalog.json` if a named preview or
+sound file is missing. Never edit `catalog.json` by hand; regenerate it after every pack change and commit it with the
+pack. To remove a pack, delete its folder, run the script, and commit both the deletion and `catalog.json` (then update
+the submodule pointer in the main repository as above).
+
+### Try it locally before pushing
+
+    RANCHA_STORE_DIR=$PWD/rancha-store ./build/linux/app/rancha
+
+`RANCHA_STORE_DIR` makes the Store read the catalog and packs from a local folder; `RANCHA_STORE_URL` overrides the
+remote base URL instead. In the Store, **Download** installs a pack into `<data>/rancha/themes/<id>/` or
+`<data>/rancha/sounds/<id>/` and **Use** switches to it immediately. Installed theme packs also appear under Settings →
+Appearance; installed sound packs under Settings → Size and motion → Sound pack. Offline, the Store still lists the
+built-in packs and everything already installed.
+
 ## Build (needs Qt 6.8 or newer, CMake 3.21 or newer, a C++20 compiler)
 
 ### Core and tests only (no Qt needed)

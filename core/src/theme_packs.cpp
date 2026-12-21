@@ -1,0 +1,218 @@
+#include "rancha/theme_packs.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <optional>
+
+#include <nlohmann/json.hpp>
+
+namespace rancha {
+namespace {
+
+using json = nlohmann::json;
+
+std::string clip(std::string text, std::size_t max) {
+  if (text.size() <= max) return text;
+  std::size_t n = max;
+  while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n;
+  text.resize(n);
+  return text;
+}
+
+std::string textOf(const json& object, const char* key, std::size_t max) {
+  const auto it = object.find(key);
+  if (it == object.end() || !it->is_string()) return {};
+  return clip(it->get<std::string>(), max);
+}
+
+int hexDigit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+std::optional<Rgba> parseColor(std::string_view text) {
+  if (text.size() != 7 && text.size() != 9) return std::nullopt;
+  if (text.front() != '#') return std::nullopt;
+  int v[8];
+  for (std::size_t i = 1; i < text.size(); ++i) {
+    v[i - 1] = hexDigit(text[i]);
+    if (v[i - 1] < 0) return std::nullopt;
+  }
+  Rgba c;
+  c.r = static_cast<std::uint8_t>(v[0] * 16 + v[1]);
+  c.g = static_cast<std::uint8_t>(v[2] * 16 + v[3]);
+  c.b = static_cast<std::uint8_t>(v[4] * 16 + v[5]);
+  c.a = text.size() == 9 ? double(v[6] * 16 + v[7]) / 255.0 : 1.0;
+  return c;
+}
+
+std::string lower(std::string_view text) {
+  std::string out(text);
+  std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return out;
+}
+
+bool readColor(const json& colors, const char* key, Rgba& out, std::string& error) {
+  const auto it = colors.find(key);
+  if (it == colors.end() || !it->is_string()) {
+    error = std::string("\"colors\" has no \"") + key + "\".";
+    return false;
+  }
+  const auto parsed = parseColor(it->get_ref<const std::string&>());
+  if (!parsed) {
+    error = std::string("\"colors.") + key + "\" must be a color like #rrggbb or #rrggbbaa.";
+    return false;
+  }
+  out = *parsed;
+  return true;
+}
+
+Rgba withAlpha(const Rgba& c, double alpha) {
+  Rgba out = c;
+  out.a = alpha;
+  return out;
+}
+
+}  // namespace
+
+bool validThemePackId(std::string_view id) {
+  if (id.empty() || id.size() > 64) return false;
+  return std::all_of(id.begin(), id.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+  });
+}
+
+bool validThemeVariantId(std::string_view id) {
+  if (id.empty() || id.size() > 32) return false;
+  return std::all_of(id.begin(), id.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+  });
+}
+
+bool validThemePreviewFileName(std::string_view name) {
+  if (name.size() < 5 || name.size() > 128 || name.front() == '.') return false;
+  for (const char c : name) {
+    if (c == '/' || c == '\\' || c == ':' || static_cast<unsigned char>(c) < 0x20) return false;
+  }
+  const std::string end = lower(name.substr(name.size() - 5));
+  const std::string end4 = lower(name.substr(name.size() - 4));
+  return end4 == ".png" || end4 == ".jpg" || end4 == ".svg" || end == ".jpeg" || end == ".webp";
+}
+
+std::optional<ThemePack> parseThemePack(std::string_view id, std::string_view text, std::string* error) {
+  const auto fail = [error](std::string why) -> std::optional<ThemePack> {
+    if (error) *error = std::move(why);
+    return std::nullopt;
+  };
+  if (!validThemePackId(id)) return fail("The folder name can only have a-z, 0-9, - and _.");
+  const json doc = json::parse(text.begin(), text.end(), nullptr, false);
+  if (!doc.is_object()) return fail("pack.json is not a JSON object.");
+
+  const auto format = doc.find("format");
+  if (format != doc.end() && (!format->is_number_integer() || format->get<long long>() < 1))
+    return fail("\"format\" must be a whole number.");
+  if (format != doc.end() && format->get<long long>() > kThemePackFormat)
+    return fail("This theme pack is for a newer Rancha.");
+
+  ThemePack pack;
+  pack.id = std::string(id);
+  pack.name = textOf(doc, "name", 100);
+  pack.author = textOf(doc, "author", 100);
+  pack.description = textOf(doc, "description", 400);
+  if (pack.name.empty()) return fail("pack.json has no \"name\".");
+
+  const auto variants = doc.find("variants");
+  if (variants == doc.end() || !variants->is_array() || variants->empty())
+    return fail("pack.json has no \"variants\".");
+
+  for (const auto& value : *variants) {
+    if (!value.is_object()) return fail("A variant in \"variants\" is not an object.");
+    ThemeVariant variant;
+    const auto vid = value.find("id");
+    if (vid == value.end() || !vid->is_string() || !validThemeVariantId(vid->get_ref<const std::string&>()))
+      return fail("A variant has no valid \"id\" (a-z, 0-9, - and _).");
+    variant.id = vid->get<std::string>();
+    for (const ThemeVariant& other : pack.variants)
+      if (other.id == variant.id) return fail("Two variants have the same id \"" + variant.id + "\".");
+    variant.name = textOf(value, "name", 60);
+    if (variant.name.empty()) variant.name = variant.id;
+    const auto dark = value.find("dark");
+    if (dark == value.end() || !dark->is_boolean())
+      return fail("Variant \"" + variant.id + "\" has no \"dark\" (true or false).");
+    variant.isDark = dark->get<bool>();
+    const auto preview = value.find("preview");
+    if (preview != value.end() && preview->is_string()) {
+      const std::string file = preview->get<std::string>();
+      if (!validThemePreviewFileName(file))
+        return fail("Variant \"" + variant.id + "\" has a preview file name that cannot be used.");
+      variant.preview = file;
+    }
+
+    const auto colors = value.find("colors");
+    if (colors == value.end() || !colors->is_object())
+      return fail("Variant \"" + variant.id + "\" has no \"colors\".");
+    ThemeDesign& d = variant.design;
+    d.isDark = variant.isDark;
+    std::string why;
+    if (!readColor(*colors, "bg", d.bg, why) || !readColor(*colors, "surface", d.surface, why) ||
+        !readColor(*colors, "surface2", d.surface2, why) || !readColor(*colors, "text", d.text, why) ||
+        !readColor(*colors, "textDim", d.textDim, why) || !readColor(*colors, "border", d.border, why) ||
+        !readColor(*colors, "glass", d.glass, why) || !readColor(*colors, "glassBorder", d.glassBorder, why) ||
+        !readColor(*colors, "sidebar", d.sidebar, why) || !readColor(*colors, "topBar", d.topBar, why) ||
+        !readColor(*colors, "card", d.card, why) || !readColor(*colors, "pill", d.pill, why) ||
+        !readColor(*colors, "lightCenter", d.lightCenter, why) ||
+        !readColor(*colors, "shadeBottom", d.shadeBottom, why)) {
+      return fail("Variant \"" + variant.id + "\": " + why);
+    }
+    const auto glassOff = colors->find("glassOff");
+    if (glassOff != colors->end()) {
+      if (!readColor(*colors, "glassOff", d.glassOff, why))
+        return fail("Variant \"" + variant.id + "\": " + why);
+    } else {
+      d.glassOff = withAlpha(d.glass, 0.97);
+    }
+    const auto glassStrong = colors->find("glassStrong");
+    if (glassStrong != colors->end()) {
+      if (!readColor(*colors, "glassStrong", d.glassStrong, why))
+        return fail("Variant \"" + variant.id + "\": " + why);
+    } else {
+      d.glassStrong = withAlpha(d.glass, std::clamp(d.glass.a * 0.76, 0.30, 0.80));
+    }
+
+    const auto ambient = value.find("ambientStrength");
+    if (ambient != value.end()) {
+      if (!ambient->is_number() || !std::isfinite(ambient->get<double>()))
+        return fail("Variant \"" + variant.id + "\": \"ambientStrength\" must be a number.");
+      d.ambientStrength = std::clamp(ambient->get<double>(), 0.0, 1.0);
+    }
+
+    const auto accent = value.find("accent");
+    if (accent != value.end()) {
+      if (!accent->is_string() || accent->get_ref<const std::string&>().size() != 7)
+        return fail("Variant \"" + variant.id + "\": \"accent\" must be #rrggbb.");
+      const auto parsed = parseColor(accent->get_ref<const std::string&>());
+      if (!parsed) return fail("Variant \"" + variant.id + "\": \"accent\" must be #rrggbb.");
+      d.hasAccent = true;
+      d.accent = *parsed;
+      const AccentGradient gradient = accentGradient(toHex(*parsed));
+      d.accentFrom = gradient.from;
+      d.accentTo = gradient.to;
+      for (const char* key : {"accentFrom", "accentTo"}) {
+        const auto item = value.find(key);
+        if (item == value.end()) continue;
+        if (!item->is_string()) return fail("Variant \"" + variant.id + "\": \"" + key + "\" must be a color.");
+        const auto c = parseColor(item->get_ref<const std::string&>());
+        if (!c) return fail("Variant \"" + variant.id + "\": \"" + key + "\" must be #rrggbb or #rrggbbaa.");
+        if (std::string(key) == "accentFrom") d.accentFrom = *c; else d.accentTo = *c;
+      }
+    }
+    pack.variants.push_back(std::move(variant));
+  }
+  if (error) error->clear();
+  return pack;
+}
+
+}  // namespace rancha

@@ -6,13 +6,18 @@
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
+#include <vector>
+
 #include "rancha/settings.h"
 #include "rancha/theme.h"
+#include "rancha/theme_packs.h"
 
-// Shows the core's theme (colors, radii, animation times) to QML. All numbers come from rancha::makePalette;
-// this class only converts them to Qt types and tells QML when they change.
+// Shows the core's theme (colors, radii, animation times) to QML. The look comes from a theme pack: Rancha's own
+// pack ("rancha", in the app's resources) or one installed from the Store in <data>/rancha/themes/<id>/ (see
+// rancha/theme_packs.h). A pack has one or more variants (Rancha: Dark and Light). The user's accent, corners, glass
+// strength, motion and background-glow switch still shape the finished palette.
 // Q3: the look is read from settings.json (shared with the Electron app) and every change is saved there.
-// Q7: settings.json is now shared with SettingsBridge/BackupBridge through sharedSettingsStoreOrNull(),
+// Q7: settings.json is shared with SettingsBridge/BackupBridge through sharedSettingsStoreOrNull(),
 // so a change made by one bridge is never overwritten by another's stale in-memory copy.
 class ThemeBridge : public QObject {
   Q_OBJECT
@@ -20,7 +25,11 @@ class ThemeBridge : public QObject {
   QML_SINGLETON
 
   // settings (writable)
-  Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY changed)        // "dark" | "light"
+  Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY changed)        // "dark" | "light" (Rancha pack, compatibility)
+  Q_PROPERTY(QString pack READ pack WRITE setPack NOTIFY changed)        // chosen theme pack id
+  Q_PROPERTY(QString variant READ variant WRITE setVariant NOTIFY changed)  // chosen variant id in that pack
+  Q_PROPERTY(bool followSystem READ followSystem WRITE setFollowSystem NOTIFY changed)  // System default mode
+  Q_PROPERTY(bool systemDark READ systemDark NOTIFY changed)             // true when the system asks for dark
   Q_PROPERTY(QString accent READ accent WRITE setAccent NOTIFY changed)  // "#rrggbb"
   Q_PROPERTY(QString corners READ corners WRITE setCorners NOTIFY changed)
   Q_PROPERTY(QString glass READ glass WRITE setGlass NOTIFY changed)
@@ -32,6 +41,16 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(QColor iconTo READ iconTo NOTIFY changed)
   // "colorful": each section's own gradient, { sectionId: { from, to } } (Electron SECTION_TONES)
   Q_PROPERTY(QVariantMap sectionTones READ sectionTones CONSTANT)
+
+  // theme packs (read only): every pack found, the broken ones too (with `error` saying why)
+  // [{ id, name, author, description, builtIn, error, variants: [{ id, name, dark, preview }] }]
+  Q_PROPERTY(QVariantList packs READ packs NOTIFY packsChanged)
+  Q_PROPERTY(QString activePack READ activePack NOTIFY changed)
+  Q_PROPERTY(QString activeVariant READ activeVariant NOTIFY changed)
+  Q_PROPERTY(QString activePackName READ activePackName NOTIFY changed)
+  Q_PROPERTY(QString activePackAuthor READ activePackAuthor NOTIFY changed)
+  Q_PROPERTY(QVariantList variants READ variants NOTIFY changed)  // variants of the active pack
+  Q_PROPERTY(QString themesFolder READ themesFolder CONSTANT)
 
   // computed values (read only)
   Q_PROPERTY(bool isDark READ isDark NOTIFY changed)
@@ -63,14 +82,22 @@ class ThemeBridge : public QObject {
 
  public:
   explicit ThemeBridge(QObject* parent = nullptr);
+  static ThemeBridge* instance() { return s_instance; }
 
   QString mode() const;
+  QString pack() const { return pack_; }
+  QString variant() const { return variant_; }
   QString accent() const;
   QString corners() const;
   QString glass() const;
   QString motion() const;
   bool ambientGlow() const { return settings_.ambientGlow; }
+  bool followSystem() const { return followSystem_; }
+  bool systemDark() const;
   void setMode(const QString& value);
+  void setPack(const QString& value);
+  void setVariant(const QString& value);
+  void setFollowSystem(bool value);
   void setAccent(const QString& value);
   void setCorners(const QString& value);
   void setGlass(const QString& value);
@@ -81,6 +108,14 @@ class ThemeBridge : public QObject {
   QColor iconFrom() const;
   QColor iconTo() const;
   QVariantMap sectionTones() const;
+
+  QVariantList packs() const { return packs_; }
+  QString activePack() const { return activePack_; }
+  QString activeVariant() const { return activeVariant_; }
+  QString activePackName() const;
+  QString activePackAuthor() const;
+  QVariantList variants() const;
+  QString themesFolder() const;
 
   bool isDark() const { return palette_.isDark; }
   QColor bg() const { return toQt(palette_.bg); }
@@ -120,18 +155,40 @@ class ThemeBridge : public QObject {
 
   Q_INVOKABLE QVariantList accentPresets() const;
   Q_INVOKABLE void reload();  // re-read settings.json (after the settings were reset elsewhere)
+  Q_INVOKABLE void rescanPacks();  // look at the themes folder again (after the Store installed a pack)
+  Q_INVOKABLE bool usePack(const QString& id, const QString& variant);
 
   static QColor toQt(const rancha::Rgba& c) { return QColor::fromRgbF(c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a); }
 
  signals:
   void changed();
+  void packsChanged();
 
  private:
-  void recompute();
+  struct LoadedPack {
+    rancha::ThemePack pack;
+    bool builtIn = false;
+    QString folder;
+  };
+  void scanPacks();
+  void addPack(const QString& folder, const QString& id, bool builtIn);
   void load();
+  void applyActive();
+  void recompute();
+  const LoadedPack* findUsable(const QString& id) const;
+  static const rancha::ThemeVariant* findVariant(const LoadedPack& pack, const QString& id);
   void save(const char* key, const std::string& value);
   void save(const char* key, bool value);
+  void savePatch(const nlohmann::json& patch);
   rancha::ThemeSettings settings_;
   rancha::Palette palette_;
   QString iconTone_ = QStringLiteral("accent");
+  std::vector<LoadedPack> loaded_;
+  QVariantList packs_;
+  QString pack_ = QString::fromLatin1(rancha::kDefaultThemePack);
+  QString variant_ = QString::fromLatin1(rancha::kDefaultThemeVariant);
+  bool followSystem_ = false;
+  QString activePack_;
+  QString activeVariant_;
+  static inline ThemeBridge* s_instance = nullptr;
 };

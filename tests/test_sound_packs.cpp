@@ -1,3 +1,5 @@
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include "check.h"
@@ -36,6 +38,12 @@ void testSoundPacks() {
   }
   // No format is taken as format 1
   CHECK(parseSoundPack("p", R"({"name": "P", "sounds": {"tap": "t.wav"}})").has_value());
+  // The optional Store preview sample: a plain .wav file name; a bad one is left out, not an error
+  auto withPreview = parseSoundPack("p", R"({"name": "P", "preview": "sample.WAV", "sounds": {"tap": "t.wav"}})");
+  CHECK(withPreview && withPreview->preview == "sample.WAV");
+  auto badPreview = parseSoundPack("p", R"({"name": "P", "preview": "../sample.wav", "sounds": {"tap": "t.wav"}})");
+  CHECK(badPreview && badPreview->preview.empty());
+  CHECK(parseSoundPack("p", R"({"name": "P", "sounds": {"tap": "t.wav"}})"));  // preview is optional
 
   // Bad packs
   CHECK(!parseSoundPack("Bad Id", R"({"name": "P", "sounds": {"tap": "t.wav"}})").has_value());
@@ -52,6 +60,19 @@ void testSoundPacks() {
   for (int i = 0; i < 80; ++i) longName += "ب";
   auto cut = parseSoundPack("p", R"({"name": ")" + longName + R"(", "sounds": {"tap": "t.wav"}})");
   CHECK(cut.has_value() && cut->name.size() == 100);
+
+#ifdef RANCHA_PROJECT_SOURCE_DIR
+  // Rancha's own sound pack (compiled into the app's resources): all 24 sounds and its Store sample.
+  {
+    std::ifstream in(std::string(RANCHA_PROJECT_SOURCE_DIR) + "/app/sounds/marimba/pack.json", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto builtin = parseSoundPack(kDefaultSoundPack, text, &error);
+    CHECK(builtin.has_value() && error.empty());
+    if (builtin) {
+      CHECK(builtin->name == "Soft Marimba" && builtin->preview == "preview.wav" && builtin->files.size() == 24);
+    }
+  }
+#endif
 
   // The setting
   Settings base;

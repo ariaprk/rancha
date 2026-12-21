@@ -39,7 +39,21 @@ struct Palette {
   double hoverScale = 1.03;            // how much a card grows under the pointer
 };
 
+/// The colors a theme pack's variant brings (see rancha/theme_packs.h). The user's accent (unless the variant fixes
+/// one), corners, glass strength, motion and background-glow switch still shape the finished palette.
+struct ThemeDesign {
+  bool isDark = true;
+  Rgba bg, surface, surface2, text, textDim, border;
+  Rgba glass, glassOff, glassStrong, glassBorder;
+  Rgba sidebar, topBar, card, pill;
+  Rgba lightCenter, shadeBottom;
+  double ambientStrength = 0.3;
+  bool hasAccent = false;              // a fixed accent (e.g. an era-specific theme) instead of the user's color
+  Rgba accent, accentFrom, accentTo;
+};
+
 Palette makePalette(const ThemeSettings& settings);
+Palette makePalette(const ThemeSettings& settings, const ThemeDesign& design);
 
 struct AccentPreset {
   std::string name;

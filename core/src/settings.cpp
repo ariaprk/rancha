@@ -15,6 +15,7 @@
 #include "rancha/database.h"  // nowMs()
 #include "rancha/lyric_sources.h"  // cleanLyricSourceOrder()
 #include "rancha/sound_packs.h"
+#include "rancha/theme_packs.h"
 
 namespace rancha {
 
@@ -293,6 +294,21 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.theme = pick(f("theme"), {"dark", "light", "airy"}, base.theme);
   if (s.theme == "airy") s.theme = "light";  // the old Airy theme is the new Light
   {
+    const json* pack = f("themePack");
+    s.themePack = pack && pack->is_string() && validThemePackId(pack->get_ref<const std::string&>())
+                      ? pack->get<std::string>() : base.themePack;
+    const json* variant = f("themeVariant");
+    if (variant && variant->is_string() && validThemeVariantId(variant->get_ref<const std::string&>())) {
+      s.themeVariant = variant->get<std::string>();
+    } else if (!pack && f("theme")) {
+      // An older settings.json: its dark/light theme is the Rancha pack's variant.
+      s.themeVariant = s.theme;
+    } else {
+      s.themeVariant = base.themeVariant;
+    }
+    s.themeFollowSystem = boolean(f("themeFollowSystem"), base.themeFollowSystem);
+  }
+  {
     const json* accent = f("accent");
     s.accent = accent && accent->is_string() && isAccent(accent->get_ref<const std::string&>())
                    ? lower(accent->get<std::string>())
@@ -414,6 +430,10 @@ ordered_json toJson(const Settings& s) {
   out["musicLyricSources"] = s.musicLyricSources;
   out["musicLyricsAutoFetch"] = s.musicLyricsAutoFetch;
   out["musicWatchFolders"] = s.musicWatchFolders;
+  // Qt app only (theme packs); the Electron app does not know these fields.
+  out["themePack"] = s.themePack;
+  out["themeVariant"] = s.themeVariant;
+  out["themeFollowSystem"] = s.themeFollowSystem;
   return out;
 }
 
@@ -448,6 +468,12 @@ const Settings& SettingsStore::update(const json& patch) {
   // { ...current, ...patch }: a top-level merge (a nested object in the patch replaces the whole field).
   json merged = json::parse(toJson(current_).dump());
   for (const auto& [key, value] : patch.items()) merged[key] = value;
+  // A patch that only changes the old dark/light "theme" still picks that variant of the Rancha pack.
+  if (patch.contains("theme") && !patch.contains("themePack") && !patch.contains("themeVariant")) {
+    const auto pack = merged.find("themePack");
+    if (pack == merged.end() || (pack->is_string() && pack->get<std::string>() == "rancha"))
+      merged["themeVariant"] = merged["theme"];
+  }
   current_ = sanitizeSettings(merged, current_);
   save();
   return current_;

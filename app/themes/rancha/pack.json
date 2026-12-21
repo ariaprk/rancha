@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "name": "Rancha",
+  "author": "Rancha",
+  "description": "Airy Light and Deep Dark: the frosted-glass look Rancha ships with.",
+  "variants": [
+    {
+      "id": "dark",
+      "name": "Dark",
+      "dark": true,
+      "preview": "preview-dark.png",
+      "ambientStrength": 0.36,
+      "colors": {
+        "bg": "#0f1524",
+        "surface": "#182136",
+        "surface2": "#202c46",
+        "text": "#e9eefb",
+        "textDim": "#98a7c9",
+        "border": "#a6beff26",
+        "glassOff": "#151d30f7",
+        "glass": "#11192cb3",
+        "glassStrong": "#0f16278a",
+        "glassBorder": "#bed6ff2e",
+        "sidebar": "#0e1524d6",
+        "topBar": "#ffffff0a",
+        "card": "#ffffff0e",
+        "pill": "#ffffff13",
+        "lightCenter": "#6882c42b",
+        "shadeBottom": "#02050e75"
+      }
+    },
+    {
+      "id": "light",
+      "name": "Light",
+      "dark": false,
+      "preview": "preview-light.png",
+      "ambientStrength": 0.28,
+      "colors": {
+        "bg": "#e3eaf8",
+        "surface": "#ffffff",
+        "surface2": "#e9effb",
+        "text": "#19233f",
+        "textDim": "#5b6887",
+        "border": "#263a701f",
+        "glassOff": "#fafcfff7",
+        "glass": "#ffffffa3",
+        "glassStrong": "#ffffff7a",
+        "glassBorder": "#ffffffe0",
+        "sidebar": "#ffffffa8",
+        "topBar": "#ffffff6b",
+        "card": "#ffffffad",
+        "pill": "#1c2a5212",
+        "lightCenter": "#ffffffe6",
+        "shadeBottom": "#566aa629"
+      }
+    }
+  ]
+}
