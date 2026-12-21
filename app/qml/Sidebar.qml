@@ -3,13 +3,11 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// The left bar: brand with the collapse button (a small menu-like button beside "Rancha"), Home / All items /
-// Favorites / Recent, the sections, and Big Picture / Settings at the bottom.
-// Home, All items, Favorites, Recent and the sections work (Q5); Big Picture is the R7 full-screen menu.
+// The left bar: brand, Home / All items / Favorites / Recent, the sections, and Big Picture / Settings at the bottom.
+// It always sits collapsed at 72 px. Hovering over it slides it open over the page as a layer above the content
+// (nothing beside it moves or resizes); leaving the bar returns it to the collapsed width.
 Rectangle {
   id: root
-  // Saved with the other settings (SettingsBridge.sidebarCollapsed): the sidebar opens as it was left
-  property bool collapsed: SettingsBridge.sidebarCollapsed
   // drag-to-reorder: the entry a dragged item will go into ("@home" = Home, otherwise a section id; "" = none)
   property string dropHot: ""
   signal settingsClicked
@@ -27,14 +25,12 @@ Rectangle {
   }
   signal bigPictureClicked
 
-  implicitWidth: collapsed ? 72 : 250
-  Behavior on implicitWidth { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
-  // a calm frosted tone from the theme (translucent, so the airy halos show through); no separator lines
-  color: ThemeBridge.sidebarColor
-  Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
-  clip: true
-
-  DragArea { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 56 }  // the brand row moves the window
+  readonly property int collapsedWidth: 72
+  readonly property int expandedWidth: 250
+  // The bar keeps the collapsed width in the layout; the panel inside opens over the page.
+  implicitWidth: collapsedWidth
+  color: "transparent"
+  z: 100   // above the library, below the drag ghost (900), game screen (1100) and reader (1200)
 
   // The sidebar's font: Poppins, as in the Electron app.
   readonly property string navFamily: ThemeBridge.fontMedium  // Poppins, as the Electron sidebar
@@ -47,7 +43,7 @@ Rectangle {
     property string label
     property string iconName       // a line icon
     property string pngName        // or a designed icon (file name without .png)
-    property string tip: ""        // a tooltip, for buttons without a label when the sidebar is collapsed
+    property string tip: ""
     property bool active: false
     property string dropId: ""     // takes dragged items ("@home" = Home); "" = not a drop target
     property string section: ""    // a section's id: its own colors when the icon color is "Colorful"
@@ -114,7 +110,7 @@ Rectangle {
       font.family: root.navFamily
       font.weight: item.active ? Font.Bold : Font.Medium
       font.pixelSize: 15
-      opacity: root.collapsed ? 0 : 1
+      opacity: root.expanded ? 1 : 0
       Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
     }
     MouseArea {
@@ -127,102 +123,112 @@ Rectangle {
     RToolTip { shown: item.tip !== "" && area.containsMouse; text: item.tip; delay: 600 }
   }
 
-  ColumnLayout {
-    anchors.fill: parent
-    anchors.margins: 11
-    anchors.topMargin: 0
-    spacing: 2
+  // The visible bar. It is as wide as the layout's 72 px at rest and opens to 250 px on hover; clip keeps the
+  // hidden labels out of the page when collapsed, while the content stays laid out at full width.
+  Rectangle {
+    id: panel
+    anchors.left: parent.left
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    width: root.expanded ? root.expandedWidth : root.collapsedWidth
+    // The theme's sidebar tone is translucent over the page; paint it over the solid background so the page
+    // underneath does not show through while the bar is open as an overlay.
+    color: ThemeBridge.bg
+    Behavior on width { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
+    clip: true
 
-    RowLayout {  // brand: as tall as the title bar (56 px); the collapse button sits beside the name
-      Layout.preferredHeight: 56
-      Layout.bottomMargin: 4
-      Layout.fillWidth: true
-      // Collapsed: the icon lines up with the nav icons below (NavItem's iconBox sits at x 14, 28 px wide).
-      Layout.leftMargin: root.collapsed ? 14 : 11
-      spacing: 10
-      // The Rancha artwork (the Electron app's app icon). It stays in the top row when the sidebar is
-      // collapsed; only the name is hidden then.
-      Image {
-        source: "../assets/icons/rancha-256.png"
-        sourceSize.width: 56
-        sourceSize.height: 56
-        Layout.preferredWidth: 28
-        Layout.preferredHeight: 28
-        Layout.alignment: Qt.AlignVCenter
-        fillMode: Image.PreserveAspectFit
-        smooth: true
-        mipmap: true
+    Rectangle {
+      anchors.fill: parent
+      color: ThemeBridge.sidebarColor
+      Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
+    }
+
+    // Entering any part of the bar opens it; leaving its bounds closes it again.
+    HoverHandler { id: panelHover }
+
+    DragArea { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 56 }  // the brand row moves the window
+
+    ColumnLayout {
+      anchors.left: parent.left
+      anchors.leftMargin: 11
+      anchors.top: parent.top
+      anchors.topMargin: 0
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: 11
+      width: root.expandedWidth - 22
+      spacing: 2
+
+      RowLayout {  // brand: as tall as the title bar (56 px)
+        Layout.preferredHeight: 56
+        Layout.bottomMargin: 4
+        Layout.fillWidth: true
+        Layout.leftMargin: 14
+        spacing: 10
+        Image {
+          source: "../assets/icons/rancha-256.png"
+          sourceSize.width: 56
+          sourceSize.height: 56
+          Layout.preferredWidth: 28
+          Layout.preferredHeight: 28
+          Layout.alignment: Qt.AlignVCenter
+          fillMode: Image.PreserveAspectFit
+          smooth: true
+          mipmap: true
+        }
+        Text {
+          text: "Rancha"
+          color: ThemeBridge.text
+          font.family: ThemeBridge.fontBold
+          font.weight: Font.Bold
+          font.pixelSize: 20
+          opacity: root.expanded ? 1 : 0
+          Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+        }
       }
+
+      NavItem { id: navHome; dropId: "@home"; label: "Home"; iconName: "home"; active: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""; onClicked: LibraryModel.open("") }
+      NavItem { label: "All items"; iconName: "list"; active: LibraryModel.viewType === "all"; onClicked: LibraryModel.showAll() }
+      NavItem { label: "Favorites"; iconName: "star"; active: LibraryModel.viewType === "favorites"; onClicked: LibraryModel.showFavorites() }
+      NavItem { label: "Recent"; iconName: "clock"; active: LibraryModel.viewType === "recent"; onClicked: LibraryModel.showRecent() }
+
       Text {
-        text: "Rancha"
-        color: ThemeBridge.text
-        font.family: ThemeBridge.fontBold
+        Layout.topMargin: 14
+        Layout.leftMargin: 14
+        text: "COLLECTIONS"
+        color: ThemeBridge.textDim
+        // .nav-heading: 12px, weight 700, letter-spacing .08em
+        renderType: Text.NativeRendering
+        font.family: root.navFamily
         font.weight: Font.Bold
-        font.pixelSize: 20
-        visible: !root.collapsed
+        font.pixelSize: 12
+        font.letterSpacing: 0.96
+        opacity: root.expanded ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
       }
-      Item { Layout.fillWidth: true; visible: !root.collapsed }
-      // The collapse button is a NavItem like the others: same size, same icon color and tone.
-      NavItem {
-        visible: !root.collapsed
-        iconName: "collapse"
-        tip: "Collapse the sidebar"
-        Layout.preferredWidth: 44
-        Layout.preferredHeight: 44
-        Layout.alignment: Qt.AlignVCenter
-        onClicked: SettingsBridge.sidebarCollapsed = !SettingsBridge.sidebarCollapsed
+
+      Repeater {
+        id: sectionRepeater
+        model: LibraryModel.sections
+        delegate: NavItem {
+          required property var modelData
+          dropId: modelData.id
+          section: modelData.id
+          label: modelData.name
+          pngName: root.sectionIcons[modelData.id] || ""
+          iconName: "folder"
+          active: LibraryModel.breadcrumb.length > 0 && LibraryModel.breadcrumb[0].id === modelData.id
+          onClicked: LibraryModel.open(modelData.id)
+        }
       }
+
+      Item { Layout.fillHeight: true }
+
+      NavItem { label: "Big Picture"; pngName: "game"; onClicked: root.bigPictureClicked() }
+      NavItem { label: "Settings"; iconName: "sliders"; onClicked: root.settingsClicked() }
     }
-
-    // Collapsed: the brand row keeps the app icon, so the expand button sits right under it (still at the top).
-    NavItem {
-      visible: root.collapsed
-      label: "Expand"
-      iconName: "expand"
-      tip: "Expand the sidebar"
-      Layout.fillWidth: true
-      Layout.bottomMargin: 4
-      onClicked: SettingsBridge.sidebarCollapsed = false
-    }
-
-    NavItem { id: navHome; dropId: "@home"; label: "Home"; iconName: "home"; active: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""; onClicked: LibraryModel.open("") }
-    NavItem { label: "All items"; iconName: "list"; active: LibraryModel.viewType === "all"; onClicked: LibraryModel.showAll() }
-    NavItem { label: "Favorites"; iconName: "star"; active: LibraryModel.viewType === "favorites"; onClicked: LibraryModel.showFavorites() }
-    NavItem { label: "Recent"; iconName: "clock"; active: LibraryModel.viewType === "recent"; onClicked: LibraryModel.showRecent() }
-
-    Text {
-      Layout.topMargin: 14
-      Layout.leftMargin: 14
-      text: "COLLECTIONS"
-      color: ThemeBridge.textDim
-      // .nav-heading: 12px, weight 700, letter-spacing .08em
-      renderType: Text.NativeRendering
-      font.family: root.navFamily
-      font.weight: Font.Bold
-      font.pixelSize: 12
-      font.letterSpacing: 0.96
-      opacity: root.collapsed ? 0 : 1
-      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
-    }
-
-    Repeater {
-      id: sectionRepeater
-      model: LibraryModel.sections
-      delegate: NavItem {
-        required property var modelData
-        dropId: modelData.id
-        section: modelData.id
-        label: modelData.name
-        pngName: root.sectionIcons[modelData.id] || ""
-        iconName: "folder"
-        active: LibraryModel.breadcrumb.length > 0 && LibraryModel.breadcrumb[0].id === modelData.id
-        onClicked: LibraryModel.open(modelData.id)
-      }
-    }
-
-    Item { Layout.fillHeight: true }
-
-    NavItem { label: "Big Picture"; pngName: "game"; onClicked: root.bigPictureClicked() }
-    NavItem { label: "Settings"; iconName: "sliders"; onClicked: root.settingsClicked() }
   }
+
+  // The mouse being anywhere on the visible bar opens it; leaving its bounds closes it.
+  readonly property bool expanded: panelHover.hovered
 }

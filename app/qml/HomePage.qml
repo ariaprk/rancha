@@ -25,12 +25,16 @@ Item {
   readonly property var continueShown: continueItems.slice(0, 4)
   readonly property var recentShown: recentItems.slice(0, 6)
   readonly property int sectionCols: width < 700 ? 3 : 5
+  // The same designed icon names as Sidebar.sectionIcons, so Home and the sidebar show the same pictures.
+  readonly property var sectionIcons: ({
+    "games": "video-game", "reading": "book", "video": "play", "apps": "apps", "music": "music"
+  })
   readonly property var sectionDefs: [
-    { id: "games",   label: "Games",   icon: "gamepad", rgb: [108, 140, 255], countKey: "games",   unit: "item" },
-    { id: "video",   label: "Video",   icon: "film",    rgb: [255, 154, 133], countKey: "videos",  unit: "item" },
-    { id: "reading", label: "Reading", icon: "book",    rgb: [246, 183, 86],  countKey: "reading", unit: "item" },
-    { id: "music",   label: "Music",   icon: "note",    rgb: [217, 112, 240], countKey: "music",   unit: "song" },
-    { id: "apps",    label: "Apps",    icon: "apps",    rgb: [79, 220, 149],  countKey: "apps",    unit: "item" }
+    { id: "games",   label: "Games",   rgb: [108, 140, 255], countKey: "games",   unit: "item" },
+    { id: "video",   label: "Video",   rgb: [255, 154, 133], countKey: "videos",  unit: "item" },
+    { id: "reading", label: "Reading", rgb: [246, 183, 86],  countKey: "reading", unit: "item" },
+    { id: "music",   label: "Music",   rgb: [217, 112, 240], countKey: "music",   unit: "song" },
+    { id: "apps",    label: "Apps",    rgb: [79, 220, 149],  countKey: "apps",    unit: "item" }
   ]
 
   function mediaType(item) {
@@ -48,12 +52,12 @@ Item {
   }
   function mediaIcon(item) {
     switch (root.mediaType(item)) {
-      case "game": return "gamepad"
-      case "app": return "apps"
-      case "video": return "film"
-      case "reading": return "book"
-      case "music": return "note"
-      default: return "folder"
+      case "game": return root.sectionIcons.games
+      case "app": return root.sectionIcons.apps
+      case "video": return root.sectionIcons.video
+      case "reading": return root.sectionIcons.reading
+      case "music": return root.sectionIcons.music
+      default: return ""
     }
   }
   function mediaColor(item) {
@@ -610,15 +614,15 @@ Item {
       }
     }
 
-    Icon {
+    SectionIcon {
       anchors.right: parent.right
       anchors.bottom: parent.bottom
       anchors.rightMargin: 8
       anchors.bottomMargin: 4
-      name: tile.def.icon
       size: 76
-      lineWidth: 1.2
-      color: root.tileColorSolid(tile.def)
+      source: "../assets/icons/" + root.sectionIcons[tile.def.id] + ".png"
+      tint: root.tileColorSolid(tile.def)
+      tint2: tint
       opacity: 0.13
     }
 
@@ -627,12 +631,12 @@ Item {
       width: 34; height: 34
       radius: 10
       color: root.tileColor(tile.def, 0.20)
-      Icon {
+      SectionIcon {
         anchors.centerIn: parent
-        name: tile.def.icon
         size: 18
-        lineWidth: 1.9
-        color: root.tileColorSolid(tile.def)
+        source: "../assets/icons/" + root.sectionIcons[tile.def.id] + ".png"
+        tint: root.tileColorSolid(tile.def)
+        tint2: tint
       }
     }
     Icon {
@@ -1018,10 +1022,18 @@ Item {
         GradientStop { position: 0.7; color: "transparent" }
       }
     }
+    SectionIcon {
+      anchors.centerIn: parent
+      visible: !cover.artReady && cover.item && root.mediaIcon(cover.item) !== ""
+      size: Math.max(14, Math.min(cover.width, cover.height) * 0.42)
+      source: visible ? "../assets/icons/" + root.mediaIcon(cover.item) + ".png" : ""
+      tint: Qt.rgba(1, 1, 1, 0.18)
+      tint2: tint
+    }
     Icon {
       anchors.centerIn: parent
-      visible: !cover.artReady
-      name: cover.item ? root.mediaIcon(cover.item) : "folder"
+      visible: !cover.artReady && (!cover.item || root.mediaIcon(cover.item) === "")
+      name: "folder"
       size: Math.max(14, Math.min(cover.width, cover.height) * 0.42)
       lineWidth: 1.5
       color: Qt.rgba(1, 1, 1, 0.18)
