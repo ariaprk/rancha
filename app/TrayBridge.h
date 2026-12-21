@@ -47,8 +47,8 @@ class TrayBridge : public QObject {
   Q_INVOKABLE void quitApp();
   Q_INVOKABLE void toggleMusic();
   /// A desktop notification (Windows: tray balloon; Linux: org.freedesktop.Notifications). Ignored silently
-  /// when the desktop has none.
-  Q_INVOKABLE void showNotification(const QString& title, const QString& body);
+  /// when the desktop has none. imagePath is an optional local picture (a song's cover) shown beside the text.
+  Q_INVOKABLE void showNotification(const QString& title, const QString& body, const QString& imagePath = {});
 
   /// Settings changed (showTrayIcon, closeToTray, autostart): refresh the tray icon and login entry.
   void applySettings();

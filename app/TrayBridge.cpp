@@ -7,7 +7,14 @@
 #include <QIcon>
 #include <QMenu>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantMap>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <roapi.h>
+#include <winstring.h>
+#endif
 
 #ifdef RANCHA_MPRIS
 #include <QDBusConnection>
@@ -17,12 +24,128 @@
 #include "Autostart.h"
 #include "GameRunner.h"
 #include "MusicPlayer.h"
+#include "NotificationCover.h"
 #include "SettingsAccess.h"
 #include "rancha/settings.h"
 
 namespace {
 TrayBridge* g_instance = nullptr;
+
+#ifdef Q_OS_WIN
+// Windows toast notification with a picture (QSystemTrayIcon::showMessage has no picture). Only the few WinRT
+// interfaces needed are declared here (ABI layout matches Windows.UI.Notifications and Windows.Data.Xml.Dom), so no
+// C++/WinRT or WRL headers are needed. Returns false when Windows refuses it; the caller then falls back to the tray.
+struct IToastNotification : IInspectable {};
+struct IXmlDocument : IInspectable {};
+struct IToastNotifier : IInspectable {
+  virtual HRESULT STDMETHODCALLTYPE Show(IToastNotification* notification) = 0;
+};
+struct IToastNotificationFactory : IInspectable {
+  virtual HRESULT STDMETHODCALLTYPE CreateToastNotification(IXmlDocument* content, IToastNotification** value) = 0;
+};
+struct IToastNotificationManagerStatics : IInspectable {
+  virtual HRESULT STDMETHODCALLTYPE CreateToastNotifier(IToastNotifier** result) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateToastNotifierWithId(HSTRING applicationId, IToastNotifier** result) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetTemplateContent(int type, IXmlDocument** result) = 0;
+};
+struct IXmlDocumentIO : IInspectable {
+  virtual HRESULT STDMETHODCALLTYPE LoadXml(HSTRING xml) = 0;
+};
+
+const IID kIidToastNotificationManagerStatics = {0x50ac103f, 0xd235, 0x4598,
+                                                 {0xbb, 0xef, 0x98, 0xfe, 0x4d, 0x1a, 0x3a, 0xd4}};
+const IID kIidToastNotificationFactory = {0x04124b20, 0x82c6, 0x4229,
+                                          {0xb1, 0x09, 0xfd, 0x9e, 0xd4, 0x66, 0x2b, 0x53}};
+const IID kIidXmlDocument = {0xf7f3a506, 0x1e87, 0x42d6, {0xbc, 0xfb, 0xb8, 0xc8, 0x09, 0xfa, 0x54, 0x94}};
+const IID kIidXmlDocumentIO = {0x6cd0e74e, 0xee65, 0x4489, {0x9e, 0xbf, 0xca, 0x43, 0xe8, 0x7b, 0xa6, 0x37}};
+
+template <typename T>
+struct ComRef {
+  T* ptr = nullptr;
+  ~ComRef() { if (ptr) ptr->Release(); }
+  ComRef() = default;
+  ComRef(const ComRef&) = delete;
+  ComRef& operator=(const ComRef&) = delete;
+  T* operator->() const { return ptr; }
+  explicit operator bool() const { return ptr != nullptr; }
+  void** out() { return reinterpret_cast<void**>(&ptr); }
+};
+
+struct WinString {
+  HSTRING value = nullptr;
+  WinString(const QString& text) {
+    if (!text.isEmpty()) WindowsCreateString(reinterpret_cast<LPCWSTR>(text.utf16()), static_cast<UINT32>(text.size()), &value);
+  }
+  ~WinString() { if (value) WindowsDeleteString(value); }
+  WinString(const WinString&) = delete;
+  WinString& operator=(const WinString&) = delete;
+};
+
+QString xmlEscape(const QString& text) {
+  QString out;
+  out.reserve(text.size());
+  for (const QChar ch : text) {
+    switch (ch.unicode()) {
+      case '&': out += QStringLiteral("&amp;"); break;
+      case '<': out += QStringLiteral("&lt;"); break;
+      case '>': out += QStringLiteral("&gt;"); break;
+      case '"': out += QStringLiteral("&quot;"); break;
+      case '\'': out += QStringLiteral("&apos;"); break;
+      default: out += ch;
+    }
+  }
+  return out;
 }
+
+bool showWindowsToast(const QString& title, const QString& body, const QString& imagePath) {
+  const HRESULT ro = RoInitialize(RO_INIT_MULTITHREADED);
+  if (FAILED(ro) && ro != RPC_E_CHANGED_MODE) return false;
+  struct Uninitialize {
+    HRESULT hr;
+    ~Uninitialize() { if (SUCCEEDED(hr)) RoUninitialize(); }
+  } uninitialize{ro};
+
+  ComRef<IToastNotificationManagerStatics> manager;
+  {
+    const WinString name(QStringLiteral("Windows.UI.Notifications.ToastNotificationManager"));
+    if (!name.value || FAILED(RoGetActivationFactory(name.value, kIidToastNotificationManagerStatics, manager.out())))
+      return false;
+  }
+  ComRef<IInspectable> documentObject;
+  {
+    const WinString name(QStringLiteral("Windows.Data.Xml.Dom.XmlDocument"));
+    if (!name.value || FAILED(RoActivateInstance(name.value, &documentObject.ptr))) return false;
+  }
+  ComRef<IXmlDocumentIO> documentIo;
+  if (FAILED(documentObject.ptr->QueryInterface(kIidXmlDocumentIO, documentIo.out()))) return false;
+  const QString imageUri = QUrl::fromLocalFile(imagePath).toString(QUrl::FullyEncoded);
+  const QString xml = QStringLiteral(
+                          "<toast><visual><binding template=\"ToastImageAndText02\">"
+                          "<image id=\"1\" src=\"%1\"/>"
+                          "<text id=\"1\">%2</text><text id=\"2\">%3</text>"
+                          "</binding></visual></toast>")
+                          .arg(xmlEscape(imageUri), xmlEscape(title.left(120)), xmlEscape(body.left(240)));
+  const WinString xmlString(xml);
+  if (!xmlString.value || FAILED(documentIo.ptr->LoadXml(xmlString.value))) return false;
+  ComRef<IXmlDocument> document;
+  if (FAILED(documentObject.ptr->QueryInterface(kIidXmlDocument, document.out()))) return false;
+  ComRef<IToastNotificationFactory> factory;
+  {
+    const WinString name(QStringLiteral("Windows.UI.Notifications.ToastNotification"));
+    if (!name.value || FAILED(RoGetActivationFactory(name.value, kIidToastNotificationFactory, factory.out())))
+      return false;
+  }
+  ComRef<IToastNotification> toast;
+  if (FAILED(factory.ptr->CreateToastNotification(document.ptr, &toast.ptr))) return false;
+  ComRef<IToastNotifier> notifier;
+  {
+    const WinString appId(QStringLiteral("Rancha.Rancha"));
+    if (!appId.value || FAILED(manager.ptr->CreateToastNotifierWithId(appId.value, &notifier.ptr))) return false;
+  }
+  return SUCCEEDED(notifier.ptr->Show(toast.ptr));
+}
+#endif
+}  // namespace
 
 TrayBridge* TrayBridge::instance() { return g_instance; }
 
@@ -178,9 +301,10 @@ void TrayBridge::toggleMusic() {
   if (music_ && music_->loaded()) music_->togglePause();
 }
 
-void TrayBridge::showNotification(const QString& title, const QString& body) {
+void TrayBridge::showNotification(const QString& title, const QString& body, const QString& imagePath) {
   if (title.isEmpty() && body.isEmpty()) return;
 #ifdef Q_OS_WIN
+  if (!imagePath.isEmpty() && showWindowsToast(title, body, imagePath)) return;
   if (tray_ && trayAvailable_ && QSystemTrayIcon::supportsMessages())
     tray_->showMessage(title, body, QSystemTrayIcon::Information, 5000);
   return;
@@ -194,6 +318,11 @@ void TrayBridge::showNotification(const QString& title, const QString& body) {
         QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("Notify"));
     QVariantMap hints;
     hints[QStringLiteral("desktop-entry")] = QStringLiteral("rancha");
+    if (!imagePath.isEmpty()) {
+      const QString uri = QUrl::fromLocalFile(imagePath).toString(QUrl::FullyEncoded);
+      hints[QStringLiteral("image-path")] = uri;
+      hints[QStringLiteral("image_path")] = uri;  // older notification services read the old name
+    }
     call << QStringLiteral("Rancha") << 0u << QStringLiteral("rancha") << title << body << QStringList() << hints
          << 5000;
     if (bus.send(call)) return;
@@ -297,7 +426,8 @@ void TrayBridge::updateMusic() {
       QString body = music_->artist();
       if (!music_->album().isEmpty()) body = body.isEmpty() ? music_->album() : body + QStringLiteral(" — ") + music_->album();
       if (body.isEmpty()) body = QStringLiteral("Now playing");
-      showNotification(title.isEmpty() ? QStringLiteral("Now playing") : title, body);
+      const QString cover = notificationCoverPath(music_->currentPath());
+      showNotification(title.isEmpty() ? QStringLiteral("Now playing") : title, body, cover);
     }
   }
   if (now == lastNowPlaying_ && isPlaying == lastPlaying_ && isLoaded == lastLoaded_) return;

@@ -21,6 +21,8 @@ qt_add_executable(rancha
   Autostart.cpp
   TrayBridge.h
   TrayBridge.cpp
+  NotificationCover.h
+  NotificationCover.cpp
   GamingAccess.h
   GamingAccess.cpp
   GamingBridge.h
@@ -231,7 +233,8 @@ qt_add_qml_module(rancha
 )
 
 if(WIN32)
-  target_link_libraries(rancha PRIVATE shell32 winmm)  # winmm: the sounds (waveOut, see SoundBridge.cpp)
+  # winmm: the sounds (waveOut, see SoundBridge.cpp); runtimeobject: Windows Runtime (toast notifications with a picture)
+  target_link_libraries(rancha PRIVATE shell32 winmm runtimeobject)
 endif()
 target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate Qt6::Widgets rancha_core)
 
