@@ -63,6 +63,7 @@ add_library(rancha_core STATIC
   src/reader_math.cpp
   src/pdf_math.cpp
   src/online_art.cpp
+  src/metadata.cpp
   src/sha1.cpp
   src/auto_covers.cpp
 )

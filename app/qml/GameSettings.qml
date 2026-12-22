@@ -9,7 +9,7 @@ import Rancha
 ColumnLayout {
   id: page
   Layout.fillWidth: true
-  spacing: 16
+  spacing: 20
 
   property string error: ""
 

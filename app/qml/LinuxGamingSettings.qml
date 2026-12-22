@@ -11,7 +11,7 @@ import Rancha
 ColumnLayout {
   id: gaming
   Layout.fillWidth: true
-  spacing: 16
+  spacing: 20
 
   property string error: ""
   property string section: "versions"  // the open section (kept while the app runs)
@@ -78,8 +78,23 @@ ColumnLayout {
       font.weight: Font.DemiBold
     }
   }
-  component Note: Text { Layout.fillWidth: true; color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap }
-  component Label: Text { Layout.fillWidth: true; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+  component Note: Text {
+    Layout.fillWidth: true
+    color: ThemeBridge.textDim
+    font.pixelSize: 13
+    lineHeight: 1.38
+    wrapMode: Text.WordWrap
+    linkColor: ThemeBridge.accentColor
+    onLinkActivated: (link) => Qt.openUrlExternally(link)
+    HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+  }
+  component Label: Text {
+    Layout.fillWidth: true
+    color: ThemeBridge.text
+    font.pixelSize: 14
+    font.weight: Font.DemiBold
+    wrapMode: Text.WordWrap
+  }
 
   // ---- the section tabs
   Rectangle {
@@ -175,7 +190,7 @@ ColumnLayout {
   ColumnLayout {
     visible: gaming.section === "versions"
     Layout.fillWidth: true
-    spacing: 16
+    spacing: 20
 
     SettingsCard {
       title: "Used by default"

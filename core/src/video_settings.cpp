@@ -70,7 +70,10 @@ VideoSettings sanitizeVideoSettings(const json& raw, const VideoSettings& base) 
   out.repeat = oneOf(field(raw, "repeat"), {"off", "all", "one"}, base.repeat);
   out.shuffle = flag(field(raw, "shuffle"), base.shuffle);
   out.autoPlayNext = flag(field(raw, "autoPlayNext"), base.autoPlayNext);
-  out.hwdec = oneOf(field(raw, "hwdec"), {"no", "auto-safe", "auto"}, base.hwdec);
+  out.hwdec = oneOf(field(raw, "hwdec"),
+                    {"no", "auto-safe", "auto", "vaapi", "nvdec", "vdpau", "d3d11va", "dxva2", "videotoolbox"},
+                    base.hwdec);
+  out.hwdecFallback = flag(field(raw, "hwdecFallback"), base.hwdecFallback);
   out.autoLoadSubs = flag(field(raw, "autoLoadSubs"), base.autoLoadSubs);
   out.resumePlayback = flag(field(raw, "resumePlayback"), base.resumePlayback);
   out.speed = std::round(number(field(raw, "speed"), 0.25, 4.0, base.speed) * 100.0) / 100.0;
@@ -82,6 +85,38 @@ VideoSettings sanitizeVideoSettings(const json& raw, const VideoSettings& base) 
   out.subBackground = whole(field(raw, "subBackground"), 0, 100, base.subBackground);
   out.subOutline = std::round(number(field(raw, "subOutline"), 0.0, 8.0, base.subOutline) * 10.0) / 10.0;
   out.forceSubStyle = flag(field(raw, "forceSubStyle"), base.forceSubStyle);
+  out.toneMapping = oneOf(field(raw, "toneMapping"),
+                          {"auto", "clip", "mobius", "reinhard", "hable", "bt.2390", "bt.2446a", "spline", "no"},
+                          base.toneMapping);
+  {
+    const int peak = whole(field(raw, "targetPeak"), 0, 4000, base.targetPeak);
+    out.targetPeak = peak <= 0 ? 0 : std::max(100, peak);
+  }
+  out.hdrComputePeak = flag(field(raw, "hdrComputePeak"), base.hdrComputePeak);
+  {
+    const json* device = field(raw, "audioDevice");
+    if (device && device->is_string()) {
+      const std::string text = device->get<std::string>();
+      if (text.size() <= 200) out.audioDevice = text.empty() ? "auto" : text;
+    }
+  }
+  out.audioEffect = oneOf(field(raw, "audioEffect"), {"off", "night", "normalize", "loudnorm"}, base.audioEffect);
+  out.equalizerOn = flag(field(raw, "equalizerOn"), base.equalizerOn);
+  if (const json* eq = field(raw, "equalizer"); eq && eq->is_array()) {
+    std::vector<int> bands(10, 0);
+    for (std::size_t i = 0; i < bands.size() && i < eq->size(); ++i) {
+      const json& entry = (*eq)[i];
+      if (!entry.is_number()) continue;
+      const double rawGain = entry.get<double>();
+      if (!std::isfinite(rawGain)) continue;
+      bands[i] = static_cast<int>(std::clamp(std::round(rawGain), -12.0, 12.0));
+    }
+    out.equalizer = bands;
+  }
+  out.skipIntroAuto = flag(field(raw, "skipIntroAuto"), base.skipIntroAuto);
+  out.skipOutroAuto = flag(field(raw, "skipOutroAuto"), base.skipOutroAuto);
+  out.rememberTracks = flag(field(raw, "rememberTracks"), base.rememberTracks);
+  out.mpvLog = flag(field(raw, "mpvLog"), base.mpvLog);
   return out;
 }
 
@@ -93,6 +128,7 @@ ordered_json videoSettingsToJson(const VideoSettings& settings) {
   out["shuffle"] = settings.shuffle;
   out["autoPlayNext"] = settings.autoPlayNext;
   out["hwdec"] = settings.hwdec;
+  out["hwdecFallback"] = settings.hwdecFallback;
   out["autoLoadSubs"] = settings.autoLoadSubs;
   out["resumePlayback"] = settings.resumePlayback;
   out["speed"] = settings.speed;
@@ -104,6 +140,17 @@ ordered_json videoSettingsToJson(const VideoSettings& settings) {
   out["subBackground"] = settings.subBackground;
   out["subOutline"] = settings.subOutline;
   out["forceSubStyle"] = settings.forceSubStyle;
+  out["toneMapping"] = settings.toneMapping;
+  out["targetPeak"] = settings.targetPeak;
+  out["hdrComputePeak"] = settings.hdrComputePeak;
+  out["audioDevice"] = settings.audioDevice;
+  out["audioEffect"] = settings.audioEffect;
+  out["equalizerOn"] = settings.equalizerOn;
+  out["equalizer"] = settings.equalizer;
+  out["skipIntroAuto"] = settings.skipIntroAuto;
+  out["skipOutroAuto"] = settings.skipOutroAuto;
+  out["rememberTracks"] = settings.rememberTracks;
+  out["mpvLog"] = settings.mpvLog;
   return out;
 }
 

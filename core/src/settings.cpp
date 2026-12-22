@@ -173,6 +173,22 @@ std::string apiKey(const json* value, std::size_t max, std::string_view extra, c
   return onlyChars(trimmed, max, extra) ? trimmed : fallback;
 }
 
+// A single-line setting: trimmed text of at most `max` bytes with no NUL, CR or LF (anything else keeps the fallback).
+std::string plainText(const json* value, std::size_t max, const std::string& fallback) {
+  if (!value || !value->is_string()) return fallback;
+  const std::string text = jsTrim(value->get_ref<const std::string&>());
+  if (text.size() > max || text.find_first_of(std::string_view("\0\r\n", 3)) != std::string::npos) return fallback;
+  return text;
+}
+
+// Like plainText, but spaces are kept (passwords).
+std::string secretText(const json* value, std::size_t max, const std::string& fallback) {
+  if (!value || !value->is_string()) return fallback;
+  const auto& text = value->get_ref<const std::string&>();
+  if (text.size() > max || text.find_first_of(std::string_view("\0\r\n", 3)) != std::string::npos) return fallback;
+  return text;
+}
+
 // ---- emulators.ts ----
 
 // text(): a string of at most `max` characters with no NUL, CR or LF.
@@ -349,6 +365,12 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.iconTone = pick(f("iconTone"), {"accent", "white", "black", "colorful"}, base.iconTone);
   s.steamGridDbKey = apiKey(f("steamGridDbKey"), 80, "", base.steamGridDbKey);
   s.tmdbKey = apiKey(f("tmdbKey"), 600, "._-", base.tmdbKey);
+  s.videoPlayerChoice = pick(f("videoPlayerChoice"), {"ask", "builtin", "external"}, base.videoPlayerChoice);
+  s.videoExternalPlayer = plainText(f("videoExternalPlayer"), 500, base.videoExternalPlayer);
+  s.videoExternalArgs = plainText(f("videoExternalArgs"), 500, base.videoExternalArgs);
+  s.openSubtitlesUsername = plainText(f("openSubtitlesUsername"), 80, base.openSubtitlesUsername);
+  s.openSubtitlesPassword = secretText(f("openSubtitlesPassword"), 200, base.openSubtitlesPassword);
+  s.subdlApiKey = plainText(f("subdlApiKey"), 200, base.subdlApiKey);
   s.musicVolume = number(f("musicVolume"), 0, 100, base.musicVolume);
   s.musicOverlay = pick(f("musicOverlay"), {"hidden", "compact", "expanded"}, base.musicOverlay);
   s.musicCorner = pick(f("musicCorner"), {"top-left", "top-right", "bottom-left", "bottom-right"}, base.musicCorner);
@@ -357,6 +379,8 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.musicAutoplayNext = boolean(f("musicAutoplayNext"), base.musicAutoplayNext);
   s.musicShowQueue = boolean(f("musicShowQueue"), base.musicShowQueue);
   s.musicShowLyrics = boolean(f("musicShowLyrics"), base.musicShowLyrics);
+  s.bigPictureShowLyrics = boolean(f("bigPictureShowLyrics"), base.bigPictureShowLyrics);
+  s.miniPlayerOn = boolean(f("miniPlayerOn"), base.miniPlayerOn);
   s.musicUseQueue = boolean(f("musicUseQueue"), base.musicUseQueue);
   s.musicColumns = musicColumnList(f("musicColumns"), base.musicColumns);
   s.musicSort = musicSortValue(f("musicSort"), base.musicSort);
@@ -413,6 +437,12 @@ ordered_json toJson(const Settings& s) {
   out["iconTone"] = s.iconTone;
   out["steamGridDbKey"] = s.steamGridDbKey;
   out["tmdbKey"] = s.tmdbKey;
+  out["videoPlayerChoice"] = s.videoPlayerChoice;
+  out["videoExternalPlayer"] = s.videoExternalPlayer;
+  out["videoExternalArgs"] = s.videoExternalArgs;
+  out["openSubtitlesUsername"] = s.openSubtitlesUsername;
+  out["openSubtitlesPassword"] = s.openSubtitlesPassword;
+  out["subdlApiKey"] = s.subdlApiKey;
   out["musicVolume"] = s.musicVolume;
   out["musicOverlay"] = s.musicOverlay;
   out["musicCorner"] = s.musicCorner;
@@ -421,6 +451,8 @@ ordered_json toJson(const Settings& s) {
   out["musicAutoplayNext"] = s.musicAutoplayNext;
   out["musicShowQueue"] = s.musicShowQueue;
   out["musicShowLyrics"] = s.musicShowLyrics;
+  out["bigPictureShowLyrics"] = s.bigPictureShowLyrics;
+  out["miniPlayerOn"] = s.miniPlayerOn;
   out["musicUseQueue"] = s.musicUseQueue;
   out["musicColumns"] = s.musicColumns;
   out["musicSort"] = ordered_json{{"column", s.musicSort.column}, {"desc", s.musicSort.desc}};
@@ -503,6 +535,12 @@ const Settings& SettingsStore::reset() {
   fresh.cleanOldDownloads = current_.cleanOldDownloads;
   fresh.steamGridDbKey = current_.steamGridDbKey;
   fresh.tmdbKey = current_.tmdbKey;
+  fresh.videoPlayerChoice = current_.videoPlayerChoice;
+  fresh.videoExternalPlayer = current_.videoExternalPlayer;
+  fresh.videoExternalArgs = current_.videoExternalArgs;
+  fresh.openSubtitlesUsername = current_.openSubtitlesUsername;
+  fresh.openSubtitlesPassword = current_.openSubtitlesPassword;
+  fresh.subdlApiKey = current_.subdlApiKey;
   fresh.emulators = current_.emulators;
   fresh.closeToTray = current_.closeToTray;
   fresh.minimizeToTray = current_.minimizeToTray;
@@ -511,6 +549,8 @@ const Settings& SettingsStore::reset() {
   fresh.startWithSystem = current_.startWithSystem;
   fresh.showTrayIcon = current_.showTrayIcon;
   fresh.musicTrackNotifications = current_.musicTrackNotifications;
+  fresh.miniPlayerOn = current_.miniPlayerOn;
+  fresh.bigPictureShowLyrics = current_.bigPictureShowLyrics;
   fresh.gameEndNotifications = current_.gameEndNotifications;
   current_ = std::move(fresh);
   save();

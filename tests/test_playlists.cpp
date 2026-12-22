@@ -9,9 +9,12 @@
 void testPlaylists() {
   using rancha::Playlist;
 
-  // JSON round trip, with a song twice.
-  std::vector<Playlist> lists = {{"pl-1", "Road trip", {"a", "b", "a"}}, {"pl-2", "Empty", {}}};
+  // JSON round trip; a song written twice (an old file) is kept once.
+  std::vector<Playlist> lists = {{"pl-1", "Road trip", {"a", "b"}}, {"pl-2", "Empty", {}}};
   CHECK(rancha::playlistsFromJson(rancha::playlistsToJson(lists)) == lists);
+  const auto deduped = rancha::playlistsFromJson(R"({"playlists":[{"id":"p","items":["a","b","a","","b"]}]})");
+  CHECK(deduped.size() == 1);
+  if (deduped.size() == 1) CHECK((deduped[0].items == std::vector<std::string>{"a", "b"}));
 
   // Broken or odd bodies.
   CHECK(rancha::playlistsFromJson("").empty());
@@ -62,7 +65,10 @@ void testPlaylists() {
   rancha::moveSong(p, 4, 0);
   rancha::moveSong(p, 0, 9);  // out of range: nothing
   CHECK((p.items == std::vector<std::string>{"a", "y", "b", "c", "z"}));
-  rancha::insertSongs(p, {"a"}, -1);
-  CHECK(rancha::forgetSongs(p, {"a", "c", "none"}) == 3);
-  CHECK((p.items == std::vector<std::string>{"y", "b", "z"}));
+  rancha::insertSongs(p, {"a"}, -1);  // already there: nothing added
+  CHECK((p.items == std::vector<std::string>{"a", "y", "b", "c", "z"}));
+  rancha::insertSongs(p, {"n", "y", "n", ""}, 0);  // only the new song is added
+  CHECK((p.items == std::vector<std::string>{"n", "a", "y", "b", "c", "z"}));
+  CHECK(rancha::forgetSongs(p, {"a", "c", "none"}) == 2);
+  CHECK((p.items == std::vector<std::string>{"n", "y", "b", "z"}));
 }

@@ -1233,7 +1233,7 @@ Item {
     height: 46
     color: readerBar
 
-    Slider {
+    RSlider {
       id: pageSlider
       anchors.fill: parent
       anchors.leftMargin: 18

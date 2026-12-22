@@ -110,7 +110,7 @@ Popup {
     RowLayout {
       Layout.fillWidth: true
       Text { text: "Zoom"; color: ThemeBridge.textDim; font.pixelSize: 12 }
-      Slider {
+      RSlider {
         Layout.fillWidth: true
         from: root.view.minZoom
         to: root.view.maxZoom
@@ -121,8 +121,8 @@ Popup {
     }
     RowLayout {
       Layout.alignment: Qt.AlignHCenter
-      Button { text: "Fill frame"; onClicked: root.step("fill", 0, 0) }
-      Button { text: "Fit whole picture"; onClicked: root.step("fit", 0, 0) }
+      RButton { text: "Fill frame"; onClicked: root.step("fill", 0, 0) }
+      RButton { text: "Fit whole picture"; onClicked: root.step("fit", 0, 0) }
     }
     Text {
       Layout.fillWidth: true
@@ -136,11 +136,11 @@ Popup {
     RowLayout {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
-      Button { text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
-      Button {
+      RButton { text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
+      RButton {
         text: root.busy ? "Saving…" : root.shape === "wallpaper" ? "Use this wallpaper" : "Use this cover"
         enabled: !root.busy
-        highlighted: true
+        primary: true
         onClicked: root.save()
       }
     }

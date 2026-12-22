@@ -9,7 +9,7 @@ Rectangle {
   property string note: ""
   default property alias content: body.data
   Layout.fillWidth: true
-  implicitHeight: body.implicitHeight + 40
+  implicitHeight: body.implicitHeight + 48
   radius: ThemeBridge.radius
   color: ThemeBridge.cardColor
   Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
@@ -17,10 +17,10 @@ Rectangle {
 
   ColumnLayout {
     id: body
-    x: 20
-    y: 20
-    width: card.width - 40
-    spacing: 10
+    x: 24
+    y: 24
+    width: card.width - 48
+    spacing: 16
     Text {
       visible: card.title !== ""
       Layout.fillWidth: true
@@ -28,7 +28,7 @@ Rectangle {
       color: ThemeBridge.text
       font.family: ThemeBridge.fontBold
       font.weight: Font.Bold
-      font.pixelSize: 15
+      font.pixelSize: 16
       elide: Text.ElideRight
     }
     Text {
@@ -36,8 +36,12 @@ Rectangle {
       Layout.fillWidth: true
       text: card.note
       color: ThemeBridge.textDim
-      font.pixelSize: 12
+      font.pixelSize: 13
+      lineHeight: 1.38
       wrapMode: Text.WordWrap
+      linkColor: ThemeBridge.accentColor
+      onLinkActivated: (link) => Qt.openUrlExternally(link)
+      HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
     }
   }
 }

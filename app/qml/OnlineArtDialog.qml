@@ -2,12 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtCore
+import QtQuick.Effects
 import Rancha
 
 // "Find a cover online" / "Find a wallpaper online" (R8, port of OnlineArtDialog.tsx): choose a database, search a
 // title, pick a picture. The first click selects a picture; a second click, a double click or Enter uses it.
 // OnlineArtBridge downloads it to a temporary file and `picked` hands back the same {ok, url, width, height} map
 // LibraryModel.openPicture gives, so the item editor sends it on to the crop step like a chosen file.
+// Every control is one of the app's own (RButton, RTextField, Chip, RScrollBar): no default Qt widgets.
 Popup {
   onAboutToShow: SoundBridge.play("open")
   onAboutToHide: SoundBridge.play("close")
@@ -67,6 +69,12 @@ Popup {
     selected = null
     error = ""
     if (provider.hasKey) search()
+  }
+  function signupHtml(line) {
+    return String(line)
+      .replace(/steamgriddb\.com/g, '<a href="https://www.steamgriddb.com">steamgriddb.com</a>')
+      .replace(/themoviedb\.org/g, '<a href="https://www.themoviedb.org">themoviedb.org</a>')
+      .replace(/Settings > API/g, '<a href="https://www.themoviedb.org/settings/api">Settings &gt; API</a>')
   }
   function backToDatabases() {
     searchTicket = -1
@@ -160,8 +168,9 @@ Popup {
     Text {
       text: root.kind === "cover" ? "Find a cover online" : "Find a wallpaper online"
       color: ThemeBridge.text
-      font.pixelSize: 17
+      font.family: ThemeBridge.fontBold
       font.weight: Font.DemiBold
+      font.pixelSize: 17
     }
 
     // ---- 1. which database
@@ -173,27 +182,44 @@ Popup {
       Dim { text: "Which database should be searched?" }
       Repeater {
         model: root.providers
-        delegate: ItemDelegate {
+        delegate: Rectangle {
           id: providerRow
           required property var modelData
           required property int index
           Layout.fillWidth: true
-          onClicked: root.chooseProvider(modelData)
-          contentItem: ColumnLayout {
-            spacing: 2
+          implicitHeight: providerColumn.implicitHeight + 18
+          radius: ThemeBridge.radiusSmall
+          color: providerArea.containsMouse ? ThemeBridge.surface2 : "transparent"
+          border.width: 1
+          border.color: providerArea.containsMouse ? ThemeBridge.accentColor : ThemeBridge.border
+          activeFocusOnTab: true
+          Keys.onReturnPressed: root.chooseProvider(providerRow.modelData)
+          Keys.onEnterPressed: root.chooseProvider(providerRow.modelData)
+          ColumnLayout {
+            id: providerColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 3
             RowLayout {
               spacing: 6
               Text { text: providerRow.modelData.name; color: ThemeBridge.text; font.pixelSize: 14; font.weight: Font.DemiBold }
               Badge { visible: providerRow.index === 0; label: "Recommended"; tone: "good" }
               Badge { visible: providerRow.index !== 0 && providerRow.modelData.id === memory.lastProvider; label: "Used last" }
               Badge { visible: providerRow.modelData.needsKey && !providerRow.modelData.hasKey; label: "Key needed"; tone: "warn" }
+              Item { Layout.fillWidth: true }
+              Icon { name: "chevR"; size: 15; color: ThemeBridge.textDim }
             }
-            Text { text: providerRow.modelData.about; color: ThemeBridge.textDim; font.pixelSize: 12 }
+            Text { text: providerRow.modelData.about; color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
           }
-          background: Rectangle {
-            radius: ThemeBridge.radiusSmall
-            color: providerRow.hovered ? ThemeBridge.glassColor : "transparent"
-            border.color: ThemeBridge.border
+          MouseArea {
+            id: providerArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.chooseProvider(providerRow.modelData)
           }
         }
       }
@@ -206,7 +232,7 @@ Popup {
       Layout.fillWidth: true
       Layout.fillHeight: true
       spacing: 8
-      Button { text: "‹ Databases"; onClicked: root.backToDatabases() }
+      RButton { icon: "chevL"; text: "Databases"; onClicked: root.backToDatabases() }
       Text {
         text: "To search " + (root.provider ? root.provider.name : "") + " you need a free API key:"
         color: ThemeBridge.text
@@ -219,11 +245,15 @@ Popup {
         delegate: Text {
           required property var modelData
           required property int index
-          text: (index + 1) + ". " + modelData
+          text: (index + 1) + ". " + root.signupHtml(modelData)
+          textFormat: Text.RichText
+          linkColor: ThemeBridge.accentColor
+          onLinkActivated: (link) => Qt.openUrlExternally(link)
           color: ThemeBridge.text
           font.pixelSize: 13
           wrapMode: Text.WordWrap
           Layout.fillWidth: true
+          HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
       }
       Dim { text: "The key stays on this computer. The app only talks to " + (root.provider ? root.provider.name : "") + " when you search." }
@@ -239,12 +269,13 @@ Popup {
       spacing: 8
       RowLayout {
         spacing: 10
-        Button { text: "‹ Databases"; onClicked: root.backToDatabases() }
+        RButton { icon: "chevL"; text: "Databases"; onClicked: root.backToDatabases() }
         Text { text: root.provider ? root.provider.name : ""; color: ThemeBridge.text; font.pixelSize: 14; font.weight: Font.DemiBold }
       }
       RowLayout {
         Layout.fillWidth: true
-        TextField {
+        spacing: 8
+        RTextField {
           id: searchField
           Layout.fillWidth: true
           placeholderText: "Title"
@@ -252,7 +283,12 @@ Popup {
           onTextEdited: root.term = text
           onAccepted: root.search()
         }
-        Button { text: root.busy ? "Searching…" : "Search"; enabled: !root.busy && root.term.trim() !== ""; onClicked: root.search() }
+        RButton {
+          primary: true
+          text: root.busy ? "Searching…" : "Search"
+          enabled: !root.busy && root.term.trim() !== ""
+          onClicked: root.search()
+        }
       }
       Dim { visible: root.busy; text: "Searching…" }
       Dim { visible: !root.busy && root.games !== null && root.games.length === 0; text: "Nothing found with that name. Try a shorter name." }
@@ -315,13 +351,36 @@ Popup {
             color: Qt.rgba(0, 0, 0, 0.25)
             border.width: thumb.isSelected ? 3 : 1
             border.color: thumb.isSelected ? ThemeBridge.accentColor : ThemeBridge.border
+            // A rounded mask over the picture: clip only cuts a square corner, so the sharp picture used to stick
+            // out of the rounded frame. The mask matches the inner edge of the selection border.
+            Rectangle {
+              id: thumbMask
+              anchors.fill: parent
+              anchors.margins: thumbFrame.border.width
+              radius: Math.max(0, thumbFrame.radius - thumbFrame.border.width)
+              visible: false
+              layer.enabled: true
+              layer.smooth: true
+            }
             Image {
+              id: thumbImage
               anchors.fill: parent
               anchors.margins: thumbFrame.border.width
               source: thumb.modelData.thumb
+              sourceSize.width: Math.round(grid.thumbWidth * 2)
+              sourceSize.height: Math.round(grid.thumbHeight * 2)
               fillMode: Image.PreserveAspectCrop
+              visible: status === Image.Ready
               asynchronous: true
-              clip: true
+              smooth: true
+              layer.enabled: visible
+              layer.smooth: true
+              layer.effect: MultiEffect {
+                maskEnabled: true
+                maskSource: thumbMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+              }
             }
           }
           MouseArea {
@@ -348,12 +407,13 @@ Popup {
 
     RowLayout {
       Layout.fillWidth: true
+      spacing: 8
       Item { Layout.fillWidth: true }
-      Button { text: "Cancel"; enabled: !root.downloading; onClicked: root.close() }
-      Button {
+      RButton { text: "Cancel"; enabled: !root.downloading; onClicked: root.close() }
+      RButton {
         visible: root.provider !== null && root.provider.hasKey
+        primary: true
         enabled: root.selected !== null && !root.downloading
-        highlighted: true
         text: root.downloading ? "Downloading…" : root.selected !== null ? "Use this picture" : "Select a picture first"
         onClicked: root.useSelected(null)
       }

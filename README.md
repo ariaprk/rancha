@@ -122,7 +122,15 @@ built-in packs and everything already installed.
        $env:QT_ROOT_DIR = "C:\Qt\6.8.3\msvc2022_64"
        $env:PATH = "$env:QT_ROOT_DIR\bin;$env:PATH"
 
-4. From the repository folder:
+4. Get libmpv for the built-in music and video players (needs 7-Zip, which is already on the GitHub Windows runners):
+
+       pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\setup_windows_mpv.ps1
+
+   This downloads the LGPL libmpv build and the Vulkan loader (which `libmpv-2.dll` imports) into `.devtools\mpv`
+   (`include\`, `libmpv-2.dll`, `vulkan-1.dll`, `mpv.lib`); CMake uses that folder and copies the DLLs next to
+   `rancha.exe`. Without it the app still builds, but music playback and the built-in video player are unavailable.
+
+5. From the repository folder:
 
        cmake --preset windows
        cmake --build build/windows --config Release

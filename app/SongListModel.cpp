@@ -46,11 +46,10 @@ struct ColumnName {
   const char* name;
 };
 constexpr ColumnName kNames[] = {
-    {"cover", "Cover"},   {"title", "Title"},       {"artist", "Artist"},     {"album", "Album"},
-    {"albumArtist", "Album artist"}, {"year", "Year"}, {"genre", "Genre"},   {"track", "Track"},
-    {"disc", "Disc"},     {"duration", "Length"},   {"fileName", "File name"}, {"added", "Added"},
-    {"tags", "Tags"},     {"lyrics", "Lyrics"},     {"rating", "Rating"},     {"plays", "Plays"},
-    {"lastPlayed", "Last played"},
+    {"cover", "Cover"},      {"title", "Title"},   {"artist", "Artist"},     {"album", "Album"},
+    {"albumArtist", "Album artist"}, {"genre", "Genre"}, {"duration", "Length"}, {"fileName", "File name"},
+    {"added", "Added"},      {"tags", "Tags"},     {"lyrics", "Lyrics"},     {"rating", "Rating"},
+    {"plays", "Plays"},      {"lastPlayed", "Last played"},
 };
 
 bool knownColumn(const std::string& id) {
@@ -67,7 +66,7 @@ int defaultWidth(const std::string& c) {
   if (c == "added" || c == "lastPlayed") return 100;
   if (c == "rating") return 90;
   if (c == "lyrics") return 70;
-  return 64;  // year, track, disc, duration, plays
+  return 64;  // duration, plays
 }
 
 std::string readSmallFile(const std::filesystem::path& file) {

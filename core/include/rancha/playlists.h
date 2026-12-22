@@ -2,7 +2,7 @@
 // PLAYLISTS (R11, Qt app only): the user's playlists of the Music page (the tabs at the top, like Tauon's playlist
 // bar). Kept in the data folder as playlists.json:
 //   {"version": 1, "playlists": [{"id": "pl-…", "name": "Road trip", "items": ["<item id>", …]}]}
-// A playlist holds library item ids in its own order; the same song may be in it more than once. Songs that were
+// A playlist holds library item ids in its own order, each song at most once. Songs that were
 // removed from the library are left in the file (the list hides them), so restoring a backup brings them back.
 #include <cstdint>
 #include <filesystem>
@@ -33,7 +33,8 @@ std::string newPlaylistId(const std::vector<Playlist>& lists, std::uint64_t seed
 // "Playlist", "Playlist 2", … : the first name no playlist uses yet (case-insensitive).
 std::string uniquePlaylistName(const std::vector<Playlist>& lists, const std::string& base);
 
-// Edits of one playlist. `at` < 0 or past the end = at the end. Out-of-range indexes change nothing.
+// Edits of one playlist. `at` < 0 or past the end = at the end. `insertSongs` skips empty ids and songs already
+// in the list (so a song can never appear twice). Out-of-range indexes change nothing.
 void insertSongs(Playlist& list, const std::vector<std::string>& ids, int at);
 void removeSongsAt(Playlist& list, std::vector<int> indexes);
 void moveSong(Playlist& list, int from, int to);

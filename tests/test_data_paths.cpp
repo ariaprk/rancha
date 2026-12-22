@@ -25,6 +25,9 @@ void testDataPaths() {
   CHECK(paths.backups() == fs::path("/d/rancha/backups"));
   CHECK(paths.videoSettings() == fs::path("/d/rancha/video-settings.json"));
   CHECK(paths.videoProgress() == fs::path("/d/rancha/video-progress.json"));
+  CHECK(paths.videoProfiles() == fs::path("/d/rancha/video-profiles.json"));
+  CHECK(paths.subtitles() == fs::path("/d/rancha/subtitles"));
+  CHECK(paths.logs() == fs::path("/d/rancha/logs"));
   CHECK(std::string(rancha::kAppId) == "rancha");
   // The real folder of this PC ends in ".../rancha" (lower case).
   CHECK(rancha::dataPaths().root.filename() == fs::path("rancha"));

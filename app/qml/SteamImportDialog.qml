@@ -87,12 +87,9 @@ Popup {
         LinkButton { text: root.si.search !== "" ? "Select shown" : "Select all"; onClicked: root.si.selectShown(true) }
         LinkButton { text: root.si.search !== "" ? "Unselect shown" : "Select none"; onClicked: root.si.selectShown(false) }
       }
-      TextField {
+      RTextField {
         Layout.fillWidth: true
         placeholderText: "Search these games…"
-        placeholderTextColor: ThemeBridge.textDim
-        color: ThemeBridge.text
-        font.pixelSize: 13
         text: root.si.search
         onTextEdited: root.si.search = text
         // clear the search first; a second Esc closes the dialog
@@ -142,7 +139,7 @@ Popup {
             anchors.leftMargin: 8
             anchors.rightMargin: 8
             spacing: 10
-            CheckBox {
+            RCheckBox {
               padding: 0
               enabled: !row.duplicate
               checked: row.checked
@@ -187,11 +184,11 @@ Popup {
     RowLayout {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
-      Button { text: "Cancel"; enabled: !root.si.busy; onClicked: root.si.cancel() }
-      Button {
+      RButton { text: "Cancel"; enabled: !root.si.busy; onClicked: root.si.cancel() }
+      RButton {
         text: root.si.addLabel
         enabled: root.si.canAdd
-        highlighted: true
+        primary: true
         onClicked: root.si.add()
       }
     }

@@ -8,7 +8,7 @@ import Rancha
 // installed. All the work is ToolDownloadsBridge's; a new or removed build makes the version list look again.
 ColumnLayout {
   id: downloads
-  spacing: 16
+  spacing: 20
 
   property string source: ToolDownloadsBridge.sources.length > 0 ? ToolDownloadsBridge.sources[0].id : ""
   property bool showPrereleases: false
@@ -77,7 +77,16 @@ ColumnLayout {
       font.weight: Font.DemiBold
     }
   }
-  component Note: Text { Layout.fillWidth: true; color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap }
+  component Note: Text {
+    Layout.fillWidth: true
+    color: ThemeBridge.textDim
+    font.pixelSize: 13
+    lineHeight: 1.38
+    wrapMode: Text.WordWrap
+    linkColor: ThemeBridge.accentColor
+    onLinkActivated: (link) => Qt.openUrlExternally(link)
+    HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+  }
   component Row2: Rectangle {
     Layout.fillWidth: true
     implicitHeight: 50

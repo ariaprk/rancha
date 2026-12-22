@@ -83,7 +83,14 @@ jobs:
         if: runner.os == 'Windows'
         env:
           VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
-        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows" "taglib:x64-windows"'
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows" "taglib:x64-windows" "sdl2:x64-windows"'
+
+      # libmpv for the built-in music and video players: the LGPL dev package, unpacked into .devtools/mpv with an
+      # MSVC import library so CMake links it and copies libmpv-2.dll next to rancha.exe.
+      - name: Prepare libmpv (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/setup_windows_mpv.ps1
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'

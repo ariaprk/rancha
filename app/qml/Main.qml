@@ -94,9 +94,8 @@ ApplicationWindow {
   // Typing a search or opening Favorites/Recent/All items switches back to the regular grid/list.
   readonly property bool homeMode: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""
                                    && LibraryModel.query.trim() === "" && LibraryModel.selectedTags.length === 0
-  // On while the music mini player pill is shown in the top bar of every page except the Music page itself
-  // (toggled by the Music page's "Mini player" button or the button in Big Picture).
-  property bool miniPlayerOn: false
+  // The mini player's on/off state lives in SettingsBridge.miniPlayerOn so it survives a restart. It is shown
+  // in the top bar of every page, including the Music page and Big Picture.
   readonly property real cardWidth: SettingsBridge.cardSize  // wanted width of a card in "covers" view (the setting, as in Electron)
 
   Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
@@ -165,7 +164,7 @@ ApplicationWindow {
 
   SettingsPanel {
     id: lookPanel
-    miniPlayerOn: window.miniPlayerOn
+    miniPlayerOn: SettingsBridge.miniPlayerOn
   }
 
   ContentTypeDialog { id: contentDialog }  // "What are you adding?", then the folder picker
@@ -174,6 +173,98 @@ ApplicationWindow {
   Connections {
     target: UpdateBridge
     function onUpdateFound() { updateDialog.open() }
+  }
+  // "Rancha player or your own player?" when a video is opened with the "Ask me" preference.
+  Connections {
+    target: LibraryModel
+    function onVideoChoiceRequested(name, path, hasCustomPlayer) {
+      videoChoice.videoName = name
+      videoChoice.videoPath = path
+      videoChoice.hasCustomPlayer = hasCustomPlayer
+      videoChoice.remember = false
+      videoChoice.open()
+    }
+  }
+  Popup {
+    id: videoChoice
+    modal: true
+    focus: true
+    closePolicy: Popup.CloseOnEscape
+    anchors.centerIn: Overlay.overlay
+    width: Math.min(460, window.width - 40)
+    padding: 22
+    property string videoName: ""
+    property string videoPath: ""
+    property bool hasCustomPlayer: false
+    property bool remember: false
+    property bool answering: false
+    onClosed: if (!videoChoice.answering) LibraryModel.cancelVideoChoice()
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.5) }
+    background: Rectangle {
+      radius: ThemeBridge.radius
+      color: ThemeBridge.surface
+      border.width: 1
+      border.color: ThemeBridge.border
+    }
+    contentItem: ColumnLayout {
+      spacing: 12
+      Text { Layout.fillWidth: true; text: "Open this video with…"; color: ThemeBridge.text; font.family: ThemeBridge.fontBold; font.weight: Font.Bold; font.pixelSize: 18 }
+      Text { Layout.fillWidth: true; text: videoChoice.videoName; color: ThemeBridge.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
+      Text { Layout.fillWidth: true; text: videoChoice.videoPath; color: ThemeBridge.textDim; font.pixelSize: 11; wrapMode: Text.WrapAnywhere; maximumLineCount: 2; elide: Text.ElideMiddle }
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 4
+        spacing: 10
+        RButton {
+          Layout.fillWidth: true
+          primary: true
+          icon: "film"
+          text: "Rancha player"
+          onClicked: {
+            const remember = videoChoice.remember
+            videoChoice.answering = true
+            videoChoice.close()
+            videoChoice.answering = false
+            if (remember) SettingsBridge.videoPlayerChoice = "builtin"
+            LibraryModel.answerVideoChoice(true)
+          }
+        }
+        RButton {
+          Layout.fillWidth: true
+          icon: "play"
+          text: videoChoice.hasCustomPlayer ? "My video player" : "System player"
+          onClicked: {
+            const remember = videoChoice.remember
+            videoChoice.answering = true
+            videoChoice.close()
+            videoChoice.answering = false
+            if (remember) SettingsBridge.videoPlayerChoice = "external"
+            LibraryModel.answerVideoChoice(false)
+          }
+        }
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+        RSwitch { checked: videoChoice.remember; onToggled: (v) => videoChoice.remember = v }
+        Text { Layout.fillWidth: true; text: "Remember my choice for next time"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+      }
+      Text {
+        Layout.fillWidth: true
+        text: videoChoice.hasCustomPlayer
+              ? "Your own player is set in Settings > Video player. You can change this choice there at any time."
+              : "No external player is set, so the system's default video app will open it. Choose a player in Settings > Video player."
+        color: ThemeBridge.textDim
+        font.pixelSize: 11
+        wrapMode: Text.WordWrap
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        Item { Layout.fillWidth: true }
+        RButton { text: "Cancel"; onClicked: videoChoice.close() }
+      }
+    }
   }
   FolderImportDialog {}                    // opens by itself while LibraryModel.folderImport is active
   SteamImportDialog {}                     // opens by itself while LibraryModel.steamImport is active (R10c)
@@ -267,7 +358,7 @@ ApplicationWindow {
   // Files and folders dragged in from the file manager are added to the open folder (Home on the flat pages is
   // refused, as in the Electron app). Dialogs handle their own drops (a picture onto a cover), so a drop is not taken
   // while one is open. Folders go through "What are you adding?" and the preview, files are added at once.
-  readonly property bool dialogOpen: editor.opened || moveDialog.opened || deleteDialog.opened || tagDialog.opened
+  readonly property bool dialogOpen: editor.opened || moveDialog.opened || deleteDialog.opened || tagDialog.opened || videoChoice.opened
                                      || contentDialog.opened || LibraryModel.folderImport.active || gameScreen.visible
                                      || LibraryModel.reader.active || VideoPlayer.active
   DropArea {
@@ -869,7 +960,7 @@ ApplicationWindow {
         id: topBar
         Layout.fillWidth: true
         musicMode: musicPage.visible || window.homeMode
-        miniPlayerOn: window.miniPlayerOn && !musicPage.visible
+        miniPlayerOn: SettingsBridge.miniPlayerOn
         viewMode: window.viewMode
         cardWidth: window.cardWidth
         onViewModeSelected: (mode) => window.viewMode = mode
@@ -980,8 +1071,8 @@ ApplicationWindow {
         Layout.fillWidth: true
         Layout.fillHeight: true
         onAddFolderRequested: contentDialog.ask("music")
-        miniPlayerOn: window.miniPlayerOn
-        onMiniPlayerToggled: window.miniPlayerOn = !window.miniPlayerOn
+        miniPlayerOn: SettingsBridge.miniPlayerOn
+        onMiniPlayerToggled: SettingsBridge.miniPlayerOn = !SettingsBridge.miniPlayerOn
         onMusicSettingsRequested: { lookPanel.pickTab("music"); if (!lookPanel.opened) lookPanel.open() }
         onAddFilesRequested: {
           filesPicker.nameFilters = window.sectionFileFilters("music")
@@ -1200,8 +1291,8 @@ ApplicationWindow {
   }
 
   // The console-style screen of a game (double-click a game; apps in Applications start at once). Above everything.
-  GameScreen { id: gameScreen; miniPlayerOn: window.miniPlayerOn }
-  ReaderView { id: readerView; miniPlayerOn: window.miniPlayerOn }  // the built-in comic / manga / PDF reader (R6); shows itself while a book is open
+  GameScreen { id: gameScreen; miniPlayerOn: SettingsBridge.miniPlayerOn }
+  ReaderView { id: readerView; miniPlayerOn: SettingsBridge.miniPlayerOn }  // the built-in comic / manga / PDF reader (R6); shows itself while a book is open
 
   // The built-in video player (libmpv): lazy-loaded on first use so no OpenGL render context exists at startup.
   property bool videoScreenLoaded: false
@@ -1221,8 +1312,8 @@ ApplicationWindow {
   // Big Picture (R7): full-screen cross menu, opened from the sidebar. Games, the reader and the video player stay above it.
   BigPicture {
     id: bigPicture
-    miniPlayerOn: window.miniPlayerOn
-    onMiniPlayerToggled: window.miniPlayerOn = !window.miniPlayerOn
+    miniPlayerOn: SettingsBridge.miniPlayerOn
+    onMiniPlayerToggled: SettingsBridge.miniPlayerOn = !SettingsBridge.miniPlayerOn
     // Only a game screen, the reader, the video player or a real dialog disables Big Picture's keys and pad. The
     // screen itself is NOT part of `dialogOpen` (that would switch its own shortcuts off).
     overlayOpen: gameScreen.visible || LibraryModel.reader.active || VideoPlayer.active || window.dialogOpen

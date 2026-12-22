@@ -17,6 +17,7 @@
 #include <QQuickStyle>
 
 #include "AutoCoverProvider.h"
+#include "ClickFocusFilter.h"
 #include "MusicCoverProvider.h"
 #include "MusicPlayer.h"
 #ifdef RANCHA_MPRIS
@@ -175,6 +176,7 @@ int main(int argc, char* argv[]) {
   };
   if (auto* quickWindow = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(engine.rootObjects().first())) {
     quickWindow->setIcon(appIcon);
+    new ClickFocusFilter(quickWindow);
     QObject::connect(quickWindow, &QQuickWindow::sceneGraphInitialized, &app, dropRenderVariables, Qt::QueuedConnection);
   } else {
     dropRenderVariables();

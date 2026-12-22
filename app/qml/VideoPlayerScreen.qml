@@ -26,9 +26,25 @@ Item {
   property bool seekDragging: false
   property bool dropActive: false
   property int savedVisibility: Window.Windowed
+  property int fullscreenSavedX: 0
+  property int fullscreenSavedY: 0
+  property int fullscreenSavedW: 0
+  property int fullscreenSavedH: 0
+  property int fullscreenRestoreToken: 0
   property string toastText: ""
   property bool toastVisible: false
   property bool resumeBannerVisible: false
+  property string subSearchLang: "en"
+  property string subSearchSource: "auto"
+  property bool miniMode: false
+  property int savedX: 0
+  property int savedY: 0
+  property int savedW: 0
+  property int savedH: 0
+  property bool savedOnTop: false
+  property real savedMinW: 900
+  property real savedMinH: 600
+  property var savedFlags: null
 
   readonly property var secondaryOptions: {
     const list = [{ text: "Off", value: 0 }];
@@ -48,8 +64,71 @@ Item {
   readonly property var hwdecOptions: [
     { text: "Auto (safe)", value: "auto-safe" },
     { text: "Auto", value: "auto" },
-    { text: "Off (software)", value: "no" }
+    { text: "Off (software)", value: "no" },
+    { text: "VA-API (Linux)", value: "vaapi" },
+    { text: "NVDEC (NVIDIA)", value: "nvdec" },
+    { text: "VDPAU (Linux)", value: "vdpau" },
+    { text: "D3D11VA (Windows)", value: "d3d11va" },
+    { text: "DXVA2 (Windows)", value: "dxva2" },
+    { text: "VideoToolbox (macOS)", value: "videotoolbox" }
   ]
+  readonly property var toneMappingOptions: [
+    { text: "Auto (recommended)", value: "auto" },
+    { text: "BT.2390 (HDR)", value: "bt.2390" },
+    { text: "BT.2446a", value: "bt.2446a" },
+    { text: "Spline", value: "spline" },
+    { text: "Hable", value: "hable" },
+    { text: "Mobius", value: "mobius" },
+    { text: "Reinhard", value: "reinhard" },
+    { text: "Clip", value: "clip" },
+    { text: "Off (pass through)", value: "no" }
+  ]
+  readonly property var audioEffectOptions: [
+    { text: "Off", value: "off" },
+    { text: "Night mode (quiet dialogue)", value: "night" },
+    { text: "Normalize volume", value: "normalize" },
+    { text: "Loudness (EBU R128)", value: "loudnorm" }
+  ]
+  readonly property var eqFrequencies: [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+  readonly property var eqPresets: [
+    { text: "Flat", bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    { text: "Bass", bands: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] },
+    { text: "Voice", bands: [-2, -1, 0, 2, 4, 4, 3, 2, 0, 0] },
+    { text: "Cinema", bands: [3, 2, 0, -1, -1, 1, 2, 4, 4, 3] }
+  ]
+  readonly property var hwReport: VideoPlayer.hwdecReport
+  readonly property var audioDeviceOptions: {
+    const list = [{ id: "auto", label: "System default" }];
+    const devices = VideoPlayer.audioDevices;
+    for (let i = 0; i < devices.length; ++i) {
+      const d = devices[i];
+      if (!d || !d.id || d.id === "auto") continue;
+      list.push({ id: String(d.id), label: String(d.label || d.id) });
+    }
+    return list;
+  }
+  readonly property int audioDeviceIndex: {
+    const list = root.audioDeviceOptions;
+    for (let i = 0; i < list.length; ++i)
+      if (list[i].id === VideoPlayer.audioDevice) return i;
+    return 0;
+  }
+  readonly property int toneMappingIndex: {
+    const list = root.toneMappingOptions;
+    for (let i = 0; i < list.length; ++i)
+      if (list[i].value === VideoPlayer.toneMapping) return i;
+    return 0;
+  }
+  readonly property int audioEffectIndex: {
+    const list = root.audioEffectOptions;
+    for (let i = 0; i < list.length; ++i)
+      if (list[i].value === VideoPlayer.audioEffect) return i;
+    return 0;
+  }
+  function eqValue(index) {
+    const bands = VideoPlayer.equalizer;
+    return bands && index < bands.length ? Number(bands[index]) : 0;
+  }
   readonly property int hwdecIndex: {
     for (let i = 0; i < hwdecOptions.length; ++i)
       if (hwdecOptions[i].value === VideoPlayer.hwdec) return i;
@@ -63,6 +142,11 @@ Item {
     if (info.fps > 0) rows.push({ label: "Frame rate", value: (Math.round(info.fps * 1000) / 1000) + " fps" });
     if (info.videoCodec) rows.push({ label: "Video codec", value: String(info.videoCodec) });
     if (info.pixelFormat) rows.push({ label: "Pixel format", value: String(info.pixelFormat) });
+    if (info.bitDepth && info.bitDepth > 0) rows.push({ label: "Bit depth", value: info.bitDepth + "-bit" });
+    if (info.hdr === true) rows.push({ label: "Dynamic range", value: "HDR · " + String(info.hdrText || "High dynamic range") });
+    else if (info.hdrText) rows.push({ label: "Dynamic range", value: String(info.hdrText) });
+    if (info.colorPrimaries) rows.push({ label: "Color primaries", value: String(info.colorPrimaries) + (info.transfer ? " · " + String(info.transfer) : "") });
+    if (info.sigPeak && info.sigPeak > 0 && info.hdr === true) rows.push({ label: "HDR peak", value: Math.round(info.sigPeak) + " nits signaling" });
     if (info.audioCodec) rows.push({ label: "Audio codec", value: String(info.audioCodec) });
     if (info.channels > 0) {
       let text = info.channels + (info.channels === 1 ? " channel" : " channels");
@@ -70,7 +154,7 @@ Item {
       rows.push({ label: "Audio", value: text });
     }
     if (info.container) rows.push({ label: "Container", value: String(info.container) });
-    if (info.hwdec) rows.push({ label: "Decoding", value: String(info.hwdec) });
+    if (info.hwdec) rows.push({ label: "Decoding", value: String(info.hwdec).toLowerCase() === "no" ? "Software" : String(info.hwdec) });
     if (info.videoBitrateText) rows.push({ label: "Video bitrate", value: String(info.videoBitrateText) });
     if (info.audioBitrateText) rows.push({ label: "Audio bitrate", value: String(info.audioBitrateText) });
     if (info.fileSizeText) rows.push({ label: "File size", value: String(info.fileSizeText) });
@@ -109,13 +193,38 @@ Item {
   }
   function enterFullscreen() {
     if (!root.win || root.isFullScreen) return;
+    root.fullscreenRestoreToken += 1
     root.savedVisibility = root.win.visibility;
+    root.fullscreenSavedX = root.win.x;
+    root.fullscreenSavedY = root.win.y;
+    root.fullscreenSavedW = root.win.width;
+    root.fullscreenSavedH = root.win.height;
     root.win.showFullScreen();
   }
   function exitFullscreen() {
     if (!root.win) return;
-    if (root.savedVisibility === Window.Maximized) root.win.showMaximized();
-    else root.win.showNormal();
+    const win = root.win;
+    const wasMaximized = root.savedVisibility === Window.Maximized;
+    const token = ++root.fullscreenRestoreToken;
+    // Leave full screen first, then restore the size and state once the window manager has handled that.
+    // Going straight from FullScreen to Maximized on a frameless window can leave it full-screen sized over the
+    // taskbar on X11, even though the full-screen state is gone.
+    win.showNormal();
+    Qt.callLater(function () {
+      if (!root.win || token !== root.fullscreenRestoreToken) return;
+      if (wasMaximized) {
+        if (!root.isFullScreen) root.win.showMaximized();
+      } else if (!root.isFullScreen && root.fullscreenSavedW > 0 && root.fullscreenSavedH > 0) {
+        root.win.x = root.fullscreenSavedX;
+        root.win.y = root.fullscreenSavedY;
+        root.win.width = root.fullscreenSavedW;
+        root.win.height = root.fullscreenSavedH;
+      }
+      if (wasMaximized) Qt.callLater(function () {
+        if (!root.win || token !== root.fullscreenRestoreToken) return;
+        if (!root.isFullScreen && root.win.visibility !== Window.Maximized) root.win.showMaximized();
+      });
+    });
   }
   function toggleFullscreen() {
     if (!root.win) return;
@@ -123,7 +232,50 @@ Item {
     else root.enterFullscreen();
     root.showChrome();
   }
+  function nextVideoTitle() {
+    const list = VideoPlayer.playlist;
+    if (!list || list.length === 0) return "";
+    const next = (VideoPlayer.currentIndex + 1) % list.length;
+    if (list.length === 1) return "";
+    return String(list[next].title || "");
+  }
+  function restoreFromMini() {
+    if (!root.win || !root.miniMode) return;
+    root.miniMode = false;
+    root.win.minimumWidth = root.savedMinW;
+    root.win.minimumHeight = root.savedMinH;
+    if (root.savedFlags !== null) root.win.flags = root.savedFlags;
+    if (root.savedW > 0 && root.savedH > 0) root.win.width = root.savedW;
+    if (root.savedH > 0) root.win.height = root.savedH;
+    if (root.savedX !== 0 || root.savedY !== 0) { root.win.x = root.savedX; root.win.y = root.savedY; }
+  }
+  function toggleMiniPlayer() {
+    if (!root.win) return;
+    if (root.miniMode) { root.restoreFromMini(); return; }
+    if (root.isFullScreen) root.exitFullscreen();
+    root.savedX = root.win.x;
+    root.savedY = root.win.y;
+    root.savedW = root.win.width;
+    root.savedH = root.win.height;
+    root.savedMinW = root.win.minimumWidth;
+    root.savedMinH = root.win.minimumHeight;
+    root.savedFlags = root.win.flags;
+    root.miniMode = true;
+    root.win.minimumWidth = 320;
+    root.win.minimumHeight = 180;
+    root.win.flags = Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint;
+    const targetW = 480;
+    const targetH = Math.max(240, Math.round(targetW * (VideoPlayer.duration > 0 && VideoPlayer.mediaInfo && VideoPlayer.mediaInfo.width > 0 && VideoPlayer.mediaInfo.height > 0 ? (VideoPlayer.mediaInfo.height / VideoPlayer.mediaInfo.width) : 9 / 16)));
+    root.win.width = targetW;
+    root.win.height = targetH;
+    if (root.win.screen) {
+      root.win.x = Math.max(0, root.win.screen.width - targetW - 24);
+      root.win.y = Math.max(0, root.win.screen.height - targetH - 70);
+    }
+    root.showChrome();
+  }
   function closePlayer() {
+    if (root.miniMode) root.restoreFromMini();
     if (root.isFullScreen) root.exitFullscreen();
     root.panel = "";
     root.chromeVisible = true;
@@ -131,6 +283,10 @@ Item {
     VideoPlayer.close();
   }
   function handleEscape() {
+    if (root.miniMode) {
+      root.restoreFromMini();
+      return;
+    }
     if (root.panel !== "") {
       root.panel = "";
       root.showChrome();
@@ -439,8 +595,66 @@ Item {
     id: surface
     anchors.fill: parent
     z: 0
-    visible: VideoPlayer.loaded || VideoPlayer.loading
+    visible: (VideoPlayer.loaded || VideoPlayer.loading) && !VideoPlayer.audioOnly
     player: VideoPlayer
+  }
+
+  // Audio-only mode: the sound keeps playing while the picture is switched off (saves power on music/anime OSTs).
+  Rectangle {
+    visible: VideoPlayer.audioOnly && (VideoPlayer.loaded || VideoPlayer.loading)
+    anchors.fill: parent
+    z: 0
+    color: "#0b0b10"
+    ColumnLayout {
+      anchors.centerIn: parent
+      spacing: 10
+      Icon { Layout.alignment: Qt.AlignHCenter; name: "volume"; size: 44; color: ThemeBridge.accentColor }
+      Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: root.width * 0.7; text: "Audio only"; color: "white"; font.family: ThemeBridge.fontBold; font.pixelSize: 18 }
+      Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: root.width * 0.7; text: VideoPlayer.title; color: Qt.rgba(1, 1, 1, 0.6); font.pixelSize: 13; elide: Text.ElideRight }
+      Text { Layout.alignment: Qt.AlignHCenter; text: "The video picture is off. Toggle audio-only from the player bar."; color: Qt.rgba(1, 1, 1, 0.4); font.pixelSize: 11 }
+    }
+  }
+
+  // Skip intro / outro suggestion while a known range or chapter is under the playhead.
+  RowLayout {
+    z: 9
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.top: topBar.bottom
+    anchors.topMargin: 4
+    spacing: 8
+    visible: VideoPlayer.active && !root.dropActive && (VideoPlayer.skipIntroAvailable || VideoPlayer.skipOutroAvailable)
+    Rectangle {
+      visible: VideoPlayer.skipIntroAvailable
+      implicitWidth: skipIntroRow.implicitWidth + 22
+      implicitHeight: 34
+      radius: 17
+      color: "#e614141a"
+      border.width: 1
+      border.color: Qt.rgba(1, 1, 1, 0.16)
+      RowLayout {
+        id: skipIntroRow
+        anchors.centerIn: parent
+        spacing: 6
+        Text { text: "Intro"; color: "white"; font.pixelSize: 12; font.family: ThemeBridge.fontMedium }
+        MiniButton { label: "Skip intro"; selected: true; boxHeight: 24; onClicked: VideoPlayer.skipIntro() }
+      }
+    }
+    Rectangle {
+      visible: VideoPlayer.skipOutroAvailable
+      implicitWidth: skipOutroRow.implicitWidth + 22
+      implicitHeight: 34
+      radius: 17
+      color: "#e614141a"
+      border.width: 1
+      border.color: Qt.rgba(1, 1, 1, 0.16)
+      RowLayout {
+        id: skipOutroRow
+        anchors.centerIn: parent
+        spacing: 6
+        Text { text: "Ending"; color: "white"; font.pixelSize: 12; font.family: ThemeBridge.fontMedium }
+        MiniButton { label: "Skip ending"; selected: true; boxHeight: 24; onClicked: VideoPlayer.skipOutro() }
+      }
+    }
   }
 
   // Clicks, double-clicks, wheel and mouse moves on the picture.
@@ -588,6 +802,15 @@ Item {
         spacing: 10
         Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: "Finished"; color: "white"; font.family: ThemeBridge.fontBold; font.weight: Font.Bold; font.pixelSize: 20 }
         Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: VideoPlayer.title; color: Qt.rgba(1, 1, 1, 0.65); font.pixelSize: 13; elide: Text.ElideRight }
+        Text {
+          visible: VideoPlayer.playlistCount > 1 && root.nextVideoTitle() !== ""
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
+          text: "Up next: " + root.nextVideoTitle()
+          color: ThemeBridge.accentColor
+          font.pixelSize: 12
+          elide: Text.ElideRight
+        }
         RowLayout {
           Layout.alignment: Qt.AlignHCenter
           Layout.topMargin: 6
@@ -687,6 +910,19 @@ Item {
           elide: Text.ElideRight
           maximumLineCount: 1
         }
+      }
+      PlayerIconButton {
+        visible: VideoPlayer.loaded || VideoPlayer.loading
+        iconName: "volume"
+        active: VideoPlayer.audioOnly
+        tip: VideoPlayer.audioOnly ? "Show the picture again" : "Audio-only mode (picture off)"
+        onClicked: VideoPlayer.audioOnly = !VideoPlayer.audioOnly
+      }
+      PlayerIconButton {
+        iconName: "mini"
+        active: root.miniMode
+        tip: root.miniMode ? "Leave the mini player" : "Mini player (always on top)"
+        onClicked: root.toggleMiniPlayer()
       }
       PlayerIconButton {
         visible: VideoPlayer.loaded || VideoPlayer.loading || VideoPlayer.error !== ""
@@ -1170,8 +1406,9 @@ Item {
                 required property var modelData
                 required property int index
                 readonly property bool current: modelData.current === true
+                readonly property var libItem: modelData.itemId ? LibraryModel.itemById(modelData.itemId) : null
                 Layout.fillWidth: true
-                Layout.preferredHeight: 48
+                Layout.preferredHeight: 56
                 radius: ThemeBridge.radiusSmall
                 color: current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
                      : plMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
@@ -1188,30 +1425,73 @@ Item {
                   anchors.rightMargin: 4
                   spacing: 6
                   Item {
-                    Layout.preferredWidth: 18
-                    Layout.preferredHeight: 18
-                    Text {
-                      anchors.centerIn: parent
-                      visible: !plRow.current
-                      text: String(plRow.index + 1)
-                      color: ThemeBridge.textDim
-                      font.pixelSize: 11
+                    Layout.preferredWidth: 30
+                    Layout.preferredHeight: 42
+                    Rectangle {
+                      anchors.fill: parent
+                      radius: 4
+                      color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
+                      clip: true
+                      Image {
+                        anchors.fill: parent
+                        source: plRow.libItem && plRow.libItem.coverUrl ? plRow.libItem.coverUrl : ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        visible: status === Image.Ready
+                      }
+                      Icon {
+                        anchors.centerIn: parent
+                        visible: !plRow.libItem || !plRow.libItem.coverUrl
+                        name: "film"
+                        size: 14
+                        color: ThemeBridge.textDim
+                      }
                     }
-                    Icon {
+                    Rectangle {
                       anchors.centerIn: parent
                       visible: plRow.current
-                      name: VideoPlayer.playing ? "volume" : "play"
-                      size: 14
-                      color: ThemeBridge.accentColor
+                      width: 20
+                      height: 20
+                      radius: 10
+                      color: "#cc000000"
+                      Icon {
+                        anchors.centerIn: parent
+                        name: VideoPlayer.playing ? "volume" : "play"
+                        size: 12
+                        color: ThemeBridge.accentColor
+                      }
+                    }
+                    Text {
+                      anchors.left: parent.left
+                      anchors.top: parent.top
+                      anchors.margins: 1
+                      visible: !plRow.current
+                      text: String(plRow.index + 1)
+                      color: "white"
+                      font.pixelSize: 9
+                      style: Text.Outline
+                      styleColor: "#cc000000"
                     }
                   }
-                  Text {
+                  ColumnLayout {
                     Layout.fillWidth: true
-                    text: plRow.modelData.title
-                    color: plRow.current ? ThemeBridge.text : ThemeBridge.textDim
-                    elide: Text.ElideRight
-                    font.pixelSize: 13
-                    font.weight: plRow.current ? Font.DemiBold : Font.Normal
+                    spacing: 0
+                    Text {
+                      Layout.fillWidth: true
+                      text: plRow.modelData.title
+                      color: plRow.current ? ThemeBridge.text : ThemeBridge.textDim
+                      elide: Text.ElideRight
+                      font.pixelSize: 13
+                      font.weight: plRow.current ? Font.DemiBold : Font.Normal
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      visible: plRow.libItem && plRow.libItem.year ? true : false
+                      text: plRow.libItem && plRow.libItem.year ? String(plRow.libItem.year) + (plRow.libItem.kindLabel ? " · " + String(plRow.libItem.kindLabel) : "") : ""
+                      color: ThemeBridge.textDim
+                      font.pixelSize: 10
+                      elide: Text.ElideRight
+                    }
                   }
                   MiniButton { visible: plMouse.containsMouse && plRow.index > 0; label: "↑"; boxHeight: 24; tip: "Move up"; onClicked: VideoPlayer.moveEntry(plRow.index, plRow.index - 1) }
                   MiniButton { visible: plMouse.containsMouse && plRow.index < VideoPlayer.playlistCount - 1; label: "↓"; boxHeight: 24; tip: "Move down"; onClicked: VideoPlayer.moveEntry(plRow.index, plRow.index + 1) }
@@ -1325,6 +1605,198 @@ Item {
               RButton { text: "Load subtitle…"; icon: "folder"; small: true; onClicked: subtitleDialog.open() }
               RButton { text: "Next track"; icon: "next"; small: true; enabled: VideoPlayer.subtitleTracks.length > 0; onClicked: VideoPlayer.cycleSubtitleTrack() }
             }
+
+            // ---- subtitle search: local files, SubDL and OpenSubtitles -------------------------------
+            Rectangle {
+              Layout.fillWidth: true
+              Layout.preferredHeight: subSearchColumn.implicitHeight + 20
+              Layout.topMargin: 4
+              radius: ThemeBridge.radiusSmall
+              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+              border.width: 1
+              border.color: ThemeBridge.border
+              ColumnLayout {
+                id: subSearchColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 7
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Icon { name: "search"; size: 14; color: ThemeBridge.accentColor }
+                  Text { Layout.fillWidth: true; text: "Find subtitles"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
+                  Text { visible: SubtitleBridge.searching; text: "Searching…"; color: ThemeBridge.textDim; font.pixelSize: 11 }
+                }
+                RTextField {
+                  id: subSearch
+                  Layout.fillWidth: true
+                  placeholderText: "Film or show name"
+                  onAccepted: SubtitleBridge.search(text, root.subSearchLang, root.subSearchSource)
+                }
+                Row {
+                  spacing: 5
+                  Repeater {
+                    model: [
+                      { label: "English", value: "en" }, { label: "فارسی", value: "fa" },
+                      { label: "English + فارسی", value: "en,fa" }, { label: "العربية", value: "ar" },
+                      { label: "Türkçe", value: "tr" }, { label: "Français", value: "fr" }
+                    ]
+                    delegate: MiniButton {
+                      required property var modelData
+                      label: modelData.label
+                      boxHeight: 24
+                      selected: root.subSearchLang === modelData.value
+                      onClicked: root.subSearchLang = modelData.value
+                    }
+                  }
+                }
+                Row {
+                  spacing: 5
+                  Repeater {
+                    model: [
+                      { label: "Both (SubDL first)", value: "auto" },
+                      { label: "SubDL", value: "subdl" },
+                      { label: "OpenSubtitles", value: "opensubtitles" }
+                    ]
+                    delegate: MiniButton {
+                      required property var modelData
+                      label: modelData.label
+                      boxHeight: 24
+                      selected: root.subSearchSource === modelData.value
+                      onClicked: root.subSearchSource = modelData.value
+                    }
+                  }
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 6
+                  RButton {
+                    text: SubtitleBridge.searching ? "Searching…" : "Search online"
+                    icon: "search"
+                    small: true
+                    enabled: !SubtitleBridge.searching && subSearch.text.trim() !== ""
+                    onClicked: SubtitleBridge.search(subSearch.text, root.subSearchLang, root.subSearchSource)
+                  }
+                  MiniButton { label: "Refresh local"; onClicked: SubtitleBridge.refreshLocal() }
+                }
+                Text {
+                  visible: !SubtitleBridge.hasApiKey && SettingsBridge.subdlApiKey.trim() === ""
+                  Layout.fillWidth: true
+                  text: "Online search is not configured yet: add your SubDL API key in Settings > Video player. Local subtitle files still work."
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 11
+                  wrapMode: Text.WordWrap
+                }
+                Text {
+                  visible: SubtitleBridge.error !== ""
+                  Layout.fillWidth: true
+                  text: SubtitleBridge.error
+                  color: SubtitleBridge.status === "error" ? "#ff8a8a" : ThemeBridge.textDim
+                  font.pixelSize: 11
+                  wrapMode: Text.WordWrap
+                }
+                Text {
+                  visible: SubtitleBridge.downloadError !== ""
+                  Layout.fillWidth: true
+                  text: SubtitleBridge.downloadError
+                  color: "#ff8a8a"
+                  font.pixelSize: 11
+                  wrapMode: Text.WordWrap
+                }
+                Repeater {
+                  model: SubtitleBridge.results
+                  delegate: Rectangle {
+                    id: subResult
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: subResultColumn.implicitHeight + 14
+                    radius: ThemeBridge.radiusSmall
+                    color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.05)
+                    ColumnLayout {
+                      id: subResultColumn
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.verticalCenter: parent.verticalCenter
+                      anchors.leftMargin: 8
+                      anchors.rightMargin: 8
+                      spacing: 4
+                      RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Text {
+                          Layout.fillWidth: true
+                          text: (subResult.modelData.title ? subResult.modelData.title + (subResult.modelData.year ? " (" + subResult.modelData.year + ")" : "") + " · " : "") + String(subResult.modelData.release || "")
+                          color: ThemeBridge.text
+                          font.pixelSize: 11
+                          elide: Text.ElideRight
+                        }
+                        Text {
+                          text: subResult.modelData.source === "subdl" ? "SubDL" : "OpenSubtitles"
+                          color: subResult.modelData.source === "subdl" ? ThemeBridge.accentColor : ThemeBridge.textDim
+                          font.pixelSize: 10
+                          font.weight: Font.DemiBold
+                        }
+                      }
+                      RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 5
+                        MiniButton { label: String(subResult.modelData.langLabel || subResult.modelData.language || "?"); boxHeight: 20; selected: true; tip: "Subtitle language" }
+                        Text {
+                          Layout.fillWidth: true
+                          text: [String(subResult.modelData.format || ""), (subResult.modelData.downloads || 0) > 0 ? subResult.modelData.downloads + " downloads" : "", subResult.modelData.hearingImpaired ? "HI" : ""].filter(function(x) { return x !== ""; }).join(" · ")
+                          color: ThemeBridge.textDim
+                          font.pixelSize: 10
+                          elide: Text.ElideRight
+                        }
+                        MiniButton {
+                          label: SubtitleBridge.downloadStatus === "downloading" ? "…" : "Main"
+                          boxHeight: 22
+                          tip: "Download and use as the main subtitle"
+                          onClicked: SubtitleBridge.download(subResult.index, false)
+                        }
+                        MiniButton {
+                          label: "Second"
+                          boxHeight: 22
+                          tip: "Download and use as the second subtitle (dual subtitles)"
+                          onClicked: SubtitleBridge.download(subResult.index, true)
+                        }
+                      }
+                    }
+                  }
+                }
+                Text {
+                  visible: SubtitleBridge.localResults.length > 0
+                  text: "Subtitle files found on this computer"
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 11
+                }
+                Repeater {
+                  model: SubtitleBridge.localResults
+                  delegate: RowLayout {
+                    id: localSubRow
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: 5
+                    Icon { name: "subtitles"; size: 13; color: ThemeBridge.textDim }
+                    Text {
+                      Layout.fillWidth: true
+                      text: localSubRow.modelData.name + " · " + String(localSubRow.modelData.language || "")
+                      color: ThemeBridge.text
+                      font.pixelSize: 11
+                      elide: Text.ElideMiddle
+                    }
+                    MiniButton { label: "Main"; boxHeight: 22; tip: "Load as the main subtitle"; onClicked: SubtitleBridge.loadLocal(localSubRow.index, false) }
+                    MiniButton { label: "Second"; boxHeight: 22; tip: "Load as the second subtitle"; onClicked: SubtitleBridge.loadLocal(localSubRow.index, true) }
+                  }
+                }
+              }
+            }
+
             ColumnLayout {
               Layout.fillWidth: true
               spacing: 3
@@ -1360,9 +1832,11 @@ Item {
               Layout.fillWidth: true
               spacing: 5
               MiniButton { label: "-1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay - 1) }
-              MiniButton { label: "-0.1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay - 0.1) }
+              MiniButton { label: "-0.1s"; onClicked: VideoPlayer.nudgeSubDelay(-100) }
+              MiniButton { label: "-0.05"; onClicked: VideoPlayer.nudgeSubDelay(-50) }
               MiniButton { label: "Reset"; onClicked: VideoPlayer.setSubDelay(0) }
-              MiniButton { label: "+0.1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay + 0.1) }
+              MiniButton { label: "+0.05"; onClicked: VideoPlayer.nudgeSubDelay(50) }
+              MiniButton { label: "+0.1s"; onClicked: VideoPlayer.nudgeSubDelay(100) }
               MiniButton { label: "+1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay + 1) }
             }
 
@@ -1490,9 +1964,11 @@ Item {
               Layout.fillWidth: true
               spacing: 5
               MiniButton { label: "-1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay - 1) }
-              MiniButton { label: "-0.1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay - 0.1) }
+              MiniButton { label: "-0.1s"; onClicked: VideoPlayer.nudgeAudioDelay(-100) }
+              MiniButton { label: "-0.05"; onClicked: VideoPlayer.nudgeAudioDelay(-50) }
               MiniButton { label: "Reset"; onClicked: VideoPlayer.setAudioDelay(0) }
-              MiniButton { label: "+0.1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay + 0.1) }
+              MiniButton { label: "+0.05"; onClicked: VideoPlayer.nudgeAudioDelay(50) }
+              MiniButton { label: "+0.1s"; onClicked: VideoPlayer.nudgeAudioDelay(100) }
               MiniButton { label: "+1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay + 1) }
             }
 
@@ -1582,7 +2058,7 @@ Item {
               Text { Layout.fillWidth: true; text: "Hardware decoding"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
               RComboBox {
                 id: hwCombo
-                Layout.preferredWidth: 150
+                Layout.preferredWidth: 170
                 textRole: "text"
                 valueRole: "value"
                 model: root.hwdecOptions
@@ -1599,9 +2075,51 @@ Item {
                 restoreMode: Binding.RestoreBindingOrValue
               }
             }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Fall back to software if hardware decoding fails"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              RSwitch { checked: VideoPlayer.hwdecFallback; onToggled: (v) => VideoPlayer.hwdecFallback = v }
+            }
             Text {
               Layout.fillWidth: true
-              text: "Auto (safe) uses the GPU when it is reliable for the codec and falls back to software by itself. Takes effect on the next video."
+              text: "Hardware decoding lets the graphics card decode the video instead of the CPU: lower CPU use, less heat and fan noise, smoother 4K. The picture is the same — no quality is lost. Auto (safe) only enables a GPU path that is reliable for that codec and falls back to software by itself. A different choice applies to the next video opened; software is always available."
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+              RButton { text: "Detect hardware"; icon: "gauge"; small: true; onClicked: VideoPlayer.detectHwdec() }
+              RButton {
+                text: VideoPlayer.hwdecTestRunning ? "Testing…" : "Test with this video"
+                icon: "play"
+                small: true
+                enabled: VideoPlayer.loaded && !VideoPlayer.hwdecTestRunning
+                onClicked: VideoPlayer.testHwdec()
+              }
+            }
+            Text {
+              visible: root.hwReport && root.hwReport.detail ? true : false
+              Layout.fillWidth: true
+              text: root.hwReport && root.hwReport.detail ? String(root.hwReport.detail) : ""
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+            Text {
+              visible: root.hwReport && root.hwReport.testMessage ? true : false
+              Layout.fillWidth: true
+              text: root.hwReport && root.hwReport.testMessage ? String(root.hwReport.testMessage) : ""
+              color: root.hwReport && root.hwReport.testHardware === true ? ThemeBridge.accentColor : ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+            Text {
+              visible: root.hwReport && root.hwReport.active ? true : false
+              Layout.fillWidth: true
+              text: root.hwReport && root.hwReport.active ? "Currently decoding with: " + String(root.hwReport.active) : ""
               color: ThemeBridge.textDim
               font.pixelSize: 11
               wrapMode: Text.WordWrap
@@ -1716,6 +2234,244 @@ Item {
                   onClicked: VideoPlayer.deinterlace = modelData.value
                 }
               }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 4
+              Text {
+                Layout.fillWidth: true
+                text: "HDR & tone mapping"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontMedium
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "HDR to SDR curve"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              RComboBox {
+                id: toneCombo
+                Layout.preferredWidth: 170
+                textRole: "text"
+                valueRole: "value"
+                model: root.toneMappingOptions
+                onActivated: (index) => {
+                  if (index >= 0 && index < root.toneMappingOptions.length)
+                    VideoPlayer.toneMapping = root.toneMappingOptions[index].value;
+                }
+              }
+              Binding {
+                target: toneCombo
+                property: "currentIndex"
+                value: root.toneMappingIndex
+                when: !toneCombo.popup.visible
+                restoreMode: Binding.RestoreBindingOrValue
+              }
+            }
+            TuneSlider {
+              label: "Screen brightness target"
+              from: 0
+              to: 2000
+              stepSize: 50
+              current: VideoPlayer.targetPeak
+              display: VideoPlayer.targetPeak <= 0 ? "Auto" : Math.round(VideoPlayer.targetPeak) + " nits"
+              onMoved: (v) => VideoPlayer.targetPeak = Math.round(v)
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Measure scene brightness while playing"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              RSwitch { checked: VideoPlayer.hdrComputePeak; onToggled: (v) => VideoPlayer.hdrComputePeak = v }
+            }
+            Text {
+              Layout.fillWidth: true
+              text: "Only matters for HDR or wide-color (10-bit) files: mpv maps bright highlights and colors onto your SDR screen with the chosen curve. Auto picks the best curve for the file and leaves normal 8-bit video untouched."
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 4
+              Text {
+                Layout.fillWidth: true
+                text: "Audio output & effects"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontMedium
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+              }
+            }
+            Text { text: "Output device"; color: ThemeBridge.text; font.pixelSize: 12 }
+            RComboBox {
+              id: audioDeviceCombo
+              Layout.fillWidth: true
+              textRole: "label"
+              valueRole: "id"
+              model: root.audioDeviceOptions
+              onActivated: (index) => {
+                if (index >= 0 && index < root.audioDeviceOptions.length)
+                  VideoPlayer.audioDevice = root.audioDeviceOptions[index].id;
+              }
+            }
+            Binding {
+              target: audioDeviceCombo
+              property: "currentIndex"
+              value: root.audioDeviceIndex
+              when: !audioDeviceCombo.popup.visible
+              restoreMode: Binding.RestoreBindingOrValue
+            }
+            Text { Layout.topMargin: 2; text: "Sound effect"; color: ThemeBridge.text; font.pixelSize: 12 }
+            RComboBox {
+              id: audioEffectCombo
+              Layout.fillWidth: true
+              textRole: "text"
+              valueRole: "value"
+              model: root.audioEffectOptions
+              onActivated: (index) => {
+                if (index >= 0 && index < root.audioEffectOptions.length)
+                  VideoPlayer.audioEffect = root.audioEffectOptions[index].value;
+              }
+            }
+            Binding {
+              target: audioEffectCombo
+              property: "currentIndex"
+              value: root.audioEffectIndex
+              when: !audioEffectCombo.popup.visible
+              restoreMode: Binding.RestoreBindingOrValue
+            }
+            Text {
+              Layout.fillWidth: true
+              text: "Night mode even-outs quiet dialogue and loud explosions so you can listen at low volume. Normalize lifts quiet tracks; Loudness targets EBU R128."
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 2
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Equalizer"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+              RSwitch { checked: VideoPlayer.equalizerOn; onToggled: (v) => VideoPlayer.equalizerOn = v }
+            }
+            RowLayout {
+              visible: VideoPlayer.equalizerOn
+              Layout.fillWidth: true
+              spacing: 5
+              Repeater {
+                model: root.eqPresets
+                delegate: MiniButton {
+                  required property var modelData
+                  label: modelData.text
+                  boxHeight: 24
+                  tip: "Apply the " + modelData.text + " preset"
+                  onClicked: {
+                    VideoPlayer.equalizer = modelData.bands.slice();
+                    VideoPlayer.equalizerOn = true;
+                  }
+                }
+              }
+            }
+            Repeater {
+              model: 10
+              delegate: TuneSlider {
+                required property int index
+                visible: VideoPlayer.equalizerOn
+                label: (root.eqFrequencies[index] >= 1000 ? (root.eqFrequencies[index] / 1000) + " kHz" : root.eqFrequencies[index] + " Hz")
+                from: -12
+                to: 12
+                stepSize: 1
+                current: root.eqValue(index)
+                display: (root.eqValue(index) > 0 ? "+" : "") + root.eqValue(index) + " dB"
+                onMoved: (v) => VideoPlayer.setEqualizerBand(index, Math.round(v))
+              }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 4
+              Text {
+                Layout.fillWidth: true
+                text: "Series & anime"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontMedium
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Skip intro chapters automatically"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              RSwitch { checked: VideoPlayer.skipIntroAuto; onToggled: (v) => VideoPlayer.skipIntroAuto = v }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Skip ending / credits automatically"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              RSwitch { checked: VideoPlayer.skipOutroAuto; onToggled: (v) => VideoPlayer.skipOutroAuto = v }
+            }
+            Text {
+              Layout.fillWidth: true
+              text: "Save the opening and ending points once at their start and end while watching; they are kept per file. Chapter names such as Intro / Opening / Ending / Credits are detected too. Buttons appear over the video whenever a jump is available."
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+            Text { Layout.topMargin: 2; text: "Intro"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 5
+              MiniButton { label: "Set start"; tip: "Save the current position as intro start"; onClicked: VideoPlayer.setSkipPoint("introStart") }
+              MiniButton { label: "Set end"; tip: "Save the current position as intro end"; onClicked: VideoPlayer.setSkipPoint("introEnd") }
+              MiniButton { label: "Skip"; tip: "Jump past the intro now"; onClicked: VideoPlayer.skipIntro() }
+              MiniButton { label: "Clear"; danger: true; tip: "Forget the saved intro range"; onClicked: VideoPlayer.clearSkipRange("intro") }
+            }
+            Text { Layout.topMargin: 2; text: "Outro"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 5
+              MiniButton { label: "Set start"; tip: "Save the current position as outro start"; onClicked: VideoPlayer.setSkipPoint("outroStart") }
+              MiniButton { label: "Set end"; tip: "Save the current position as outro end"; onClicked: VideoPlayer.setSkipPoint("outroEnd") }
+              MiniButton { label: "Skip"; tip: "Jump past the ending now"; onClicked: VideoPlayer.skipOutro() }
+              MiniButton { label: "Clear"; danger: true; tip: "Forget the saved outro range"; onClicked: VideoPlayer.clearSkipRange("outro") }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Remember chosen subtitle / audio language per show"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              RSwitch { checked: VideoPlayer.rememberTracks; onToggled: (v) => VideoPlayer.rememberTracks = v }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 4
+              Text {
+                Layout.fillWidth: true
+                text: "Diagnostics"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontMedium
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Write mpv diagnostic log"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              RSwitch { checked: VideoPlayer.mpvLog; onToggled: (v) => VideoPlayer.mpvLog = v }
+            }
+            Text {
+              visible: VideoPlayer.mpvLog
+              Layout.fillWidth: true
+              text: "Log file: " + VideoPlayer.logPath
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WrapAnywhere
             }
 
             RowLayout {
@@ -2054,6 +2810,7 @@ Item {
         root.chromeVisible = true;
         root.dropActive = false;
         root.resumeBannerVisible = false;
+        root.restoreFromMini();
         hideTimer.stop();
         if (root.isFullScreen) root.exitFullscreen();
       }
@@ -2071,7 +2828,11 @@ Item {
     function onCurrentChanged() { root.resumeBannerVisible = false; }
     function onErrorChanged() { if (VideoPlayer.error !== "") root.chromeVisible = true; }
   }
-  onPanelChanged: { root.showChrome(); }
+  onPanelChanged: {
+    root.showChrome();
+    if (panel === "subtitles" && subSearch.text === "")
+      subSearch.text = SubtitleBridge.suggestedQuery();
+  }
   onSeekDraggingChanged: root.scheduleHide()
   onDropActiveChanged: root.scheduleHide()
   onDialogVisibleChanged: root.scheduleHide()

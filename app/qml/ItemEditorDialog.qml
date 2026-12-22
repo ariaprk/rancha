@@ -280,6 +280,25 @@ Popup {
     id: onlineArt
     onPicked: (picture) => root.takePicture(picture, onlineArt.kind === "wallpaper" ? "wallpaper" : "cover")
   }
+  // "Fetch metadata": searches the metadata databases for this title, then applies the chosen details,
+  // cover and landscape wallpaper directly (the pictures are downloaded and saved with the crop rules).
+  readonly property var metadataSources: MetadataBridge.sources(kind)
+  readonly property bool metadataAvailable: metadataSources.length > 0
+  function openMetadata() {
+    metadataFetch.start(root.kind, root.itemName.trim(),
+                        { name: root.itemName, description: root.description, tagsText: root.tagsText },
+                        root.hasWallpaper)
+  }
+  MetadataFetchDialog {
+    id: metadataFetch
+    onApplied: (result) => {
+      if (result.name !== undefined) root.itemName = result.name
+      if (result.description !== undefined) root.description = result.description
+      if (result.tags !== undefined) root.tagsText = result.tags.join(", ")
+      if (result.coverFile !== undefined) { root.coverFile = result.coverFile; root.coverUrl = result.coverUrl }
+      if (result.wallpaperFile !== undefined) { root.wallpaperFile = result.wallpaperFile; root.wallpaperUrl = result.wallpaperUrl }
+    }
+  }
   // ROM covers (R10): a picture of this game from libretro-thumbnails, found by the ROM's file name; it goes to the
   // crop step like a chosen file. 0 = no search running.
   property int romThumbTicket: 0
@@ -408,7 +427,10 @@ Popup {
           }
         }
         RButton { Layout.fillWidth: true; Layout.topMargin: 4; icon: "image"; text: "Choose image…"; onClicked: { root.pictureShape = "cover"; picturePicker.open() } }
-        RButton { Layout.fillWidth: true; icon: "search"; text: "Find online…"; onClicked: onlineArt.start("cover", root.kind, root.itemName.trim()) }
+        RButton { Layout.fillWidth: true; visible: root.metadataAvailable; icon: "search"; text: "Fetch metadata"; primary: true; onClicked: root.openMetadata() }
+        // Kinds with a metadata source (games, anime, videos, books) fetch covers and wallpapers with Fetch metadata.
+        // The older generic online-cover search stays only for kinds without a metadata source.
+        RButton { Layout.fillWidth: true; visible: !root.metadataAvailable; icon: "search"; text: "Find online…"; onClicked: onlineArt.start("cover", root.kind, root.itemName.trim()) }
         // ROM covers (R10): box art, title screen or in-game snap of this game (libretro-thumbnails).
         RowLayout {
           visible: root.isRetroArch && root.target.trim() !== "" && RomThumbBridge.available(root.core)
@@ -772,7 +794,7 @@ Popup {
             visible: root.hasWallpaper
             spacing: 8
             RButton { icon: "image"; text: "Choose image…"; onClicked: { root.pictureShape = "wallpaper"; picturePicker.open() } }
-            RButton { icon: "search"; text: "Find online…"; onClicked: onlineArt.start("wallpaper", root.kind, root.itemName.trim()) }
+            RButton { visible: !root.metadataAvailable; icon: "search"; text: "Find online…"; onClicked: onlineArt.start("wallpaper", root.kind, root.itemName.trim()) }
             RButton { visible: root.wallpaperFile !== ""; icon: "close"; text: "Remove wallpaper"; onClicked: { root.wallpaperFile = ""; root.wallpaperUrl = "" } }
           }
           Hint {

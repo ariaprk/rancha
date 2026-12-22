@@ -95,8 +95,8 @@ Popup {
     RowLayout {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
-      Button { text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
-      Button { text: root.busy ? "Moving…" : "Move here"; enabled: root.canMove && !root.busy; highlighted: true; onClicked: root.move() }
+      RButton { text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
+      RButton { text: root.busy ? "Moving…" : "Move here"; enabled: root.canMove && !root.busy; primary: true; onClicked: root.move() }
     }
   }
 

@@ -10,7 +10,7 @@ import Rancha
 // The work is EmulatorDownloadsBridge's (GitHub releases) and RetroArchDownloadsBridge's (libretro buildbot).
 ColumnLayout {
   id: downloads
-  spacing: 16
+  spacing: 20
 
   /// "Add manually" was pressed: the panel asks for the program and adds the emulator.
   signal addManually(string preset)
@@ -278,7 +278,16 @@ ColumnLayout {
       font.weight: Font.DemiBold
     }
   }
-  component Note: Text { Layout.fillWidth: true; color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap }
+  component Note: Text {
+    Layout.fillWidth: true
+    color: ThemeBridge.textDim
+    font.pixelSize: 13
+    lineHeight: 1.38
+    wrapMode: Text.WordWrap
+    linkColor: ThemeBridge.accentColor
+    onLinkActivated: (link) => Qt.openUrlExternally(link)
+    HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+  }
   // A pickable tile (a console, or an emulator for it).
   component ChoiceTile: Rectangle {
     id: choice
@@ -670,7 +679,7 @@ ColumnLayout {
       ColumnLayout {
         id: dialogColumn
         width: parent.width
-        spacing: 16
+        spacing: 20
         RowLayout {
           Layout.fillWidth: true
           spacing: 8
@@ -989,7 +998,7 @@ ColumnLayout {
         SettingsCard {
           visible: downloads.pickedHere && downloads.selected !== ""
           title: downloads.item.name || ""
-          note: downloads.download ? "github.com/" + downloads.download.repo + "  ·  " + downloads.download.license
+          note: downloads.download ? "<a href=\"https://github.com/" + downloads.download.repo + "\">github.com/" + downloads.download.repo + "</a>  ·  " + downloads.download.license
               : downloads.isRetroArch ? "From the libretro buildbot (buildbot.libretro.com)."
               : "Rancha cannot download this one. Add it and choose its program."
 

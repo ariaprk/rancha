@@ -41,6 +41,12 @@ struct DataPaths {
   std::filesystem::path videoSettings() const { return root / "video-settings.json"; }
   /// Qt app only: where each video was left (resume playback).
   std::filesystem::path videoProgress() const { return root / "video-progress.json"; }
+  /// Qt app only: per-show video preferences and saved skip-intro/outro ranges.
+  std::filesystem::path videoProfiles() const { return root / "video-profiles.json"; }
+  /// Qt app only: subtitles downloaded inside the app.
+  std::filesystem::path subtitles() const { return root / "subtitles"; }
+  /// Qt app only: optional diagnostics written by the video player.
+  std::filesystem::path logs() const { return root / "logs"; }
 };
 
 /// The folder Electron calls "appData". Empty when the system gives no usable answer

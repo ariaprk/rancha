@@ -55,9 +55,14 @@ std::vector<Playlist> playlistsFromJson(const std::string& body) {
     if (name != e.end() && name->is_string()) p.name = trimmed(name->get<std::string>());
     if (p.name.empty()) p.name = "Playlist";
     const auto items = e.find("items");
-    if (items != e.end() && items->is_array())
+    if (items != e.end() && items->is_array()) {
+      std::set<std::string> songs;
       for (const auto& s : *items)
-        if (s.is_string() && !s.get<std::string>().empty()) p.items.push_back(s.get<std::string>());
+        if (s.is_string() && !s.get<std::string>().empty()) {
+          const std::string id = s.get<std::string>();
+          if (songs.insert(id).second) p.items.push_back(id);
+        }
+    }
     out.push_back(std::move(p));
   }
   return out;
@@ -114,9 +119,12 @@ std::string uniquePlaylistName(const std::vector<Playlist>& lists, const std::st
 }
 
 void insertSongs(Playlist& list, const std::vector<std::string>& ids, int at) {
+  // A song appears in a playlist at most once: songs already there (or repeated in `ids`) are skipped.
+  std::set<std::string> have(list.items.begin(), list.items.end());
   std::vector<std::string> add;
   for (const auto& id : ids)
-    if (!id.empty()) add.push_back(id);
+    if (!id.empty() && have.insert(id).second) add.push_back(id);
+  if (add.empty()) return;
   const int size = static_cast<int>(list.items.size());
   const int pos = at < 0 || at > size ? size : at;
   list.items.insert(list.items.begin() + pos, add.begin(), add.end());

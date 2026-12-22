@@ -64,6 +64,11 @@ void PlaylistModel::save() {
 
 void PlaylistModel::showCurrent() { emit currentChanged(); }
 
+void PlaylistModel::bumpRevision() {
+  ++revision_;
+  emit revisionChanged();
+}
+
 void PlaylistModel::select(const QString& id) {
   const QString next = indexOf(id) < 0 ? QString() : id;
   if (next == currentId_) return;
@@ -77,12 +82,13 @@ QString PlaylistModel::create(const QString& name, const QStringList& itemIds) {
   rancha::Playlist p;
   p.id = rancha::newPlaylistId(lists_, seed);
   p.name = rancha::uniquePlaylistName(lists_, name.trimmed().isEmpty() ? std::string("Playlist") : name.toStdString());
-  p.items = toStd(itemIds);
+  rancha::insertSongs(p, toStd(itemIds), -1);  // one entry per song
   const int row = count();
   beginInsertRows({}, row, row);
   lists_.push_back(std::move(p));
   endInsertRows();
   emit countChanged();
+  bumpRevision();
   save();
   return QString::fromStdString(lists_.back().id);
 }
@@ -112,6 +118,7 @@ void PlaylistModel::remove(const QString& id) {
     currentId_.clear();
     showCurrent();
   }
+  bumpRevision();
   save();
 }
 
@@ -132,10 +139,40 @@ void PlaylistModel::addSongs(const QString& id, const QStringList& itemIds, int 
   if (i < 0) return;
   const auto ids = toStd(itemIds);
   if (ids.empty()) return;
+  const std::vector<std::string> before = lists_[static_cast<size_t>(i)].items;
   rancha::insertSongs(lists_[static_cast<size_t>(i)], ids, at);
+  if (lists_[static_cast<size_t>(i)].items == before) return;  // all of them were already there
   emit dataChanged(index(i), index(i), {SongCountRole});
   if (id == currentId_) showCurrent();
+  bumpRevision();
   save();
+}
+
+bool PlaylistModel::containsSong(const QString& id, const QString& itemId) const {
+  const int i = indexOf(id);
+  if (i < 0 || itemId.isEmpty()) return false;
+  const auto& items = lists_[static_cast<size_t>(i)].items;
+  return std::find(items.begin(), items.end(), itemId.toStdString()) != items.end();
+}
+
+bool PlaylistModel::hasAll(const QString& id, const QStringList& itemIds) const {
+  const int i = indexOf(id);
+  if (i < 0) return false;
+  const auto ids = toStd(itemIds);
+  if (ids.empty()) return false;
+  const auto& items = lists_[static_cast<size_t>(i)].items;
+  return std::all_of(ids.begin(), ids.end(), [&](const std::string& song) {
+    return std::find(items.begin(), items.end(), song) != items.end();
+  });
+}
+
+void PlaylistModel::toggleSongs(const QString& id, const QStringList& itemIds) {
+  const int i = indexOf(id);
+  if (i < 0) return;
+  if (hasAll(id, itemIds))
+    removeSongs(id, itemIds);
+  else
+    addSongs(id, itemIds);
 }
 
 void PlaylistModel::removeSongsAt(const QString& id, const QVariantList& indexes) {
@@ -143,9 +180,12 @@ void PlaylistModel::removeSongsAt(const QString& id, const QVariantList& indexes
   if (i < 0 || indexes.isEmpty()) return;
   std::vector<int> rows;
   for (const QVariant& v : indexes) rows.push_back(v.toInt());
+  const auto before = lists_[static_cast<size_t>(i)].items;
   rancha::removeSongsAt(lists_[static_cast<size_t>(i)], rows);
+  if (lists_[static_cast<size_t>(i)].items == before) return;
   emit dataChanged(index(i), index(i), {SongCountRole});
   if (id == currentId_) showCurrent();
+  bumpRevision();
   save();
 }
 
@@ -155,6 +195,7 @@ void PlaylistModel::removeSongs(const QString& id, const QStringList& itemIds) {
   if (rancha::forgetSongs(lists_[static_cast<size_t>(i)], toStd(itemIds)) == 0) return;
   emit dataChanged(index(i), index(i), {SongCountRole});
   if (id == currentId_) showCurrent();
+  bumpRevision();
   save();
 }
 
@@ -165,6 +206,7 @@ void PlaylistModel::moveSong(const QString& id, int from, int to) {
   rancha::moveSong(lists_[static_cast<size_t>(i)], from, to);
   if (before == lists_[static_cast<size_t>(i)].items) return;
   if (id == currentId_) showCurrent();
+  bumpRevision();
   save();
 }
 

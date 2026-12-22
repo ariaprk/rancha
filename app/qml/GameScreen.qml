@@ -215,11 +215,23 @@ Item {
           PathLine { x: 0; y: 0 }
         }
       }
-      Image {  // the item's own wallpaper, sharp (also the source of the blurred cover below)
+      Image {  // the item's own wallpaper (landscape when fetched), shown sharp
         id: picture
         anchors.fill: parent
-        source: root.wallpaper
+        source: root.ownWallpaper ? root.wallpaper : ''
         visible: root.ownWallpaper && status === Image.Ready
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        smooth: true
+        mipmap: true
+      }
+      Image {  // no wallpaper of its own: the cover feeds the blurred backdrop below
+        id: fallbackCover
+        anchors.fill: parent
+        source: !root.ownWallpaper ? root.wallpaper : ''
+        visible: false
+        // A hidden item still has to hand a texture to MultiEffect; the layer provides one.
+        layer.enabled: true
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         smooth: true
@@ -227,8 +239,8 @@ Item {
       }
       MultiEffect {  // no wallpaper of its own: the cover, blur(26px) saturate(1.25) brightness(.85), 20 % larger
         anchors.fill: parent
-        source: picture
-        visible: !root.ownWallpaper && root.wallpaper !== '' && picture.status === Image.Ready
+        source: fallbackCover
+        visible: !root.ownWallpaper && root.wallpaper !== '' && fallbackCover.status === Image.Ready
         scale: 1.2  // hides the soft edges the blur makes
         blurEnabled: true
         blur: 1.0

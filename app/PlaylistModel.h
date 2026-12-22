@@ -22,6 +22,8 @@ class PlaylistModel : public QAbstractListModel {
   Q_PROPERTY(QString currentName READ currentName NOTIFY currentChanged)
   Q_PROPERTY(int count READ count NOTIFY countChanged)
   Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+  // Goes up whenever the songs of any playlist change: menus bind their check marks to it.
+  Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
 
  public:
   enum Role { IdRole = Qt::UserRole + 1, NameRole, SongCountRole };
@@ -36,6 +38,7 @@ class PlaylistModel : public QAbstractListModel {
   QString currentName() const;
   int count() const { return static_cast<int>(lists_.size()); }
   QString error() const { return error_; }
+  int revision() const { return revision_; }
 
   Q_INVOKABLE void select(const QString& id);  // "" = the library
   // A new playlist (with these songs, may be empty); returns its id. An empty name becomes "Playlist", "Playlist 2"...
@@ -43,7 +46,11 @@ class PlaylistModel : public QAbstractListModel {
   Q_INVOKABLE void rename(const QString& id, const QString& name);
   Q_INVOKABLE void remove(const QString& id);
   Q_INVOKABLE void moveTab(int from, int to);
-  Q_INVOKABLE void addSongs(const QString& id, const QStringList& itemIds, int at = -1);
+  Q_INVOKABLE void addSongs(const QString& id, const QStringList& itemIds, int at = -1);  // songs already there skipped
+  Q_INVOKABLE bool containsSong(const QString& id, const QString& itemId) const;
+  Q_INVOKABLE bool hasAll(const QString& id, const QStringList& itemIds) const;  // true when every song is in it
+  // The "Add to playlist" menu: all songs there -> remove them; otherwise add the missing ones.
+  Q_INVOKABLE void toggleSongs(const QString& id, const QStringList& itemIds);
   // Rows of the playlist's own order (the list shows the playlist unsorted when these are used).
   Q_INVOKABLE void removeSongsAt(const QString& id, const QVariantList& indexes);
   // Removes these songs (every time they occur) from a playlist: the song list's "Remove from playlist".
@@ -56,14 +63,17 @@ class PlaylistModel : public QAbstractListModel {
   void currentChanged();
   void countChanged();
   void errorChanged();
+  void revisionChanged();
 
  private:
   void save();
   void showCurrent();
+  void bumpRevision();
   int indexOf(const QString& id) const;
 
   std::filesystem::path file_;
   std::vector<rancha::Playlist> lists_;
   QString currentId_;
   QString error_;
+  int revision_ = 0;
 };

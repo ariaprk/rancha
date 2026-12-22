@@ -14,7 +14,10 @@
 #include <utility>
 
 #include "SettingsAccess.h"
+#include "SongListModel.h"
+#include "rancha/data_paths.h"
 #include "rancha/music_tags.h"
+#include "rancha/song_info.h"
 
 #if RANCHA_HAVE_MPV
 #include <mpv/client.h>
@@ -170,6 +173,11 @@ void MusicPlayer::drain(int deck) {
           }
           onSongEnded(deck);
         } else if (e->reason == MPV_END_FILE_REASON_EOF && !d.loading) {
+          if (deck == active_ && d.entryId) {
+            // A song that reached its end counts even if a slow tick left heardSeconds_ a little short.
+            heardSeconds_ = std::max(heardSeconds_, position_);
+            recordPlayIfHeard();
+          }
           onSongEnded(deck);
         }
         // STOP / QUIT / REDIRECT, or the old song of a "loadfile replace": nothing to do.
@@ -296,6 +304,7 @@ void MusicPlayer::loadCurrent(bool startPaused) {
     emit queueChanged();
     return;
   }
+  resetPlayTracking();
   Deck& d = decks_[active_];
   d.entryId = entry->id;
   d.preloadedId = 0;
@@ -385,6 +394,7 @@ void MusicPlayer::onTransition(int deck) {
     stop();
     return;
   }
+  resetPlayTracking();
   position_ = 0;
   duration_ = 0;
   pendingSeek_ = false;
@@ -415,9 +425,11 @@ void MusicPlayer::tick() {
   if (!peekNextEntry()) return;  // the last song just ends
 
   const double length = pb::effectiveCrossfade(duration_, crossfade_);
+  recordPlayIfHeard();
   if (!advanceEntry()) return;
   const rancha::QueueEntry* entry = cur();
   if (!entry) return;
+  resetPlayTracking();
   const int old = active_;
   const int fresh = 1 - old;
   Deck& d = decks_[fresh];
@@ -489,7 +501,35 @@ void MusicPlayer::advancePosition() {
   if (duration_ > 0) next = std::min(next, duration_);
   if (next <= position_) return;
   position_ = next;
+  heardSeconds_ += step;
+  recordPlayIfHeard();
   emit positionChanged();
+}
+
+void MusicPlayer::resetPlayTracking() {
+  heardSeconds_ = 0.0;
+  playCounted_ = false;
+}
+
+void MusicPlayer::recordPlayIfHeard() {
+  if (playCounted_) return;
+  const rancha::QueueEntry* e = cur();
+  if (!e || e->itemId.empty()) return;
+  if (!rancha::countsAsPlayed(heardSeconds_, duration_)) return;
+  playCounted_ = true;
+  const QString itemId = fromStd(e->itemId);
+  if (SongListModel* list = SongListModel::instance()) {
+    list->recordPlay(itemId);
+    return;
+  }
+  // The song list was never made (playing without the Music page): write the count straight to the file.
+  try {
+    rancha::SongStatsStore store(rancha::dataPaths().songStats());
+    store.recordPlay(e->itemId, QDateTime::currentMSecsSinceEpoch());
+    store.save();
+  } catch (const std::exception&) {
+    // No data folder: the play count is skipped for this run.
+  }
 }
 
 void MusicPlayer::readCurrentInfo() {
@@ -807,6 +847,7 @@ void MusicPlayer::stop() {
   paused_ = false;
   position_ = 0;
   duration_ = 0;
+  resetPlayTracking();
   pendingSeek_ = false;
   stopPositionTimer();
   if (!crossfadeOn()) ticker_.stop();

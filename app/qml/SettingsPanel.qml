@@ -49,6 +49,7 @@ Popup {
     { id: "size", label: "Size and motion", icon: "sliders", note: "How big things are, and how they move and sound." },
     { id: "reader", label: "Comic reader", icon: "book", note: "How comics, manga and PDFs open." },
     { id: "music", label: "Music", icon: "note", note: "Playback, lyrics, folders and the small player." },
+    { id: "video", label: "Video player", icon: "film", note: "Player choice, subtitles, HDR, audio and shortcuts." },
     { id: "emulators", label: "Emulators", icon: "gamepad", note: "The programs that run your console games." },
     { id: "games", label: "Games", icon: "play", note: "How games and apps are started." },
     { id: "tray", label: "Tray & startup", icon: "tray", note: "Tray icon, closing to the tray and starting with the system." }
@@ -60,10 +61,44 @@ Popup {
     { id: "about", label: "About", icon: "info", note: "The version and where your data lives." }
   ])
   readonly property var current: tabs.find(t => t.id === tab) || tabs[0]
+  readonly property var videoShortcuts: [
+    { keys: "Space / K", what: "Play or pause" },
+    { keys: "← / →", what: "Seek 5 seconds back or forward" },
+    { keys: "Shift + ← / →", what: "Seek 30 seconds back or forward" },
+    { keys: "↑ / ↓", what: "Volume up or down" },
+    { keys: "M", what: "Mute or unmute" },
+    { keys: "F / F11 / Alt + Enter", what: "Full screen on or off" },
+    { keys: "N / Page Down", what: "Next video in the playlist" },
+    { keys: "P / Page Up", what: "Previous video in the playlist" },
+    { keys: "S", what: "Save a screenshot to Pictures/Rancha" },
+    { keys: "C", what: "Subtitles on or off" },
+    { keys: "V", what: "Switch to the next subtitle track" },
+    { keys: "[  /  ]", what: "Set loop point A / B" },
+    { keys: "\\ / Backspace", what: "Clear the A-B loop" },
+    { keys: ", / .", what: "Step one frame back or forward (pauses)" },
+    { keys: "Ctrl + O", what: "Open video files" },
+    { keys: "0 – 9", what: "Jump to 0% – 90% of the video" },
+    { keys: "Esc", what: "Close the panel, leave full screen, leave the mini player, or close the player" }
+  ]
 
   // ---- small building blocks
-  component Note: Text { Layout.fillWidth: true; color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap }
-  component Label: Text { Layout.fillWidth: true; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold; wrapMode: Text.WordWrap }
+  component Note: Text {
+    Layout.fillWidth: true
+    color: ThemeBridge.textDim
+    font.pixelSize: 13
+    lineHeight: 1.38
+    wrapMode: Text.WordWrap
+    linkColor: ThemeBridge.accentColor
+    onLinkActivated: (link) => Qt.openUrlExternally(link)
+    HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+  }
+  component Label: Text {
+    Layout.fillWidth: true
+    color: ThemeBridge.text
+    font.pixelSize: 14
+    font.weight: Font.DemiBold
+    wrapMode: Text.WordWrap
+  }
   // A name with an optional note, then a row of choices (each {v, l}); reports the picked value.
   component Choices: ColumnLayout {
     id: choices
@@ -73,12 +108,13 @@ Popup {
     property var value
     signal picked(var value)
     Layout.fillWidth: true
-    spacing: 6
+    spacing: 10
     Label { text: choices.name }
-    Note { visible: choices.note !== ""; text: choices.note; Layout.topMargin: -4 }
+    Note { visible: choices.note !== ""; text: choices.note }
     Flow {
       Layout.fillWidth: true
-      spacing: 6
+      Layout.topMargin: 2
+      spacing: 8
       Repeater {
         model: choices.options
         delegate: Chip {
@@ -101,15 +137,17 @@ Popup {
     property real value: 0
     signal moved(real value)
     Layout.fillWidth: true
-    spacing: 4
+    spacing: 8
     RowLayout {
       Layout.fillWidth: true
+      spacing: 12
       Label { text: sliderRow.name }
       Text { text: sliderRow.shown; color: ThemeBridge.accentColor; font.pixelSize: 13; font.weight: Font.DemiBold }
     }
     Note { visible: sliderRow.note !== ""; text: sliderRow.note }
     RSlider {
       Layout.fillWidth: true
+      Layout.topMargin: 2
       from: sliderRow.from
       to: sliderRow.to
       stepSize: sliderRow.step
@@ -229,16 +267,17 @@ Popup {
 
           ColumnLayout {
             id: pane
-            readonly property real wanted: Math.min(820, settingsScroll.availableWidth - 64)
-            x: Math.max(32, (settingsScroll.availableWidth - wanted) / 2)
+            readonly property real sidePad: settingsScroll.availableWidth >= 1100 ? 48 : 24
+            readonly property real wanted: Math.min(1340, Math.max(320, settingsScroll.availableWidth - sidePad * 2))
+            x: Math.round((settingsScroll.availableWidth - wanted) / 2)
             width: wanted
-            spacing: 16
+            spacing: 20
 
-            Item { Layout.preferredHeight: 16 }
+            Item { Layout.preferredHeight: 20 }
             ColumnLayout {
               Layout.fillWidth: true
-              Layout.bottomMargin: 4
-              spacing: 4
+              Layout.bottomMargin: 6
+              spacing: 7
               Text {
                 text: root.current.label
                 color: ThemeBridge.text
@@ -253,7 +292,7 @@ Popup {
             ColumnLayout {
               visible: root.tab === "appearance"
               Layout.fillWidth: true
-              spacing: 16
+              spacing: 20
               SettingsCard {
                 title: "Colors"
                 Label { text: "Theme pack" }
@@ -462,7 +501,7 @@ Popup {
             ColumnLayout {
               visible: root.tab === "size"
               Layout.fillWidth: true
-              spacing: 16
+              spacing: 20
               SettingsCard {
                 title: "Size"
                 SliderRow {
@@ -771,6 +810,12 @@ Popup {
                 checked: SettingsBridge.musicLyricsAutoFetch
                 onToggled: (value) => SettingsBridge.musicLyricsAutoFetch = value
               }
+              ToggleRow {
+                name: "Show lyrics in Big Picture"
+                note: "The lyrics pane beside the song while it plays in Big Picture. A button there can hide or show it for the moment too."
+                checked: SettingsBridge.bigPictureShowLyrics
+                onToggled: (value) => SettingsBridge.bigPictureShowLyrics = value
+              }
               Label { Layout.topMargin: 8; text: "Where to look, in this order" }
               Note { text: "The first source that has the song wins. \"Local file\" is a .lrc next to the song or lyrics inside its tags." }
               Repeater {
@@ -899,7 +944,7 @@ Popup {
               id: emulatorsTab
               visible: root.tab === "emulators"
               Layout.fillWidth: true
-              spacing: 16
+              spacing: 20
 
               property string error: ""
               property string pickFor: ""    // the profile whose program is chosen, "" = a new one
@@ -1135,6 +1180,282 @@ Popup {
             }
 
 
+            // ===== Video player: opening videos, subtitles, HDR, audio, series helpers and shortcuts =====
+            ColumnLayout {
+              visible: root.tab === "video"
+              Layout.fillWidth: true
+              spacing: 20
+
+              SettingsCard {
+                title: "Opening videos"
+                note: "Choose which player opens films and anime from your library. Asking each time gives you both buttons in a small dialog."
+                Choices {
+                  name: "When a video is opened"
+                  options: [
+                    { v: "ask", l: "Ask me" },
+                    { v: "builtin", l: "Rancha player" },
+                    { v: "external", l: "My own player" }
+                  ]
+                  value: SettingsBridge.videoPlayerChoice
+                  onPicked: (v) => SettingsBridge.videoPlayerChoice = v
+                  note: SettingsBridge.videoPlayerChoice === "ask"
+                        ? "A dialog asks Rancha player or your own player every time, with a “Remember my choice” box."
+                        : SettingsBridge.videoPlayerChoice === "builtin"
+                          ? "Rancha's built-in libmpv player opens videos directly, with subtitles, resume and the playlist."
+                          : "Your own installed video player opens videos directly. Leave the path empty to use the system default app for video files."
+                }
+                Label { text: "My video player program"; Layout.topMargin: 4 }
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 6
+                  RTextField {
+                    Layout.fillWidth: true
+                    maximumLength: 500
+                    text: SettingsBridge.videoExternalPlayer
+                    placeholderText: "Path to mpv, VLC, MPC-HC… (empty = system default)"
+                    onEditingFinished: SettingsBridge.videoExternalPlayer = text
+                  }
+                  RButton { icon: "folder"; text: "Browse…"; onClicked: externalPlayerDialog.open() }
+                }
+                Label { text: "Arguments"; Layout.topMargin: 4 }
+                RTextField {
+                  Layout.fillWidth: true
+                  maximumLength: 500
+                  text: SettingsBridge.videoExternalArgs
+                  placeholderText: '"{path}"'
+                  onEditingFinished: SettingsBridge.videoExternalArgs = text
+                }
+                Note {
+                  font.pixelSize: 11
+                  text: "Use {path} where the video file should go, e.g. \"{path}\" or --fullscreen \"{path}\". Start options such as full screen for a particular player go here. On Linux the program must be executable."
+                }
+              }
+
+              SettingsCard {
+                title: "Hardware decoding (GPU)"
+                note: "Decoding on the graphics card instead of the CPU lowers CPU use, heat and fan noise and helps 4K playback. The decoded picture is identical — no quality is lost. Auto (safe) only uses a GPU path that is reliable for that codec and falls back to software if it fails."
+                Choices {
+                  name: "Decoder"
+                  options: [
+                    { v: "auto-safe", l: "Auto (safe)" }, { v: "auto", l: "Auto" }, { v: "no", l: "Off (software)" },
+                    { v: "vaapi", l: "VA-API" }, { v: "nvdec", l: "NVDEC" }, { v: "vdpau", l: "VDPAU" },
+                    { v: "d3d11va", l: "D3D11VA" }, { v: "dxva2", l: "DXVA2" }, { v: "videotoolbox", l: "VideoToolbox" }
+                  ]
+                  value: VideoPlayer.hwdec
+                  onPicked: (v) => VideoPlayer.hwdec = v
+                  note: "Platform-specific options only work on that platform. A changed choice applies the next time a video is opened; the player panel has the same setting for the current video."
+                }
+                ToggleRow {
+                  name: "Fall back to software if hardware decoding fails"
+                  note: "If the GPU rejects a file, the same video is retried once with CPU decoding instead of an error."
+                  checked: VideoPlayer.hwdecFallback
+                  onToggled: (v) => VideoPlayer.hwdecFallback = v
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
+                  RButton { icon: "gauge"; text: "Detect hardware"; onClicked: VideoPlayer.detectHwdec() }
+                  RButton {
+                    icon: "play"
+                    text: VideoPlayer.hwdecTestRunning ? "Testing…" : "Test with the open video"
+                    enabled: VideoPlayer.loaded && !VideoPlayer.hwdecTestRunning
+                    onClicked: VideoPlayer.testHwdec()
+                  }
+                }
+                Note {
+                  visible: VideoPlayer.hwdecReport && VideoPlayer.hwdecReport.detail ? true : false
+                  text: VideoPlayer.hwdecReport && VideoPlayer.hwdecReport.detail ? String(VideoPlayer.hwdecReport.detail) : ""
+                }
+                Note {
+                  visible: VideoPlayer.hwdecReport && VideoPlayer.hwdecReport.testMessage ? true : false
+                  text: VideoPlayer.hwdecReport && VideoPlayer.hwdecReport.testMessage ? String(VideoPlayer.hwdecReport.testMessage) : ""
+                }
+              }
+
+              SettingsCard {
+                title: "HDR, 10-bit and tone mapping"
+                note: "For HDR10, HLG and wide-color (10-bit) files, mpv maps highlights and colors onto your screen with the chosen curve. Auto picks the best curve for the file and leaves normal 8-bit video untouched."
+                Choices {
+                  name: "HDR to SDR curve"
+                  options: [
+                    { v: "auto", l: "Auto" }, { v: "bt.2390", l: "BT.2390" }, { v: "bt.2446a", l: "BT.2446a" },
+                    { v: "spline", l: "Spline" }, { v: "hable", l: "Hable" }, { v: "mobius", l: "Mobius" },
+                    { v: "reinhard", l: "Reinhard" }, { v: "clip", l: "Clip" }, { v: "no", l: "Off" }
+                  ]
+                  value: VideoPlayer.toneMapping
+                  onPicked: (v) => VideoPlayer.toneMapping = v
+                }
+                SliderRow {
+                  name: "Screen brightness target"
+                  note: "0 lets mpv decide. Otherwise the peak brightness of your SDR screen in nits (100 older screens, 250–400 typical, 600+ bright HDR screens)."
+                  from: 0
+                  to: 2000
+                  step: 50
+                  value: VideoPlayer.targetPeak
+                  shown: VideoPlayer.targetPeak <= 0 ? "Auto" : Math.round(VideoPlayer.targetPeak) + " nits"
+                  onMoved: (v) => VideoPlayer.targetPeak = Math.round(v)
+                }
+                ToggleRow {
+                  name: "Measure scene brightness while playing"
+                  note: "Computes the brightest scene per frame for a more even tone map. Very slightly more GPU work; fine on modern cards."
+                  checked: VideoPlayer.hdrComputePeak
+                  onToggled: (v) => VideoPlayer.hdrComputePeak = v
+                }
+                Note {
+                  font.pixelSize: 11
+                  text: "The player's Tracks panel shows the active decoding mode and the video's bit depth, HDR format and color primaries. Brightness, contrast, saturation, gamma, hue, zoom, rotation, aspect and deinterlacing are in the player's Video panel."
+                }
+              }
+
+              SettingsCard {
+                title: "Online subtitles (SubDL & OpenSubtitles)"
+                note: "Optional. Local subtitle files next to the video and in the downloaded subtitles folder work without any account. Rancha asks SubDL first and OpenSubtitles second, and you can choose the source for each search in the player. Your API key, username and password stay on this computer."
+                Label { text: "SubDL API key (your own key)"; Layout.topMargin: 4 }
+                RTextField {
+                  Layout.fillWidth: true
+                  maximumLength: 200
+                  echoMode: TextInput.Password
+                  text: SettingsBridge.subdlApiKey
+                  placeholderText: "Your SubDL API key from subdl.com"
+                  onEditingFinished: SettingsBridge.subdlApiKey = text
+                }
+                Note {
+                  font.pixelSize: 11
+                  text: "SubDL limits for a free API key: 2,000 search requests and 50 subtitle downloads per day (SubDL Pro raises them to 30,000 searches and 2,000 downloads per day). Create or copy your key in your <a href=\"https://subdl.com\">subdl.com account</a>."
+                }
+                Label { text: "OpenSubtitles username (optional)"; Layout.topMargin: 8 }
+                RTextField {
+                  Layout.fillWidth: true
+                  maximumLength: 80
+                  text: SettingsBridge.openSubtitlesUsername
+                  placeholderText: "Your OpenSubtitles.com username"
+                  onEditingFinished: SettingsBridge.openSubtitlesUsername = text
+                }
+                Label { text: "OpenSubtitles password (optional)"; Layout.topMargin: 4 }
+                RTextField {
+                  Layout.fillWidth: true
+                  echoMode: TextInput.Password
+                  text: SettingsBridge.openSubtitlesPassword
+                  placeholderText: "Your OpenSubtitles.com password"
+                  onEditingFinished: SettingsBridge.openSubtitlesPassword = text
+                }
+                Note {
+                  font.pixelSize: 11
+                  text: "OpenSubtitles limits with your account: searches are unlimited and a free account allows 20 subtitle downloads per day. Without signing in, downloads are limited to 5 per IP address per day. Rancha uses its own OpenSubtitles application key, so you do not need an OpenSubtitles API key. Your username and password are only sent to OpenSubtitles when downloading a subtitle. See your quota on the <a href=\"https://www.opensubtitles.com\">OpenSubtitles account page</a>."
+                }
+                Note {
+                  visible: !SubtitleBridge.hasApiKey
+                  text: "OpenSubtitles search is not enabled in this build yet because Rancha's OpenSubtitles application key is not configured by the app developer. SubDL and local subtitles still work."
+                }
+              }
+
+              SettingsCard {
+                title: "Audio output and effects"
+                note: "Choose the output device and equalizer in the player's Video panel. These are the sound processing defaults."
+                Choices {
+                  name: "Sound effect"
+                  options: [
+                    { v: "off", l: "Off" }, { v: "night", l: "Night mode" },
+                    { v: "normalize", l: "Normalize volume" }, { v: "loudnorm", l: "Loudness (EBU R128)" }
+                  ]
+                  value: VideoPlayer.audioEffect
+                  onPicked: (v) => VideoPlayer.audioEffect = v
+                  note: "Night mode evens out quiet dialogue and loud effects for low-volume listening. Normalize lifts quiet tracks; Loudness targets EBU R128."
+                }
+                ToggleRow {
+                  name: "10-band equalizer"
+                  note: "Adjust the bass, mids and treble in the player's Video panel; presets include Flat, Bass, Voice and Cinema."
+                  checked: VideoPlayer.equalizerOn
+                  onToggled: (v) => VideoPlayer.equalizerOn = v
+                }
+              }
+
+              SettingsCard {
+                title: "Series and anime helpers"
+                ToggleRow {
+                  name: "Skip intro chapters automatically"
+                  note: "Jumps past chapters named Intro / Opening / OP, or a saved intro range for that file."
+                  checked: VideoPlayer.skipIntroAuto
+                  onToggled: (v) => VideoPlayer.skipIntroAuto = v
+                }
+                ToggleRow {
+                  name: "Skip ending or credits automatically"
+                  note: "Jumps past chapters named Outro / Ending / Credits, or a saved outro range."
+                  checked: VideoPlayer.skipOutroAuto
+                  onToggled: (v) => VideoPlayer.skipOutroAuto = v
+                }
+                ToggleRow {
+                  name: "Remember subtitle and audio language per show"
+                  note: "Picking an English main subtitle and a Persian second subtitle on episode 1 picks the same languages again on episode 2. The choice is stored per show, not per file."
+                  checked: VideoPlayer.rememberTracks
+                  onToggled: (v) => VideoPlayer.rememberTracks = v
+                }
+                Note {
+                  font.pixelSize: 11
+                  text: "While watching, save the start and end of each opening or ending once per file from the player's Video panel. Skip buttons also appear over the picture when a jump is available."
+                }
+              }
+
+              SettingsCard {
+                title: "Stability and diagnostics"
+                ToggleRow {
+                  name: "Write an mpv diagnostic log"
+                  note: "Only needed when a video does not play and you want to report it. The log is rotated at 4 MB so it cannot grow without limit."
+                  checked: VideoPlayer.mpvLog
+                  onToggled: (v) => VideoPlayer.mpvLog = v
+                }
+                Note { text: "Log file:"; Layout.topMargin: 4 }
+                PathText { text: VideoPlayer.logPath }
+              }
+
+              SettingsCard {
+                title: "Keyboard shortcuts"
+                note: "Shortcuts work while the built-in video player is open and no dialog is showing. Click the picture once if a text field is capturing typing."
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: 7
+                  Repeater {
+                    model: root.videoShortcuts
+                    delegate: RowLayout {
+                      id: shortcutRow
+                      required property var modelData
+                      Layout.fillWidth: true
+                      spacing: 12
+                      Rectangle {
+                        Layout.preferredWidth: 170
+                        Layout.preferredHeight: 26
+                        radius: 6
+                        color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
+                        border.width: 1
+                        border.color: ThemeBridge.border
+                        Text {
+                          anchors.centerIn: parent
+                          text: shortcutRow.modelData.keys
+                          color: ThemeBridge.text
+                          font.family: ThemeBridge.fontMedium
+                          font.pixelSize: 11
+                        }
+                      }
+                      Text {
+                        Layout.fillWidth: true
+                        text: shortcutRow.modelData.what
+                        color: ThemeBridge.textDim
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                      }
+                    }
+                  }
+                }
+              }
+
+              FileDialog {
+                id: externalPlayerDialog
+                title: "Choose your video player program"
+                nameFilters: LibraryModel.fileFilters("launchable", false)
+                onAccepted: SettingsBridge.videoExternalPlayer = LibraryModel.localPath(selectedFile)
+              }
+            }
+
             // ===== Linux gaming (R10a, Linux only) =====
             LinuxGamingSettings { visible: root.tab === "gaming" }
 
@@ -1145,7 +1466,7 @@ Popup {
             ColumnLayout {
               visible: root.tab === "tray"
               Layout.fillWidth: true
-              spacing: 16
+              spacing: 20
 
               SettingsCard {
                 title: "System tray"
@@ -1215,15 +1536,15 @@ Popup {
             ColumnLayout {
               visible: root.tab === "covers"
               Layout.fillWidth: true
-              spacing: 16
+              spacing: 20
               SettingsCard {
                 title: "SteamGridDB (games)"
-                note: "Free: make an account at steamgriddb.com, then copy the API key from your preferences."
+                note: "Free: make an account at <a href=\"https://www.steamgriddb.com\">steamgriddb.com</a>, then copy the API key from your preferences."
                 RTextField { Layout.fillWidth: true; echoMode: TextInput.Password; text: SettingsBridge.steamGridDbKey; placeholderText: "Paste the key here"; onEditingFinished: SettingsBridge.steamGridDbKey = text }
               }
               SettingsCard {
                 title: "TMDB (movies and series)"
-                note: "Free: make an account at themoviedb.org, then Settings > API > request a key (personal use)."
+                note: "Free: make an account at <a href=\"https://www.themoviedb.org\">themoviedb.org</a>, then <a href=\"https://www.themoviedb.org/settings/api\">Settings > API</a> > request a key (personal use)."
                 RTextField { Layout.fillWidth: true; echoMode: TextInput.Password; text: SettingsBridge.tmdbKey; placeholderText: "Paste the key here"; onEditingFinished: SettingsBridge.tmdbKey = text }
               }
               SettingsCard {
@@ -1241,7 +1562,7 @@ Popup {
               id: backupTab
               visible: root.tab === "backup"
               Layout.fillWidth: true
-              spacing: 16
+              spacing: 20
 
               property string message: ""
               property bool messageIsError: false
@@ -1304,7 +1625,7 @@ Popup {
               id: downloadsTab
               visible: root.tab === "downloads"
               Layout.fillWidth: true
-              spacing: 16
+              spacing: 20
               property string message: ""
               // Nothing is removed while something downloads: its file is one of them.
               function going(j) { return !!j && ["downloading", "checking", "unpacking"].indexOf(j.stage) >= 0 }
@@ -1355,7 +1676,7 @@ Popup {
             ColumnLayout {
               visible: root.tab === "about"
               Layout.fillWidth: true
-              spacing: 16
+              spacing: 20
               SettingsCard {
                 title: "Rancha"
                 note: "Version " + CoreInfo.version
@@ -1401,6 +1722,10 @@ Popup {
                   checked: SettingsBridge.updateAutoCheck
                   onToggled: (value) => SettingsBridge.updateAutoCheck = value
                 }
+              }
+              SettingsCard {
+                title: "Credits and licenses"
+                note: "Rancha uses open-source software (Qt, libmpv, FFmpeg, TagLib, libarchive, zlib, SQLite, nlohmann/json and optional SDL2), fonts (Poppins and Inter, SIL Open Font License 1.1) and icons whose authors are credited in THIRD_PARTY_NOTICES.md, included beside the program. Online services (TMDB, AniList, TVmaze, SteamGridDB, SubDL, OpenSubtitles and others) belong to their respective owners and are not affiliated with Rancha."
               }
               SettingsCard {
                 title: "Your data"

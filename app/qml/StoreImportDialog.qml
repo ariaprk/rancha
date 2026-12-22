@@ -105,7 +105,7 @@ Popup {
           anchors.leftMargin: 8
           anchors.rightMargin: 12
           spacing: 8
-          CheckBox {
+          RCheckBox {
             checked: root.checked[row.index] === true
             enabled: row.modelData.duplicate !== true
             onToggled: root.toggle(row.index, checked)

@@ -414,8 +414,7 @@ Item {
       Layout.fillWidth: true
       Layout.leftMargin: 16
       Layout.rightMargin: 16
-      // On Windows the "needs libmpv" hint is not shown (it only names a Linux package); real playback errors still are.
-      visible: (!MusicPlayer.available && Qt.platform.os !== "windows") || MusicPlayer.error !== ""
+      visible: !MusicPlayer.available || MusicPlayer.error !== ""
       implicitHeight: warn.implicitHeight + 16
       radius: ThemeBridge.radiusSmall
       color: Qt.rgba(1, 0.48, 0.48, 0.16)
@@ -426,8 +425,12 @@ Item {
         wrapMode: Text.Wrap
         color: ThemeBridge.text
         font.pixelSize: 13
-        text: !MusicPlayer.available ? "Playback needs libmpv (on Arch: sudo pacman -S mpv). The library still works."
-                                     : MusicPlayer.error
+        // Never show a Linux package hint to a Windows user: the Windows build bundles libmpv-2.dll.
+        text: !MusicPlayer.available
+              ? (Qt.platform.os === "windows"
+                 ? "The music player is not available in this build: libmpv-2.dll is missing from the installation."
+                 : "Playback needs libmpv (on Arch: sudo pacman -S mpv). The library still works.")
+              : MusicPlayer.error
       }
     }
 
@@ -1027,7 +1030,13 @@ Item {
                 required property string playlistId
                 required property string name
                 text: name
-                onTriggered: PlaylistModel.addSongs(playlistId, page.selectedIds())
+                showCheck: true
+                on: {
+                  PlaylistModel.revision
+                  const ids = page.selectedIds()
+                  return ids.length > 0 && PlaylistModel.hasAll(playlistId, ids)
+                }
+                onTriggered: PlaylistModel.toggleSongs(playlistId, page.selectedIds())
               }
               onObjectAdded: (index, object) => addToMenu.insertItem(index + 2, object)
               onObjectRemoved: (index, object) => addToMenu.removeItem(object)

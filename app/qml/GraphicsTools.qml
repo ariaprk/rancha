@@ -8,7 +8,7 @@ import Rancha
 // uses the one it brings.
 ColumnLayout {
   id: graphics
-  spacing: 16
+  spacing: 20
 
   property string toolId: "dxvk"
   property string error: ""
@@ -56,7 +56,16 @@ ColumnLayout {
   onVisibleChanged: if (visible) ensureListed()
   onToolIdChanged: { error = ""; confirmRemove = ""; ensureListed() }
 
-  component Note: Text { Layout.fillWidth: true; color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap }
+  component Note: Text {
+    Layout.fillWidth: true
+    color: ThemeBridge.textDim
+    font.pixelSize: 13
+    lineHeight: 1.38
+    wrapMode: Text.WordWrap
+    linkColor: ThemeBridge.accentColor
+    onLinkActivated: (link) => Qt.openUrlExternally(link)
+    HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+  }
   component Badge: Rectangle {
     property string label
     property bool strong: false

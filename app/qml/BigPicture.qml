@@ -533,8 +533,7 @@ Item {
 
       MiniPlayer {
         Layout.alignment: Qt.AlignVCenter
-        // the Music tab has its own big now-playing panel, so the pill is for every other tab
-        open: root.miniPlayerOn && !root.onMusicCategory
+        open: root.miniPlayerOn
       }
 
       // Mini mode on/off, left of the clock: same as the "Mini player" button on the Music page.
@@ -988,22 +987,52 @@ Item {
         }
       }
 
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 6
+        Row {
+          spacing: 6
+          visible: SettingsBridge.bigPictureShowLyrics && LyricsBridge.status === "found"
+          BpModeButton { label: "Plain"; chosen: root.bpLyricMode === "plain"; onClicked: root.bpLyricChoice = "plain" }
+          BpModeButton { label: "Line"; chosen: root.bpLyricMode === "line"; enabled: LyricsBridge.synced; onClicked: root.bpLyricChoice = "line" }
+          BpModeButton { label: "Word"; chosen: root.bpLyricMode === "word"; enabled: LyricsBridge.wordSynced; onClicked: root.bpLyricChoice = "word" }
+        }
+        Item { Layout.fillWidth: true }
+        BpModeButton {
+          label: SettingsBridge.bigPictureShowLyrics ? "Hide lyrics" : "Show lyrics"
+          tip: SettingsBridge.bigPictureShowLyrics ? "Hide the lyrics in Big Picture" : "Show the lyrics in Big Picture"
+          onClicked: SettingsBridge.bigPictureShowLyrics = !SettingsBridge.bigPictureShowLyrics
+        }
+      }
+
+      // The manual lyric sync nudge, the same as the Music page: the offset can be reset by clicking the value.
       Row {
         Layout.alignment: Qt.AlignHCenter
-        spacing: 6
-        visible: LyricsBridge.status === "found"
-        BpModeButton { label: "Plain"; chosen: root.bpLyricMode === "plain"; onClicked: root.bpLyricChoice = "plain" }
-        BpModeButton { label: "Line"; chosen: root.bpLyricMode === "line"; enabled: LyricsBridge.synced; onClicked: root.bpLyricChoice = "line" }
-        BpModeButton { label: "Word"; chosen: root.bpLyricMode === "word"; enabled: LyricsBridge.wordSynced; onClicked: root.bpLyricChoice = "word" }
+        spacing: 4
+        visible: SettingsBridge.bigPictureShowLyrics && LyricsBridge.status === "found" && LyricsBridge.synced
+        BpModeButton { label: "−0.1"; tip: "Lyrics a little later"; onClicked: LyricsBridge.nudge(-100) }
+        BpModeButton {
+          label: (LyricsBridge.offsetMs > 0 ? "+" : "") + (LyricsBridge.offsetMs / 1000).toFixed(1) + " s"
+          chosen: LyricsBridge.offsetMs !== 0
+          enabled: LyricsBridge.offsetMs !== 0
+          tip: "Reset lyric sync"
+          onClicked: LyricsBridge.offsetMs = 0
+        }
+        BpModeButton { label: "+0.1"; tip: "Lyrics a little sooner"; onClicked: LyricsBridge.nudge(100) }
       }
 
       LyricView {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 64
+        visible: SettingsBridge.bigPictureShowLyrics
         mode: root.bpLyricMode
         fontPx: root.bpLyricPx()
         fade: 0.16
+      }
+      Item {
+        Layout.fillHeight: true
+        visible: !SettingsBridge.bigPictureShowLyrics
       }
 
       RowLayout {
@@ -1118,6 +1147,7 @@ Item {
     id: modeBtn
     property string label: ""
     property bool chosen: false
+    property string tip: ""
     signal clicked
     implicitWidth: labelText.implicitWidth + 22
     implicitHeight: 28
@@ -1141,6 +1171,7 @@ Item {
       cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
       onClicked: { SoundBridge.play("tap"); modeBtn.clicked() }
     }
+    RToolTip { shown: modeBtn.tip !== "" && modeArea.containsMouse; text: modeBtn.tip; delay: 600 }
   }
 
   component Hint: Item {

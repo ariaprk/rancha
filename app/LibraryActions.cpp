@@ -34,6 +34,7 @@
 #include "rancha/graphics_tools.h"
 #include "rancha/game_imports.h"
 #include "MusicPlayer.h"
+#include "SettingsAccess.h"
 #include "VideoPlayer.h"
 #include "SongListModel.h"
 #include "ThemeBridge.h"
@@ -1057,6 +1058,124 @@ QString LibraryModel::openLabel(const QString& kind) const {
   return QString::fromStdString(rancha::openLabel(rancha::itemKindFromString(kind.toStdString())));
 }
 
+QString LibraryModel::launchVideoExternal(const QString& path, const QString& name, const std::string& player,
+                                          const std::string& argsTemplate) {
+  const QString program = QString::fromStdString(player).trimmed();
+  if (program.isEmpty()) return {};
+  const QFileInfo executable(program);
+  if (!executable.exists() || !executable.isFile()) {
+    return QStringLiteral("Your video player was not found at %1. Choose it again in Settings > Video player.")
+        .arg(program);
+  }
+  QStringList args = QProcess::splitCommand(QString::fromStdString(argsTemplate));
+  if (args.isEmpty()) args << QStringLiteral("{path}");
+  bool hasPath = false;
+  for (QString& arg : args) {
+    if (arg.contains(QStringLiteral("{path}"))) {
+      arg.replace(QStringLiteral("{path}"), path);
+      hasPath = true;
+    }
+  }
+  if (!hasPath) args << path;
+  QProcess process;
+  if (!process.startDetached(program, args, QFileInfo(path).absolutePath())) {
+    return QStringLiteral("Could not start %1 for “%2”.").arg(program, name);
+  }
+  return {};
+}
+
+void LibraryModel::recordVideoOpened(const rancha::Item& item, const QString& /*name*/, const QString& statusText) {
+  if (missingIds_.erase(item.id)) missingChanged(item.id);
+  std::int64_t at = QDateTime::currentMSecsSinceEpoch();
+  if (repo_) {
+    try {
+      at = repo_->markOpened(item.id);
+    } catch (const std::exception& error) {
+      qWarning("Could not remember when the item was opened: %s", error.what());
+    }
+  }
+  const auto row = byId_.find(item.id);
+  if (row != byId_.end()) items_[row->second].lastOpenedAt = at;
+  if (viewType_ == rancha::ViewType::Recent || sort_ == rancha::SortMode::Opened) rebuild();
+  emit bigPictureChanged();
+  setStatus(statusText);
+}
+
+bool LibraryModel::launchVideoBuiltin(const rancha::Item& item, const QString& path, const QString& name) {
+  VideoPlayer* player = VideoPlayer::instance();
+  if (!player || !player->available()) return false;
+  // The other videos of the open view become the playlist, so next/previous keep working.
+  QVariantList list;
+  int start = -1;
+  for (const std::size_t row : view_) {
+    const rancha::Item& candidate = items_[row];
+    if (candidate.kind != rancha::ItemKind::Video || !candidate.target) continue;
+    const QString candidatePath = QString::fromStdString(rancha::splitChapterTarget(*candidate.target).path);
+    if (!QFileInfo(candidatePath).isFile()) continue;
+    if (candidate.id == item.id) start = static_cast<int>(list.size());
+    list.append(QVariantMap{{QStringLiteral("path"), candidatePath},
+                            {QStringLiteral("title"), QString::fromStdString(candidate.name)},
+                            {QStringLiteral("itemId"), QString::fromStdString(candidate.id)}});
+  }
+  if (start < 0) {
+    list.clear();
+    list.append(QVariantMap{{QStringLiteral("path"), path},
+                            {QStringLiteral("title"), name},
+                            {QStringLiteral("itemId"), QString::fromStdString(item.id)}});
+    start = 0;
+  }
+  if (!player->openList(list, start)) return false;
+  recordVideoOpened(item, name, QStringLiteral("Playing “%1”…").arg(name));
+  return true;
+}
+
+void LibraryModel::answerVideoChoice(bool builtin) {
+  const QString id = pendingVideoChoiceId_;
+  const QString chosenPath = pendingVideoChoicePath_;
+  pendingVideoChoiceId_.clear();
+  pendingVideoChoicePath_.clear();
+  pendingVideoChoiceHasPlayer_ = false;
+  if (id.isEmpty()) return;
+  const rancha::Item* found = find(id.toStdString());
+  if (!found || found->kind != rancha::ItemKind::Video) return;
+  const rancha::Item item = *found;
+  const QString name = QString::fromStdString(item.name);
+  const QString path = !chosenPath.isEmpty()
+                           ? chosenPath
+                           : QString::fromStdString(rancha::splitChapterTarget(*item.target).path);
+  if (builtin) {
+    if (launchVideoBuiltin(item, path, name)) return;
+    cancelVideoChoice();
+    setStatus(QStringLiteral("The built-in player could not open “%1”.").arg(name));
+    return;
+  }
+  std::string externalPlayer;
+  std::string externalArgs = "\"{path}\"";
+  if (auto* store = sharedSettingsStoreOrNull()) {
+    const rancha::Settings& saved = store->get();
+    externalPlayer = saved.videoExternalPlayer;
+    externalArgs = saved.videoExternalArgs;
+  }
+  if (!QString::fromStdString(externalPlayer).trimmed().isEmpty()) {
+    const QString error = launchVideoExternal(path, name, externalPlayer, externalArgs);
+    if (error.isEmpty()) {
+      recordVideoOpened(item, name, QStringLiteral("Opening “%1”…").arg(name));
+      return;
+    }
+    showStatus(error);
+    return;
+  }
+  // No external program picked: reopen through the normal path with the system default app.
+  forceExternalVideoChoice_ = true;
+  launch(id);
+}
+
+void LibraryModel::cancelVideoChoice() {
+  pendingVideoChoiceId_.clear();
+  pendingVideoChoicePath_.clear();
+  pendingVideoChoiceHasPlayer_ = false;
+}
+
 QString LibraryModel::launch(const QString& id) {
   const rancha::Item* found = find(id.toStdString());
   if (!found || found->kind == rancha::ItemKind::Collection) return {};
@@ -1104,51 +1223,49 @@ QString LibraryModel::launch(const QString& id) {
     return text;
   }
 
-  // Videos play in the built-in libmpv player (R12). If libmpv is not built in, the system player opens them below.
+  // Videos: the user picks the built-in libmpv player or their own installed player (Settings > Video player).
+  // "Ask" shows a small themed dialog in Main.qml and waits for answerVideoChoice().
   if (item.kind == rancha::ItemKind::Video) {
-    if (VideoPlayer* player = VideoPlayer::instance(); player && player->available()) {
-      const QString path = item.target
-          ? QString::fromStdString(rancha::splitChapterTarget(*item.target).path)
-          : QString();
-      if (QFileInfo(path).isFile()) {
-        // The other videos of the open view become the playlist, so next/previous keep working.
-        QVariantList list;
-        int start = -1;
-        for (const std::size_t row : view_) {
-          const rancha::Item& candidate = items_[row];
-          if (candidate.kind != rancha::ItemKind::Video || !candidate.target) continue;
-          const QString candidatePath = QString::fromStdString(rancha::splitChapterTarget(*candidate.target).path);
-          if (!QFileInfo(candidatePath).isFile()) continue;
-          if (candidate.id == item.id) start = static_cast<int>(list.size());
-          list.append(QVariantMap{{QStringLiteral("path"), candidatePath},
-                                  {QStringLiteral("title"), QString::fromStdString(candidate.name)},
-                                  {QStringLiteral("itemId"), QString::fromStdString(candidate.id)}});
+    const QString path = item.target
+        ? QString::fromStdString(rancha::splitChapterTarget(*item.target).path)
+        : QString();
+    if (QFileInfo(path).isFile()) {
+      std::string choice = "ask";
+      std::string externalPlayer;
+      std::string externalArgs = "\"{path}\"";
+      if (auto* store = sharedSettingsStoreOrNull()) {
+        const rancha::Settings& saved = store->get();
+        choice = saved.videoPlayerChoice;
+        externalPlayer = saved.videoExternalPlayer;
+        externalArgs = saved.videoExternalArgs;
+      }
+      if (forceExternalVideoChoice_) {
+        forceExternalVideoChoice_ = false;
+        choice = "external";
+      }
+      const bool hasCustomPlayer = !QString::fromStdString(externalPlayer).trimmed().isEmpty();
+      if (choice == "ask") {
+        pendingVideoChoiceId_ = QString::fromStdString(item.id);
+        pendingVideoChoicePath_ = path;
+        pendingVideoChoiceHasPlayer_ = hasCustomPlayer;
+        emit videoChoiceRequested(name, path, hasCustomPlayer);
+        return {};
+      }
+      const bool wantBuiltin = choice != "external";
+      if (wantBuiltin) {
+        if (VideoPlayer* player = VideoPlayer::instance(); player && player->available()) {
+          if (launchVideoBuiltin(item, path, name)) return {};
         }
-        if (start < 0) {
-          list.clear();
-          list.append(QVariantMap{{QStringLiteral("path"), path},
-                                  {QStringLiteral("title"), name},
-                                  {QStringLiteral("itemId"), QString::fromStdString(item.id)}});
-          start = 0;
-        }
-        if (player->openList(list, start)) {
-          if (missingIds_.erase(item.id)) missingChanged(item.id);
-          std::int64_t at = QDateTime::currentMSecsSinceEpoch();
-          if (repo_) {
-            try {
-              at = repo_->markOpened(item.id);
-            } catch (const std::exception& error) {
-              qWarning("Could not remember when the item was opened: %s", error.what());
-            }
-          }
-          const auto row = byId_.find(item.id);
-          if (row != byId_.end()) items_[row->second].lastOpenedAt = at;
-          if (viewType_ == rancha::ViewType::Recent || sort_ == rancha::SortMode::Opened) rebuild();
-          emit bigPictureChanged();
-          setStatus(QStringLiteral("Playing “%1”…").arg(name));
+      } else if (hasCustomPlayer) {
+        const QString error = launchVideoExternal(path, name, externalPlayer, externalArgs);
+        if (error.isEmpty()) {
+          recordVideoOpened(item, name, QStringLiteral("Opening “%1”…").arg(name));
           return {};
         }
+        setStatus(error);
+        return error;
       }
+      // External with no program set (or built-in unavailable): the system default video app opens it below.
     }
   }
 

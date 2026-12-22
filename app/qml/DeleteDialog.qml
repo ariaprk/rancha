@@ -69,12 +69,11 @@ Popup {
     RowLayout {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
-      Button { id: cancelButton; text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
-      Button {
+      RButton { id: cancelButton; text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
+      RButton {
         text: root.busy ? "Working…" : "Delete"
         enabled: !root.busy
-        palette.button: "#c0392b"
-        palette.buttonText: "white"
+        danger: true
         onClicked: {
           root.busy = true
           const problem = LibraryModel.deleteItems(root.ids)

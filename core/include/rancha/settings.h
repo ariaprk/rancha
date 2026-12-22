@@ -19,10 +19,11 @@
 namespace rancha {
 
 /// The columns the Music section's song list can show, always in this order.
-/// The first 13 are the Electron app's; "lyrics", "rating", "plays" and "lastPlayed" are Qt app only (R11; the
+/// "year", "track" and "disc" are no longer offered (they were of little use for sorting or display; saved
+/// settings naming them drop them on load). "lyrics", "rating", "plays" and "lastPlayed" are Qt app only (R11; the
 /// Electron app drops them from the list when it saves, which only hides them again).
-inline constexpr std::array<const char*, 17> kMusicColumns{
-    "cover", "title", "artist", "album", "albumArtist", "year", "genre", "track", "disc",
+inline constexpr std::array<const char*, 14> kMusicColumns{
+    "cover", "title", "artist", "album", "albumArtist", "genre",
     "duration", "fileName", "added", "tags", "lyrics", "rating", "plays", "lastPlayed"};
 
 struct Range {
@@ -91,6 +92,14 @@ struct Settings {
   std::string iconTone = "accent";  // accent | white | black | colorful
   std::string steamGridDbKey;
   std::string tmdbKey;
+  // Qt app only (video player): how videos open, the user's own player, and subtitle search credentials.
+  std::string videoPlayerChoice = "ask";  // ask | builtin | external
+  std::string videoExternalPlayer;        // full path of the user's video player program ("" = system default)
+  std::string videoExternalArgs = "\"{path}\"";  // arguments; {path} is replaced with the video file
+  // OpenSubtitles application key is supplied by Rancha's developer/build, never entered by users.
+  std::string openSubtitlesUsername;      // optional OpenSubtitles.com account (for higher download limits)
+  std::string openSubtitlesPassword;      // OpenSubtitles.com password (kept only on this computer)
+  std::string subdlApiKey;                // user's own SubDL.com API key (kept only on this computer)
   int musicVolume = 70;
   std::string musicOverlay = "compact";      // hidden | compact | expanded
   std::string musicCorner = "bottom-right";  // top-left | top-right | bottom-left | bottom-right
@@ -99,6 +108,8 @@ struct Settings {
   bool musicAutoplayNext = true;
   bool musicShowQueue = true;
   bool musicShowLyrics = true;  // lyric pane on at first start; the user's later choice is kept
+  bool bigPictureShowLyrics = true;  // show the lyrics pane in Big Picture while a song plays
+  bool miniPlayerOn = false;         // the mini player pill in the top bar, remembered between launches
   bool musicUseQueue = true;    // on: the queue plays next before repeat-one/shuffle; off: only those rules
   std::vector<std::string> musicColumns{"cover", "title", "artist", "album", "duration", "lyrics"};
   MusicSort musicSort;

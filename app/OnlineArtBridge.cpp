@@ -90,8 +90,14 @@ QVariantList OnlineArtBridge::providers(const QString& itemKind) const {
 void OnlineArtBridge::sendJson(online::Provider provider, const online::Request& request, JsonDone done) {
   QNetworkRequest net{QUrl(QString::fromStdString(request.url))};
   net.setTransferTimeout(online::kTimeoutMs);
-  for (const auto& [name, value] : request.headers)
+  net.setRawHeader("User-Agent", "Rancha");
+  net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+  bool hasAccept = false;
+  for (const auto& [name, value] : request.headers) {
+    if (QString::fromStdString(name).compare(QStringLiteral("Accept"), Qt::CaseInsensitive) == 0) hasAccept = true;
     net.setRawHeader(QByteArray::fromStdString(name), QByteArray::fromStdString(value));
+  }
+  if (!hasAccept) net.setRawHeader("Accept", "application/json");
   QNetworkReply* reply = request.method == "POST" ? network_.post(net, QByteArray::fromStdString(request.body))
                                                   : network_.get(net);
   connect(reply, &QNetworkReply::finished, this, [reply, provider, done = std::move(done)] {
@@ -221,6 +227,7 @@ int OnlineArtBridge::download(const QString& providerId, const QString& url) {
 
   QNetworkRequest net{QUrl(url)};
   net.setTransferTimeout(online::kTimeoutMs);
+  net.setRawHeader("User-Agent", "Rancha");
   // A redirect is followed only to a host that is allowed too (fetch would follow any).
   net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
   QNetworkReply* reply = network_.get(net);

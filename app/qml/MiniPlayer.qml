@@ -6,7 +6,7 @@ import QtQuick.Window
 import Rancha
 
 // The mini player: a small pill in the top bar, left of the window buttons, that stays in reach everywhere while
-// it is on (except the Music page itself, where the big player already is). The pill is quiet: cover, song name
+// it is on, including the Music page and Big Picture. The pill is quiet: cover, song name
 // and play/pause; hovering it brings in previous / next. Clicking it opens two panels: the songs of the open
 // playlist (with Up next and a right-click menu) and a small controller under them (seek, transport, shuffle,
 // repeat, favorite and volume). Wheel over the pill or the controller changes the volume. The "Mini player"
@@ -724,7 +724,12 @@ Item {
           required property string playlistId
           required property string name
           text: name
-          onTriggered: PlaylistModel.addSongs(playlistId, [songMenu.songId])
+          showCheck: true
+          on: {
+            PlaylistModel.revision
+            return songMenu.songId !== "" && PlaylistModel.hasAll(playlistId, [songMenu.songId])
+          }
+          onTriggered: PlaylistModel.toggleSongs(playlistId, [songMenu.songId])
         }
         onObjectAdded: (index, object) => addToMenu.insertItem(index + 2, object)
         onObjectRemoved: (index, object) => addToMenu.removeItem(object)

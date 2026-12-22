@@ -46,26 +46,11 @@ Popup {
     font.pixelSize: 12
     MouseArea { id: linkArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
   }
-  component Choice: CheckBox {
+  component Choice: RCheckBox {
     font.pixelSize: 13
-    contentItem: Text {
-      leftPadding: parent.indicator.width + parent.spacing
-      text: parent.text
-      color: ThemeBridge.text
-      font: parent.font
-      wrapMode: Text.WordWrap
-      verticalAlignment: Text.AlignVCenter
-    }
   }
-  component Pick: RadioButton {
+  component Pick: RRadioButton {
     font.pixelSize: 13
-    contentItem: Text {
-      leftPadding: parent.indicator.width + parent.spacing
-      text: parent.text
-      color: ThemeBridge.text
-      font: parent.font
-      verticalAlignment: Text.AlignVCenter
-    }
   }
 
   contentItem: ColumnLayout {
@@ -103,7 +88,7 @@ Popup {
       rowSpacing: 2
 
       Text { text: "What is in this folder?"; color: ThemeBridge.text; font.pixelSize: 13 }
-      ComboBox {
+      RComboBox {
         Layout.fillWidth: true
         model: root.fi.contentChoices
         textRole: "label"
@@ -113,7 +98,7 @@ Popup {
       }
 
       Text { visible: root.fi.content === "roms"; text: "Run these games with"; color: ThemeBridge.text; font.pixelSize: 13 }
-      ComboBox {
+      RComboBox {
         visible: root.fi.content === "roms"
         Layout.fillWidth: true
         model: [{ id: "", name: root.fi.emulators.length === 0 ? "(add an emulator in Settings first)" : "Choose an emulator…" }]
@@ -158,14 +143,12 @@ Popup {
         Layout.fillWidth: true
         spacing: 6
         Choice { text: "Put it all in a new collection named"; checked: root.fi.wrap; onToggled: root.fi.wrap = checked }
-        TextField {
+        RTextField {
           Layout.fillWidth: true
           enabled: root.fi.wrap
           maximumLength: 200
           text: root.fi.wrapName
           onTextEdited: root.fi.wrapName = text
-          color: ThemeBridge.text
-          font.pixelSize: 13
         }
       }
     }
@@ -191,13 +174,10 @@ Popup {
         LinkButton { text: "Expand all"; onClicked: root.fi.expandAll() }
         LinkButton { text: "Collapse all"; onClicked: root.fi.collapseAll() }
       }
-      TextField {
+      RTextField {
         id: listSearch
         Layout.fillWidth: true
         placeholderText: "Search this list…"
-        placeholderTextColor: ThemeBridge.textDim
-        color: ThemeBridge.text
-        font.pixelSize: 13
         text: root.fi.search
         onTextEdited: root.fi.search = text
         // clear the search first; a second Esc closes the dialog
@@ -258,7 +238,7 @@ Popup {
               }
               MouseArea { anchors.fill: parent; enabled: isFolder; cursorShape: Qt.PointingHandCursor; onClicked: root.fi.toggleExpanded(index) }
             }
-            CheckBox {
+            RCheckBox {
               padding: 0
               tristate: true
               checkState: check === "all" ? Qt.Checked : check === "some" ? Qt.PartiallyChecked : Qt.Unchecked
@@ -290,11 +270,11 @@ Popup {
     RowLayout {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
-      Button { text: "Cancel"; enabled: !root.fi.busy; onClicked: root.fi.cancel() }
-      Button {
+      RButton { text: "Cancel"; enabled: !root.fi.busy; onClicked: root.fi.cancel() }
+      RButton {
         text: root.fi.addLabel
         enabled: root.fi.canAdd
-        highlighted: true
+        primary: true
         onClicked: root.fi.add()
       }
     }

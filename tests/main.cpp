@@ -59,6 +59,7 @@ void testZipArchive();
 void testRarArchive();
 void testPageSource();
 void testOnlineArt();
+void testMetadata();
 void testGraphicsTools();
 void testGameImports();
 void testVideoSettings();
@@ -122,6 +123,7 @@ int main() {
   testRarArchive();
   testPageSource();
   testOnlineArt();
+  testMetadata();
   testGraphicsTools();
   testGameImports();
   testVideoSettings();

@@ -142,7 +142,14 @@ jobs:
         if: runner.os == 'Windows'
         env:
           VCPKG_BINARY_SOURCES: 'clear;x-gha,readwrite'
-        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows" "taglib:x64-windows"'
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "libarchive[core]:x64-windows" "zlib:x64-windows" "taglib:x64-windows" "sdl2:x64-windows"'
+
+      # libmpv for the built-in music and video players: the LGPL dev package, unpacked into .devtools/mpv with an
+      # MSVC import library so CMake links it and copies libmpv-2.dll next to rancha.exe.
+      - name: Prepare libmpv (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/setup_windows_mpv.ps1
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
@@ -163,7 +170,25 @@ jobs:
           $stage = "stage/win"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item build/windows/app/Release/rancha.exe $stage
+          if (-not (Test-Path build/windows/app/Release/libmpv-2.dll)) {
+            Write-Error "libmpv-2.dll was not built/copied next to rancha.exe"
+            exit 1
+          }
+          Copy-Item build/windows/app/Release/libmpv-2.dll $stage
+          if (-not (Test-Path build/windows/app/Release/vulkan-1.dll)) {
+            Write-Error "vulkan-1.dll (needed to load libmpv-2.dll) was not copied next to rancha.exe"
+            exit 1
+          }
+          Copy-Item build/windows/app/Release/vulkan-1.dll $stage
+          if (Test-Path build/windows/app/Release/VulkanRT-License.txt) {
+            Copy-Item build/windows/app/Release/VulkanRT-License.txt $stage
+          }
           Copy-Item LICENSE $stage
+          Copy-Item THIRD_PARTY_NOTICES.md $stage
+          Copy-Item app/assets/fonts/OFL-Inter.txt $stage
+          Copy-Item app/assets/fonts/README-Poppins.txt $stage
+          Copy-Item app/assets/consoles/CREDITS.txt $stage
+          Copy-Item app/assets/emulators/CREDITS.txt $stage
           & windeployqt --release --compiler-runtime --no-translations --qmldir app/qml "$stage/rancha.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # windeployqt only deploys Qt. The vcpkg libraries Rancha links (zlib, libarchive, TagLib) and
@@ -216,11 +241,15 @@ jobs:
           appdir="$PWD/AppDir"
           rm -rf "$appdir"
           mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" \
+                   "$appdir/usr/share/doc/rancha" \
                    "$appdir/usr/share/icons/hicolor/256x256/apps" "$appdir/usr/share/icons/hicolor/1024x1024/apps"
           cp build/linux/app/rancha "$appdir/usr/bin/rancha"
           cp packaging/rancha.desktop "$appdir/usr/share/applications/rancha.desktop"
           cp app/assets/icons/rancha-256.png "$appdir/usr/share/icons/hicolor/256x256/apps/rancha.png"
           cp app/assets/icons/rancha.png "$appdir/usr/share/icons/hicolor/1024x1024/apps/rancha.png"
+          cp LICENSE THIRD_PARTY_NOTICES.md "$appdir/usr/share/doc/rancha/"
+          cp app/assets/fonts/OFL-Inter.txt app/assets/fonts/README-Poppins.txt \
+             app/assets/consoles/CREDITS.txt app/assets/emulators/CREDITS.txt "$appdir/usr/share/doc/rancha/"
           tools="$RUNNER_TEMP/linuxdeploy"
           mkdir -p "$tools"
           curl -sSfL -o "$tools/linuxdeploy" https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
@@ -263,6 +292,9 @@ jobs:
           cp app/assets/icons/rancha-256.png "$root/usr/share/icons/hicolor/256x256/apps/rancha.png"
           cp app/assets/icons/rancha.png "$root/usr/share/icons/hicolor/1024x1024/apps/rancha.png"
           cp LICENSE "$root/usr/share/licenses/rancha/LICENSE"
+          cp THIRD_PARTY_NOTICES.md "$root/usr/share/licenses/rancha/THIRD_PARTY_NOTICES.md"
+          cp app/assets/fonts/OFL-Inter.txt app/assets/fonts/README-Poppins.txt \
+             app/assets/consoles/CREDITS.txt app/assets/emulators/CREDITS.txt "$root/usr/share/licenses/rancha/"
           cat > "$root/.PKGINFO" <<EOF
           pkgname = rancha
           pkgbase = rancha

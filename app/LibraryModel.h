@@ -189,6 +189,9 @@ class LibraryModel : public QAbstractListModel {
   // result is "" when it started, otherwise the text the game screen shows. Comics and PDFs open in the built-in
   // reader (R6), console games with their emulator profile (R9). Not yet: the music player.
   Q_INVOKABLE QString launch(const QString& id);
+  // Answer for the "Rancha player or your own player?" dialog opened by launch() (Settings > Video player).
+  Q_INVOKABLE void answerVideoChoice(bool builtin);
+  Q_INVOKABLE void cancelVideoChoice();
   // ---- the game screen and missing files
   Q_INVOKABLE bool opensGameScreen(const QString& id) const;    // a game (not an app in the Applications section)
   Q_INVOKABLE QString lastPlayedText(const QString& id) const;  // "Not played yet", "Played 3 days ago"...
@@ -251,6 +254,7 @@ class LibraryModel : public QAbstractListModel {
   void foldersToScan(const QStringList& paths);  // dropped or picked folders: ask what they hold first
   void revealRow(int row);                       // scroll this row into view
   void gameScreenRequested(const QString& id);   // a game was opened: show its game screen
+  void videoChoiceRequested(const QString& name, const QString& path, bool hasCustomPlayer);
 
  private:
   // A place in the history: a page, and for the Folder page the open folder ("" = Home).
@@ -279,6 +283,10 @@ class LibraryModel : public QAbstractListModel {
   QVariantMap bigPictureItemMap(const rancha::Item& item) const;
   QString nameOrHome(const std::optional<std::string>& id) const;
   QString notOpen() const;  // the error text when there is no real library
+  bool launchVideoBuiltin(const rancha::Item& item, const QString& path, const QString& name);
+  QString launchVideoExternal(const QString& path, const QString& name, const std::string& player,
+                              const std::string& argsTemplate);
+  void recordVideoOpened(const rancha::Item& item, const QString& name, const QString& statusText);
 
   std::vector<rancha::Item> items_;
   rancha::ItemIndex byId_;
@@ -307,4 +315,8 @@ class LibraryModel : public QAbstractListModel {
   QStringList tempPictures_;  // pasted pictures, deleted when the app closes
   std::unordered_set<std::string> missingIds_;  // items whose file was not found when they were opened
   QString lastSavedId_;  // saveItem's last item (lastSavedId)
+  QString pendingVideoChoiceId_;  // waiting for answerVideoChoice()
+  QString pendingVideoChoicePath_;
+  bool pendingVideoChoiceHasPlayer_ = false;
+  bool forceExternalVideoChoice_ = false;  // system-open fallback after answering "my own player" with no program set
 };

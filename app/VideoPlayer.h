@@ -10,6 +10,7 @@
 // libmpv is LGPL when mpv is built without its GPL-only parts; we link it dynamically and copy no mpv code.
 // Without libmpv (RANCHA_HAVE_MPV unset) the class still builds and reports `available: false`; video files
 // then fall back to the system player as before.
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -52,9 +53,28 @@ class VideoPlayer : public QObject {
   Q_PROPERTY(QString repeat READ repeat WRITE setRepeat NOTIFY modeChanged)  // off | all | one
   Q_PROPERTY(bool shuffle READ shuffle WRITE setShuffle NOTIFY modeChanged)
   Q_PROPERTY(bool autoPlayNext READ autoPlayNext WRITE setAutoPlayNext NOTIFY modeChanged)
-  Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY settingsChanged)  // no | auto-safe | auto
+  Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY settingsChanged)  // no | auto-safe | auto | vaapi | nvdec | ...
+  Q_PROPERTY(bool hwdecFallback READ hwdecFallback WRITE setHwdecFallback NOTIFY settingsChanged)
+  Q_PROPERTY(QVariantMap hwdecReport READ hwdecReport NOTIFY hwdecReportChanged)  // what this PC offers, last test result
+  Q_PROPERTY(bool hwdecTestRunning READ hwdecTestRunning NOTIFY hwdecReportChanged)
   Q_PROPERTY(bool autoLoadSubs READ autoLoadSubs WRITE setAutoLoadSubs NOTIFY settingsChanged)
   Q_PROPERTY(bool resumePlayback READ resumePlayback WRITE setResumePlayback NOTIFY settingsChanged)
+  Q_PROPERTY(QString toneMapping READ toneMapping WRITE setToneMapping NOTIFY settingsChanged)
+  Q_PROPERTY(int targetPeak READ targetPeak WRITE setTargetPeak NOTIFY settingsChanged)  // nits, 0 = auto
+  Q_PROPERTY(bool hdrComputePeak READ hdrComputePeak WRITE setHdrComputePeak NOTIFY settingsChanged)
+  Q_PROPERTY(QString audioDevice READ audioDevice WRITE setAudioDevice NOTIFY settingsChanged)
+  Q_PROPERTY(QVariantList audioDevices READ audioDevices NOTIFY audioDevicesChanged)  // [{id, label}]
+  Q_PROPERTY(QString audioEffect READ audioEffect WRITE setAudioEffect NOTIFY settingsChanged)  // off | night | normalize | loudnorm
+  Q_PROPERTY(bool equalizerOn READ equalizerOn WRITE setEqualizerOn NOTIFY settingsChanged)
+  Q_PROPERTY(QVariantList equalizer READ equalizer WRITE setEqualizer NOTIFY settingsChanged)  // 10 gains, dB
+  Q_PROPERTY(bool skipIntroAuto READ skipIntroAuto WRITE setSkipIntroAuto NOTIFY settingsChanged)
+  Q_PROPERTY(bool skipOutroAuto READ skipOutroAuto WRITE setSkipOutroAuto NOTIFY settingsChanged)
+  Q_PROPERTY(bool rememberTracks READ rememberTracks WRITE setRememberTracks NOTIFY settingsChanged)
+  Q_PROPERTY(bool skipIntroAvailable READ skipIntroAvailable NOTIFY skipChanged)
+  Q_PROPERTY(bool skipOutroAvailable READ skipOutroAvailable NOTIFY skipChanged)
+  Q_PROPERTY(bool audioOnly READ audioOnly WRITE setAudioOnly NOTIFY displayModeChanged)
+  Q_PROPERTY(bool mpvLog READ mpvLog WRITE setMpvLog NOTIFY settingsChanged)
+  Q_PROPERTY(QString logPath READ logPath CONSTANT)
   Q_PROPERTY(double subScale READ subScale WRITE setSubScale NOTIFY subtitleStyleChanged)
   Q_PROPERTY(double subPos READ subPos WRITE setSubPos NOTIFY subtitleStyleChanged)
   Q_PROPERTY(double subFontSize READ subFontSize WRITE setSubFontSize NOTIFY subtitleStyleChanged)
@@ -141,8 +161,27 @@ class VideoPlayer : public QObject {
   bool shuffle() const { return settings_.shuffle; }
   bool autoPlayNext() const { return settings_.autoPlayNext; }
   QString hwdec() const { return QString::fromStdString(settings_.hwdec); }
+  bool hwdecFallback() const { return settings_.hwdecFallback; }
+  QVariantMap hwdecReport() const { return hwdecReport_; }
+  bool hwdecTestRunning() const { return hwdecTestRunning_; }
   bool autoLoadSubs() const { return settings_.autoLoadSubs; }
   bool resumePlayback() const { return settings_.resumePlayback; }
+  QString toneMapping() const { return QString::fromStdString(settings_.toneMapping); }
+  int targetPeak() const { return settings_.targetPeak; }
+  bool hdrComputePeak() const { return settings_.hdrComputePeak; }
+  QString audioDevice() const { return QString::fromStdString(settings_.audioDevice); }
+  QVariantList audioDevices() const { return audioDevices_; }
+  QString audioEffect() const { return QString::fromStdString(settings_.audioEffect); }
+  bool equalizerOn() const { return settings_.equalizerOn; }
+  QVariantList equalizer() const;
+  bool skipIntroAuto() const { return settings_.skipIntroAuto; }
+  bool skipOutroAuto() const { return settings_.skipOutroAuto; }
+  bool rememberTracks() const { return settings_.rememberTracks; }
+  bool skipIntroAvailable() const;
+  bool skipOutroAvailable() const;
+  bool audioOnly() const { return audioOnly_; }
+  bool mpvLog() const { return settings_.mpvLog; }
+  QString logPath() const;
   double subScale() const { return settings_.subScale; }
   double subPos() const { return settings_.subPos; }
   double subFontSize() const { return settings_.subFontSize; }
@@ -195,8 +234,21 @@ class VideoPlayer : public QObject {
   void setShuffle(bool value);
   void setAutoPlayNext(bool value);
   void setHwdec(const QString& value);
+  void setHwdecFallback(bool value);
   void setAutoLoadSubs(bool value);
   void setResumePlayback(bool value);
+  void setToneMapping(const QString& value);
+  void setTargetPeak(int value);
+  void setHdrComputePeak(bool value);
+  void setAudioDevice(const QString& value);
+  void setAudioEffect(const QString& value);
+  void setEqualizerOn(bool value);
+  void setEqualizer(const QVariantList& value);
+  void setSkipIntroAuto(bool value);
+  void setSkipOutroAuto(bool value);
+  void setRememberTracks(bool value);
+  void setAudioOnly(bool value);
+  void setMpvLog(bool value);
   void setSubScale(double value);
   void setSubPos(double value);
   void setSubFontSize(double value);
@@ -250,9 +302,21 @@ class VideoPlayer : public QObject {
   Q_INVOKABLE void setSubtitleTrack(int id);
   Q_INVOKABLE void setSecondarySubtitleTrack(int id);
   Q_INVOKABLE void setAudioTrack(int id);
-  Q_INVOKABLE bool addSubtitleFile(const QString& pathOrUrl);
+  // secondary = true loads it as the second subtitle track (dual subtitles) without replacing the main one.
+  Q_INVOKABLE bool addSubtitleFile(const QString& pathOrUrl, bool secondary = false);
   Q_INVOKABLE void toggleSubtitles();
   Q_INVOKABLE void cycleSubtitleTrack();
+  Q_INVOKABLE void nudgeSubDelay(int milliseconds);
+  Q_INVOKABLE void nudgeAudioDelay(int milliseconds);
+
+  // Anime / series helpers: skip detected or saved intro/outro, save points, probe hardware decoding.
+  Q_INVOKABLE void skipIntro();
+  Q_INVOKABLE void skipOutro();
+  Q_INVOKABLE void setSkipPoint(const QString& kind);     // introStart | introEnd | outroStart | outroEnd
+  Q_INVOKABLE void clearSkipRange(const QString& which);  // intro | outro
+  Q_INVOKABLE void detectHwdec();
+  Q_INVOKABLE void testHwdec();
+  Q_INVOKABLE void setEqualizerBand(int band, int gain);
 
   Q_INVOKABLE void setLoopA();
   Q_INVOKABLE void setLoopB();
@@ -285,6 +349,11 @@ class VideoPlayer : public QObject {
   void notice(const QString& message);
   void screenshotSaved(const QString& path);
   void screenshotFailed(const QString& message);
+  void hwdecReportChanged();
+  void hwdecTested(bool hardware, const QString& active, const QString& message);
+  void audioDevicesChanged();
+  void displayModeChanged();
+  void skipChanged();
   // Emitted when a new video frame may be ready: VideoSurface listens and calls update().
   void frameReady();
 
@@ -320,6 +389,8 @@ class VideoPlayer : public QObject {
     QVariantList chapters;
     int currentChapter = 0;
     QVariantMap mediaInfo;
+    QVariantList audioDevices;
+    QString audioDevice;
   };
   static Snapshot buildSnapshot(mpv_handle* handle);
   void requestSnapshot(bool resumeAfterLoad = false);
@@ -336,6 +407,10 @@ class VideoPlayer : public QObject {
   void applySubtitleStyle();
   void applySubtitleTiming();
   void applyVideoAdjustments();
+  void applyHdrAndToneMapping();
+  void applyAudioOutput();
+  void applyAudioFilters();
+  void applyAudioOnly();
   void setVideoAdjustment(double& field, double value, const char* property);
   void resetPerFileState();
   void requestLoad();
@@ -345,6 +420,18 @@ class VideoPlayer : public QObject {
   void setError(const QString& text);
   void scheduleSettingsSave();
   std::vector<Entry> makeEntries(const QVariantList& files) const;
+
+  // Per-show preferences and saved skip ranges ("video-profiles.json").
+  void loadProfiles();
+  void saveProfilesNow();
+  QString showKeyFor(const QString& path) const;
+  QString currentShowKey() const;
+  bool currentSkipRange(const QString& which, double* start, double* end) const;
+  void applyRememberedTracks();
+  void rememberTrackLanguage(const QString& field, int trackId, const QVariantList& tracks);
+  void maybeAutoSkip();
+  void updateSkipState();
+  void appendMpvLog(const QString& text, const char* level);
 
   mpv_handle* handle_ = nullptr;
   rancha::VideoSettings settings_;
@@ -408,6 +495,19 @@ class VideoPlayer : public QObject {
 
   bool screenshotPending_ = false;
   QString screenshotPath_;
+
+  bool audioOnly_ = false;
+  bool applyingPrefs_ = false;
+  bool autoSkippedIntro_ = false;
+  bool autoSkippedOutro_ = false;
+  bool hwdecFallbackTried_ = false;
+  QString pendingSecondaryPath_;
+  QVariantList audioDevices_;
+  QVariantMap hwdecReport_;
+  bool hwdecTestRunning_ = false;
+  QJsonObject profiles_;
+  bool skipIntroAvailable_ = false;
+  bool skipOutroAvailable_ = false;
 
   static inline VideoPlayer* s_instance = nullptr;
   static inline std::atomic<int> s_renderContexts{0};

@@ -117,7 +117,7 @@ Popup {
     RowLayout {
       Layout.topMargin: 6
       Item { Layout.fillWidth: true }
-      Button { text: "Cancel"; onClicked: root.close() }
+      RButton { text: "Cancel"; onClicked: root.close() }
     }
   }
 }

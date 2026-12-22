@@ -66,6 +66,41 @@ void testVideoSettings() {
   CHECK(partly.volume == 60);
   CHECK(partly.subColor == "#00FF00");
   CHECK(partly.speed == 2.0);
+
+  // New player preferences: HDR, audio, equalizer, series helpers and the mpv log.
+  VideoSettings rich;
+  rich.hwdec = "nvdec";
+  rich.hwdecFallback = false;
+  rich.toneMapping = "bt.2390";
+  rich.targetPeak = 600;
+  rich.hdrComputePeak = false;
+  rich.audioDevice = "pipewire";
+  rich.audioEffect = "night";
+  rich.equalizerOn = true;
+  rich.equalizer = {3, 2, 1, 0, -1, -2, 0, 1, 2, 3};
+  rich.skipIntroAuto = true;
+  rich.skipOutroAuto = true;
+  rich.rememberTracks = false;
+  rich.mpvLog = true;
+  CHECK(sanitizeVideoSettings(videoSettingsToJson(rich)) == rich);
+  CHECK(videoSettingsToJson(rich)["equalizer"].size() == 10);
+  CHECK(videoSettingsToJson(rich)["toneMapping"] == "bt.2390");
+  CHECK(videoSettingsToJson(rich)["mpvLog"] == true);
+  const nlohmann::json odd{{"hwdec", "vulkan"}, {"toneMapping", "disco"}, {"targetPeak", 20},
+                           {"audioDevice", std::string(300, 'a')}, {"audioEffect", "megaphone"},
+                           {"equalizer", {99, -99, "x", 2, 2, 2, 2, 2, 2, 2}}, {"skipIntroAuto", "yes"}};
+  const VideoSettings repaired = sanitizeVideoSettings(odd);
+  CHECK(repaired.hwdec == "auto-safe");
+  CHECK(repaired.toneMapping == "auto");
+  CHECK(repaired.targetPeak == 100);
+  CHECK(repaired.audioDevice == "auto");
+  CHECK(repaired.audioEffect == "off");
+  CHECK(repaired.equalizer == (std::vector<int>{12, -12, 0, 2, 2, 2, 2, 2, 2, 2}));
+  CHECK(repaired.skipIntroAuto == false);
+  CHECK(sanitizeVideoSettings(nlohmann::json{{"targetPeak", 0}}).targetPeak == 0);
+  CHECK(sanitizeVideoSettings(nlohmann::json{{"toneMapping", "bt.2446a"}}).toneMapping == "bt.2446a");
+  CHECK(sanitizeVideoSettings(nlohmann::json{{"audioDevice", "alsa_output.hdmi"}}).audioDevice == "alsa_output.hdmi");
+  CHECK(sanitizeVideoSettings(nlohmann::json{{"audioDevice", ""}}).audioDevice == "auto");
 }
 
 void testVideoProgress() {

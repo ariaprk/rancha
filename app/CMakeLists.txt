@@ -9,6 +9,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_executable(rancha
   main.cpp
+  ClickFocusFilter.h
   CoreInfo.h
   CoreInfo.cpp
   ThemeBridge.h
@@ -62,6 +63,8 @@ qt_add_executable(rancha
   SoundBridge.cpp
   OnlineArtBridge.h
   OnlineArtBridge.cpp
+  MetadataBridge.h
+  MetadataBridge.cpp
   AntiCheatBridge.h
   AntiCheatBridge.cpp
   RomThumbBridge.h
@@ -74,6 +77,8 @@ qt_add_executable(rancha
   VideoPlayer.cpp
   VideoSurface.h
   VideoSurface.cpp
+  SubtitleBridge.h
+  SubtitleBridge.cpp
   MusicCoverProvider.h
   MusicCoverProvider.cpp
   SongListModel.h
@@ -88,6 +93,15 @@ qt_add_executable(rancha
   StoreBridge.h
   StoreBridge.cpp
 )
+
+# OpenSubtitles API v1 keys belong to the application, not to each end user. OpenSubtitles may ban apps that
+# ask users to paste their own developer keys, so Rancha reads its application key from here (or from the
+# RANCHA_OPENSUBTITLES_API_KEY environment variable in development builds) and never asks users for one.
+# Packagers/release builds should configure with -DRANCHA_OPENSUBTITLES_API_KEY=...; do not commit the key.
+set(RANCHA_OPENSUBTITLES_API_KEY "" CACHE STRING "Rancha's OpenSubtitles application API key (developer key)")
+if(RANCHA_OPENSUBTITLES_API_KEY)
+  target_compile_definitions(rancha PRIVATE RANCHA_OPENSUBTITLES_API_KEY="${RANCHA_OPENSUBTITLES_API_KEY}")
+endif()
 
 qt_add_qml_module(rancha
   URI Rancha
@@ -125,7 +139,10 @@ qt_add_qml_module(rancha
     qml/BigPicture.qml
     qml/BpCover.qml
     qml/OnlineArtDialog.qml
+    qml/MetadataFetchDialog.qml
     qml/RButton.qml
+    qml/RCheckBox.qml
+    qml/RRadioButton.qml
     qml/RComboBox.qml
     qml/RSlider.qml
     qml/RSwitch.qml
@@ -291,8 +308,17 @@ if(RANCHA_WITH_MPV)
     target_include_directories(rancha PRIVATE "${RANCHA_MPV_DIR}/include")
     target_link_libraries(rancha PRIVATE "${RANCHA_MPV_DIR}/mpv.lib")
     target_compile_definitions(rancha PRIVATE RANCHA_HAVE_MPV=1)
+    # libmpv-2.dll imports vulkan-1.dll; scripts/setup_windows_mpv.ps1 puts the Khronos loader there too.
     add_custom_command(TARGET rancha POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RANCHA_MPV_DIR}/libmpv-2.dll" "$<TARGET_FILE_DIR:rancha>")
+    if(EXISTS "${RANCHA_MPV_DIR}/vulkan-1.dll")
+      add_custom_command(TARGET rancha POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RANCHA_MPV_DIR}/vulkan-1.dll" "$<TARGET_FILE_DIR:rancha>")
+    endif()
+    if(EXISTS "${RANCHA_MPV_DIR}/VulkanRT-License.txt")
+      add_custom_command(TARGET rancha POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${RANCHA_MPV_DIR}/VulkanRT-License.txt" "$<TARGET_FILE_DIR:rancha>")
+    endif()
     message(STATUS "Rancha: music player with libmpv from ${RANCHA_MPV_DIR}")
   else()
     message(STATUS "Rancha: libmpv not found; the music player is disabled")

@@ -5,14 +5,21 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QProcess>
 #include <QMetaObject>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QThreadPool>
 #include <QUrl>
 #include <QVariantMap>
@@ -224,6 +231,28 @@ bool mpvGetFlag(mpv_handle* handle, const QString& name, bool fallback = false) 
 
 QString translated(const char* text) { return QCoreApplication::translate("VideoPlayer", text); }
 
+bool chapterTitleIsIntro(const QString& title) {
+  const QString t = title.trimmed().toLower();
+  if (t.isEmpty()) return false;
+  static const QRegularExpression re(QStringLiteral(R"(\b(intro|opening|op\b|opening credits)\b)"));
+  return re.match(t).hasMatch();
+}
+
+bool chapterTitleIsOutro(const QString& title) {
+  const QString t = title.trimmed().toLower();
+  if (t.isEmpty()) return false;
+  static const QRegularExpression re(QStringLiteral(R"(\b(outro|ending|end credits|credits|ed\b)\b)"));
+  return re.match(t).hasMatch();
+}
+
+QString skipRangeKey(const QString& kind) {
+  if (kind == QLatin1String("introStart")) return QStringLiteral("introStart");
+  if (kind == QLatin1String("introEnd")) return QStringLiteral("introEnd");
+  if (kind == QLatin1String("outroStart")) return QStringLiteral("outroStart");
+  if (kind == QLatin1String("outroEnd")) return QStringLiteral("outroEnd");
+  return {};
+}
+
 }  // namespace
 
 VideoPlayer* VideoPlayer::instance() { return s_instance; }
@@ -257,6 +286,7 @@ VideoPlayer::VideoPlayer(QObject* parent) : QObject(parent) {
   }
   loadSettings();
   loadProgress();
+  loadProfiles();
 #if RANCHA_HAVE_MPV
   handle_ = createHandle();
 #endif
@@ -399,6 +429,7 @@ mpv_handle* VideoPlayer::createHandle() {
     mpv_terminate_destroy(h);
     return nullptr;
   }
+  if (settings_.mpvLog) mpv_request_log_messages(h, "info");
   static constexpr const char* kObserved[] = {
       "time-pos", "duration", "pause", "paused-for-cache", "eof-reached",
       "track-list", "chapter-list", "chapter", "sid", "aid", "secondary-sid", "hwdec-current",
@@ -531,6 +562,50 @@ void VideoPlayer::applySettingsToMpv() {
   applySubtitleStyle();
   applySubtitleTiming();
   applyVideoAdjustments();
+  applyHdrAndToneMapping();
+  applyAudioOutput();
+  applyAudioOnly();
+}
+
+void VideoPlayer::applyHdrAndToneMapping() {
+  if (!handle_) return;
+  const QString curve = fromStd(settings_.toneMapping);
+  setString("tone-mapping", curve == QLatin1String("auto") ? QStringLiteral("auto") : curve);
+  setString("target-peak", settings_.targetPeak > 0 ? QString::number(settings_.targetPeak) : QStringLiteral("auto"));
+  setFlag("hdr-compute-peak", settings_.hdrComputePeak);
+}
+
+void VideoPlayer::applyAudioOutput() {
+  if (!handle_) return;
+  const QString device = fromStd(settings_.audioDevice);
+  setString("audio-device", device.isEmpty() ? QStringLiteral("auto") : device);
+  applyAudioFilters();
+}
+
+void VideoPlayer::applyAudioFilters() {
+  if (!handle_) return;
+  QStringList filters;
+  if (settings_.equalizerOn) {
+    static constexpr int kFreqs[10] = {31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+    for (int i = 0; i < 10; ++i) {
+      const int gain = i < static_cast<int>(settings_.equalizer.size()) ? settings_.equalizer[i] : 0;
+      if (gain == 0) continue;
+      filters << QStringLiteral("equalizer=f=%1:t=o:w=1:g=%2").arg(kFreqs[i]).arg(gain);
+    }
+  }
+  const QString effect = fromStd(settings_.audioEffect);
+  if (effect == QLatin1String("night"))
+    filters << QStringLiteral("acompressor=threshold=0.125:ratio=4:attack=5:release=80");
+  else if (effect == QLatin1String("normalize"))
+    filters << QStringLiteral("dynaudnorm=f=150:g=15");
+  else if (effect == QLatin1String("loudnorm"))
+    filters << QStringLiteral("loudnorm");
+  setString("af", filters.join(QLatin1Char(',')));
+}
+
+void VideoPlayer::applyAudioOnly() {
+  if (!handle_) return;
+  setString("vid", audioOnly_ ? QStringLiteral("no") : QStringLiteral("auto"));
 }
 
 void VideoPlayer::setError(const QString& text) {
@@ -621,6 +696,16 @@ void VideoPlayer::drain() {
         emit screenshotSaved(path);
         break;
       }
+      case MPV_EVENT_LOG_MESSAGE: {
+        if (!settings_.mpvLog) break;
+        auto* log = static_cast<mpv_event_log_message*>(ev->data);
+        if (!log) break;
+        const QString prefix = log->prefix ? QString::fromUtf8(log->prefix) : QString();
+        const QString level = log->level ? QString::fromUtf8(log->level) : QString();
+        const QString text = log->text ? QString::fromUtf8(log->text) : QString();
+        appendMpvLog(QStringLiteral("[%1] %2: %3").arg(level, prefix, text.trimmed()), log->level);
+        break;
+      }
       case MPV_EVENT_FILE_LOADED:
         if (loading_) handleFileLoaded();
         break;
@@ -629,6 +714,22 @@ void VideoPlayer::drain() {
         if (!end) break;
         if (end->reason == MPV_END_FILE_REASON_ERROR) {
           if (loading_ || loaded_) {
+            // Hardware decoding can fail on a codec the GPU or driver does not really support. With the
+            // fallback on, try this file once more in software instead of failing.
+            if (settings_.hwdec != "no" && settings_.hwdecFallback && !hwdecFallbackTried_ &&
+                currentIndex_ >= 0 && currentIndex_ < static_cast<int>(playlist_.size())) {
+              hwdecFallbackTried_ = true;
+              setString("hwdec", QStringLiteral("no"));
+              loading_ = true;
+              loaded_ = false;
+              paused_ = false;
+              ended_ = false;
+              buffering_ = false;
+              eofHandled_ = false;
+              emit notice(tr("Hardware decoding failed for this video; continuing in software."));
+              loadCurrent();
+              break;
+            }
             loading_ = false;
             loaded_ = false;
             paused_ = false;
@@ -661,6 +762,8 @@ void VideoPlayer::handleProperty(const char* name, int format, void* data) {
     if (paused_ && std::abs(clean - position_) < 0.0005) return;
     position_ = clean;
     emit positionChanged();
+    maybeAutoSkip();
+    updateSkipState();
   } else if (n == "duration") {
     const double v = (format == MPV_FORMAT_DOUBLE && data) ? *static_cast<double*>(data) : 0.0;
     if (!std::isfinite(v) || (v <= 0.0 && loading_)) return;
@@ -704,6 +807,8 @@ void VideoPlayer::handleProperty(const char* name, int format, void* data) {
     if (value == currentChapter_) return;
     currentChapter_ = value;
     emit chapterChanged();
+    maybeAutoSkip();
+    updateSkipState();
   } else if (n == "sid") {
     if (!loaded_ || loading_) return;
     const char* text = format == MPV_FORMAT_STRING && data ? *static_cast<char* const*>(data) : nullptr;
@@ -856,7 +961,72 @@ VideoPlayer::Snapshot VideoPlayer::buildSnapshot(mpv_handle* h) {
   info[QStringLiteral("audioBitrateText")] = formatRate(audioRate);
   info[QStringLiteral("duration")] = snap.duration;
   info[QStringLiteral("vo")] = mpvGetString(h, "current-vo");
+
+  // HDR / 10-bit details for the Media info rows and badges.
+  const QString pix = mpvGetString(h, "video-params/pixelformat");
+  const QString primaries = mpvGetString(h, "video-params/primaries");
+  const QString gamma = mpvGetString(h, "video-params/gamma");
+  const double sigPeak = mpvGetDouble(h, "video-params/sig-peak", 0.0);
+  int bits = 8;
+  const QString pixLower = pix.toLower();
+  if (pixLower.contains(QLatin1String("p010"))) bits = 10;
+  else if (pixLower.contains(QLatin1String("p016"))) bits = 16;
+  else {
+    static const QRegularExpression depthRe(QStringLiteral(R"((?:p|gbrp)(10|12|14|16)(?:le|be)?$)"));
+    const auto match = depthRe.match(pixLower);
+    if (match.hasMatch()) bits = match.captured(1).toInt();
+  }
+  const QString gammaLower = gamma.toLower();
+  const QString primariesLower = primaries.toLower();
+  const bool pq = gammaLower.contains(QLatin1String("pq")) || gammaLower.contains(QLatin1String("2084")) ||
+                  gammaLower.contains(QLatin1String("smpte"));
+  const bool hlg = gammaLower.contains(QLatin1String("hlg"));
+  const bool wide = primariesLower.contains(QLatin1String("2020")) || primariesLower.contains(QLatin1String("2100"));
+  QString hdrText;
+  if (pq) hdrText = QStringLiteral("HDR10 / PQ");
+  else if (hlg) hdrText = QStringLiteral("HLG");
+  else if (wide && bits >= 10) hdrText = QStringLiteral("Wide color (BT.2020)");
+  info[QStringLiteral("bitDepth")] = bits;
+  info[QStringLiteral("hdr")] = !hdrText.isEmpty();
+  info[QStringLiteral("hdrText")] = hdrText;
+  info[QStringLiteral("colorPrimaries")] = primaries;
+  info[QStringLiteral("transfer")] = gamma;
+  info[QStringLiteral("sigPeak")] = sigPeak;
+  QString colorSpace;
+  if (!primaries.isEmpty()) colorSpace = primaries;
+  if (!gamma.isEmpty()) colorSpace += (colorSpace.isEmpty() ? QString() : QStringLiteral(" · ")) + gamma;
+  info[QStringLiteral("colorSpace")] = colorSpace;
   snap.mediaInfo = info;
+
+  // Audio output devices mpv can see on this PC (for the Audio panel and Settings).
+  mpv_node deviceNode{};
+  if (mpv_get_property(h, "audio-device-list", MPV_FORMAT_NODE, &deviceNode) >= 0 &&
+      deviceNode.format == MPV_FORMAT_NODE_ARRAY && deviceNode.u.list) {
+    const mpv_node_list* list = deviceNode.u.list;
+    for (int i = 0; i < list->num; ++i) {
+      const mpv_node& entry = list->values[i];
+      if (entry.format != MPV_FORMAT_NODE_MAP || !entry.u.list) continue;
+      QString id;
+      QString description;
+      for (int j = 0; j < entry.u.list->num; ++j) {
+        const char* key = entry.u.list->keys ? entry.u.list->keys[j] : nullptr;
+        if (!key) continue;
+        const mpv_node& value = entry.u.list->values[j];
+        if (value.format != MPV_FORMAT_STRING || !value.u.string) continue;
+        if (std::string_view(key) == "name") id = QString::fromUtf8(value.u.string);
+        else if (std::string_view(key) == "description") description = QString::fromUtf8(value.u.string);
+      }
+      if (id.isEmpty()) continue;
+      QString label = description.isEmpty() ? id : description;
+      if (description.isEmpty() && id == QLatin1String("auto")) label = translated("System default");
+      QVariantMap device;
+      device[QStringLiteral("id")] = id;
+      device[QStringLiteral("label")] = label;
+      snap.audioDevices.append(device);
+    }
+    mpv_free_node_contents(&deviceNode);
+  }
+  snap.audioDevice = mpvGetString(h, "audio-device");
 #else
   (void)h;
 #endif
@@ -966,12 +1136,37 @@ void VideoPlayer::applySnapshot(const Snapshot& snap, bool resumeAfterLoad) {
     mediaInfo_ = snap.mediaInfo;
     emit mediaInfoChanged();
   }
+  if (!snap.audioDevices.isEmpty() && audioDevices_ != snap.audioDevices) {
+    audioDevices_ = snap.audioDevices;
+    emit audioDevicesChanged();
+  }
+  if (resumeAfterLoad) applyRememberedTracks();
+  // A downloaded second subtitle was added without selecting it; now that its track id is known, hook it up.
+  if (!pendingSecondaryPath_.isEmpty()) {
+    for (const QVariant& entry : subtitleTracks_) {
+      const QVariantMap map = entry.toMap();
+      if (map.value(QStringLiteral("externalFile")).toString() == pendingSecondaryPath_) {
+        const int id = map.value(QStringLiteral("id")).toInt();
+        pendingSecondaryPath_.clear();
+        if (id > 0) setSecondarySubtitleTrack(id);
+        break;
+      }
+    }
+  }
+  updateSkipState();
   if (positionDirty) emit positionChanged();
   if (stateDirty) emit stateChanged();
 }
 
 void VideoPlayer::resetPerFileState() {
   invalidateSnapshot();
+  pendingSecondaryPath_.clear();
+  autoSkippedIntro_ = false;
+  autoSkippedOutro_ = false;
+  hwdecFallbackTried_ = false;
+  skipIntroAvailable_ = false;
+  skipOutroAvailable_ = false;
+  emit skipChanged();
   subDelay_ = 0.0;
   audioDelay_ = 0.0;
   subtitleTrack_ = 0;
@@ -1025,6 +1220,9 @@ void VideoPlayer::handleFileLoaded() {
   duration_ = 0.0;
   position_ = 0.0;
   loaded_ = true;
+  autoSkippedIntro_ = false;
+  autoSkippedOutro_ = false;
+  applyAudioOnly();
   if (!error_.isEmpty()) {
     error_.clear();
     emit errorChanged();
@@ -1337,6 +1535,7 @@ void VideoPlayer::loadCurrent() {
   if (!handle_ || currentIndex_ < 0 || currentIndex_ >= static_cast<int>(playlist_.size())) return;
   const Entry entry = playlist_[currentIndex_];
   applySettingsToMpv();
+  if (hwdecFallbackTried_) setString("hwdec", QStringLiteral("no"));
   setFlag("pause", false);
   setString("sid", QStringLiteral("auto"));
   setString("aid", QStringLiteral("auto"));
@@ -1567,6 +1766,7 @@ void VideoPlayer::setSubtitleTrack(int id) {
   if (loaded_ && !loading_) setString("sid", id <= 0 ? QStringLiteral("no") : QString::number(id));
   subtitleTrack_ = id;
   if (id > 0) lastSubtitleTrack_ = id;
+  if (!applyingPrefs_) rememberTrackLanguage(QStringLiteral("subLang"), id, subtitleTracks_);
   for (QVariant& entry : subtitleTracks_) {
     QVariantMap map = entry.toMap();
     map[QStringLiteral("selected")] = map.value(QStringLiteral("id")).toInt() == id;
@@ -1580,6 +1780,7 @@ void VideoPlayer::setSecondarySubtitleTrack(int id) {
   invalidateSnapshot();
   if (loaded_ && !loading_) setString("secondary-sid", id <= 0 ? QStringLiteral("no") : QString::number(id));
   secondaryTrack_ = id;
+  if (!applyingPrefs_) rememberTrackLanguage(QStringLiteral("secondLang"), id, subtitleTracks_);
   emit tracksChanged();
 }
 
@@ -1588,6 +1789,7 @@ void VideoPlayer::setAudioTrack(int id) {
   invalidateSnapshot();
   if (loaded_ && !loading_) setString("aid", id <= 0 ? QStringLiteral("no") : QString::number(id));
   audioTrack_ = id;
+  if (!applyingPrefs_) rememberTrackLanguage(QStringLiteral("audioLang"), id, audioTracks_);
   for (QVariant& entry : audioTracks_) {
     QVariantMap map = entry.toMap();
     map[QStringLiteral("selected")] = map.value(QStringLiteral("id")).toInt() == id;
@@ -1596,7 +1798,7 @@ void VideoPlayer::setAudioTrack(int id) {
   emit tracksChanged();
 }
 
-bool VideoPlayer::addSubtitleFile(const QString& pathOrUrl) {
+bool VideoPlayer::addSubtitleFile(const QString& pathOrUrl, bool secondary) {
   const QString path = localPathOf(pathOrUrl);
   const QFileInfo info(path);
   if (!info.exists() || !info.isFile()) {
@@ -1607,6 +1809,18 @@ bool VideoPlayer::addSubtitleFile(const QString& pathOrUrl) {
     emit notice(tr("Open a video first, then load its subtitle."));
     return false;
   }
+  if (secondary) {
+    // Added without selecting it, then hooked up as the second subtitle once the snapshot reports its track id.
+    const int rc = command({QStringLiteral("sub-add"), info.absoluteFilePath(), QStringLiteral("cached")});
+    if (rc < 0) {
+      emit notice(tr("Could not load the subtitle: %1").arg(mpvErrorText(rc)));
+      return false;
+    }
+    pendingSecondaryPath_ = info.absoluteFilePath();
+    requestSnapshot();
+    emit notice(tr("Second subtitle loaded: %1").arg(info.fileName()));
+    return true;
+  }
   const int rc = command({QStringLiteral("sub-add"), info.absoluteFilePath(), QStringLiteral("select")});
   if (rc < 0) {
     emit notice(tr("Could not load the subtitle: %1").arg(mpvErrorText(rc)));
@@ -1616,6 +1830,9 @@ bool VideoPlayer::addSubtitleFile(const QString& pathOrUrl) {
   emit notice(tr("Subtitle loaded: %1").arg(info.fileName()));
   return true;
 }
+
+void VideoPlayer::nudgeSubDelay(int milliseconds) { setSubDelay(subDelay_ + static_cast<double>(milliseconds) / 1000.0); }
+void VideoPlayer::nudgeAudioDelay(int milliseconds) { setAudioDelay(audioDelay_ + static_cast<double>(milliseconds) / 1000.0); }
 
 void VideoPlayer::toggleSubtitles() {
   if (subtitleTrack_ > 0) {
@@ -1872,11 +2089,129 @@ void VideoPlayer::setAutoPlayNext(bool value) {
 }
 
 void VideoPlayer::setHwdec(const QString& value) {
-  const QString clean = value == QLatin1String("no") || value == QLatin1String("auto") ? value : QStringLiteral("auto-safe");
+  static const QStringList allowed{QStringLiteral("no"),      QStringLiteral("auto-safe"), QStringLiteral("auto"),
+                                   QStringLiteral("vaapi"),   QStringLiteral("nvdec"),     QStringLiteral("vdpau"),
+                                   QStringLiteral("d3d11va"), QStringLiteral("dxva2"),     QStringLiteral("videotoolbox")};
+  const QString clean = allowed.contains(value) ? value : QStringLiteral("auto-safe");
   const std::string next = clean.toStdString();
   if (next == settings_.hwdec) return;
   settings_.hwdec = next;
-  setString("hwdec", clean);
+  if (!hwdecFallbackTried_) setString("hwdec", clean);
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setHwdecFallback(bool value) {
+  if (value == settings_.hwdecFallback) return;
+  settings_.hwdecFallback = value;
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setToneMapping(const QString& value) {
+  static const QStringList allowed{QStringLiteral("auto"),    QStringLiteral("clip"),   QStringLiteral("mobius"),
+                                   QStringLiteral("reinhard"), QStringLiteral("hable"), QStringLiteral("bt.2390"),
+                                   QStringLiteral("bt.2446a"), QStringLiteral("spline"), QStringLiteral("no")};
+  const QString clean = allowed.contains(value) ? value : QStringLiteral("auto");
+  if (clean.toStdString() == settings_.toneMapping) return;
+  settings_.toneMapping = clean.toStdString();
+  applyHdrAndToneMapping();
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setTargetPeak(int value) {
+  const int clean = value <= 0 ? 0 : std::clamp(value, 100, 4000);
+  if (clean == settings_.targetPeak) return;
+  settings_.targetPeak = clean;
+  applyHdrAndToneMapping();
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setHdrComputePeak(bool value) {
+  if (value == settings_.hdrComputePeak) return;
+  settings_.hdrComputePeak = value;
+  applyHdrAndToneMapping();
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setAudioDevice(const QString& value) {
+  QString clean = value.trimmed();
+  if (clean.isEmpty()) clean = QStringLiteral("auto");
+  if (clean.toStdString() == settings_.audioDevice) return;
+  settings_.audioDevice = clean.toStdString();
+  setString("audio-device", clean);
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setAudioEffect(const QString& value) {
+  static const QStringList allowed{QStringLiteral("off"), QStringLiteral("night"), QStringLiteral("normalize"),
+                                   QStringLiteral("loudnorm")};
+  const QString clean = allowed.contains(value) ? value : QStringLiteral("off");
+  if (clean.toStdString() == settings_.audioEffect) return;
+  settings_.audioEffect = clean.toStdString();
+  applyAudioFilters();
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setEqualizerOn(bool value) {
+  if (value == settings_.equalizerOn) return;
+  settings_.equalizerOn = value;
+  applyAudioFilters();
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setEqualizer(const QVariantList& value) {
+  std::vector<int> bands(10, 0);
+  for (int i = 0; i < 10 && i < value.size(); ++i) bands[static_cast<std::size_t>(i)] = std::clamp(value.at(i).toInt(), -12, 12);
+  if (bands == settings_.equalizer) return;
+  settings_.equalizer = bands;
+  applyAudioFilters();
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setSkipIntroAuto(bool value) {
+  if (value == settings_.skipIntroAuto) return;
+  settings_.skipIntroAuto = value;
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setSkipOutroAuto(bool value) {
+  if (value == settings_.skipOutroAuto) return;
+  settings_.skipOutroAuto = value;
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setRememberTracks(bool value) {
+  if (value == settings_.rememberTracks) return;
+  settings_.rememberTracks = value;
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
+
+void VideoPlayer::setAudioOnly(bool value) {
+  if (value == audioOnly_) return;
+  audioOnly_ = value;
+  applyAudioOnly();
+  emit displayModeChanged();
+  emit stateChanged();
+  emit frameReady();
+}
+
+void VideoPlayer::setMpvLog(bool value) {
+  if (value == settings_.mpvLog) return;
+  settings_.mpvLog = value;
+#if RANCHA_HAVE_MPV
+  if (handle_) mpv_request_log_messages(handle_, value ? "info" : "no");
+#endif
   scheduleSettingsSave();
   emit settingsChanged();
 }
@@ -2039,6 +2374,479 @@ void VideoPlayer::setVideoAdjustment(double& field, double value, const char* pr
 }
 
 // ---- properties read by QML -----------------------------------------------------------------------------------
+
+// ---- per-show preferences, intro/outro skipping, hardware decoding probe, logs --------------------------------
+
+void VideoPlayer::loadProfiles() {
+  try {
+    QFile file(stateFilePath(rancha::dataPaths().videoProfiles()));
+    if (!file.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (doc.isObject()) profiles_ = doc.object();
+  } catch (const std::exception& error) {
+    qWarning("Could not read the video profiles: %s", error.what());
+  }
+}
+
+void VideoPlayer::saveProfilesNow() {
+  try {
+    const QString path = stateFilePath(rancha::dataPaths().videoProfiles());
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) return;
+    file.write(QJsonDocument(profiles_).toJson(QJsonDocument::Indented));
+    file.commit();
+  } catch (const std::exception& error) {
+    qWarning("Could not save the video profiles: %s", error.what());
+  }
+}
+
+QString VideoPlayer::showKeyFor(const QString& path) const {
+  const QFileInfo info(path);
+  QString base = info.completeBaseName().toLower();
+  if (base.isEmpty()) base = info.fileName().toLower();
+  // Folder-based shows (Season 1/Episode 2) often carry the show name in the parent folder.
+  const QString folder = info.dir().dirName().toLower();
+  if (base.isEmpty() || base.size() < 2) base = folder;
+  QString cleaned = base;
+  cleaned.remove(QRegularExpression(QStringLiteral(R"(\[[^\]]*\])")));
+  cleaned.remove(QRegularExpression(QStringLiteral(R"(\([^)]*\))")));
+  cleaned.remove(QRegularExpression(
+      QStringLiteral(R"(?i)(?:[._ -]*(?:s\d{1,2}e\d{1,2}|\d{1,2}x\d{1,2}|ep?[ ._-]?\d{1,3}|season[ ._-]?\d+|episode[ ._-]?\d+))(?=$|[._ -])")));
+  cleaned.remove(QRegularExpression(QStringLiteral(R"((?:[._ -]+\d{1,3})+$)")));
+  cleaned.replace(QRegularExpression(QStringLiteral(R"([._ -]+)")), QStringLiteral(" "));
+  cleaned = cleaned.trimmed();
+  return cleaned.isEmpty() ? base : cleaned;
+}
+
+QString VideoPlayer::currentShowKey() const {
+  const QString path = currentPath();
+  return path.isEmpty() ? QString() : showKeyFor(path);
+}
+
+void VideoPlayer::applyRememberedTracks() {
+  if (!settings_.rememberTracks) return;
+  const QString show = currentShowKey();
+  if (show.isEmpty()) return;
+  const QJsonObject shows = profiles_.value(QStringLiteral("shows")).toObject();
+  const QJsonObject prefs = shows.value(show).toObject();
+  if (prefs.isEmpty()) return;
+  auto findTrack = [](const QVariantList& tracks, const QString& lang) -> int {
+    if (lang.trimmed().isEmpty()) return 0;
+    for (const QVariant& entry : tracks) {
+      const QVariantMap map = entry.toMap();
+      if (map.value(QStringLiteral("lang")).toString().trimmed().compare(lang, Qt::CaseInsensitive) == 0)
+        return map.value(QStringLiteral("id")).toInt();
+    }
+    return 0;
+  };
+  const int sub = findTrack(subtitleTracks_, prefs.value(QStringLiteral("subLang")).toString());
+  const int second = findTrack(subtitleTracks_, prefs.value(QStringLiteral("secondLang")).toString());
+  const int audio = findTrack(audioTracks_, prefs.value(QStringLiteral("audioLang")).toString());
+  applyingPrefs_ = true;
+  if (sub > 0 && sub != subtitleTrack_) setSubtitleTrack(sub);
+  if (second > 0 && second != secondaryTrack_ && second != subtitleTrack_) setSecondarySubtitleTrack(second);
+  if (audio > 0 && audio != audioTrack_) setAudioTrack(audio);
+  applyingPrefs_ = false;
+}
+
+void VideoPlayer::rememberTrackLanguage(const QString& field, int trackId, const QVariantList& tracks) {
+  if (!settings_.rememberTracks || applyingPrefs_ || trackId <= 0) return;
+  const QString show = currentShowKey();
+  if (show.isEmpty()) return;
+  QString lang;
+  for (const QVariant& entry : tracks) {
+    const QVariantMap map = entry.toMap();
+    if (map.value(QStringLiteral("id")).toInt() == trackId) {
+      lang = map.value(QStringLiteral("lang")).toString().trimmed().toLower();
+      break;
+    }
+  }
+  if (lang.isEmpty()) return;
+  QJsonObject shows = profiles_.value(QStringLiteral("shows")).toObject();
+  QJsonObject prefs = shows.value(show).toObject();
+  if (prefs.value(field).toString() == lang) return;
+  prefs.insert(field, lang);
+  shows.insert(show, prefs);
+  profiles_.insert(QStringLiteral("shows"), shows);
+  saveProfilesNow();
+}
+
+void VideoPlayer::updateSkipState() {
+  bool intro = false;
+  bool outro = false;
+  if (loaded_ && !loading_) {
+    double start = 0, end = 0;
+    if (currentSkipRange(QStringLiteral("intro"), &start, &end) && position_ >= start && position_ < end - 0.4) intro = true;
+    if (currentSkipRange(QStringLiteral("outro"), &start, &end) && position_ >= start && position_ < end - 0.4) outro = true;
+    if (currentChapter_ >= 0 && currentChapter_ < chapters_.size()) {
+      const QVariantMap chapter = chapters_.at(currentChapter_).toMap();
+      const QString title = chapter.value(QStringLiteral("title")).toString();
+      const double next = currentChapter_ + 1 < chapters_.size()
+                             ? chapters_.at(currentChapter_ + 1).toMap().value(QStringLiteral("time")).toDouble()
+                             : duration_;
+      if (next > position_ + 0.4) {
+        if (chapterTitleIsIntro(title)) intro = true;
+        if (chapterTitleIsOutro(title)) outro = true;
+      }
+    }
+  }
+  if (intro != skipIntroAvailable_ || outro != skipOutroAvailable_) {
+    skipIntroAvailable_ = intro;
+    skipOutroAvailable_ = outro;
+    emit skipChanged();
+  }
+}
+
+bool VideoPlayer::currentSkipRange(const QString& which, double* start, double* end) const {
+  const QString path = currentPath();
+  if (path.isEmpty()) return false;
+  const QJsonObject skips = profiles_.value(QStringLiteral("skips")).toObject();
+  const QJsonObject entry = skips.value(QFileInfo(path).absoluteFilePath()).toObject();
+  if (entry.isEmpty()) return false;
+  const QJsonValue a = entry.value(which + QStringLiteral("Start"));
+  const QJsonValue b = entry.value(which + QStringLiteral("End"));
+  if (!a.isDouble() || !b.isDouble()) return false;
+  const double s = a.toDouble();
+  const double e = b.toDouble();
+  if (s < 0 || e <= s + 0.4) return false;
+  if (start) *start = s;
+  if (end) *end = e;
+  return true;
+}
+
+void VideoPlayer::maybeAutoSkip() {
+  if (loading_ || !loaded_ || paused_ || ended_) return;
+  auto skipRange = [this](const QString& which, double* start, double* end) {
+    return currentSkipRange(which, start, end) && position_ >= *start && position_ < *end - 0.5;
+  };
+  double start = 0, end = 0;
+  if (settings_.skipIntroAuto && !autoSkippedIntro_) {
+    bool active = skipRange(QStringLiteral("intro"), &start, &end);
+    double target = end;
+    if (!active && currentChapter_ >= 0 && currentChapter_ < chapters_.size() &&
+        chapterTitleIsIntro(chapters_.at(currentChapter_).toMap().value(QStringLiteral("title")).toString())) {
+      const double next = currentChapter_ + 1 < chapters_.size()
+                              ? chapters_.at(currentChapter_ + 1).toMap().value(QStringLiteral("time")).toDouble()
+                              : std::min(duration_ > 0 ? duration_ : position_ + 90.0, position_ + 120.0);
+      if (next > position_ + 0.5) {
+        active = true;
+        target = next;
+      }
+    }
+    if (active && target > position_ + 0.5) {
+      autoSkippedIntro_ = true;
+      seek(target);
+      emit notice(tr("Skipped intro"));
+      return;
+    }
+  }
+  if (settings_.skipOutroAuto && !autoSkippedOutro_) {
+    bool active = skipRange(QStringLiteral("outro"), &start, &end);
+    double target = end;
+    if (!active && currentChapter_ >= 0 && currentChapter_ < chapters_.size() &&
+        chapterTitleIsOutro(chapters_.at(currentChapter_).toMap().value(QStringLiteral("title")).toString())) {
+      const double next = currentChapter_ + 1 < chapters_.size()
+                              ? chapters_.at(currentChapter_ + 1).toMap().value(QStringLiteral("time")).toDouble()
+                              : (duration_ > 0 ? duration_ : position_ + 90.0);
+      if (next > position_ + 0.5) {
+        active = true;
+        target = next;
+      }
+    }
+    if (active && target > position_ + 0.5) {
+      autoSkippedOutro_ = true;
+      seek(target);
+      emit notice(tr("Skipped outro"));
+    }
+  }
+}
+
+void VideoPlayer::skipIntro() {
+  if (!loaded_ || loading_) return;
+  double start = 0, end = 0;
+  if (currentSkipRange(QStringLiteral("intro"), &start, &end) && position_ >= start && position_ < end) {
+    seek(end);
+    emit notice(tr("Skipped intro"));
+    return;
+  }
+  if (currentChapter_ >= 0 && currentChapter_ < chapters_.size()) {
+    const double next = currentChapter_ + 1 < chapters_.size()
+                            ? chapters_.at(currentChapter_ + 1).toMap().value(QStringLiteral("time")).toDouble()
+                            : duration_;
+    if (next > position_ + 0.4) {
+      seek(next);
+      emit notice(tr("Skipped intro"));
+      return;
+    }
+  }
+  emit notice(tr("This video has no intro chapter or saved intro range."));
+}
+
+void VideoPlayer::skipOutro() {
+  if (!loaded_ || loading_) return;
+  double start = 0, end = 0;
+  if (currentSkipRange(QStringLiteral("outro"), &start, &end) && position_ >= start && position_ < end) {
+    seek(end);
+    emit notice(tr("Skipped outro"));
+    return;
+  }
+  if (currentChapter_ >= 0 && currentChapter_ < chapters_.size()) {
+    // Outro chapters are usually the last one: jump to the end of the file.
+    if (chapterTitleIsOutro(chapters_.at(currentChapter_).toMap().value(QStringLiteral("title")).toString())) {
+      const double next = currentChapter_ + 1 < chapters_.size()
+                              ? chapters_.at(currentChapter_ + 1).toMap().value(QStringLiteral("time")).toDouble()
+                              : duration_;
+      if (next > position_ + 0.4) {
+        seek(next);
+        emit notice(tr("Skipped outro"));
+        return;
+      }
+    }
+  }
+  emit notice(tr("This video has no outro chapter or saved outro range."));
+}
+
+void VideoPlayer::setSkipPoint(const QString& kind) {
+  const QString key = skipRangeKey(kind);
+  if (key.isEmpty() || !loaded_ || loading_) return;
+  const QString path = QFileInfo(currentPath()).absoluteFilePath();
+  if (path.isEmpty()) return;
+  QJsonObject skips = profiles_.value(QStringLiteral("skips")).toObject();
+  QJsonObject entry = skips.value(path).toObject();
+  entry.insert(key, position_);
+  skips.insert(path, entry);
+  profiles_.insert(QStringLiteral("skips"), skips);
+  saveProfilesNow();
+  updateSkipState();
+  emit notice(tr("Saved %1 at %2").arg(kind, formatTime(position_)));
+}
+
+void VideoPlayer::clearSkipRange(const QString& which) {
+  if (which != QLatin1String("intro") && which != QLatin1String("outro")) return;
+  const QString path = QFileInfo(currentPath()).absoluteFilePath();
+  if (path.isEmpty()) return;
+  QJsonObject skips = profiles_.value(QStringLiteral("skips")).toObject();
+  QJsonObject entry = skips.value(path).toObject();
+  entry.remove(which + QStringLiteral("Start"));
+  entry.remove(which + QStringLiteral("End"));
+  skips.insert(path, entry);
+  profiles_.insert(QStringLiteral("skips"), skips);
+  saveProfilesNow();
+  updateSkipState();
+  emit notice(tr("Cleared the saved %1 range.").arg(which));
+}
+
+bool VideoPlayer::skipIntroAvailable() const { return skipIntroAvailable_; }
+
+bool VideoPlayer::skipOutroAvailable() const { return skipOutroAvailable_; }
+
+QString VideoPlayer::logPath() const {
+  try {
+    return stateFilePath(rancha::dataPaths().logs() / "mpv.log");
+  } catch (const std::exception&) {
+    return {};
+  }
+}
+
+void VideoPlayer::appendMpvLog(const QString& text, const char* level) {
+  if (!settings_.mpvLog || text.isEmpty()) return;
+  const QString path = logPath();
+  if (path.isEmpty()) return;
+  QDir().mkpath(QFileInfo(path).absolutePath());
+  const QString line = QStringLiteral("%1 %2\n").arg(QDateTime::currentDateTime().toString(Qt::ISODateWithMs), text);
+  QFile file(path);
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Append)) return;
+  if (file.size() > 4 * 1024 * 1024) {
+    file.close();
+    QFile::remove(path + QStringLiteral(".1"));
+    QFile::rename(path, path + QStringLiteral(".1"));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Append)) return;
+  }
+  file.write(line.toUtf8());
+  (void)level;
+}
+
+void VideoPlayer::detectHwdec() {
+  QVariantMap report;
+  QVariantList apis;
+  QStringList details;
+#if defined(Q_OS_LINUX)
+  report[QStringLiteral("platform")] = QStringLiteral("Linux");
+  bool renderNode = false;
+  QDir dri(QStringLiteral("/dev/dri"));
+  if (dri.exists()) {
+    const QStringList nodes = dri.entryList(QStringList{QStringLiteral("renderD*")}, QDir::System | QDir::Files);
+    renderNode = !nodes.isEmpty();
+  }
+  bool nvidia = false, amd = false, intel = false;
+  QDir drm(QStringLiteral("/sys/class/drm"));
+  if (drm.exists()) {
+    for (const QString& card : drm.entryList(QStringList{QStringLiteral("card*")}, QDir::Dirs | QDir::System)) {
+      if (card.contains(QLatin1Char('-'))) continue;
+      QFile vendor(QStringLiteral("/sys/class/drm/%1/device/vendor").arg(card));
+      if (!vendor.open(QIODevice::ReadOnly)) continue;
+      const QString id = QString::fromLatin1(vendor.readAll()).trimmed().toLower();
+      if (id == QLatin1String("0x10de")) nvidia = true;
+      else if (id == QLatin1String("0x1002")) amd = true;
+      else if (id == QLatin1String("0x8086")) intel = true;
+    }
+  }
+  if (renderNode) {
+    if (amd || intel) apis << QStringLiteral("vaapi");
+    if (nvidia) {
+      apis << QStringLiteral("nvdec");
+      if (QStandardPaths::findExecutable(QStringLiteral("nvidia-smi")).isEmpty() == false)
+        details << QStringLiteral("NVIDIA GPU seen; nvdec usually works when the proprietary driver is loaded.");
+    }
+    if (apis.isEmpty()) apis << QStringLiteral("vaapi");
+    if (QStandardPaths::findExecutable(QStringLiteral("vainfo")).isEmpty())
+      details << QStringLiteral("vainfo is not installed, so the VAAPI driver could not be listed here.");
+    else if (amd || intel)
+      details << QStringLiteral("Intel/AMD GPU with a DRM render node; VAAPI is usually the right choice.");
+    details << QStringLiteral("Vulkan video decoding may also work when mpv was built with it.");
+  } else {
+    details << QStringLiteral("No /dev/dri/renderD* GPU render node was found; hardware decoding may not be available.");
+  }
+  if (apis.isEmpty()) apis << QStringLiteral("no");
+  report[QStringLiteral("detail")] = details.join(QLatin1Char(' '));
+#elif defined(Q_OS_WIN)
+  report[QStringLiteral("platform")] = QStringLiteral("Windows");
+  apis << QStringLiteral("d3d11va") << QStringLiteral("dxva2");
+  report[QStringLiteral("detail")] = QStringLiteral("Windows offers D3D11VA and DXVA2 hardware decoding on most GPUs. Auto (safe) picks one and falls back to software if it fails.");
+#elif defined(Q_OS_MACOS)
+  report[QStringLiteral("platform")] = QStringLiteral("macOS");
+  apis << QStringLiteral("videotoolbox");
+  report[QStringLiteral("detail")] = QStringLiteral("macOS decodes with VideoToolbox.");
+#else
+  report[QStringLiteral("platform")] = QStringLiteral("Unknown");
+  report[QStringLiteral("detail")] = QStringLiteral("Hardware decoding depends on what mpv finds on this system.");
+#endif
+  report[QStringLiteral("apis")] = apis;
+  report[QStringLiteral("recommended")] = QStringLiteral("auto-safe");
+  if (!mediaInfo_.isEmpty()) {
+    report[QStringLiteral("current")] = mediaInfo_.value(QStringLiteral("hwdec")).toString();
+    report[QStringLiteral("active")] = mediaInfo_.value(QStringLiteral("hwdecActive")).toBool();
+  }
+  hwdecReport_ = report;
+  emit hwdecReportChanged();
+  emit notice(hwdecReport_.value(QStringLiteral("detail")).toString());
+}
+
+void VideoPlayer::testHwdec() {
+  if (hwdecTestRunning_) return;
+  const QString path = currentPath();
+  if (path.isEmpty() || !loaded_) {
+    emit notice(tr("Open a video first, then test hardware decoding on it."));
+    return;
+  }
+  const QString mode = hwdec();
+  hwdecTestRunning_ = true;
+  emit hwdecReportChanged();
+  QThreadPool::globalInstance()->start([this, path, mode] {
+    bool loaded = false;
+    bool failed = false;
+    QString active;
+    QString error;
+#if RANCHA_HAVE_MPV
+    mpv_handle* probe = mpv_create();
+    if (probe) {
+      mpv_set_option_string(probe, "vo", "null");
+      mpv_set_option_string(probe, "ao", "null");
+      mpv_set_option_string(probe, "hwdec", mode.toUtf8().constData());
+      mpv_set_option_string(probe, "audio", "no");
+      mpv_set_option_string(probe, "config", "no");
+      mpv_set_option_string(probe, "load-scripts", "no");
+      mpv_set_option_string(probe, "ytdl", "no");
+      mpv_set_option_string(probe, "terminal", "no");
+      mpv_set_option_string(probe, "idle", "yes");
+      mpv_set_option_string(probe, "pause", "yes");
+      if (mpv_initialize(probe) >= 0) {
+        const QByteArray file = path.toUtf8();
+        const char* args[] = {"loadfile", file.constData(), "replace", nullptr};
+        if (mpv_command(probe, args) >= 0) {
+          QElapsedTimer timer;
+          timer.start();
+          while (timer.elapsed() < 9000) {
+            mpv_event* ev = mpv_wait_event(probe, 0.25);
+            if (!ev) continue;
+            if (ev->event_id == MPV_EVENT_FILE_LOADED) {
+              loaded = true;
+              break;
+            }
+            if (ev->event_id == MPV_EVENT_END_FILE) {
+              auto* end = static_cast<mpv_event_end_file*>(ev->data);
+              if (end && end->reason == MPV_END_FILE_REASON_ERROR) {
+                failed = true;
+                error = mpvErrorText(end->error);
+                break;
+              }
+            }
+          }
+        } else {
+          failed = true;
+        }
+      } else {
+        failed = true;
+      }
+      if (loaded) active = mpvGetString(probe, "hwdec-current");
+      mpv_terminate_destroy(probe);
+    } else {
+      failed = true;
+    }
+#else
+    failed = true;
+#endif
+    std::lock_guard<std::mutex> lock(g_frameMutex);
+    if (s_instance != this) return;
+    QMetaObject::invokeMethod(
+        this,
+        [this, loaded, failed, active, mode, error] {
+          hwdecTestRunning_ = false;
+          const bool hardware = loaded && !active.isEmpty() && active.compare(QLatin1String("no"), Qt::CaseInsensitive) != 0;
+          QString message;
+          if (loaded) {
+            if (mode == QLatin1String("no"))
+              message = tr("Test finished: playback in software decoding works.");
+            else if (hardware)
+              message = tr("Hardware decoding works with this video (%1).").arg(active);
+            else
+              message = tr("This video opened in software decoding (%1 is not used on this PC/codec). Auto (safe) falls back to software automatically.").arg(mode);
+          } else if (failed) {
+            message = tr("The test could not open this video%1.").arg(error.isEmpty() ? QString() : QStringLiteral(": ") + error);
+          } else {
+            message = tr("The test timed out before the video opened.");
+          }
+          QVariantMap report = hwdecReport_;
+          report[QStringLiteral("testedMode")] = mode;
+          report[QStringLiteral("testActive")] = active;
+          report[QStringLiteral("testHardware")] = hardware;
+          report[QStringLiteral("testMessage")] = message;
+          hwdecReport_ = report;
+          emit hwdecReportChanged();
+          emit hwdecTested(hardware, active, message);
+          emit notice(message);
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+QVariantList VideoPlayer::equalizer() const {
+  QVariantList list;
+  for (int i = 0; i < 10; ++i) list << (i < static_cast<int>(settings_.equalizer.size()) ? settings_.equalizer[i] : 0);
+  return list;
+}
+
+void VideoPlayer::setEqualizerBand(int band, int gain) {
+  if (band < 0 || band >= 10) return;
+  const int value = std::clamp(gain, -12, 12);
+  if (static_cast<int>(settings_.equalizer.size()) < 10) settings_.equalizer.resize(10, 0);
+  if (settings_.equalizer[band] == value) return;
+  settings_.equalizer[band] = value;
+  applyAudioFilters();
+  scheduleSettingsSave();
+  emit settingsChanged();
+}
 
 QVariantList VideoPlayer::playlist() const {
   QVariantList out;

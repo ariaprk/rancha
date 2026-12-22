@@ -45,6 +45,8 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(bool musicGapless READ musicGapless WRITE setMusicGapless NOTIFY changed)
   Q_PROPERTY(bool musicShowQueue READ musicShowQueue WRITE setMusicShowQueue NOTIFY changed)
   Q_PROPERTY(bool musicShowLyrics READ musicShowLyrics WRITE setMusicShowLyrics NOTIFY changed)
+  Q_PROPERTY(bool bigPictureShowLyrics READ bigPictureShowLyrics WRITE setBigPictureShowLyrics NOTIFY changed)
+  Q_PROPERTY(bool miniPlayerOn READ miniPlayerOn WRITE setMiniPlayerOn NOTIFY changed)
   Q_PROPERTY(bool musicUseQueue READ musicUseQueue WRITE setMusicUseQueue NOTIFY changed)
   Q_PROPERTY(int musicQueueWidth READ musicQueueWidth WRITE setMusicQueueWidth NOTIFY changed)
   Q_PROPERTY(int musicNowWidth READ musicNowWidth WRITE setMusicNowWidth NOTIFY changed)
@@ -70,6 +72,13 @@ class SettingsBridge : public QObject {
 
   Q_PROPERTY(QString steamGridDbKey READ steamGridDbKey WRITE setSteamGridDbKey NOTIFY changed)
   Q_PROPERTY(QString tmdbKey READ tmdbKey WRITE setTmdbKey NOTIFY changed)
+  // Video player launch choice and subtitle search credentials (Settings > Video player).
+  Q_PROPERTY(QString videoPlayerChoice READ videoPlayerChoice WRITE setVideoPlayerChoice NOTIFY changed)  // ask | builtin | external
+  Q_PROPERTY(QString videoExternalPlayer READ videoExternalPlayer WRITE setVideoExternalPlayer NOTIFY changed)
+  Q_PROPERTY(QString videoExternalArgs READ videoExternalArgs WRITE setVideoExternalArgs NOTIFY changed)
+  Q_PROPERTY(QString openSubtitlesUsername READ openSubtitlesUsername WRITE setOpenSubtitlesUsername NOTIFY changed)
+  Q_PROPERTY(QString openSubtitlesPassword READ openSubtitlesPassword WRITE setOpenSubtitlesPassword NOTIFY changed)
+  Q_PROPERTY(QString subdlApiKey READ subdlApiKey WRITE setSubdlApiKey NOTIFY changed)
 
   // Settings > Emulators (EmulatorsPanel.tsx): the profiles [{id, name, preset, exe, args, retroarch, entry}],
   // the presets to add from [{id, name, systems}] and how many profiles there may be.
@@ -111,6 +120,10 @@ class SettingsBridge : public QObject {
   bool musicShowQueue() const { return settings_.musicShowQueue; }
   bool musicShowLyrics() const { return settings_.musicShowLyrics; }
   void setMusicShowLyrics(bool value);
+  bool bigPictureShowLyrics() const { return settings_.bigPictureShowLyrics; }
+  void setBigPictureShowLyrics(bool value);
+  bool miniPlayerOn() const { return settings_.miniPlayerOn; }
+  void setMiniPlayerOn(bool value);
   bool musicUseQueue() const { return settings_.musicUseQueue; }
   void setMusicUseQueue(bool value);
   int musicQueueWidth() const { return settings_.musicQueueWidth; }
@@ -135,6 +148,12 @@ class SettingsBridge : public QObject {
   bool gameEndNotifications() const { return settings_.gameEndNotifications; }
   QString steamGridDbKey() const { return QString::fromStdString(settings_.steamGridDbKey); }
   QString tmdbKey() const { return QString::fromStdString(settings_.tmdbKey); }
+  QString videoPlayerChoice() const { return QString::fromStdString(settings_.videoPlayerChoice); }
+  QString videoExternalPlayer() const { return QString::fromStdString(settings_.videoExternalPlayer); }
+  QString videoExternalArgs() const { return QString::fromStdString(settings_.videoExternalArgs); }
+  QString openSubtitlesUsername() const { return QString::fromStdString(settings_.openSubtitlesUsername); }
+  QString openSubtitlesPassword() const { return QString::fromStdString(settings_.openSubtitlesPassword); }
+  QString subdlApiKey() const { return QString::fromStdString(settings_.subdlApiKey); }
 
   void setUiScale(int value);
   void setCardSize(int value);
@@ -171,6 +190,12 @@ class SettingsBridge : public QObject {
   void setGameEndNotifications(bool value);
   void setSteamGridDbKey(const QString& value);
   void setTmdbKey(const QString& value);
+  void setVideoPlayerChoice(const QString& value);
+  void setVideoExternalPlayer(const QString& value);
+  void setVideoExternalArgs(const QString& value);
+  void setOpenSubtitlesUsername(const QString& value);
+  void setOpenSubtitlesPassword(const QString& value);
+  void setSubdlApiKey(const QString& value);
 
   int uiScaleMin() const { return rancha::kUiScaleRange.min; }
   int uiScaleMax() const { return rancha::kUiScaleRange.max; }

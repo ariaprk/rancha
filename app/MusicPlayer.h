@@ -168,6 +168,8 @@ class MusicPlayer : public QObject {
   void startPositionTimer();
   void stopPositionTimer();
   void advancePosition();
+  void resetPlayTracking();
+  void recordPlayIfHeard();
   bool crossfadeOn() const { return crossfade_ > 0; }
   // What plays next: the user queue first, then the list the song was started from (queue_, in list or
   // shuffle order). The list never shows in the Queue pane.
@@ -205,6 +207,8 @@ class MusicPlayer : public QObject {
   bool paused_ = false;
   double position_ = 0;
   double duration_ = 0;
+  double heardSeconds_ = 0.0;  // time actually played of the current song (for the play count)
+  bool playCounted_ = false;   // this song's play was already recorded
   int volume_ = 70;
   bool muted_ = false;
   rancha::playback::ReplayGain replayGain_ = rancha::playback::ReplayGain::Track;

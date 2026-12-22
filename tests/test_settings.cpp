@@ -70,6 +70,29 @@ void testValues() {
   CHECK(s.musicRepeat == "one");
   CHECK(s.steamGridDbKey == "abc123");  // trimmed
   CHECK(s.tmdbKey == "eyJ.a_b-c");
+
+  // Built-in / external video player choice and OpenSubtitles account fields.
+  const Settings videoDefaults;
+  CHECK(videoDefaults.videoPlayerChoice == "ask");
+  CHECK(videoDefaults.videoExternalArgs == "\"{path}\"");
+  const json videoInput = {{"videoPlayerChoice", "builtin"}, {"videoExternalPlayer", "  /usr/bin/mpv  "},
+                           {"videoExternalArgs", "\"--fullscreen\" \"{path}\""},
+                           {"openSubtitlesUsername", "user1"},
+                           {"openSubtitlesPassword", " secret pass "},
+                           {"subdlApiKey", "  abc123-key  "}};
+  const Settings v = sanitizeSettings(videoInput);
+  CHECK(v.videoPlayerChoice == "builtin");
+  CHECK(v.videoExternalPlayer == "/usr/bin/mpv");
+  CHECK(v.videoExternalArgs == "\"--fullscreen\" \"{path}\"");
+  CHECK(v.openSubtitlesUsername == "user1");
+  CHECK(v.openSubtitlesPassword == " secret pass ");
+  CHECK(v.subdlApiKey == "abc123-key");
+  CHECK(sanitizeSettings(json{{"videoPlayerChoice", "mpc"}}).videoPlayerChoice == "ask");
+  // OpenSubtitles API keys are developer-only now; a stale key in settings.json is simply dropped.
+  CHECK(!rancha::toJson(sanitizeSettings(json{{"openSubtitlesApiKey", "stale"}})).contains("openSubtitlesApiKey"));
+  CHECK(sanitizeSettings(json{{"videoExternalPlayer", std::string(501, 'a')}}).videoExternalPlayer.empty());
+  CHECK(sanitizeSettings(json{{"openSubtitlesPassword", "line\nbreak"}}).openSubtitlesPassword.empty());
+  CHECK(sanitizeSettings(json{{"subdlApiKey", "line\nbreak"}}).subdlApiKey.empty());
   CHECK(sanitizeSettings(json{{"steamGridDbKey", std::string(81, 'a')}}).steamGridDbKey.empty());  // too long
   CHECK(sanitizeSettings(json{{"steamGridDbKey", std::string(80, 'a')}}).steamGridDbKey.size() == 80);
   // A missing value keeps the BASE value, not the default.
@@ -154,16 +177,21 @@ void testMusicFields() {
   CHECK(sanitizeSettings(json{{"musicColumns", json::array()}}).musicColumns == (std::vector<std::string>{"title"}));
   // Sort: the picture cannot be sorted, null (old file) gives the fallback, desc only when exactly true.
   CHECK(sanitizeSettings(json{{"musicSort", {{"column", "cover"}, {"desc", true}}}}).musicSort.column == "title");
+  CHECK(sanitizeSettings(json{{"musicSort", {{"column", "genre"}, {"desc", true}}}}).musicSort ==
+        (rancha::MusicSort{"genre", true}));
+  CHECK(sanitizeSettings(json{{"musicSort", {{"column", "genre"}, {"desc", 1}}}}).musicSort ==
+        (rancha::MusicSort{"genre", false}));
+  // Removed columns (year, track, disc): never kept in the shown columns, widths or sort.
+  CHECK(sanitizeSettings(json{{"musicColumns", {"year", "track", "disc", "title"}}}).musicColumns ==
+        (std::vector<std::string>{"title"}));
   CHECK(sanitizeSettings(json{{"musicSort", {{"column", "year"}, {"desc", true}}}}).musicSort ==
-        (rancha::MusicSort{"year", true}));
-  CHECK(sanitizeSettings(json{{"musicSort", {{"column", "year"}, {"desc", 1}}}}).musicSort ==
-        (rancha::MusicSort{"year", false}));
+        rancha::MusicSort{});
   // Widths: resizable known columns only, rounded and kept inside 40..800.
   const auto widths = sanitizeSettings(json{{"musicColumnWidths",
-                                             {{"artist", 10}, {"album", 900}, {"year", 99.5}, {"title", 300},
-                                              {"cover", 50}, {"nope", 100}, {"genre", "wide"}}}})
+                                             {{"artist", 10}, {"album", 900}, {"genre", 99.5}, {"title", 300},
+                                              {"cover", 50}, {"nope", 100}, {"duration", "wide"}}}})
                           .musicColumnWidths;
-  CHECK(widths == (std::map<std::string, int>{{"artist", 40}, {"album", 800}, {"title", 300}, {"year", 100}}));
+  CHECK(widths == (std::map<std::string, int>{{"artist", 40}, {"album", 800}, {"title", 300}, {"genre", 100}}));
 
   // Playback and lyrics (Qt app only, R11).
   const Settings d;
@@ -182,6 +210,14 @@ void testMusicFields() {
   CHECK(!m.musicLyricsAutoFetch && !m.musicWatchFolders);
   CHECK(sanitizeSettings(json{{"musicReplayGain", "loud"}}).musicReplayGain == "track");
   CHECK(d.musicRowHeight == 44 && d.musicRowStripes);
+  CHECK(d.bigPictureShowLyrics && !d.miniPlayerOn);
+  {
+    const Settings bp = sanitizeSettings(json{{"bigPictureShowLyrics", false}, {"miniPlayerOn", true}});
+    CHECK(!bp.bigPictureShowLyrics && bp.miniPlayerOn);
+    CHECK(sanitizeSettings(json{{"bigPictureShowLyrics", "no"}, {"miniPlayerOn", 1}}) == Settings{});
+    CHECK(sanitizeSettings(json::parse(toJson(bp).dump())) == bp);
+    CHECK(toJson(bp).dump().find("\"miniPlayerOn\":true") != std::string::npos);
+  }
   CHECK(d.musicLyricSize == "medium");
   CHECK(sanitizeSettings(json{{"musicLyricSize", "large"}}).musicLyricSize == "large");
   CHECK(sanitizeSettings(json{{"musicLyricSize", "huge"}}).musicLyricSize == "medium");
@@ -342,7 +378,7 @@ void testFileFormat() {
   const auto file = folder / "settings.json";
   {
     rancha::SettingsStore store(file);
-    store.update(json{{"musicColumnWidths", {{"year", 70}, {"artist", 150}}}});
+    store.update(json{{"musicColumnWidths", {{"genre", 70}, {"artist", 150}}}});
   }
   const std::string text = readAll(file);
   CHECK(text.rfind("{\n  \"theme\": \"dark\",\n  \"accent\": \"#6c8cff\",\n  \"cardSize\": 170,", 0) == 0);
@@ -352,7 +388,7 @@ void testFileFormat() {
   CHECK(text.find("\"themeFollowSystem\": false") != std::string::npos);
   CHECK(text.find("\"closeToTray\": true") != std::string::npos);
   CHECK(text.find("\"showTrayIcon\": true") != std::string::npos);
-  CHECK(text.find("\"musicColumnWidths\": {\n    \"artist\": 150,\n    \"year\": 70\n  },") != std::string::npos);
+  CHECK(text.find("\"musicColumnWidths\": {\n    \"artist\": 150,\n    \"genre\": 70\n  },") != std::string::npos);
   CHECK(text.find("\"musicSort\": {\n    \"column\": \"title\",\n    \"desc\": false\n  },") != std::string::npos);
   CHECK(text.size() > 2 && text.substr(text.size() - 2) == "\n}");
   fs::remove_all(folder);

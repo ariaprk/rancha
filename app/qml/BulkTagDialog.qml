@@ -55,13 +55,10 @@ Popup {
       font.weight: Font.Bold
       font.pixelSize: 18
     }
-    TextField {
+    RTextField {
       id: field
       Layout.fillWidth: true
       maximumLength: 40
-      color: ThemeBridge.text
-      font.pixelSize: 13
-      placeholderTextColor: ThemeBridge.textDim
       placeholderText: root.mode === "add" ? "Type a tag, e.g. action" : "Type or pick the tag to remove"
       onAccepted: root.apply()
     }
@@ -88,8 +85,8 @@ Popup {
     RowLayout {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
-      Button { text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
-      Button { text: root.busy ? "Working…" : root.verb + " tag"; enabled: !root.busy && root.tag !== ""; highlighted: true; onClicked: root.apply() }
+      RButton { text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
+      RButton { text: root.busy ? "Working…" : root.verb + " tag"; enabled: !root.busy && root.tag !== ""; primary: true; onClicked: root.apply() }
     }
   }
 }

@@ -129,6 +129,8 @@ void SettingsBridge::setMusicLyricSize(const QString& value) { save("musicLyricS
 void SettingsBridge::setMusicGapless(bool value) { save("musicGapless", value); }
 void SettingsBridge::setMusicShowQueue(bool value) { save("musicShowQueue", value); }
 void SettingsBridge::setMusicShowLyrics(bool value) { save("musicShowLyrics", value); }
+void SettingsBridge::setBigPictureShowLyrics(bool value) { save("bigPictureShowLyrics", value); }
+void SettingsBridge::setMiniPlayerOn(bool value) { save("miniPlayerOn", value); }
 void SettingsBridge::setMusicUseQueue(bool value) { save("musicUseQueue", value); }
 void SettingsBridge::setMusicQueueWidth(int value) { save("musicQueueWidth", value); }
 void SettingsBridge::setMusicNowWidth(int value) { save("musicNowWidth", value); }
@@ -182,6 +184,12 @@ void SettingsBridge::setShowTrayIcon(bool value) {
 void SettingsBridge::setGameEndNotifications(bool value) { save("gameEndNotifications", value); }
 void SettingsBridge::setSteamGridDbKey(const QString& value) { save("steamGridDbKey", value.toStdString()); }
 void SettingsBridge::setTmdbKey(const QString& value) { save("tmdbKey", value.toStdString()); }
+void SettingsBridge::setVideoPlayerChoice(const QString& value) { save("videoPlayerChoice", value.toStdString()); }
+void SettingsBridge::setVideoExternalPlayer(const QString& value) { save("videoExternalPlayer", value.toStdString()); }
+void SettingsBridge::setVideoExternalArgs(const QString& value) { save("videoExternalArgs", value.toStdString()); }
+void SettingsBridge::setOpenSubtitlesUsername(const QString& value) { save("openSubtitlesUsername", value.toStdString()); }
+void SettingsBridge::setOpenSubtitlesPassword(const QString& value) { save("openSubtitlesPassword", value.toStdString()); }
+void SettingsBridge::setSubdlApiKey(const QString& value) { save("subdlApiKey", value.toStdString()); }
 
 void SettingsBridge::resetAppearance() {
   auto* store = sharedSettingsStoreOrNull();

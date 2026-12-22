@@ -3,6 +3,7 @@
 // "video-settings.json" in the data folder. Like gaming.json and settings.json, anything read is
 // checked first: a damaged file, a hand-edited value or an old version always gives valid settings.
 #include <string>
+#include <vector>
 #include <nlohmann/json.hpp>
 
 namespace rancha {
@@ -13,7 +14,8 @@ struct VideoSettings {
   std::string repeat = "off";  // off | all | one (the playlist repeat, as the music player)
   bool shuffle = false;
   bool autoPlayNext = true;    // play the next file in the playlist when one ends
-  std::string hwdec = "auto-safe";  // no | auto-safe | auto (libmpv hardware decoding)
+  std::string hwdec = "auto-safe";  // no | auto-safe | auto | vaapi | nvdec | vdpau | d3d11va | dxva2 | videotoolbox
+  bool hwdecFallback = true;   // if hardware decoding fails to open a file, retry once in software
   bool autoLoadSubs = true;    // load sidecar subtitle files (same name / folder, fuzzy)
   bool resumePlayback = true;  // remember where each file was left and offer to continue there
   double speed = 1.0;          // 0.25..4.0
@@ -25,6 +27,21 @@ struct VideoSettings {
   int subBackground = 0;       // 0..100 % opacity of the box behind subtitles (0 = outline/shadow only)
   double subOutline = 3.0;     // 0..8 px outline
   bool forceSubStyle = false;  // apply the style above to ASS/SSA subtitles too (mpv sub-ass-override=force)
+  // HDR / 10-bit output. mpv's libplacebo tone-maps HDR to the SDR screen; "auto" picks the best curve for the file.
+  std::string toneMapping = "auto";  // auto | clip | mobius | reinhard | hable | bt.2390 | bt.2446a | spline | no
+  int targetPeak = 0;                // nits; 0 = let mpv detect/use its default, otherwise 100..4000
+  bool hdrComputePeak = true;        // measure the brightest scene while playing for better tone mapping
+  // Audio output. Device "" or "auto" = system default; anything else is an mpv audio-device id (saved per PC).
+  std::string audioDevice = "auto";
+  std::string audioEffect = "off";   // off | night (compression) | normalize | loudnorm
+  bool equalizerOn = false;          // 10-band equalizer
+  std::vector<int> equalizer{0, 0, 0, 0, 0, 0, 0, 0, 0, 0};  // -12..12 dB for 31,62,125,250,500,1k,2k,4k,8k,16k Hz
+  // Anime / series helpers.
+  bool skipIntroAuto = false;  // skip a chapter named Intro/Opening automatically
+  bool skipOutroAuto = false;  // skip a chapter named Outro/Ending/Credits automatically
+  bool rememberTracks = true;  // remember the subtitle/audio language chosen for a show and reuse it next episode
+  // Stability / diagnostics.
+  bool mpvLog = false;         // write libmpv's diagnostic messages to logs/mpv.log in the data folder
   bool operator==(const VideoSettings&) const = default;
 };
 
