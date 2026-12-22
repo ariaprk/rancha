@@ -1,5 +1,5 @@
 # The Qt Quick application. Needs Qt 6.8 or newer (modules: Quick, Quick Controls and Pdf).
-find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickControls2 Pdf Network ShaderTools Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickControls2 Pdf Network ShaderTools Widgets OpenGL)
 # Qt6::GuiPrivate (main.cpp's input smoke test uses qpa headers): up to Qt 6.9 the Qt6Gui package
 # defines it itself; newer Qt versions ship it as a separate "GuiPrivate" package.
 if(NOT TARGET Qt6::GuiPrivate)
@@ -70,6 +70,10 @@ qt_add_executable(rancha
   AutoCoverProvider.cpp
   MusicPlayer.h
   MusicPlayer.cpp
+  VideoPlayer.h
+  VideoPlayer.cpp
+  VideoSurface.h
+  VideoSurface.cpp
   MusicCoverProvider.h
   MusicCoverProvider.cpp
   SongListModel.h
@@ -142,6 +146,7 @@ qt_add_qml_module(rancha
     qml/EmulatorDownloads.qml
     qml/TagEditorDialog.qml
     qml/MusicPage.qml
+    qml/VideoPlayerScreen.qml
     qml/MusicLayoutDialog.qml
     qml/MusicPlaylistTab.qml
     qml/MusicTransportButton.qml
@@ -236,7 +241,7 @@ if(WIN32)
   # winmm: the sounds (waveOut, see SoundBridge.cpp); runtimeobject: Windows Runtime (toast notifications with a picture)
   target_link_libraries(rancha PRIVATE shell32 winmm runtimeobject)
 endif()
-target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate Qt6::Widgets rancha_core)
+target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate Qt6::Widgets Qt6::OpenGL rancha_core)
 
 # SDL2 for the game controller (zlib license). Optional: without it Big Picture still works with
 # the keyboard and the mouse, and GamepadWatcher reports `available: false`.
@@ -266,8 +271,8 @@ if(RANCHA_WITH_GAMEPAD)
   endif()
 endif()
 
-# libmpv for the music player (R11; LGPL when mpv is built without its GPL-only parts, linked dynamically).
-# Optional: without it the music page still opens and MusicPlayer reports `available: false`.
+# libmpv for the music and video players (LGPL when mpv is built without its GPL-only parts, linked dynamically).
+# Optional: without it the music page still opens, VideoPlayer reports `available: false`, and video files open in the system player.
 option(RANCHA_WITH_MPV "Build the music player (needs libmpv)" ON)
 set(RANCHA_MPV_DIR "${CMAKE_SOURCE_DIR}/.devtools/mpv" CACHE PATH "Windows only: folder with libmpv (include/mpv, mpv.lib, libmpv-2.dll)")
 if(RANCHA_WITH_MPV)

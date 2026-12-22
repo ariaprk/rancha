@@ -34,6 +34,7 @@
 #include "rancha/graphics_tools.h"
 #include "rancha/game_imports.h"
 #include "MusicPlayer.h"
+#include "VideoPlayer.h"
 #include "SongListModel.h"
 #include "ThemeBridge.h"
 #include "rancha/game_options.h"
@@ -1101,6 +1102,54 @@ QString LibraryModel::launch(const QString& id) {
     const QString text = QStringLiteral("Could not open “%1”: %2").arg(name, message);
     setStatus(text);
     return text;
+  }
+
+  // Videos play in the built-in libmpv player (R12). If libmpv is not built in, the system player opens them below.
+  if (item.kind == rancha::ItemKind::Video) {
+    if (VideoPlayer* player = VideoPlayer::instance(); player && player->available()) {
+      const QString path = item.target
+          ? QString::fromStdString(rancha::splitChapterTarget(*item.target).path)
+          : QString();
+      if (QFileInfo(path).isFile()) {
+        // The other videos of the open view become the playlist, so next/previous keep working.
+        QVariantList list;
+        int start = -1;
+        for (const std::size_t row : view_) {
+          const rancha::Item& candidate = items_[row];
+          if (candidate.kind != rancha::ItemKind::Video || !candidate.target) continue;
+          const QString candidatePath = QString::fromStdString(rancha::splitChapterTarget(*candidate.target).path);
+          if (!QFileInfo(candidatePath).isFile()) continue;
+          if (candidate.id == item.id) start = static_cast<int>(list.size());
+          list.append(QVariantMap{{QStringLiteral("path"), candidatePath},
+                                  {QStringLiteral("title"), QString::fromStdString(candidate.name)},
+                                  {QStringLiteral("itemId"), QString::fromStdString(candidate.id)}});
+        }
+        if (start < 0) {
+          list.clear();
+          list.append(QVariantMap{{QStringLiteral("path"), path},
+                                  {QStringLiteral("title"), name},
+                                  {QStringLiteral("itemId"), QString::fromStdString(item.id)}});
+          start = 0;
+        }
+        if (player->openList(list, start)) {
+          if (missingIds_.erase(item.id)) missingChanged(item.id);
+          std::int64_t at = QDateTime::currentMSecsSinceEpoch();
+          if (repo_) {
+            try {
+              at = repo_->markOpened(item.id);
+            } catch (const std::exception& error) {
+              qWarning("Could not remember when the item was opened: %s", error.what());
+            }
+          }
+          const auto row = byId_.find(item.id);
+          if (row != byId_.end()) items_[row->second].lastOpenedAt = at;
+          if (viewType_ == rancha::ViewType::Recent || sort_ == rancha::SortMode::Opened) rebuild();
+          emit bigPictureChanged();
+          setStatus(QStringLiteral("Playing “%1”…").arg(name));
+          return {};
+        }
+      }
+    }
   }
 
   // Songs play in the app's own player (the Music page and the mini player), not in the system's music app.

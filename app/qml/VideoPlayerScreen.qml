@@ -1,0 +1,2085 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+import Rancha
+
+// The built-in film / anime player: full-window overlay, dark cinematic chrome over the theme's accent color.
+// libmpv draws the video in VideoSurface; this screen drives VideoPlayer (playlist, tracks, subtitles, picture
+// adjustments, A-B loop, screenshots, resume). It is loaded lazily by Main.qml on the first use so no OpenGL
+// render context is created at startup.
+Item {
+  id: root
+  anchors.fill: parent
+  visible: VideoPlayer.active
+  clip: true
+  focus: true
+
+  readonly property var win: Window.window
+  readonly property bool isFullScreen: win !== null && win.visibility === Window.FullScreen
+  readonly property bool dialogVisible: openDialog.visible || folderDialog.visible || subtitleDialog.visible
+  readonly property bool shortcutsActive: VideoPlayer.active && !dialogVisible
+  readonly property bool transportKeys: shortcutsActive && panel === ""
+
+  property string panel: ""            // "", "playlist", "subtitles", "tracks", "video"
+  property bool chromeVisible: true
+  property bool seekDragging: false
+  property bool dropActive: false
+  property int savedVisibility: Window.Windowed
+  property string toastText: ""
+  property bool toastVisible: false
+  property bool resumeBannerVisible: false
+
+  readonly property var secondaryOptions: {
+    const list = [{ text: "Off", value: 0 }];
+    const tracks = VideoPlayer.subtitleTracks;
+    for (let i = 0; i < tracks.length; ++i) {
+      const t = tracks[i];
+      list.push({ text: t.label, value: t.id });
+    }
+    return list;
+  }
+  readonly property int secondaryIndex: {
+    const list = secondaryOptions;
+    for (let i = 0; i < list.length; ++i)
+      if (list[i].value === VideoPlayer.secondarySubtitleTrack) return i;
+    return 0;
+  }
+  readonly property var hwdecOptions: [
+    { text: "Auto (safe)", value: "auto-safe" },
+    { text: "Auto", value: "auto" },
+    { text: "Off (software)", value: "no" }
+  ]
+  readonly property int hwdecIndex: {
+    for (let i = 0; i < hwdecOptions.length; ++i)
+      if (hwdecOptions[i].value === VideoPlayer.hwdec) return i;
+    return 0;
+  }
+  readonly property var infoRows: {
+    const info = VideoPlayer.mediaInfo;
+    const rows = [];
+    if (!info) return rows;
+    if (info.width > 0 || info.height > 0) rows.push({ label: "Resolution", value: (info.width || 0) + " × " + (info.height || 0) });
+    if (info.fps > 0) rows.push({ label: "Frame rate", value: (Math.round(info.fps * 1000) / 1000) + " fps" });
+    if (info.videoCodec) rows.push({ label: "Video codec", value: String(info.videoCodec) });
+    if (info.pixelFormat) rows.push({ label: "Pixel format", value: String(info.pixelFormat) });
+    if (info.audioCodec) rows.push({ label: "Audio codec", value: String(info.audioCodec) });
+    if (info.channels > 0) {
+      let text = info.channels + (info.channels === 1 ? " channel" : " channels");
+      if (info.sampleRate > 0) text += " · " + (info.sampleRate / 1000).toFixed(1) + " kHz";
+      rows.push({ label: "Audio", value: text });
+    }
+    if (info.container) rows.push({ label: "Container", value: String(info.container) });
+    if (info.hwdec) rows.push({ label: "Decoding", value: String(info.hwdec) });
+    if (info.videoBitrateText) rows.push({ label: "Video bitrate", value: String(info.videoBitrateText) });
+    if (info.audioBitrateText) rows.push({ label: "Audio bitrate", value: String(info.audioBitrateText) });
+    if (info.fileSizeText) rows.push({ label: "File size", value: String(info.fileSizeText) });
+    return rows;
+  }
+
+  // ---- helpers ------------------------------------------------------------------------------------------------
+
+  function canAutoHide() {
+    return VideoPlayer.playing && root.panel === "" && !root.seekDragging && !root.dropActive && !root.dialogVisible;
+  }
+  function scheduleHide() {
+    if (!root.canAutoHide()) {
+      hideTimer.stop();
+      if (!VideoPlayer.playing || root.panel !== "" || root.seekDragging || root.dropActive)
+        root.chromeVisible = true;
+      return;
+    }
+    root.chromeVisible = true;
+    hideTimer.restart();
+  }
+  function showChrome() {
+    root.chromeVisible = true;
+    if (root.canAutoHide()) hideTimer.restart();
+    else hideTimer.stop();
+  }
+  function togglePanel(name) {
+    root.panel = root.panel === name ? "" : name;
+    root.showChrome();
+  }
+  function showToast(text, ms) {
+    root.toastText = text;
+    root.toastVisible = true;
+    toastTimer.interval = ms || 3000;
+    toastTimer.restart();
+  }
+  function enterFullscreen() {
+    if (!root.win || root.isFullScreen) return;
+    root.savedVisibility = root.win.visibility;
+    root.win.showFullScreen();
+  }
+  function exitFullscreen() {
+    if (!root.win) return;
+    if (root.savedVisibility === Window.Maximized) root.win.showMaximized();
+    else root.win.showNormal();
+  }
+  function toggleFullscreen() {
+    if (!root.win) return;
+    if (root.isFullScreen) root.exitFullscreen();
+    else root.enterFullscreen();
+    root.showChrome();
+  }
+  function closePlayer() {
+    if (root.isFullScreen) root.exitFullscreen();
+    root.panel = "";
+    root.chromeVisible = true;
+    hideTimer.stop();
+    VideoPlayer.close();
+  }
+  function handleEscape() {
+    if (root.panel !== "") {
+      root.panel = "";
+      root.showChrome();
+      return;
+    }
+    if (root.isFullScreen) {
+      root.exitFullscreen();
+      root.showChrome();
+      return;
+    }
+    root.closePlayer();
+  }
+  function clampVolume(v) { return Math.max(0, Math.min(100, Math.round(v))); }
+  function adjustVolume(delta) {
+    const next = root.clampVolume(VideoPlayer.volume + delta);
+    VideoPlayer.volume = next;
+    if (VideoPlayer.muted && next > 0) VideoPlayer.muted = false;
+    root.showToast("Volume " + next + "%", 1200);
+  }
+  function speedText(v) {
+    const n = Math.round(v * 100) / 100;
+    return n + "×";
+  }
+  function cycleSpeed() {
+    const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+    let best = 0;
+    let diff = 1e9;
+    for (let i = 0; i < speeds.length; ++i) {
+      const d = Math.abs(speeds[i] - VideoPlayer.speed);
+      if (d < diff) { diff = d; best = i; }
+    }
+    VideoPlayer.speed = speeds[(best + 1) % speeds.length];
+  }
+  function cycleRepeat() {
+    VideoPlayer.repeat = VideoPlayer.repeat === "off" ? "all" : VideoPlayer.repeat === "all" ? "one" : "off";
+  }
+  function repeatTip() {
+    if (VideoPlayer.repeat === "one") return "Repeat: this video";
+    if (VideoPlayer.repeat === "all") return "Repeat: whole playlist";
+    return "Repeat: off";
+  }
+  function delayText(value) {
+    return (value > 0 ? "+" : "") + Number(value).toFixed(2) + " s";
+  }
+  function resetSubtitleLook() {
+    VideoPlayer.subFontSize = 38;
+    VideoPlayer.subPos = 100;
+    VideoPlayer.subScale = 1;
+    VideoPlayer.subOutline = 3;
+    VideoPlayer.subBackground = 0;
+    VideoPlayer.subColor = "#FFFFFF";
+    VideoPlayer.subBold = false;
+    VideoPlayer.forceSubStyle = false;
+  }
+  function loopStatus() {
+    if (VideoPlayer.abLoopActive)
+      return "Looping " + VideoPlayer.formatTime(VideoPlayer.loopA) + " – " + VideoPlayer.formatTime(VideoPlayer.loopB);
+    if (VideoPlayer.loopA >= 0)
+      return "A is at " + VideoPlayer.formatTime(VideoPlayer.loopA) + ". Move forward, then set B.";
+    return "Press [ for A and ] for B while watching; Backspace clears it.";
+  }
+  function loopTip() {
+    if (VideoPlayer.abLoopActive) return "Clear A-B loop";
+    if (VideoPlayer.loopA >= 0) return "Set loop point B (])";
+    return "Set loop point A ([)";
+  }
+  function cycleLoopButton() {
+    if (VideoPlayer.abLoopActive) VideoPlayer.clearLoopAB();
+    else if (VideoPlayer.loopA < 0) VideoPlayer.setLoopA();
+    else VideoPlayer.setLoopB();
+  }
+  function currentChapterTitle() {
+    const list = VideoPlayer.chapters;
+    const idx = VideoPlayer.currentChapter;
+    if (idx >= 0 && idx < list.length) return list[idx].title;
+    return "";
+  }
+  function topSubtitle() {
+    const parts = [];
+    if (VideoPlayer.playlistCount > 1)
+      parts.push((VideoPlayer.currentIndex + 1) + " / " + VideoPlayer.playlistCount);
+    const chapter = root.currentChapterTitle();
+    if (chapter !== "") parts.push(chapter);
+    if (VideoPlayer.loaded && VideoPlayer.mediaInfo.width > 0)
+      parts.push(VideoPlayer.mediaInfo.width + " × " + VideoPlayer.mediaInfo.height);
+    return parts.join("   ·   ");
+  }
+  function seekPercent(p) {
+    if (VideoPlayer.duration > 0) VideoPlayer.seek(VideoPlayer.duration * p);
+  }
+  function isSubtitlePath(path) {
+    const lower = path.toLowerCase();
+    const exts = [".srt", ".ass", ".ssa", ".sub", ".idx", ".sup", ".vtt", ".smi", ".sbv", ".srv3", ".scc", ".mks", ".pgs", ".lrc", ".txt"];
+    for (let i = 0; i < exts.length; ++i) if (lower.endsWith(exts[i])) return true;
+    return false;
+  }
+  function wouldBeSubtitle(url) { return root.isSubtitlePath(LibraryModel.localPath(url)); }
+
+  // ---- inline components --------------------------------------------------------------------------------------
+
+  component PlayerIconButton: Rectangle {
+    id: btn
+    property string iconName: ""
+    property string label: ""
+    property string tip: ""
+    property bool active: false
+    property real iconSize: 20
+    signal clicked
+    width: label === "" ? 36 : Math.max(36, btnRow.implicitWidth + 20)
+    height: 36
+    radius: 18
+    color: active ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
+                  : btnArea.containsMouse ? Qt.rgba(1, 1, 1, 0.15) : "transparent"
+    opacity: enabled ? 1 : 0.35
+    scale: btnArea.pressed ? 0.92 : 1
+    Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+    Row {
+      id: btnRow
+      anchors.centerIn: parent
+      spacing: 5
+      Icon {
+        anchors.verticalCenter: parent.verticalCenter
+        name: btn.iconName
+        size: btn.iconSize
+        color: btn.active ? ThemeBridge.accentColor : "white"
+      }
+      Text {
+        visible: btn.label !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        text: btn.label
+        color: btn.active ? ThemeBridge.accentColor : "white"
+        font.family: ThemeBridge.fontMedium
+        font.pixelSize: 12
+        font.weight: Font.DemiBold
+      }
+    }
+    MouseArea {
+      id: btnArea
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { SoundBridge.play("tap"); btn.clicked(); }
+    }
+    RToolTip { shown: btn.tip !== "" && btnArea.containsMouse; text: btn.tip; delay: 550 }
+  }
+
+  component OverlayButton: Rectangle {
+    id: ob
+    property string label: ""
+    property string iconName: ""
+    property bool primary: false
+    property bool danger: false
+    signal clicked
+    implicitHeight: 36
+    implicitWidth: obRow.implicitWidth + 28
+    radius: ThemeBridge.radiusSmall
+    opacity: enabled ? 1 : 0.45
+    scale: obArea.pressed ? 0.97 : 1
+    color: primary ? (obArea.containsMouse ? Qt.lighter(ThemeBridge.accentColor, 1.12) : ThemeBridge.accentColor)
+         : danger ? (obArea.containsMouse ? "#d94b4b" : "#c0392b")
+         : (obArea.containsMouse ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(1, 1, 1, 0.1))
+    border.width: primary || danger ? 0 : 1
+    border.color: Qt.rgba(1, 1, 1, 0.16)
+    Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+    Row {
+      id: obRow
+      anchors.centerIn: parent
+      spacing: 7
+      Icon { visible: ob.iconName !== ""; anchors.verticalCenter: parent.verticalCenter; name: ob.iconName; size: 16; color: "white" }
+      Text {
+        text: ob.label
+        color: "white"
+        font.pixelSize: 13
+        font.family: ThemeBridge.fontMedium
+        font.weight: Font.DemiBold
+      }
+    }
+    MouseArea {
+      id: obArea
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { SoundBridge.play("tap"); ob.clicked(); }
+    }
+  }
+
+  component PlayerWinButton: Rectangle {
+    id: wb
+    property string iconName: ""
+    property bool isClose: false
+    property string tip: ""
+    signal clicked
+    width: 34
+    height: 32
+    radius: 16
+    color: wb.isClose ? (wbArea.pressed ? "#c93a3f" : wbArea.containsMouse ? "#e5484d" : "transparent")
+                      : wbArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+    scale: wbArea.pressed ? 0.9 : 1
+    Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+    Icon {
+      anchors.centerIn: parent
+      name: wb.iconName
+      size: 15
+      lineWidth: 1.6
+      color: wbArea.containsMouse ? "white" : Qt.rgba(1, 1, 1, 0.78)
+    }
+    MouseArea {
+      id: wbArea
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { wb.clicked(); }
+    }
+    RToolTip { shown: wb.tip !== "" && wbArea.containsMouse; text: wb.tip; delay: 600 }
+  }
+
+  component MiniButton: Rectangle {
+    id: mb
+    property string label: ""
+    property bool selected: false
+    property bool danger: false
+    property string tip: ""
+    property int boxHeight: 28
+    signal clicked
+    implicitWidth: Math.max(34, mbText.implicitWidth + 18)
+    implicitHeight: boxHeight
+    radius: ThemeBridge.radiusSmall
+    opacity: enabled ? 1 : 0.4
+    color: selected ? ThemeBridge.accentColor
+         : mbArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.11)
+         : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06)
+    border.width: selected ? 0 : 1
+    border.color: ThemeBridge.border
+    Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+    Text {
+      id: mbText
+      anchors.centerIn: parent
+      text: mb.label
+      color: mb.selected ? "white" : mb.danger ? "#ff7b7b" : ThemeBridge.text
+      font.pixelSize: 12
+      font.family: ThemeBridge.fontMedium
+      font.weight: Font.Medium
+    }
+    MouseArea {
+      id: mbArea
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { SoundBridge.play("tap"); mb.clicked(); }
+    }
+    RToolTip { shown: mb.tip !== "" && mbArea.containsMouse; text: mb.tip; delay: 550 }
+  }
+
+  component TuneSlider: ColumnLayout {
+    id: ts
+    property string label: ""
+    property real from: 0
+    property real to: 100
+    property real stepSize: 1
+    property real current: 0
+    property string display: ""
+    signal moved(real value)
+    Layout.fillWidth: true
+    spacing: 0
+    RowLayout {
+      Layout.fillWidth: true
+      spacing: 8
+      Text {
+        Layout.fillWidth: true
+        text: ts.label
+        color: ThemeBridge.text
+        font.pixelSize: 12
+        elide: Text.ElideRight
+      }
+      Text {
+        text: ts.display
+        color: ThemeBridge.textDim
+        font.pixelSize: 11
+      }
+    }
+    RSlider {
+      id: tsSlider
+      Layout.fillWidth: true
+      from: ts.from
+      to: ts.to
+      stepSize: ts.stepSize
+      onMoved: ts.moved(value)
+    }
+    Binding {
+      target: tsSlider
+      property: "value"
+      value: ts.current
+      when: !tsSlider.pressed
+      restoreMode: Binding.RestoreBindingOrValue
+    }
+  }
+
+  // ---- background and video ----------------------------------------------------------------------------------
+
+  Rectangle { anchors.fill: parent; color: "#050507"; z: 0 }
+
+  VideoSurface {
+    id: surface
+    anchors.fill: parent
+    z: 0
+    visible: VideoPlayer.loaded || VideoPlayer.loading
+    player: VideoPlayer
+  }
+
+  // Clicks, double-clicks, wheel and mouse moves on the picture.
+  MouseArea {
+    id: background
+    anchors.fill: parent
+    z: 1
+    hoverEnabled: true
+    acceptedButtons: Qt.LeftButton | Qt.RightButton
+    onPositionChanged: root.showChrome()
+    onPressed: {
+      clickTimer.stop();
+      root.showChrome();
+    }
+    onClicked: (mouse) => {
+      if (mouse.button === Qt.RightButton) {
+        root.showChrome();
+        return;
+      }
+      if (VideoPlayer.loaded || VideoPlayer.ended) clickTimer.restart();
+    }
+    onDoubleClicked: (mouse) => {
+      if (mouse.button !== Qt.LeftButton) return;
+      clickTimer.stop();
+      root.toggleFullscreen();
+    }
+    onWheel: (wheel) => {
+      wheel.accepted = true;
+      if (wheel.modifiers & Qt.ControlModifier) {
+        VideoPlayer.setVideoZoom(VideoPlayer.videoZoom + (wheel.angleDelta.y > 0 ? 0.1 : -0.1));
+        root.showToast("Zoom " + Math.round(Math.pow(2, VideoPlayer.videoZoom) * 100) + "%", 1200);
+      } else if (wheel.modifiers & Qt.ShiftModifier) {
+        VideoPlayer.seekBy(wheel.angleDelta.y > 0 ? 5 : -5);
+      } else {
+        root.adjustVolume(wheel.angleDelta.y > 0 ? 5 : -5);
+      }
+      root.showChrome();
+    }
+  }
+  Timer {
+    id: clickTimer
+    interval: 190
+    onTriggered: {
+      if (VideoPlayer.ended) VideoPlayer.restart();
+      else VideoPlayer.togglePause();
+      root.scheduleHide();
+    }
+  }
+
+  // ---- welcome, loading, ended, error ------------------------------------------------------------------------
+
+  Item {
+    id: welcome
+    anchors.fill: parent
+    z: 3
+    visible: !VideoPlayer.loaded && !VideoPlayer.loading && VideoPlayer.error === ""
+    Rectangle {
+      anchors.fill: parent
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: "#14141c" }
+        GradientStop { position: 1.0; color: "#050507" }
+      }
+    }
+    ColumnLayout {
+      anchors.centerIn: parent
+      width: Math.min(540, root.width - 64)
+      spacing: 12
+      Rectangle {
+        Layout.alignment: Qt.AlignHCenter
+        width: 94
+        height: 94
+        radius: 47
+        color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+        border.width: 1
+        border.color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.55)
+        Icon { anchors.centerIn: parent; name: "film"; size: 44; color: ThemeBridge.accentColor }
+      }
+      Text {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 4
+        text: "Rancha Video"
+        color: "white"
+        font.family: ThemeBridge.fontBold
+        font.weight: Font.Bold
+        font.pixelSize: 30
+      }
+      Text {
+        Layout.fillWidth: true
+        horizontalAlignment: Text.AlignHCenter
+        text: "Drop a video here, or open a file or folder. MKV, MP4, AVI, MOV, WebM and many more, with embedded and external subtitles."
+        color: Qt.rgba(1, 1, 1, 0.65)
+        font.pixelSize: 13
+        wrapMode: Text.WordWrap
+        lineHeight: 1.3
+      }
+      RowLayout {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 8
+        spacing: 10
+        OverlayButton {
+          label: "Open videos…"
+          iconName: "folder"
+          primary: true
+          onClicked: { openDialog.addMode = false; openDialog.open(); }
+        }
+        OverlayButton {
+          label: "Open folder…"
+          iconName: "folder"
+          onClicked: folderDialog.open()
+        }
+      }
+      Text {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 8
+        text: "Space: play / pause   ·   ← →: seek   ·   F: full screen   ·   C: subtitles"
+        color: Qt.rgba(1, 1, 1, 0.42)
+        font.pixelSize: 11
+      }
+    }
+  }
+
+  // End of video (nothing followed): replay or go to the next one.
+  Item {
+    id: endedOverlay
+    anchors.fill: parent
+    z: 4
+    visible: VideoPlayer.ended && !VideoPlayer.loading && !root.dropActive
+    Rectangle {
+      anchors.fill: parent
+      color: Qt.rgba(0, 0, 0, 0.45)
+      MouseArea { anchors.fill: parent; onClicked: VideoPlayer.restart() }
+    }
+    Rectangle {
+      anchors.centerIn: parent
+      width: Math.min(430, root.width - 48)
+      height: endedColumn.implicitHeight + 40
+      radius: 18
+      color: "#f2131318"
+      border.width: 1
+      border.color: Qt.rgba(1, 1, 1, 0.12)
+      ColumnLayout {
+        id: endedColumn
+        anchors.fill: parent
+        anchors.margins: 20
+        spacing: 10
+        Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: "Finished"; color: "white"; font.family: ThemeBridge.fontBold; font.weight: Font.Bold; font.pixelSize: 20 }
+        Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: VideoPlayer.title; color: Qt.rgba(1, 1, 1, 0.65); font.pixelSize: 13; elide: Text.ElideRight }
+        RowLayout {
+          Layout.alignment: Qt.AlignHCenter
+          Layout.topMargin: 6
+          spacing: 10
+          OverlayButton { label: "Play again"; iconName: "refresh"; primary: true; onClicked: VideoPlayer.restart() }
+          OverlayButton {
+            visible: VideoPlayer.playlistCount > 1
+            label: "Next video"
+            iconName: "next"
+            onClicked: VideoPlayer.next()
+          }
+          OverlayButton { label: "Close"; iconName: "close"; onClicked: root.closePlayer() }
+        }
+      }
+    }
+  }
+
+  // Loading / buffering spinner.
+  Item {
+    id: spinner
+    anchors.centerIn: parent
+    z: 6
+    width: 64
+    height: 64
+    visible: !VideoPlayer.error && (VideoPlayer.loading || (VideoPlayer.buffering && VideoPlayer.playing)) && !root.dropActive
+    Rectangle { anchors.fill: parent; radius: width / 2; color: Qt.rgba(0, 0, 0, 0.45) }
+    Icon {
+      id: spinIcon
+      anchors.centerIn: parent
+      name: "refresh"
+      size: 30
+      color: "white"
+      RotationAnimation {
+        target: spinIcon
+        from: 0
+        to: 360
+        duration: 900
+        loops: Animation.Infinite
+        running: spinner.visible
+      }
+    }
+  }
+
+  // ---- top bar -----------------------------------------------------------------------------------------------
+
+  Rectangle {
+    id: topBar
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: parent.top
+    height: 88
+    z: 10
+    opacity: root.chromeVisible ? 1 : 0
+    enabled: root.chromeVisible
+    gradient: Gradient {
+      GradientStop { position: 0.0; color: "#e6050508" }
+      GradientStop { position: 0.45; color: "#99050508" }
+      GradientStop { position: 1.0; color: "#00050508" }
+    }
+    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+    DragArea { anchors.fill: parent; enabled: !root.isFullScreen }
+
+    RowLayout {
+      anchors.fill: parent
+      anchors.leftMargin: 16
+      anchors.rightMargin: 12
+      anchors.topMargin: 10
+      anchors.bottomMargin: 24
+      spacing: 8
+      PlayerIconButton {
+        iconName: "chevL"
+        tip: "Back to library (Esc)"
+        onClicked: root.closePlayer()
+      }
+      ColumnLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: 4
+        spacing: 0
+        Text {
+          Layout.fillWidth: true
+          text: (VideoPlayer.loaded || VideoPlayer.loading) ? VideoPlayer.title : "Video player"
+          color: "white"
+          font.family: ThemeBridge.fontBold
+          font.weight: Font.DemiBold
+          font.pixelSize: 16
+          elide: Text.ElideRight
+          maximumLineCount: 1
+        }
+        Text {
+          Layout.fillWidth: true
+          visible: text !== ""
+          text: root.topSubtitle()
+          color: Qt.rgba(1, 1, 1, 0.6)
+          font.family: ThemeBridge.fontMedium
+          font.pixelSize: 11
+          elide: Text.ElideRight
+          maximumLineCount: 1
+        }
+      }
+      PlayerIconButton {
+        visible: VideoPlayer.loaded || VideoPlayer.loading || VideoPlayer.error !== ""
+        iconName: "subtitles"
+        active: root.panel === "subtitles" || VideoPlayer.subtitleTrack > 0
+        tip: "Subtitles, delays and appearance"
+        onClicked: root.togglePanel("subtitles")
+      }
+      PlayerIconButton {
+        visible: VideoPlayer.loaded || VideoPlayer.loading || VideoPlayer.error !== ""
+        iconName: "audio"
+        active: root.panel === "tracks"
+        tip: "Audio tracks, chapters and media info"
+        onClicked: root.togglePanel("tracks")
+      }
+      PlayerIconButton {
+        visible: VideoPlayer.loaded || VideoPlayer.loading || VideoPlayer.error !== ""
+        iconName: "sliders"
+        active: root.panel === "video"
+        tip: "Playback, picture and A-B loop"
+        onClicked: root.togglePanel("video")
+      }
+      PlayerIconButton {
+        visible: VideoPlayer.playlistCount > 0
+        iconName: "queue"
+        label: String(VideoPlayer.playlistCount)
+        active: root.panel === "playlist"
+        tip: "Playlist"
+        onClicked: root.togglePanel("playlist")
+      }
+      PlayerIconButton {
+        iconName: root.isFullScreen ? "fullscreenExit" : "fullscreen"
+        tip: root.isFullScreen ? "Leave full screen (F)" : "Full screen (F)"
+        onClicked: root.toggleFullscreen()
+      }
+      Row {
+        visible: !root.isFullScreen
+        Layout.alignment: Qt.AlignVCenter
+        spacing: 2
+        PlayerWinButton {
+          iconName: "minimize"
+          tip: "Minimize"
+          onClicked: {
+            if (!root.win) return;
+            if (TrayBridge.available && SettingsBridge.minimizeToTray) TrayBridge.hideToTray();
+            else root.win.showMinimized();
+          }
+        }
+        PlayerWinButton {
+          iconName: root.win && root.win.visibility === Window.Maximized ? "restore" : "maximize"
+          tip: root.win && root.win.visibility === Window.Maximized ? "Restore" : "Maximize"
+          onClicked: {
+            if (!root.win) return;
+            if (root.win.toggleMaximized) root.win.toggleMaximized();
+            else if (root.win.visibility === Window.Maximized) root.win.showNormal();
+            else root.win.showMaximized();
+          }
+        }
+        PlayerWinButton {
+          iconName: "close"
+          isClose: true
+          tip: "Close window"
+          onClicked: if (root.win) root.win.close();
+        }
+      }
+    }
+  }
+
+  // ---- bottom controls ---------------------------------------------------------------------------------------
+
+  Rectangle {
+    id: bottomBar
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    height: 136
+    z: 10
+    opacity: root.chromeVisible && (VideoPlayer.loaded || VideoPlayer.loading) ? 1 : 0
+    enabled: visible
+    visible: opacity > 0.01
+    gradient: Gradient {
+      GradientStop { position: 0.0; color: "#00050508" }
+      GradientStop { position: 0.55; color: "#b3050508" }
+      GradientStop { position: 1.0; color: "#ee050508" }
+    }
+    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+    ColumnLayout {
+      anchors.fill: parent
+      anchors.leftMargin: 22
+      anchors.rightMargin: 22
+      anchors.topMargin: 16
+      anchors.bottomMargin: 12
+      spacing: 8
+
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 12
+        Text {
+          Layout.preferredWidth: 56
+          horizontalAlignment: Text.AlignRight
+          text: VideoPlayer.formatTime(seekBar.dragging ? seekBar.shownTime : VideoPlayer.position)
+          color: "white"
+          font.family: ThemeBridge.fontMedium
+          font.pixelSize: 12
+        }
+        Item {
+          id: seekBar
+          Layout.fillWidth: true
+          implicitHeight: 28
+          property bool hovered: false
+          property bool dragging: false
+          property real hoverRatio: 0
+          property real dragRatio: 0
+          readonly property real ratio: VideoPlayer.duration > 0 ? Math.max(0, Math.min(1, VideoPlayer.position / VideoPlayer.duration)) : 0
+          readonly property real shownRatio: dragging ? dragRatio : (hovered ? hoverRatio : ratio)
+          readonly property real shownTime: Math.max(0, Math.min(VideoPlayer.duration || 0, shownRatio * (VideoPlayer.duration || 0)))
+          function ratioAt(px) {
+            const pad = 7;
+            return Math.max(0, Math.min(1, (px - pad) / Math.max(1, width - pad * 2)));
+          }
+
+          Rectangle {
+            id: track
+            x: 7
+            width: parent.width - 14
+            height: 5
+            radius: 2.5
+            y: (parent.height - height) / 2
+            color: Qt.rgba(1, 1, 1, 0.24)
+            Rectangle {
+              width: track.width * (seekBar.dragging ? seekBar.dragRatio : seekBar.ratio)
+              height: parent.height
+              radius: parent.radius
+              color: ThemeBridge.accentColor
+            }
+            Repeater {
+              model: VideoPlayer.chapters
+              delegate: Rectangle {
+                required property var modelData
+                visible: VideoPlayer.duration > 0
+                x: (VideoPlayer.duration > 0 ? modelData.time / VideoPlayer.duration : 0) * track.width - 1
+                width: 2
+                height: track.height + 4
+                y: -2
+                radius: 1
+                color: Qt.rgba(1, 1, 1, 0.75)
+              }
+            }
+            Rectangle {
+              visible: VideoPlayer.loopA >= 0
+              x: (VideoPlayer.duration > 0 ? VideoPlayer.loopA / VideoPlayer.duration : 0) * track.width - 1
+              width: 2
+              height: track.height + 8
+              y: -4
+              color: "#ffd166"
+            }
+            Rectangle {
+              visible: VideoPlayer.loopB >= 0
+              x: (VideoPlayer.duration > 0 ? VideoPlayer.loopB / VideoPlayer.duration : 0) * track.width - 1
+              width: 2
+              height: track.height + 8
+              y: -4
+              color: "#ffd166"
+            }
+            Rectangle {
+              visible: seekBar.dragging
+              x: Math.max(0, Math.min(track.width, seekBar.dragRatio * track.width)) - 1
+              width: 2
+              height: track.height + 10
+              y: -5
+              color: "white"
+            }
+            Rectangle {
+              visible: seekBar.hovered || seekBar.dragging
+              width: seekBar.dragging ? 16 : 12
+              height: width
+              radius: width / 2
+              color: "white"
+              border.width: 2
+              border.color: ThemeBridge.accentColor
+              y: (track.height - height) / 2
+              x: (seekBar.dragging ? seekBar.dragRatio : seekBar.ratio) * track.width - width / 2
+            }
+          }
+
+          Rectangle {
+            visible: seekBar.hovered || seekBar.dragging
+            z: 5
+            width: seekTipLabel.implicitWidth + 14
+            height: 22
+            radius: 6
+            color: "#f0121218"
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.18)
+            x: Math.max(0, Math.min(seekBar.width - width, 7 + seekBar.shownRatio * (seekBar.width - 14) - width / 2))
+            y: -22
+            Text {
+              id: seekTipLabel
+              anchors.centerIn: parent
+              text: VideoPlayer.formatTime(seekBar.shownTime)
+              color: "white"
+              font.family: ThemeBridge.fontMedium
+              font.pixelSize: 11
+            }
+          }
+
+          MouseArea {
+            id: seekMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton
+            preventStealing: true
+            onEntered: (mouse) => { seekBar.hovered = true; seekBar.hoverRatio = seekBar.ratioAt(mouse.x); root.showChrome(); }
+            onExited: { if (!seekBar.dragging) seekBar.hovered = false; }
+            onPositionChanged: (mouse) => {
+              seekBar.hoverRatio = seekBar.ratioAt(mouse.x);
+              if (seekBar.dragging) {
+                seekBar.dragRatio = seekBar.hoverRatio;
+                root.showChrome();
+              }
+            }
+            onPressed: (mouse) => {
+              if (VideoPlayer.duration <= 0) return;
+              seekBar.dragging = true;
+              seekBar.dragRatio = seekBar.ratioAt(mouse.x);
+              root.seekDragging = true;
+              seekBar.hovered = true;
+              root.showChrome();
+            }
+            onReleased: (mouse) => {
+              if (!seekBar.dragging) return;
+              seekBar.dragging = false;
+              root.seekDragging = false;
+              const r = seekBar.ratioAt(mouse.x);
+              VideoPlayer.seek(Math.max(0, Math.min(VideoPlayer.duration, r * VideoPlayer.duration)));
+              seekBar.hovered = seekMouse.containsMouse;
+              root.scheduleHide();
+            }
+            onCanceled: {
+              seekBar.dragging = false;
+              root.seekDragging = false;
+              seekBar.hovered = false;
+              root.scheduleHide();
+            }
+            onWheel: (wheel) => {
+              wheel.accepted = true;
+              if (wheel.modifiers & Qt.ShiftModifier)
+                VideoPlayer.seekBy(wheel.angleDelta.y > 0 ? -5 : 5);
+              else
+                VideoPlayer.seekBy(wheel.angleDelta.y > 0 ? 5 : -5);
+            }
+          }
+        }
+        Text {
+          Layout.preferredWidth: 56
+          text: VideoPlayer.formatTime(VideoPlayer.duration)
+          color: Qt.rgba(1, 1, 1, 0.72)
+          font.family: ThemeBridge.fontMedium
+          font.pixelSize: 12
+        }
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 4
+        PlayerIconButton { iconName: "prev"; tip: "Previous video / restart (P)"; onClicked: VideoPlayer.previous() }
+        PlayerIconButton { iconName: "rewind"; tip: "Back 10 seconds (←)"; onClicked: VideoPlayer.seekBy(-10) }
+        Rectangle {
+          width: 46
+          height: 46
+          radius: 23
+          color: playArea.pressed ? Qt.darker(ThemeBridge.accentColor, 1.15)
+               : playArea.containsMouse ? Qt.lighter(ThemeBridge.accentColor, 1.12)
+               : ThemeBridge.accentColor
+          scale: playArea.pressed ? 0.93 : 1
+          Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+          Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+          Icon {
+            anchors.centerIn: parent
+            name: VideoPlayer.ended ? "refresh" : (VideoPlayer.playing ? "pause" : "play")
+            size: 22
+            color: "white"
+          }
+          MouseArea {
+            id: playArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              SoundBridge.play("tap");
+              if (VideoPlayer.ended) VideoPlayer.restart();
+              else VideoPlayer.togglePause();
+              root.scheduleHide();
+            }
+          }
+          RToolTip { shown: playArea.containsMouse; text: VideoPlayer.playing ? "Pause (Space)" : "Play (Space)"; delay: 550 }
+        }
+        PlayerIconButton { iconName: "forward"; tip: "Forward 10 seconds (→)"; onClicked: VideoPlayer.seekBy(10) }
+        PlayerIconButton {
+          iconName: "next"
+          tip: "Next video (N)"
+          enabled: VideoPlayer.playlistCount > 1 || VideoPlayer.repeat === "all"
+          onClicked: VideoPlayer.next()
+        }
+        Item { Layout.fillWidth: true }
+        PlayerIconButton {
+          iconName: "camera"
+          tip: "Save a screenshot (S)"
+          onClicked: VideoPlayer.takeScreenshot()
+        }
+        Item {
+          width: 36
+          height: 36
+          PlayerIconButton {
+            anchors.fill: parent
+            iconName: "loopAB"
+            active: VideoPlayer.abLoopActive || VideoPlayer.loopA >= 0
+            tip: root.loopTip()
+            onClicked: root.cycleLoopButton()
+          }
+          Rectangle {
+            visible: !VideoPlayer.abLoopActive && VideoPlayer.loopA >= 0
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 3
+            width: 7
+            height: 7
+            radius: 3.5
+            color: "#ffd166"
+          }
+        }
+        Item {
+          width: 36
+          height: 36
+          PlayerIconButton {
+            anchors.fill: parent
+            iconName: "repeat"
+            active: VideoPlayer.repeat !== "off"
+            tip: root.repeatTip() + " (click to change)"
+            onClicked: root.cycleRepeat()
+          }
+          Text {
+            visible: VideoPlayer.repeat === "one"
+            text: "1"
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 3
+            color: ThemeBridge.accentColor
+            font.pixelSize: 10
+            font.bold: true
+          }
+        }
+        PlayerIconButton {
+          iconName: "shuffle"
+          active: VideoPlayer.shuffle
+          tip: "Shuffle playlist"
+          onClicked: VideoPlayer.shuffle = !VideoPlayer.shuffle
+        }
+        PlayerIconButton {
+          iconName: "gauge"
+          label: root.speedText(VideoPlayer.speed)
+          tip: "Playback speed (click to cycle)"
+          onClicked: root.cycleSpeed()
+        }
+        RowLayout {
+          spacing: 2
+          PlayerIconButton {
+            iconName: (VideoPlayer.muted || VideoPlayer.volume === 0) ? "mute" : "volume"
+            tip: "Mute (M)"
+            onClicked: VideoPlayer.muted = !VideoPlayer.muted
+          }
+          RSlider {
+            id: volumeSlider
+            Layout.preferredWidth: 84
+            from: 0
+            to: 100
+            stepSize: 1
+            onMoved: {
+              const v = Math.round(value);
+              VideoPlayer.volume = v;
+              if (VideoPlayer.muted && v > 0) VideoPlayer.muted = false;
+            }
+          }
+          Binding {
+            target: volumeSlider
+            property: "value"
+            value: VideoPlayer.volume
+            when: !volumeSlider.pressed
+            restoreMode: Binding.RestoreBindingOrValue
+          }
+          Text {
+            Layout.preferredWidth: 28
+            text: VideoPlayer.volume + "%"
+            color: Qt.rgba(1, 1, 1, 0.68)
+            font.pixelSize: 11
+          }
+        }
+      }
+    }
+  }
+
+  // ---- side panel: playlist, subtitles, tracks, picture ------------------------------------------------------
+
+  Rectangle {
+    id: sidePanel
+    anchors.top: topBar.bottom
+    anchors.topMargin: 4
+    anchors.right: parent.right
+    anchors.rightMargin: 16
+    anchors.bottom: bottomBar.top
+    anchors.bottomMargin: 10
+    width: Math.min(390, Math.max(300, root.width * 0.34))
+    z: 12
+    radius: 16
+    color: ThemeBridge.surface
+    border.width: 1
+    border.color: ThemeBridge.border
+    opacity: root.panel !== "" ? 1 : 0
+    visible: opacity > 0.01
+    enabled: root.panel !== ""
+    clip: true
+    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+    ColumnLayout {
+      anchors.fill: parent
+      anchors.margins: 12
+      spacing: 10
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 6
+        MiniButton { label: "Playlist"; boxHeight: 30; selected: root.panel === "playlist"; onClicked: root.panel = "playlist" }
+        MiniButton { label: "Subtitles"; boxHeight: 30; selected: root.panel === "subtitles"; onClicked: root.panel = "subtitles" }
+        MiniButton { label: "Tracks"; boxHeight: 30; selected: root.panel === "tracks"; onClicked: root.panel = "tracks" }
+        MiniButton { label: "Video"; boxHeight: 30; selected: root.panel === "video"; onClicked: root.panel = "video" }
+        Item { Layout.fillWidth: true }
+        MiniButton { label: "Done"; boxHeight: 30; onClicked: root.panel = "" }
+      }
+
+      ScrollView {
+        id: panelScroll
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        clip: true
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+        ColumnLayout {
+          width: panelScroll.availableWidth
+          spacing: 8
+
+          // ------------------------------ playlist ------------------------------
+          ColumnLayout {
+            visible: root.panel === "playlist"
+            Layout.fillWidth: true
+            spacing: 8
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+              Text {
+                Layout.fillWidth: true
+                text: VideoPlayer.playlistCount === 1 ? "1 video" : VideoPlayer.playlistCount + " videos"
+                color: ThemeBridge.textDim
+                font.pixelSize: 12
+              }
+              MiniButton { label: "Add…"; onClicked: { openDialog.addMode = true; openDialog.open(); } }
+              MiniButton { visible: VideoPlayer.playlistCount > 0; label: "Clear"; danger: true; onClicked: VideoPlayer.clearPlaylist() }
+            }
+            Text {
+              visible: VideoPlayer.playlistCount === 0
+              Layout.fillWidth: true
+              text: "The playlist is empty. Add videos here, or open a folder from the start screen."
+              color: ThemeBridge.textDim
+              font.pixelSize: 12
+              wrapMode: Text.WordWrap
+            }
+            Repeater {
+              model: VideoPlayer.playlist
+              delegate: Rectangle {
+                id: plRow
+                required property var modelData
+                required property int index
+                readonly property bool current: modelData.current === true
+                Layout.fillWidth: true
+                Layout.preferredHeight: 48
+                radius: ThemeBridge.radiusSmall
+                color: current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+                     : plMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
+                MouseArea {
+                  id: plMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: { if (!plRow.current) VideoPlayer.playAt(plRow.index); }
+                }
+                RowLayout {
+                  anchors.fill: parent
+                  anchors.leftMargin: 8
+                  anchors.rightMargin: 4
+                  spacing: 6
+                  Item {
+                    Layout.preferredWidth: 18
+                    Layout.preferredHeight: 18
+                    Text {
+                      anchors.centerIn: parent
+                      visible: !plRow.current
+                      text: String(plRow.index + 1)
+                      color: ThemeBridge.textDim
+                      font.pixelSize: 11
+                    }
+                    Icon {
+                      anchors.centerIn: parent
+                      visible: plRow.current
+                      name: VideoPlayer.playing ? "volume" : "play"
+                      size: 14
+                      color: ThemeBridge.accentColor
+                    }
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    text: plRow.modelData.title
+                    color: plRow.current ? ThemeBridge.text : ThemeBridge.textDim
+                    elide: Text.ElideRight
+                    font.pixelSize: 13
+                    font.weight: plRow.current ? Font.DemiBold : Font.Normal
+                  }
+                  MiniButton { visible: plMouse.containsMouse && plRow.index > 0; label: "↑"; boxHeight: 24; tip: "Move up"; onClicked: VideoPlayer.moveEntry(plRow.index, plRow.index - 1) }
+                  MiniButton { visible: plMouse.containsMouse && plRow.index < VideoPlayer.playlistCount - 1; label: "↓"; boxHeight: 24; tip: "Move down"; onClicked: VideoPlayer.moveEntry(plRow.index, plRow.index + 1) }
+                  MiniButton { visible: plMouse.containsMouse; label: "×"; boxHeight: 24; danger: true; tip: "Remove from playlist"; onClicked: VideoPlayer.removeAt(plRow.index) }
+                }
+              }
+            }
+          }
+
+          // ------------------------------ subtitles -----------------------------
+          ColumnLayout {
+            visible: root.panel === "subtitles"
+            Layout.fillWidth: true
+            spacing: 8
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text {
+                Layout.fillWidth: true
+                text: "Subtitles"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontMedium
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+              }
+              RSwitch {
+                checked: VideoPlayer.subtitleTrack > 0
+                enabled: VideoPlayer.subtitleTracks.length > 0
+                onToggled: (value) => {
+                  if (value) { if (VideoPlayer.subtitleTrack === 0) VideoPlayer.toggleSubtitles(); }
+                  else VideoPlayer.setSubtitleTrack(0);
+                }
+              }
+            }
+            Text {
+              visible: VideoPlayer.subtitleTracks.length === 0
+              Layout.fillWidth: true
+              text: "No subtitles in this video. Load an external .srt, .ass or .vtt file below."
+              color: ThemeBridge.textDim
+              font.pixelSize: 12
+              wrapMode: Text.WordWrap
+            }
+            Rectangle {
+              visible: VideoPlayer.subtitleTracks.length > 0
+              Layout.fillWidth: true
+              Layout.preferredHeight: 40
+              radius: ThemeBridge.radiusSmall
+              color: VideoPlayer.subtitleTrack === 0 ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18) : "transparent"
+              border.width: 1
+              border.color: VideoPlayer.subtitleTrack === 0 ? ThemeBridge.accentColor : "transparent"
+              RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 8
+                Icon { visible: VideoPlayer.subtitleTrack === 0; name: "check"; size: 14; color: ThemeBridge.accentColor }
+                Text { Layout.fillWidth: true; text: "Off"; color: ThemeBridge.text; font.pixelSize: 13 }
+              }
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: VideoPlayer.setSubtitleTrack(0)
+              }
+            }
+            Repeater {
+              model: VideoPlayer.subtitleTracks
+              delegate: Rectangle {
+                id: subRow
+                required property var modelData
+                readonly property bool selected: VideoPlayer.subtitleTrack === modelData.id
+                Layout.fillWidth: true
+                Layout.preferredHeight: 42
+                radius: ThemeBridge.radiusSmall
+                color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+                     : subMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
+                border.width: 1
+                border.color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.6) : "transparent"
+                MouseArea {
+                  id: subMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: VideoPlayer.setSubtitleTrack(subRow.modelData.id)
+                }
+                RowLayout {
+                  anchors.fill: parent
+                  anchors.leftMargin: 10
+                  anchors.rightMargin: 10
+                  spacing: 8
+                  Icon { visible: subRow.selected; name: "check"; size: 14; color: ThemeBridge.accentColor }
+                  Text {
+                    Layout.fillWidth: true
+                    text: subRow.modelData.label
+                    color: ThemeBridge.text
+                    elide: Text.ElideRight
+                    font.pixelSize: 13
+                    font.weight: subRow.selected ? Font.DemiBold : Font.Normal
+                  }
+                  Text {
+                    visible: subRow.modelData.default === true
+                    text: "default"
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 10
+                  }
+                }
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+              RButton { text: "Load subtitle…"; icon: "folder"; small: true; onClicked: subtitleDialog.open() }
+              RButton { text: "Next track"; icon: "next"; small: true; enabled: VideoPlayer.subtitleTracks.length > 0; onClicked: VideoPlayer.cycleSubtitleTrack() }
+            }
+            ColumnLayout {
+              Layout.fillWidth: true
+              spacing: 3
+              Text { text: "Second subtitle (dual subtitles)"; color: ThemeBridge.textDim; font.pixelSize: 11 }
+              RComboBox {
+                id: secondaryCombo
+                Layout.fillWidth: true
+                textRole: "text"
+                valueRole: "value"
+                model: root.secondaryOptions
+                onActivated: (index) => {
+                  if (index >= 0 && index < root.secondaryOptions.length)
+                    VideoPlayer.setSecondarySubtitleTrack(root.secondaryOptions[index].value);
+                }
+              }
+              Binding {
+                target: secondaryCombo
+                property: "currentIndex"
+                value: root.secondaryIndex
+                when: !secondaryCombo.popup.visible
+                restoreMode: Binding.RestoreBindingOrValue
+              }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { text: "Subtitle delay"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+              Item { Layout.fillWidth: true }
+              Text { text: root.delayText(VideoPlayer.subDelay); color: ThemeBridge.textDim; font.pixelSize: 12 }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 5
+              MiniButton { label: "-1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay - 1) }
+              MiniButton { label: "-0.1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay - 0.1) }
+              MiniButton { label: "Reset"; onClicked: VideoPlayer.setSubDelay(0) }
+              MiniButton { label: "+0.1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay + 0.1) }
+              MiniButton { label: "+1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay + 1) }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 4
+              Text {
+                Layout.fillWidth: true
+                text: "Subtitle appearance"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontMedium
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+              }
+              MiniButton { label: "Reset"; onClicked: root.resetSubtitleLook() }
+            }
+            TuneSlider { label: "Text size"; from: 20; to: 90; stepSize: 1; current: VideoPlayer.subFontSize; display: Math.round(VideoPlayer.subFontSize) + " px"; onMoved: (v) => VideoPlayer.subFontSize = Math.round(v) }
+            TuneSlider { label: "Position from bottom"; from: 0; to: 150; stepSize: 1; current: VideoPlayer.subPos; display: Math.round(VideoPlayer.subPos) + "%"; onMoved: (v) => VideoPlayer.subPos = Math.round(v) }
+            TuneSlider { label: "Scale"; from: 0.5; to: 2.5; stepSize: 0.05; current: VideoPlayer.subScale; display: Number(VideoPlayer.subScale).toFixed(2) + "×"; onMoved: (v) => VideoPlayer.subScale = Math.round(v * 100) / 100 }
+            TuneSlider { label: "Outline"; from: 0; to: 8; stepSize: 0.5; current: VideoPlayer.subOutline; display: Number(VideoPlayer.subOutline).toFixed(1); onMoved: (v) => VideoPlayer.subOutline = v }
+            TuneSlider { label: "Background box"; from: 0; to: 100; stepSize: 1; current: VideoPlayer.subBackground; display: VideoPlayer.subBackground + "%"; onMoved: (v) => VideoPlayer.subBackground = Math.round(v) }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { text: "Text color"; color: ThemeBridge.text; font.pixelSize: 12 }
+              Item { Layout.fillWidth: true }
+              Row {
+                spacing: 6
+                Repeater {
+                  model: ["#FFFFFF", "#FFE066", "#66E0FF", "#7CFF8A", "#FF8AD8", "#FFB347"]
+                  delegate: Rectangle {
+                    required property string modelData
+                    width: 24
+                    height: 24
+                    radius: 12
+                    color: modelData
+                    border.width: VideoPlayer.subColor.toUpperCase() === modelData ? 3 : 1
+                    border.color: VideoPlayer.subColor.toUpperCase() === modelData ? ThemeBridge.accentColor : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.25)
+                    scale: swMouse.containsMouse ? 1.12 : 1
+                    Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
+                    MouseArea {
+                      id: swMouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: VideoPlayer.subColor = modelData
+                    }
+                  }
+                }
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Bold"; color: ThemeBridge.text; font.pixelSize: 12 }
+              RSwitch { checked: VideoPlayer.subBold; onToggled: (v) => VideoPlayer.subBold = v }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Override ASS/SSA styling"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              RSwitch { checked: VideoPlayer.forceSubStyle; onToggled: (v) => VideoPlayer.forceSubStyle = v }
+            }
+            Text {
+              Layout.fillWidth: true
+              text: "Off keeps the subtitle's own ASS design (with your scale). On forces your font, color and outline on anime subtitles too."
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+          }
+
+          // ------------------------------ tracks, chapters, info ----------------
+          ColumnLayout {
+            visible: root.panel === "tracks"
+            Layout.fillWidth: true
+            spacing: 8
+            Text { text: "Audio"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
+            Text { visible: VideoPlayer.audioTracks.length === 0; text: "No audio tracks"; color: ThemeBridge.textDim; font.pixelSize: 12 }
+            Repeater {
+              model: VideoPlayer.audioTracks
+              delegate: Rectangle {
+                id: audRow
+                required property var modelData
+                readonly property bool selected: VideoPlayer.audioTrack === modelData.id
+                Layout.fillWidth: true
+                Layout.preferredHeight: 40
+                radius: ThemeBridge.radiusSmall
+                color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+                     : audMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
+                border.width: 1
+                border.color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.6) : "transparent"
+                MouseArea {
+                  id: audMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: VideoPlayer.setAudioTrack(audRow.modelData.id)
+                }
+                RowLayout {
+                  anchors.fill: parent
+                  anchors.leftMargin: 10
+                  anchors.rightMargin: 10
+                  spacing: 8
+                  Icon { visible: audRow.selected; name: "check"; size: 14; color: ThemeBridge.accentColor }
+                  Text {
+                    Layout.fillWidth: true
+                    text: audRow.modelData.label
+                    color: ThemeBridge.text
+                    elide: Text.ElideRight
+                    font.pixelSize: 13
+                    font.weight: audRow.selected ? Font.DemiBold : Font.Normal
+                  }
+                }
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { text: "Audio delay"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+              Item { Layout.fillWidth: true }
+              Text { text: root.delayText(VideoPlayer.audioDelay); color: ThemeBridge.textDim; font.pixelSize: 12 }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 5
+              MiniButton { label: "-1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay - 1) }
+              MiniButton { label: "-0.1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay - 0.1) }
+              MiniButton { label: "Reset"; onClicked: VideoPlayer.setAudioDelay(0) }
+              MiniButton { label: "+0.1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay + 0.1) }
+              MiniButton { label: "+1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay + 1) }
+            }
+
+            Text { Layout.topMargin: 4; text: "Chapters"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
+            Text { visible: VideoPlayer.chapters.length === 0; text: "This video has no chapters."; color: ThemeBridge.textDim; font.pixelSize: 12 }
+            Repeater {
+              model: VideoPlayer.chapters
+              delegate: Rectangle {
+                id: chRow
+                required property var modelData
+                required property int index
+                readonly property bool current: VideoPlayer.currentChapter === chRow.index
+                Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                radius: ThemeBridge.radiusSmall
+                color: current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.2)
+                     : chMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
+                MouseArea {
+                  id: chMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: VideoPlayer.seekToChapter(chRow.index)
+                }
+                RowLayout {
+                  anchors.fill: parent
+                  anchors.leftMargin: 10
+                  anchors.rightMargin: 10
+                  spacing: 8
+                  Text {
+                    Layout.preferredWidth: 54
+                    text: VideoPlayer.formatTime(chRow.modelData.time)
+                    color: chRow.current ? ThemeBridge.accentColor : ThemeBridge.textDim
+                    font.pixelSize: 11
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    text: chRow.modelData.title
+                    color: ThemeBridge.text
+                    elide: Text.ElideRight
+                    font.pixelSize: 12
+                    font.weight: chRow.current ? Font.DemiBold : Font.Normal
+                  }
+                }
+              }
+            }
+
+            Text { Layout.topMargin: 4; text: "Media info"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
+            Repeater {
+              model: root.infoRows
+              delegate: RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                  Layout.preferredWidth: 102
+                  text: modelData.label
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 12
+                }
+                Text {
+                  Layout.fillWidth: true
+                  text: modelData.value
+                  color: ThemeBridge.text
+                  font.pixelSize: 12
+                  wrapMode: Text.WordWrap
+                }
+              }
+            }
+            Text {
+              visible: root.infoRows.length === 0 && VideoPlayer.loaded
+              text: "No media details reported by mpv."
+              color: ThemeBridge.textDim
+              font.pixelSize: 12
+            }
+          }
+
+          // ------------------------------ video settings ------------------------
+          ColumnLayout {
+            visible: root.panel === "video"
+            Layout.fillWidth: true
+            spacing: 8
+            Text { text: "Playback"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Hardware decoding"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              RComboBox {
+                id: hwCombo
+                Layout.preferredWidth: 150
+                textRole: "text"
+                valueRole: "value"
+                model: root.hwdecOptions
+                onActivated: (index) => {
+                  if (index >= 0 && index < root.hwdecOptions.length)
+                    VideoPlayer.hwdec = root.hwdecOptions[index].value;
+                }
+              }
+              Binding {
+                target: hwCombo
+                property: "currentIndex"
+                value: root.hwdecIndex
+                when: !hwCombo.popup.visible
+                restoreMode: Binding.RestoreBindingOrValue
+              }
+            }
+            Text {
+              Layout.fillWidth: true
+              text: "Auto (safe) uses the GPU when it is reliable for the codec and falls back to software by itself. Takes effect on the next video."
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Auto-play next video"; color: ThemeBridge.text; font.pixelSize: 12 }
+              RSwitch { checked: VideoPlayer.autoPlayNext; onToggled: (v) => VideoPlayer.autoPlayNext = v }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Resume where I left off"; color: ThemeBridge.text; font.pixelSize: 12 }
+              RSwitch { checked: VideoPlayer.resumePlayback; onToggled: (v) => VideoPlayer.resumePlayback = v }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              Text { Layout.fillWidth: true; text: "Shuffle playlist"; color: ThemeBridge.text; font.pixelSize: 12 }
+              RSwitch { checked: VideoPlayer.shuffle; onToggled: (v) => VideoPlayer.shuffle = v }
+            }
+            Text { text: "Repeat mode"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Row {
+              spacing: 5
+              Repeater {
+                model: [{ label: "Off", value: "off" }, { label: "All", value: "all" }, { label: "One", value: "one" }]
+                delegate: MiniButton {
+                  required property var modelData
+                  label: modelData.label
+                  selected: VideoPlayer.repeat === modelData.value
+                  onClicked: VideoPlayer.repeat = modelData.value
+                }
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+              MiniButton { label: "− 1 frame"; tip: "Step one frame back (pauses)"; onClicked: VideoPlayer.frameBackStep() }
+              MiniButton { label: "+ 1 frame"; tip: "Step one frame forward (pauses)"; onClicked: VideoPlayer.frameStep() }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 4
+              Text {
+                Layout.fillWidth: true
+                text: "Picture"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontMedium
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+              }
+              MiniButton { label: "Reset"; tip: "Reset zoom, rotation, aspect and colors"; onClicked: VideoPlayer.resetVideoAdjustments() }
+            }
+            TuneSlider { label: "Brightness"; from: -100; to: 100; stepSize: 1; current: VideoPlayer.brightness; display: "" + Math.round(VideoPlayer.brightness); onMoved: (v) => VideoPlayer.brightness = Math.round(v) }
+            TuneSlider { label: "Contrast"; from: -100; to: 100; stepSize: 1; current: VideoPlayer.contrast; display: "" + Math.round(VideoPlayer.contrast); onMoved: (v) => VideoPlayer.contrast = Math.round(v) }
+            TuneSlider { label: "Saturation"; from: -100; to: 100; stepSize: 1; current: VideoPlayer.saturation; display: "" + Math.round(VideoPlayer.saturation); onMoved: (v) => VideoPlayer.saturation = Math.round(v) }
+            TuneSlider { label: "Gamma"; from: -100; to: 100; stepSize: 1; current: VideoPlayer.gamma; display: "" + Math.round(VideoPlayer.gamma); onMoved: (v) => VideoPlayer.gamma = Math.round(v) }
+            TuneSlider { label: "Hue"; from: -100; to: 100; stepSize: 1; current: VideoPlayer.hue; display: "" + Math.round(VideoPlayer.hue); onMoved: (v) => VideoPlayer.hue = Math.round(v) }
+
+            Text { Layout.topMargin: 4; text: "Aspect ratio"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Row {
+              spacing: 5
+              Repeater {
+                model: ["auto", "16:9", "4:3", "21:9", "1:1"]
+                delegate: MiniButton {
+                  required property string modelData
+                  label: modelData === "auto" ? "Auto" : modelData
+                  selected: VideoPlayer.aspect === modelData
+                  onClicked: VideoPlayer.aspect = modelData
+                }
+              }
+            }
+            Text { Layout.topMargin: 4; text: "Rotation"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Row {
+              spacing: 5
+              Repeater {
+                model: [0, 90, 180, 270]
+                delegate: MiniButton {
+                  required property int modelData
+                  label: modelData + "°"
+                  selected: VideoPlayer.videoRotation === modelData
+                  onClicked: VideoPlayer.videoRotation = modelData
+                }
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+              Text { Layout.fillWidth: true; text: "Zoom"; color: ThemeBridge.text; font.pixelSize: 12 }
+              MiniButton { label: "−"; tip: "Zoom out"; onClicked: VideoPlayer.setVideoZoom(VideoPlayer.videoZoom - 0.1) }
+              Text {
+                Layout.preferredWidth: 48
+                horizontalAlignment: Text.AlignHCenter
+                text: Math.round(Math.pow(2, VideoPlayer.videoZoom) * 100) + "%"
+                color: ThemeBridge.text
+                font.pixelSize: 12
+              }
+              MiniButton { label: "+"; tip: "Zoom in"; onClicked: VideoPlayer.setVideoZoom(VideoPlayer.videoZoom + 0.1) }
+              MiniButton { label: "100%"; tip: "Reset zoom"; onClicked: VideoPlayer.setVideoZoom(0) }
+            }
+            Text { Layout.topMargin: 4; text: "Deinterlacing"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Row {
+              spacing: 5
+              Repeater {
+                model: [{ label: "Off", value: "no" }, { label: "Auto", value: "auto" }, { label: "On", value: "yes" }]
+                delegate: MiniButton {
+                  required property var modelData
+                  label: modelData.label
+                  selected: VideoPlayer.deinterlace === modelData.value
+                  onClicked: VideoPlayer.deinterlace = modelData.value
+                }
+              }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 4
+              Text {
+                Layout.fillWidth: true
+                text: "A-B loop"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontMedium
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+              }
+              MiniButton { visible: VideoPlayer.abLoopActive; label: "Clear"; onClicked: VideoPlayer.clearLoopAB() }
+            }
+            Text {
+              Layout.fillWidth: true
+              text: root.loopStatus()
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+              MiniButton { label: "Set A at current"; onClicked: VideoPlayer.setLoopA() }
+              MiniButton { label: "Set B at current"; onClicked: VideoPlayer.setLoopB() }
+            }
+
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 4
+              spacing: 8
+              RButton { text: "Save screenshot"; icon: "camera"; small: true; onClicked: VideoPlayer.takeScreenshot() }
+              Text {
+                Layout.fillWidth: true
+                text: "Saved to Pictures/Rancha"
+                color: ThemeBridge.textDim
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+              }
+            }
+            Item { Layout.preferredHeight: 6 }
+          }
+        }
+      }
+    }
+  }
+
+  // ---- resume banner and toasts ------------------------------------------------------------------------------
+
+  Rectangle {
+    id: resumeBanner
+    z: 11
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: bottomBar.top
+    anchors.bottomMargin: 14
+    visible: root.resumeBannerVisible
+    width: resumeRow.implicitWidth + 28
+    height: 40
+    radius: 20
+    color: "#f014141a"
+    border.width: 1
+    border.color: Qt.rgba(1, 1, 1, 0.14)
+    RowLayout {
+      id: resumeRow
+      anchors.centerIn: parent
+      spacing: 10
+      Icon { name: "clock"; size: 15; color: ThemeBridge.accentColor }
+      Text { text: "Resumed at " + VideoPlayer.formatTime(VideoPlayer.position); color: "white"; font.pixelSize: 12; font.family: ThemeBridge.fontMedium }
+      OverlayButton { label: "Start over"; onClicked: { VideoPlayer.restart(); root.resumeBannerVisible = false; } }
+    }
+  }
+  Timer {
+    id: resumeTimer
+    interval: 6000
+    onTriggered: root.resumeBannerVisible = false
+  }
+
+  Rectangle {
+    id: toast
+    z: 30
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 150
+    visible: root.toastVisible
+    width: Math.min(toastLabel.implicitWidth + 32, root.width - 48)
+    height: toastLabel.implicitHeight + 18
+    radius: 12
+    color: "#f018181f"
+    border.width: 1
+    border.color: Qt.rgba(1, 1, 1, 0.15)
+    Text {
+      id: toastLabel
+      anchors.centerIn: parent
+      width: parent.width - 32
+      text: root.toastText
+      color: "white"
+      font.pixelSize: 12
+      wrapMode: Text.WordWrap
+      horizontalAlignment: Text.AlignHCenter
+    }
+    MouseArea { anchors.fill: parent; onClicked: root.toastVisible = false }
+  }
+  Timer {
+    id: toastTimer
+    onTriggered: root.toastVisible = false
+  }
+
+  Timer {
+    id: hideTimer
+    interval: 2800
+    onTriggered: if (root.canAutoHide()) root.chromeVisible = false;
+  }
+
+  // ---- error overlay -----------------------------------------------------------------------------------------
+
+  Item {
+    id: errorOverlay
+    anchors.fill: parent
+    z: 18
+    visible: VideoPlayer.error !== ""
+    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.55) }
+    Rectangle {
+      anchors.centerIn: parent
+      width: Math.min(480, root.width - 48)
+      height: errorColumn.implicitHeight + 44
+      radius: 18
+      color: "#f214141a"
+      border.width: 1
+      border.color: Qt.rgba(1, 1, 1, 0.12)
+      ColumnLayout {
+        id: errorColumn
+        anchors.fill: parent
+        anchors.margins: 22
+        spacing: 12
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: 10
+          Rectangle {
+            width: 36
+            height: 36
+            radius: 18
+            color: Qt.rgba(1, 0.35, 0.35, 0.16)
+            Icon { anchors.centerIn: parent; name: "info"; size: 20; color: "#ff7b7b" }
+          }
+          Text {
+            Layout.fillWidth: true
+            text: "Could not play this video"
+            color: "white"
+            font.family: ThemeBridge.fontBold
+            font.weight: Font.DemiBold
+            font.pixelSize: 17
+          }
+        }
+        Text {
+          Layout.fillWidth: true
+          text: VideoPlayer.error
+          color: Qt.rgba(1, 1, 1, 0.72)
+          font.pixelSize: 13
+          wrapMode: Text.WordWrap
+        }
+        RowLayout {
+          Layout.topMargin: 4
+          spacing: 10
+          OverlayButton {
+            visible: VideoPlayer.playlistCount > 0 && VideoPlayer.currentIndex >= 0
+            label: "Try again"
+            iconName: "refresh"
+            primary: true
+            onClicked: VideoPlayer.playAt(VideoPlayer.currentIndex)
+          }
+          OverlayButton { label: "Close"; iconName: "close"; onClicked: root.closePlayer() }
+        }
+      }
+    }
+  }
+
+  // ---- drag and drop -----------------------------------------------------------------------------------------
+
+  DropArea {
+    id: videoDrop
+    anchors.fill: parent
+    z: 50
+    keys: ["text/uri-list"]
+    onEntered: (drag) => {
+      if (!drag.hasUrls) { drag.accepted = false; return; }
+      root.dropActive = true;
+      drag.accepted = true;
+      root.showChrome();
+    }
+    onExited: root.dropActive = false
+    onDropped: (drop) => {
+      root.dropActive = false;
+      if (!drop.hasUrls) return;
+      drop.acceptProposedAction();
+      const videos = [];
+      const subtitles = [];
+      for (let i = 0; i < drop.urls.length; ++i) {
+        const path = LibraryModel.localPath(drop.urls[i]);
+        if (path === "") continue;
+        if (root.isSubtitlePath(path)) subtitles.push(path);
+        else videos.push(path);
+      }
+      for (let i = 0; i < subtitles.length; ++i) VideoPlayer.addSubtitleFile(subtitles[i]);
+      if (videos.length > 0) {
+        if (VideoPlayer.loaded || VideoPlayer.loading) VideoPlayer.addToPlaylist(videos);
+        else {
+          if (!VideoPlayer.openList(videos, 0) && videos.length === 1) VideoPlayer.openFolder(videos[0]);
+        }
+      }
+      root.scheduleHide();
+    }
+  }
+  Rectangle {
+    id: dropOverlay
+    anchors.fill: parent
+    z: 40
+    visible: root.dropActive
+    color: Qt.rgba(0, 0, 0, 0.55)
+    Rectangle {
+      anchors.fill: parent
+      anchors.margins: 24
+      radius: 20
+      color: "transparent"
+      border.width: 2
+      border.color: ThemeBridge.accentColor
+      ColumnLayout {
+        anchors.centerIn: parent
+        spacing: 12
+        Icon { Layout.alignment: Qt.AlignHCenter; name: "film"; size: 54; color: ThemeBridge.accentColor }
+        Text {
+          Layout.alignment: Qt.AlignHCenter
+          text: "Drop videos to play"
+          color: "white"
+          font.family: ThemeBridge.fontBold
+          font.weight: Font.Bold
+          font.pixelSize: 22
+        }
+        Text {
+          Layout.alignment: Qt.AlignHCenter
+          text: "While a video is open they are added to the playlist. Subtitle files are loaded onto the current video."
+          color: Qt.rgba(1, 1, 1, 0.65)
+          font.pixelSize: 13
+        }
+      }
+    }
+  }
+
+  // ---- file dialogs ------------------------------------------------------------------------------------------
+
+  FileDialog {
+    id: openDialog
+    property bool addMode: false
+    title: addMode ? "Add videos to the playlist" : "Open videos"
+    fileMode: FileDialog.OpenFiles
+    nameFilters: LibraryModel.fileFilters("video", false)
+    onAccepted: {
+      const files = [];
+      for (let i = 0; i < selectedFiles.length; ++i) files.push(LibraryModel.localPath(selectedFiles[i]));
+      if (files.length === 0) return;
+      if (openDialog.addMode && (VideoPlayer.loaded || VideoPlayer.loading)) VideoPlayer.addToPlaylist(files);
+      else VideoPlayer.openList(files, 0);
+    }
+  }
+  FolderDialog {
+    id: folderDialog
+    title: "Open a video folder"
+    onAccepted: VideoPlayer.openFolder(selectedFolder)
+  }
+  FileDialog {
+    id: subtitleDialog
+    title: "Load a subtitle file"
+    fileMode: FileDialog.OpenFile
+    nameFilters: ["Subtitle files (*.srt *.ass *.ssa *.sub *.idx *.sup *.vtt *.smi *.sbv *.srv3 *.scc *.mks *.pgs *.lrc)", "All files (*)"]
+    onAccepted: if (selectedFile) VideoPlayer.addSubtitleFile(LibraryModel.localPath(selectedFile))
+  }
+
+  // ---- shortcuts ---------------------------------------------------------------------------------------------
+
+  Shortcut { sequence: "Esc"; enabled: root.shortcutsActive; onActivated: root.handleEscape() }
+  Shortcut { sequence: "Space"; enabled: root.transportKeys; onActivated: { if (VideoPlayer.ended) VideoPlayer.restart(); else VideoPlayer.togglePause(); root.scheduleHide(); } }
+  Shortcut { sequence: "K"; enabled: root.transportKeys; onActivated: { if (VideoPlayer.ended) VideoPlayer.restart(); else VideoPlayer.togglePause(); root.scheduleHide(); } }
+  Shortcut { sequence: "Left"; enabled: root.transportKeys; onActivated: VideoPlayer.seekBy(-5) }
+  Shortcut { sequence: "Right"; enabled: root.transportKeys; onActivated: VideoPlayer.seekBy(5) }
+  Shortcut { sequence: "Shift+Left"; enabled: root.transportKeys; onActivated: VideoPlayer.seekBy(-30) }
+  Shortcut { sequence: "Shift+Right"; enabled: root.transportKeys; onActivated: VideoPlayer.seekBy(30) }
+  Shortcut { sequence: "Up"; enabled: root.transportKeys; onActivated: root.adjustVolume(5) }
+  Shortcut { sequence: "Down"; enabled: root.transportKeys; onActivated: root.adjustVolume(-5) }
+  Shortcut { sequence: "M"; enabled: root.shortcutsActive; onActivated: VideoPlayer.muted = !VideoPlayer.muted }
+  Shortcut { sequence: "F"; enabled: root.shortcutsActive; onActivated: root.toggleFullscreen() }
+  Shortcut { sequence: "F11"; enabled: root.shortcutsActive; onActivated: root.toggleFullscreen() }
+  Shortcut { sequence: "Alt+Return"; enabled: root.shortcutsActive; onActivated: root.toggleFullscreen() }
+  Shortcut { sequence: "N"; enabled: root.shortcutsActive; onActivated: VideoPlayer.next() }
+  Shortcut { sequence: "PgDown"; enabled: root.shortcutsActive; onActivated: VideoPlayer.next() }
+  Shortcut { sequence: "P"; enabled: root.shortcutsActive; onActivated: VideoPlayer.previous() }
+  Shortcut { sequence: "PgUp"; enabled: root.shortcutsActive; onActivated: VideoPlayer.previous() }
+  Shortcut { sequence: "S"; enabled: root.shortcutsActive; onActivated: VideoPlayer.takeScreenshot() }
+  Shortcut { sequence: "C"; enabled: root.shortcutsActive; onActivated: VideoPlayer.toggleSubtitles() }
+  Shortcut { sequence: "V"; enabled: root.shortcutsActive; onActivated: VideoPlayer.cycleSubtitleTrack() }
+  Shortcut { sequence: "["; enabled: root.shortcutsActive; onActivated: VideoPlayer.setLoopA() }
+  Shortcut { sequence: "]"; enabled: root.shortcutsActive; onActivated: VideoPlayer.setLoopB() }
+  Shortcut { sequence: "\\"; enabled: root.shortcutsActive; onActivated: VideoPlayer.clearLoopAB() }
+  Shortcut { sequence: "Backspace"; enabled: root.shortcutsActive; onActivated: VideoPlayer.clearLoopAB() }
+  Shortcut { sequence: ","; enabled: root.transportKeys; onActivated: VideoPlayer.frameBackStep() }
+  Shortcut { sequence: "."; enabled: root.transportKeys; onActivated: VideoPlayer.frameStep() }
+  Shortcut { sequence: "Ctrl+O"; enabled: root.shortcutsActive; onActivated: { openDialog.addMode = false; openDialog.open(); } }
+  Shortcut { sequence: "0"; enabled: root.transportKeys; onActivated: root.seekPercent(0.0) }
+  Shortcut { sequence: "1"; enabled: root.transportKeys; onActivated: root.seekPercent(0.1) }
+  Shortcut { sequence: "2"; enabled: root.transportKeys; onActivated: root.seekPercent(0.2) }
+  Shortcut { sequence: "3"; enabled: root.transportKeys; onActivated: root.seekPercent(0.3) }
+  Shortcut { sequence: "4"; enabled: root.transportKeys; onActivated: root.seekPercent(0.4) }
+  Shortcut { sequence: "5"; enabled: root.transportKeys; onActivated: root.seekPercent(0.5) }
+  Shortcut { sequence: "6"; enabled: root.transportKeys; onActivated: root.seekPercent(0.6) }
+  Shortcut { sequence: "7"; enabled: root.transportKeys; onActivated: root.seekPercent(0.7) }
+  Shortcut { sequence: "8"; enabled: root.transportKeys; onActivated: root.seekPercent(0.8) }
+  Shortcut { sequence: "9"; enabled: root.transportKeys; onActivated: root.seekPercent(0.9) }
+
+  // ---- player state ------------------------------------------------------------------------------------------
+
+  Connections {
+    target: VideoPlayer
+    function onActiveChanged() {
+      if (VideoPlayer.active) {
+        root.panel = "";
+        root.chromeVisible = true;
+        root.toastVisible = false;
+        root.resumeBannerVisible = false;
+        root.forceActiveFocus();
+        root.scheduleHide();
+      } else {
+        openDialog.close();
+        folderDialog.close();
+        subtitleDialog.close();
+        root.panel = "";
+        root.chromeVisible = true;
+        root.dropActive = false;
+        root.resumeBannerVisible = false;
+        hideTimer.stop();
+        if (root.isFullScreen) root.exitFullscreen();
+      }
+    }
+    function onStateChanged() {
+      if (VideoPlayer.active) root.scheduleHide();
+    }
+    function onNotice(message) { root.showToast(message, 2800); }
+    function onScreenshotSaved(path) { root.showToast("Screenshot saved: " + path, 4000); }
+    function onScreenshotFailed(message) { root.showToast(message, 4000); }
+    function onResumed(seconds) {
+      root.resumeBannerVisible = true;
+      resumeTimer.restart();
+    }
+    function onCurrentChanged() { root.resumeBannerVisible = false; }
+    function onErrorChanged() { if (VideoPlayer.error !== "") root.chromeVisible = true; }
+  }
+  onPanelChanged: { root.showChrome(); }
+  onSeekDraggingChanged: root.scheduleHide()
+  onDropActiveChanged: root.scheduleHide()
+  onDialogVisibleChanged: root.scheduleHide()
+
+  Component.onCompleted: {
+    if (VideoPlayer.active) {
+      root.forceActiveFocus();
+      root.scheduleHide();
+    }
+  }
+}

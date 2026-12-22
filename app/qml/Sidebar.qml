@@ -24,6 +24,7 @@ Rectangle {
     return null
   }
   signal bigPictureClicked
+  signal videoPlayerClicked
 
   readonly property int collapsedWidth: 72
   readonly property int expandedWidth: 250
@@ -224,6 +225,7 @@ Rectangle {
 
       Item { Layout.fillHeight: true }
 
+      NavItem { label: "Video player"; iconName: "film"; tip: "Open the built-in video player"; onClicked: root.videoPlayerClicked() }
       NavItem { label: "Big Picture"; pngName: "game"; onClicked: root.bigPictureClicked() }
       NavItem { label: "Settings"; iconName: "sliders"; onClicked: root.settingsClicked() }
     }

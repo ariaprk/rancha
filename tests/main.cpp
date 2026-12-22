@@ -61,6 +61,8 @@ void testPageSource();
 void testOnlineArt();
 void testGraphicsTools();
 void testGameImports();
+void testVideoSettings();
+void testVideoProgress();
 
 int main() {
   testNaturalCompare();
@@ -122,6 +124,8 @@ int main() {
   testOnlineArt();
   testGraphicsTools();
   testGameImports();
+  testVideoSettings();
+  testVideoProgress();
   std::printf("%d checks, %d failed\n", testing::checks(), testing::failures());
   return testing::failures() == 0 ? 0 : 1;
 }

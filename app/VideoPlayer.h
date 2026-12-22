@@ -1,0 +1,415 @@
+#pragma once
+// VIDEO PLAYER: the built-in film / anime player, built on libmpv with the render API.
+//
+// libmpv decodes and renders (FFmpeg + libplacebo), so every codec and container mpv knows plays:
+// H.264, HEVC, AV1, VP9, MPEG-2/4, WMV/VC-1, ProRes, 10-bit/HDR, FLAC/DTS/TrueHD/Opus and more, plus
+// embedded and external subtitles (SRT, ASS/SSA, PGS, VobSub, ...), with hardware decoding when available.
+// The picture is drawn by VideoSurface (QQuickFramebufferObject) inside the QML screen VideoPlayerScreen.qml.
+// This class holds the mpv handle, playlist, tracks, subtitle style, video adjustments and resume points.
+//
+// libmpv is LGPL when mpv is built without its GPL-only parts; we link it dynamically and copy no mpv code.
+// Without libmpv (RANCHA_HAVE_MPV unset) the class still builds and reports `available: false`; video files
+// then fall back to the system player as before.
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+
+#include <atomic>
+#include <cstdint>
+#include <initializer_list>
+#include <vector>
+
+#include "rancha/video_progress.h"
+#include "rancha/video_settings.h"
+
+struct mpv_handle;
+
+class VideoPlayer : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_SINGLETON
+
+  Q_PROPERTY(bool available READ available CONSTANT)  // false when libmpv could not start
+  Q_PROPERTY(bool active READ active NOTIFY activeChanged)  // the full-window player screen is shown
+  Q_PROPERTY(bool loaded READ loaded NOTIFY stateChanged)   // a file is loaded (playing, paused or ended)
+  Q_PROPERTY(bool loading READ loading NOTIFY stateChanged) // a file is being opened
+  Q_PROPERTY(bool playing READ playing NOTIFY stateChanged) // loaded and not paused/ended
+  Q_PROPERTY(bool paused READ paused NOTIFY stateChanged)
+  Q_PROPERTY(bool ended READ ended NOTIFY stateChanged)     // end of file reached and nothing followed
+  Q_PROPERTY(bool buffering READ buffering NOTIFY stateChanged)
+  Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+  Q_PROPERTY(double position READ position NOTIFY positionChanged)  // seconds
+  Q_PROPERTY(double duration READ duration NOTIFY positionChanged)  // seconds, 0 = unknown
+
+  // Saved preferences ("video-settings.json").
+  Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)  // 0..100
+  Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY volumeChanged)
+  Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)  // 0.25..4.0
+  Q_PROPERTY(QString repeat READ repeat WRITE setRepeat NOTIFY modeChanged)  // off | all | one
+  Q_PROPERTY(bool shuffle READ shuffle WRITE setShuffle NOTIFY modeChanged)
+  Q_PROPERTY(bool autoPlayNext READ autoPlayNext WRITE setAutoPlayNext NOTIFY modeChanged)
+  Q_PROPERTY(QString hwdec READ hwdec WRITE setHwdec NOTIFY settingsChanged)  // no | auto-safe | auto
+  Q_PROPERTY(bool autoLoadSubs READ autoLoadSubs WRITE setAutoLoadSubs NOTIFY settingsChanged)
+  Q_PROPERTY(bool resumePlayback READ resumePlayback WRITE setResumePlayback NOTIFY settingsChanged)
+  Q_PROPERTY(double subScale READ subScale WRITE setSubScale NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(double subPos READ subPos WRITE setSubPos NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(double subFontSize READ subFontSize WRITE setSubFontSize NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(bool subBold READ subBold WRITE setSubBold NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(QString subColor READ subColor WRITE setSubColor NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(int subBackground READ subBackground WRITE setSubBackground NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(double subOutline READ subOutline WRITE setSubOutline NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(bool forceSubStyle READ forceSubStyle WRITE setForceSubStyle NOTIFY subtitleStyleChanged)
+
+  // Per-file subtitle / audio timing and tracks.
+  Q_PROPERTY(double subDelay READ subDelay WRITE setSubDelay NOTIFY delayChanged)  // seconds
+  Q_PROPERTY(double audioDelay READ audioDelay WRITE setAudioDelay NOTIFY delayChanged)  // seconds
+  Q_PROPERTY(QVariantList subtitleTracks READ subtitleTracks NOTIFY tracksChanged)
+  Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY tracksChanged)
+  Q_PROPERTY(QVariantList videoTracks READ videoTracks NOTIFY tracksChanged)
+  Q_PROPERTY(int subtitleTrack READ subtitleTrack NOTIFY tracksChanged)  // 0 = off
+  Q_PROPERTY(int secondarySubtitleTrack READ secondarySubtitleTrack NOTIFY tracksChanged)  // 0 = off
+  Q_PROPERTY(int audioTrack READ audioTrack NOTIFY tracksChanged)  // 0 = off
+
+  // Video adjustments (reset for every file).
+  Q_PROPERTY(double videoZoom READ videoZoom WRITE setVideoZoom NOTIFY adjustmentsChanged)
+  Q_PROPERTY(double videoPanX READ videoPanX WRITE setVideoPanX NOTIFY adjustmentsChanged)
+  Q_PROPERTY(double videoPanY READ videoPanY WRITE setVideoPanY NOTIFY adjustmentsChanged)
+  Q_PROPERTY(int videoRotation READ videoRotation WRITE setVideoRotation NOTIFY adjustmentsChanged)  // 0/90/180/270
+  Q_PROPERTY(QString aspect READ aspect WRITE setAspect NOTIFY adjustmentsChanged)  // auto | 16:9 | 4:3 | 21:9 | 1:1
+  Q_PROPERTY(QString deinterlace READ deinterlace WRITE setDeinterlace NOTIFY adjustmentsChanged)  // no | yes | auto
+  Q_PROPERTY(double brightness READ brightness WRITE setBrightness NOTIFY adjustmentsChanged)  // -100..100
+  Q_PROPERTY(double contrast READ contrast WRITE setContrast NOTIFY adjustmentsChanged)
+  Q_PROPERTY(double saturation READ saturation WRITE setSaturation NOTIFY adjustmentsChanged)
+  Q_PROPERTY(double gamma READ gamma WRITE setGamma NOTIFY adjustmentsChanged)
+  Q_PROPERTY(double hue READ hue WRITE setHue NOTIFY adjustmentsChanged)
+
+  // A-B loop.
+  Q_PROPERTY(bool abLoopActive READ abLoopActive NOTIFY loopChanged)
+  Q_PROPERTY(double loopA READ loopA NOTIFY loopChanged)  // -1 = not set
+  Q_PROPERTY(double loopB READ loopB NOTIFY loopChanged)  // -1 = not set
+
+  // Chapters and "stats for nerds".
+  Q_PROPERTY(QVariantList chapters READ chapters NOTIFY chaptersChanged)  // [{time, title}]
+  Q_PROPERTY(int currentChapter READ currentChapter NOTIFY chapterChanged)
+  Q_PROPERTY(QVariantMap mediaInfo READ mediaInfo NOTIFY mediaInfoChanged)
+
+  // Playlist and the current file.
+  Q_PROPERTY(QVariantList playlist READ playlist NOTIFY playlistChanged)  // [{index, path, title, itemId, current}]
+  Q_PROPERTY(int playlistCount READ playlistCount NOTIFY playlistChanged)
+  Q_PROPERTY(int currentIndex READ currentIndex NOTIFY currentChanged)
+  Q_PROPERTY(QString title READ title NOTIFY currentChanged)
+  Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentChanged)
+  Q_PROPERTY(QString currentItemId READ currentItemId NOTIFY currentChanged)
+
+ public:
+  explicit VideoPlayer(QObject* parent = nullptr);
+  ~VideoPlayer() override;
+
+  static VideoPlayer* instance();
+  mpv_handle* handle() const { return handle_; }
+  // Told by VideoSurface's renderer (render thread) when a render context lives or dies, so the mpv handle
+  // is not destroyed while a renderer still uses it at shutdown.
+  static void renderContextAlive();
+  static void renderContextDead();
+  // True once VideoSurface's renderer has created libmpv's render context. mpv only starts the video output
+  // (and picks the video track) when one exists, so a file is not sent to mpv until this is true.
+  static bool renderContextReady();
+  // Thread-safe (render callback runs on an mpv thread): queues frameReady() on this object's thread.
+  static void requestFrame();
+  void reportRenderError(const QString& message);
+
+  bool available() const { return handle_ != nullptr; }
+  bool active() const { return active_; }
+  bool loaded() const { return loaded_; }
+  bool loading() const { return loading_; }
+  bool playing() const { return loaded_ && !paused_ && !ended_ && !loading_; }
+  bool paused() const { return paused_; }
+  bool ended() const { return ended_; }
+  bool buffering() const { return buffering_; }
+  QString error() const { return error_; }
+  double position() const { return position_; }
+  double duration() const { return duration_; }
+
+  int volume() const { return settings_.volume; }
+  bool muted() const { return settings_.muted; }
+  double speed() const { return settings_.speed; }
+  QString repeat() const { return QString::fromStdString(settings_.repeat); }
+  bool shuffle() const { return settings_.shuffle; }
+  bool autoPlayNext() const { return settings_.autoPlayNext; }
+  QString hwdec() const { return QString::fromStdString(settings_.hwdec); }
+  bool autoLoadSubs() const { return settings_.autoLoadSubs; }
+  bool resumePlayback() const { return settings_.resumePlayback; }
+  double subScale() const { return settings_.subScale; }
+  double subPos() const { return settings_.subPos; }
+  double subFontSize() const { return settings_.subFontSize; }
+  bool subBold() const { return settings_.subBold; }
+  QString subColor() const { return QString::fromStdString(settings_.subColor); }
+  int subBackground() const { return settings_.subBackground; }
+  double subOutline() const { return settings_.subOutline; }
+  bool forceSubStyle() const { return settings_.forceSubStyle; }
+
+  double subDelay() const { return subDelay_; }
+  double audioDelay() const { return audioDelay_; }
+  QVariantList subtitleTracks() const { return subtitleTracks_; }
+  QVariantList audioTracks() const { return audioTracks_; }
+  QVariantList videoTracks() const { return videoTracks_; }
+  int subtitleTrack() const { return subtitleTrack_; }
+  int secondarySubtitleTrack() const { return secondaryTrack_; }
+  int audioTrack() const { return audioTrack_; }
+
+  double videoZoom() const { return zoom_; }
+  double videoPanX() const { return panX_; }
+  double videoPanY() const { return panY_; }
+  int videoRotation() const { return rotation_; }
+  QString aspect() const { return aspect_; }
+  QString deinterlace() const { return deinterlace_; }
+  double brightness() const { return brightness_; }
+  double contrast() const { return contrast_; }
+  double saturation() const { return saturation_; }
+  double gamma() const { return gamma_; }
+  double hue() const { return hue_; }
+
+  bool abLoopActive() const { return loopActive_; }
+  double loopA() const { return loopA_; }
+  double loopB() const { return loopB_; }
+
+  QVariantList chapters() const { return chapters_; }
+  int currentChapter() const { return currentChapter_; }
+  QVariantMap mediaInfo() const { return mediaInfo_; }
+
+  QVariantList playlist() const;
+  int playlistCount() const { return static_cast<int>(playlist_.size()); }
+  int currentIndex() const { return currentIndex_; }
+  QString title() const;
+  QString currentPath() const;
+  QString currentItemId() const;
+
+  void setVolume(int value);
+  void setMuted(bool value);
+  void setSpeed(double value);
+  void setRepeat(const QString& value);
+  void setShuffle(bool value);
+  void setAutoPlayNext(bool value);
+  void setHwdec(const QString& value);
+  void setAutoLoadSubs(bool value);
+  void setResumePlayback(bool value);
+  void setSubScale(double value);
+  void setSubPos(double value);
+  void setSubFontSize(double value);
+  void setSubBold(bool value);
+  void setSubColor(const QString& value);
+  void setSubBackground(int value);
+  void setSubOutline(double value);
+  void setForceSubStyle(bool value);
+
+  void setSubDelay(double value);
+  void setAudioDelay(double value);
+  void setVideoZoom(double value);
+  void setVideoPanX(double value);
+  void setVideoPanY(double value);
+  void setVideoRotation(int value);
+  void setAspect(const QString& value);
+  void setDeinterlace(const QString& value);
+  void setBrightness(double value);
+  void setContrast(double value);
+  void setSaturation(double value);
+  void setGamma(double value);
+  void setHue(double value);
+
+  // The full-window player. show() with a playlist and no file loaded starts the current file.
+  Q_INVOKABLE void show();
+  Q_INVOKABLE void close();
+  // `files`: paths (strings / QUrls) or {path, title, itemId} objects. Existing files only.
+  // Returns true when something was loaded.
+  Q_INVOKABLE bool openList(const QVariantList& files, int start = 0);
+  Q_INVOKABLE bool openFile(const QString& pathOrUrl);
+  Q_INVOKABLE void addToPlaylist(const QVariantList& files);
+  // Every video file inside a folder (recursively), sorted naturally by name.
+  Q_INVOKABLE void openFolder(const QString& folderOrUrl);
+  Q_INVOKABLE void playAt(int index);
+  Q_INVOKABLE void removeAt(int index);
+  Q_INVOKABLE void moveEntry(int from, int to);
+  Q_INVOKABLE void clearPlaylist();
+
+  Q_INVOKABLE void togglePause();
+  Q_INVOKABLE void play();
+  Q_INVOKABLE void pause();
+  Q_INVOKABLE void stop();
+  Q_INVOKABLE void next();
+  Q_INVOKABLE void previous();
+  Q_INVOKABLE void seek(double seconds);
+  Q_INVOKABLE void seekBy(double delta);
+  Q_INVOKABLE void restart();
+  Q_INVOKABLE void frameStep();
+  Q_INVOKABLE void frameBackStep();
+
+  Q_INVOKABLE void setSubtitleTrack(int id);
+  Q_INVOKABLE void setSecondarySubtitleTrack(int id);
+  Q_INVOKABLE void setAudioTrack(int id);
+  Q_INVOKABLE bool addSubtitleFile(const QString& pathOrUrl);
+  Q_INVOKABLE void toggleSubtitles();
+  Q_INVOKABLE void cycleSubtitleTrack();
+
+  Q_INVOKABLE void setLoopA();
+  Q_INVOKABLE void setLoopB();
+  Q_INVOKABLE void clearLoopAB();
+  Q_INVOKABLE void seekToChapter(int index);
+  Q_INVOKABLE void takeScreenshot();
+  Q_INVOKABLE void resetVideoAdjustments();
+  Q_INVOKABLE QString formatTime(double seconds) const;
+
+ signals:
+  void activeChanged();
+  void stateChanged();
+  void positionChanged();
+  void volumeChanged();
+  void speedChanged();
+  void modeChanged();
+  void settingsChanged();
+  void subtitleStyleChanged();
+  void delayChanged();
+  void tracksChanged();
+  void adjustmentsChanged();
+  void loopChanged();
+  void chaptersChanged();
+  void chapterChanged();
+  void mediaInfoChanged();
+  void currentChanged();
+  void playlistChanged();
+  void errorChanged();
+  void resumed(double seconds);
+  void notice(const QString& message);
+  void screenshotSaved(const QString& path);
+  void screenshotFailed(const QString& message);
+  // Emitted when a new video frame may be ready: VideoSurface listens and calls update().
+  void frameReady();
+
+ private:
+  struct Entry {
+    QString path;
+    QString title;
+    QString itemId;
+  };
+
+  mpv_handle* createHandle();
+  void loadSettings();
+  void saveSettingsNow();
+  void loadProgress();
+  void saveProgressNow();
+  void saveCurrentProgress();
+
+  void drain();
+  void handleProperty(const char* name, int format, void* data);
+
+  // All mpv property reads happen on a worker thread: a synchronous mpv_get_property on the GUI thread can
+  // block forever when the video output is not consuming frames (minimised window, stalled render loop).
+  struct Snapshot {
+    bool paused = false;
+    double duration = 0.0;
+    double position = 0.0;
+    QVariantList subtitleTracks;
+    QVariantList audioTracks;
+    QVariantList videoTracks;
+    int subtitleTrack = 0;
+    int secondaryTrack = 0;
+    int audioTrack = 0;
+    QVariantList chapters;
+    int currentChapter = 0;
+    QVariantMap mediaInfo;
+  };
+  static Snapshot buildSnapshot(mpv_handle* handle);
+  void requestSnapshot(bool resumeAfterLoad = false);
+  void applySnapshot(const Snapshot& snapshot, bool resumeAfterLoad);
+  void invalidateSnapshot();
+
+  void setString(const char* name, const QString& value);
+  void setDouble(const char* name, double value);
+  void setFlag(const char* name, bool value);
+  int command(const QStringList& args);
+
+  void applySettingsToMpv();
+  void applyVolume();
+  void applySubtitleStyle();
+  void applySubtitleTiming();
+  void applyVideoAdjustments();
+  void setVideoAdjustment(double& field, double value, const char* property);
+  void resetPerFileState();
+  void requestLoad();
+  void loadCurrent();
+  void handleFileLoaded();
+  void handleEof();
+  void setError(const QString& text);
+  void scheduleSettingsSave();
+  std::vector<Entry> makeEntries(const QVariantList& files) const;
+
+  mpv_handle* handle_ = nullptr;
+  rancha::VideoSettings settings_;
+  rancha::VideoPositions positions_;
+
+  std::vector<Entry> playlist_;
+  int currentIndex_ = -1;
+
+  bool active_ = false;
+  bool loaded_ = false;
+  bool loading_ = false;
+  bool paused_ = false;
+  bool ended_ = false;
+  bool buffering_ = false;
+  bool eofHandled_ = false;
+  bool switching_ = false;
+  QString error_;
+
+  double position_ = 0.0;
+  double duration_ = 0.0;
+
+  double subDelay_ = 0.0;
+  double audioDelay_ = 0.0;
+  QVariantList subtitleTracks_;
+  QVariantList audioTracks_;
+  QVariantList videoTracks_;
+  int subtitleTrack_ = 0;
+  int secondaryTrack_ = 0;
+  int audioTrack_ = 0;
+  int lastSubtitleTrack_ = 0;
+
+  double zoom_ = 0.0;
+  double panX_ = 0.0;
+  double panY_ = 0.0;
+  int rotation_ = 0;
+  QString aspect_ = QStringLiteral("auto");
+  QString deinterlace_ = QStringLiteral("no");
+  double brightness_ = 0.0;
+  double contrast_ = 0.0;
+  double saturation_ = 0.0;
+  double gamma_ = 0.0;
+  double hue_ = 0.0;
+
+  bool loopActive_ = false;
+  double loopA_ = -1.0;
+  double loopB_ = -1.0;
+
+  QVariantList chapters_;
+  int currentChapter_ = 0;
+  QVariantMap mediaInfo_;
+
+  QTimer settingsSave_;
+  QTimer progressTick_;
+  QTimer loadWait_;
+  int loadWaitTries_ = 0;
+
+  int snapshotGen_ = 0;
+  bool snapshotPending_ = false;
+  bool snapshotDirty_ = false;
+  bool snapshotResume_ = false;
+
+  bool screenshotPending_ = false;
+  QString screenshotPath_;
+
+  static inline VideoPlayer* s_instance = nullptr;
+  static inline std::atomic<int> s_renderContexts{0};
+  static inline std::atomic<int> s_snapshotReaders{0};
+};

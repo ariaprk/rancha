@@ -37,6 +37,10 @@ struct DataPaths {
   std::filesystem::path gameLogs() const { return root / "game-logs"; }
   /// Qt app only: the cached AreWeAntiCheatYet games.json, downloaded at runtime (R10).
   std::filesystem::path antiCheatCache() const { return root / "anticheat.json"; }
+  /// Qt app only: the built-in video player's preferences.
+  std::filesystem::path videoSettings() const { return root / "video-settings.json"; }
+  /// Qt app only: where each video was left (resume playback).
+  std::filesystem::path videoProgress() const { return root / "video-progress.json"; }
 };
 
 /// The folder Electron calls "appData". Empty when the system gives no usable answer

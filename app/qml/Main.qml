@@ -115,13 +115,13 @@ ApplicationWindow {
 
   // Back / forward with Alt+Left / Alt+Right and the mouse's side buttons (as in the Electron app).
   // Inside the search box Alt+arrows stay with the text field.
-  Shortcut { sequence: "Alt+Left"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.back() }
-  Shortcut { sequence: "Alt+Right"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.forward() }
+  Shortcut { sequence: "Alt+Left"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !VideoPlayer.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.back() }
+  Shortcut { sequence: "Alt+Right"; enabled: !gameScreen.visible && !LibraryModel.reader.active && !VideoPlayer.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput); onActivated: LibraryModel.forward() }
   MouseArea {
     anchors.fill: parent
     z: 1000
     acceptedButtons: Qt.BackButton | Qt.ForwardButton
-    onClicked: (mouse) => mouse.button === Qt.BackButton ? LibraryModel.back() : LibraryModel.forward()
+    onClicked: (mouse) => { if (VideoPlayer.active) return; if (mouse.button === Qt.BackButton) LibraryModel.back(); else LibraryModel.forward() }
   }
 
   ResizeEdges { anchors.fill: parent; z: 2000 }
@@ -228,7 +228,7 @@ ApplicationWindow {
   }
 
   // Keys of the library (not while typing in a text field or while a dialog is open).
-  readonly property bool libraryKeys: !gameScreen.visible && !LibraryModel.reader.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
+  readonly property bool libraryKeys: !gameScreen.visible && !LibraryModel.reader.active && !VideoPlayer.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
                                       && !deleteDialog.opened && !tagDialog.opened && !contentDialog.opened && !window.homeMode
   readonly property string singleId: LibraryModel.selectedCount === 1 ? LibraryModel.selectedIds[0] : ""
   Shortcut { sequence: "Ctrl+A"; enabled: window.libraryKeys; onActivated: LibraryModel.selectAllShown() }
@@ -269,12 +269,12 @@ ApplicationWindow {
   // while one is open. Folders go through "What are you adding?" and the preview, files are added at once.
   readonly property bool dialogOpen: editor.opened || moveDialog.opened || deleteDialog.opened || tagDialog.opened
                                      || contentDialog.opened || LibraryModel.folderImport.active || gameScreen.visible
-                                     || LibraryModel.reader.active
+                                     || LibraryModel.reader.active || VideoPlayer.active
   DropArea {
     id: fileDrop
     anchors.fill: parent
     z: 999
-    enabled: !window.dialogOpen && !bigPicture.opened
+    enabled: !window.dialogOpen && !bigPicture.opened && !VideoPlayer.active
     keys: ["text/uri-list"]
     onEntered: (drag) => { if (!drag.hasUrls) drag.accepted = false }
     onDropped: (drop) => {
@@ -857,6 +857,7 @@ ApplicationWindow {
       Layout.preferredWidth: implicitWidth
       onSettingsClicked: lookPanel.opened ? lookPanel.close() : lookPanel.open()
       onBigPictureClicked: bigPicture.open()
+      onVideoPlayerClicked: { if (lookPanel.opened) lookPanel.close(); if (bigPicture.opened) bigPicture.close(); VideoPlayer.show() }
     }
 
     ColumnLayout {
@@ -1202,13 +1203,28 @@ ApplicationWindow {
   GameScreen { id: gameScreen; miniPlayerOn: window.miniPlayerOn }
   ReaderView { id: readerView; miniPlayerOn: window.miniPlayerOn }  // the built-in comic / manga / PDF reader (R6); shows itself while a book is open
 
-  // Big Picture (R7): full-screen cross menu, opened from the sidebar. Games and the reader stay above it.
+  // The built-in video player (libmpv): lazy-loaded on first use so no OpenGL render context exists at startup.
+  property bool videoScreenLoaded: false
+  Connections {
+    target: VideoPlayer
+    function onActiveChanged() { if (VideoPlayer.active) window.videoScreenLoaded = true }
+  }
+  Loader {
+    id: videoScreenLoader
+    anchors.fill: parent
+    z: 1300
+    active: window.videoScreenLoaded
+    visible: VideoPlayer.active
+    sourceComponent: VideoPlayerScreen { }
+  }
+
+  // Big Picture (R7): full-screen cross menu, opened from the sidebar. Games, the reader and the video player stay above it.
   BigPicture {
     id: bigPicture
     miniPlayerOn: window.miniPlayerOn
     onMiniPlayerToggled: window.miniPlayerOn = !window.miniPlayerOn
-    // Only a game screen, the reader or a real dialog disables Big Picture's keys and pad. The
+    // Only a game screen, the reader, the video player or a real dialog disables Big Picture's keys and pad. The
     // screen itself is NOT part of `dialogOpen` (that would switch its own shortcuts off).
-    overlayOpen: gameScreen.visible || LibraryModel.reader.active || window.dialogOpen
+    overlayOpen: gameScreen.visible || LibraryModel.reader.active || VideoPlayer.active || window.dialogOpen
   }
 }

@@ -61,7 +61,27 @@ Item {
     "save": "M12 3v12 M7 10l5 5 5-5 M5 21h14",
     "download": "M12 4v11 M7 10l5 5 5-5 M4 21h16",
     "store": "M5 8h14l1 12H4z M9 8V6a3 3 0 0 1 6 0v2",
-    "info": "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M12 11v6 M12 7.5v.01"
+    "info": "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M12 11v6 M12 7.5v.01",
+    // video player: drawn for Rancha on the same 24x24 line grid
+    "fullscreen": "M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5",
+    "fullscreenExit": "M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5",
+    "subtitles": "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M6 10h4 M12 10h6 M6 14h7 M15 14h3",
+    "rewind": "M11 12l7-5v10z M4 12l7-5v10z",
+    "forward": "M13 12l-7-5v10z M20 12l-7-5v10z",
+    "camera": "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z M12 17a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7z",
+    "rotate": "M20 12a8 8 0 1 1-8-8 M20 4v5h-5",
+    "gauge": "M4 16a8 8 0 1 1 16 0 M12 16l4-5 M8 19h8",
+    "stats": "M4 20V10 M10 20V4 M16 20v-7 M22 20H2",
+    "zoomIn": "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M20 20l-4-4 M8 11h6 M11 8v6",
+    "zoomOut": "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z M20 20l-4-4 M8 11h6",
+    "loopAB": "M4 10V8a2 2 0 0 1 2-2h12 M15 3l3 3-3 3 M20 14v2a2 2 0 0 1-2 2H6 M9 21l-3-3 3-3",
+    "chevUp": "M6 15l6-6 6 6",
+    "aspect": "M4 6h16v12H4z M8 9H6v2 M16 15h2v-2",
+    "monitor": "M4 5h16v11H4z M8 20h8 M12 16v4",
+    "audio": "M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6",
+    "minimize": "M5 12h14",
+    "maximize": "M5 5h14v14H5z",
+    "restore": "M8 8h11v11H8z M5 16V5h11"
   })
 
   Shape {

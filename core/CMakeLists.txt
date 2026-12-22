@@ -23,6 +23,8 @@ add_library(rancha_core STATIC
   src/music_tags.cpp
   src/playback.cpp
   src/play_queue.cpp
+  src/video_settings.cpp
+  src/video_progress.cpp
   src/song_info.cpp
   src/music_list.cpp
   src/cover_search.cpp
