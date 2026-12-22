@@ -187,8 +187,6 @@ void SettingsBridge::setTmdbKey(const QString& value) { save("tmdbKey", value.to
 void SettingsBridge::setVideoPlayerChoice(const QString& value) { save("videoPlayerChoice", value.toStdString()); }
 void SettingsBridge::setVideoExternalPlayer(const QString& value) { save("videoExternalPlayer", value.toStdString()); }
 void SettingsBridge::setVideoExternalArgs(const QString& value) { save("videoExternalArgs", value.toStdString()); }
-void SettingsBridge::setOpenSubtitlesUsername(const QString& value) { save("openSubtitlesUsername", value.toStdString()); }
-void SettingsBridge::setOpenSubtitlesPassword(const QString& value) { save("openSubtitlesPassword", value.toStdString()); }
 void SettingsBridge::setSubdlApiKey(const QString& value) { save("subdlApiKey", value.toStdString()); }
 
 void SettingsBridge::resetAppearance() {

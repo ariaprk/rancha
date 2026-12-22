@@ -72,12 +72,10 @@ class SettingsBridge : public QObject {
 
   Q_PROPERTY(QString steamGridDbKey READ steamGridDbKey WRITE setSteamGridDbKey NOTIFY changed)
   Q_PROPERTY(QString tmdbKey READ tmdbKey WRITE setTmdbKey NOTIFY changed)
-  // Video player launch choice and subtitle search credentials (Settings > Video player).
+  // Video player launch choice and SubDL API key (Settings > Video player).
   Q_PROPERTY(QString videoPlayerChoice READ videoPlayerChoice WRITE setVideoPlayerChoice NOTIFY changed)  // ask | builtin | external
   Q_PROPERTY(QString videoExternalPlayer READ videoExternalPlayer WRITE setVideoExternalPlayer NOTIFY changed)
   Q_PROPERTY(QString videoExternalArgs READ videoExternalArgs WRITE setVideoExternalArgs NOTIFY changed)
-  Q_PROPERTY(QString openSubtitlesUsername READ openSubtitlesUsername WRITE setOpenSubtitlesUsername NOTIFY changed)
-  Q_PROPERTY(QString openSubtitlesPassword READ openSubtitlesPassword WRITE setOpenSubtitlesPassword NOTIFY changed)
   Q_PROPERTY(QString subdlApiKey READ subdlApiKey WRITE setSubdlApiKey NOTIFY changed)
 
   // Settings > Emulators (EmulatorsPanel.tsx): the profiles [{id, name, preset, exe, args, retroarch, entry}],
@@ -151,8 +149,6 @@ class SettingsBridge : public QObject {
   QString videoPlayerChoice() const { return QString::fromStdString(settings_.videoPlayerChoice); }
   QString videoExternalPlayer() const { return QString::fromStdString(settings_.videoExternalPlayer); }
   QString videoExternalArgs() const { return QString::fromStdString(settings_.videoExternalArgs); }
-  QString openSubtitlesUsername() const { return QString::fromStdString(settings_.openSubtitlesUsername); }
-  QString openSubtitlesPassword() const { return QString::fromStdString(settings_.openSubtitlesPassword); }
   QString subdlApiKey() const { return QString::fromStdString(settings_.subdlApiKey); }
 
   void setUiScale(int value);
@@ -193,8 +189,6 @@ class SettingsBridge : public QObject {
   void setVideoPlayerChoice(const QString& value);
   void setVideoExternalPlayer(const QString& value);
   void setVideoExternalArgs(const QString& value);
-  void setOpenSubtitlesUsername(const QString& value);
-  void setOpenSubtitlesPassword(const QString& value);
   void setSubdlApiKey(const QString& value);
 
   int uiScaleMin() const { return rancha::kUiScaleRange.min; }

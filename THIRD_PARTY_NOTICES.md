@@ -71,10 +71,6 @@ service's own terms apply.
   using your own SubDL API key; subtitles belong to their uploaders, and SubDL's
   terms and daily limits apply. Your API key stays on this computer and is only sent
   to SubDL when searching or downloading.
-- **OpenSubtitles**: optional online subtitle search and download through the
-  OpenSubtitles API; subtitles belong to their uploaders, and OpenSubtitles' terms and
-  download limits apply. The optional username and password stay on this computer and
-  are only sent to OpenSubtitles when you download a subtitle.
 - **MusicBrainz, Cover Art Archive, iTunes Search API, LRCLIB, lrcmux and lyrics.ovh**:
   optional music tag, cover and lyric lookups; the data, artwork and lyrics belong to
   their owners.

@@ -71,27 +71,22 @@ void testValues() {
   CHECK(s.steamGridDbKey == "abc123");  // trimmed
   CHECK(s.tmdbKey == "eyJ.a_b-c");
 
-  // Built-in / external video player choice and OpenSubtitles account fields.
+  // Built-in / external video player choice and the SubDL key.
   const Settings videoDefaults;
   CHECK(videoDefaults.videoPlayerChoice == "ask");
   CHECK(videoDefaults.videoExternalArgs == "\"{path}\"");
   const json videoInput = {{"videoPlayerChoice", "builtin"}, {"videoExternalPlayer", "  /usr/bin/mpv  "},
                            {"videoExternalArgs", "\"--fullscreen\" \"{path}\""},
-                           {"openSubtitlesUsername", "user1"},
-                           {"openSubtitlesPassword", " secret pass "},
                            {"subdlApiKey", "  abc123-key  "}};
   const Settings v = sanitizeSettings(videoInput);
   CHECK(v.videoPlayerChoice == "builtin");
   CHECK(v.videoExternalPlayer == "/usr/bin/mpv");
   CHECK(v.videoExternalArgs == "\"--fullscreen\" \"{path}\"");
-  CHECK(v.openSubtitlesUsername == "user1");
-  CHECK(v.openSubtitlesPassword == " secret pass ");
   CHECK(v.subdlApiKey == "abc123-key");
   CHECK(sanitizeSettings(json{{"videoPlayerChoice", "mpc"}}).videoPlayerChoice == "ask");
-  // OpenSubtitles API keys are developer-only now; a stale key in settings.json is simply dropped.
-  CHECK(!rancha::toJson(sanitizeSettings(json{{"openSubtitlesApiKey", "stale"}})).contains("openSubtitlesApiKey"));
+  // Removed OpenSubtitles fields from older settings files are dropped.
+  CHECK(!rancha::toJson(sanitizeSettings(json{{"openSubtitlesUsername", "old"}, {"openSubtitlesPassword", "old"}})).contains("openSubtitlesUsername"));
   CHECK(sanitizeSettings(json{{"videoExternalPlayer", std::string(501, 'a')}}).videoExternalPlayer.empty());
-  CHECK(sanitizeSettings(json{{"openSubtitlesPassword", "line\nbreak"}}).openSubtitlesPassword.empty());
   CHECK(sanitizeSettings(json{{"subdlApiKey", "line\nbreak"}}).subdlApiKey.empty());
   CHECK(sanitizeSettings(json{{"steamGridDbKey", std::string(81, 'a')}}).steamGridDbKey.empty());  // too long
   CHECK(sanitizeSettings(json{{"steamGridDbKey", std::string(80, 'a')}}).steamGridDbKey.size() == 80);

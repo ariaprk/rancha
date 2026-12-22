@@ -94,15 +94,6 @@ qt_add_executable(rancha
   StoreBridge.cpp
 )
 
-# OpenSubtitles API v1 keys belong to the application, not to each end user. OpenSubtitles may ban apps that
-# ask users to paste their own developer keys, so Rancha reads its application key from here (or from the
-# RANCHA_OPENSUBTITLES_API_KEY environment variable in development builds) and never asks users for one.
-# Packagers/release builds should configure with -DRANCHA_OPENSUBTITLES_API_KEY=...; do not commit the key.
-set(RANCHA_OPENSUBTITLES_API_KEY "" CACHE STRING "Rancha's OpenSubtitles application API key (developer key)")
-if(RANCHA_OPENSUBTITLES_API_KEY)
-  target_compile_definitions(rancha PRIVATE RANCHA_OPENSUBTITLES_API_KEY="${RANCHA_OPENSUBTITLES_API_KEY}")
-endif()
-
 qt_add_qml_module(rancha
   URI Rancha
   VERSION 1.0

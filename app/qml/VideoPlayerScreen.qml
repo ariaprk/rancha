@@ -35,7 +35,6 @@ Item {
   property bool toastVisible: false
   property bool resumeBannerVisible: false
   property string subSearchLang: "en"
-  property string subSearchSource: "auto"
   property bool miniMode: false
   property int savedX: 0
   property int savedY: 0
@@ -1606,7 +1605,7 @@ Item {
               RButton { text: "Next track"; icon: "next"; small: true; enabled: VideoPlayer.subtitleTracks.length > 0; onClicked: VideoPlayer.cycleSubtitleTrack() }
             }
 
-            // ---- subtitle search: local files, SubDL and OpenSubtitles -------------------------------
+            // ---- subtitle search: local files and SubDL ------------------------------------------------
             Rectangle {
               Layout.fillWidth: true
               Layout.preferredHeight: subSearchColumn.implicitHeight + 20
@@ -1634,7 +1633,7 @@ Item {
                   id: subSearch
                   Layout.fillWidth: true
                   placeholderText: "Film or show name"
-                  onAccepted: SubtitleBridge.search(text, root.subSearchLang, root.subSearchSource)
+                  onAccepted: SubtitleBridge.search(text, root.subSearchLang)
                 }
                 Row {
                   spacing: 5
@@ -1653,23 +1652,6 @@ Item {
                     }
                   }
                 }
-                Row {
-                  spacing: 5
-                  Repeater {
-                    model: [
-                      { label: "Both (SubDL first)", value: "auto" },
-                      { label: "SubDL", value: "subdl" },
-                      { label: "OpenSubtitles", value: "opensubtitles" }
-                    ]
-                    delegate: MiniButton {
-                      required property var modelData
-                      label: modelData.label
-                      boxHeight: 24
-                      selected: root.subSearchSource === modelData.value
-                      onClicked: root.subSearchSource = modelData.value
-                    }
-                  }
-                }
                 RowLayout {
                   Layout.fillWidth: true
                   spacing: 6
@@ -1678,12 +1660,12 @@ Item {
                     icon: "search"
                     small: true
                     enabled: !SubtitleBridge.searching && subSearch.text.trim() !== ""
-                    onClicked: SubtitleBridge.search(subSearch.text, root.subSearchLang, root.subSearchSource)
+                    onClicked: SubtitleBridge.search(subSearch.text, root.subSearchLang)
                   }
                   MiniButton { label: "Refresh local"; onClicked: SubtitleBridge.refreshLocal() }
                 }
                 Text {
-                  visible: !SubtitleBridge.hasApiKey && SettingsBridge.subdlApiKey.trim() === ""
+                  visible: SettingsBridge.subdlApiKey.trim() === ""
                   Layout.fillWidth: true
                   text: "Online search is not configured yet: add your SubDL API key in Settings > Video player. Local subtitle files still work."
                   color: ThemeBridge.textDim
@@ -1733,12 +1715,6 @@ Item {
                           color: ThemeBridge.text
                           font.pixelSize: 11
                           elide: Text.ElideRight
-                        }
-                        Text {
-                          text: subResult.modelData.source === "subdl" ? "SubDL" : "OpenSubtitles"
-                          color: subResult.modelData.source === "subdl" ? ThemeBridge.accentColor : ThemeBridge.textDim
-                          font.pixelSize: 10
-                          font.weight: Font.DemiBold
                         }
                       }
                       RowLayout {

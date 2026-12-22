@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <exception>
-#include <functional>
 
 #include "SettingsAccess.h"
 #include "VideoPlayer.h"
@@ -36,7 +35,6 @@ namespace {
 constexpr qint64 kMaxSubtitleBytes = 32 * 1024 * 1024;
 constexpr qint64 kMaxArchiveBytes = 64 * 1024 * 1024;
 const QString kUserAgent = QStringLiteral("Rancha v1.0");
-const QString kApiBase = QStringLiteral("https://api.opensubtitles.com/api/v1");
 const QString kSubDlApiBase = QStringLiteral("https://api.subdl.com");
 const QString kSubDlDownloadBase = QStringLiteral("https://dl.subdl.com");
 
@@ -295,6 +293,17 @@ QString cleanName(const QString& name) {
   return base;
 }
 
+QString stripApiKeyParam(QString link) {
+  const int q = link.indexOf(QLatin1Char('?'));
+  if (q < 0) return link;
+  const QString base = link.left(q);
+  QStringList kept;
+  for (const QString& part : link.mid(q + 1).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+    if (!part.startsWith(QStringLiteral("api_key="), Qt::CaseInsensitive)) kept.append(part);
+  }
+  return kept.isEmpty() ? base : base + QLatin1Char('?') + kept.join(QLatin1Char('&'));
+}
+
 QString jsonErrorMessage(const QByteArray& body) {
   QJsonParseError parseError;
   const QJsonDocument doc = QJsonDocument::fromJson(body, &parseError);
@@ -322,28 +331,6 @@ SubtitleBridge::SubtitleBridge(QObject* parent) : QObject(parent), net_(new QNet
     });
   }
   refreshLocal();
-}
-
-bool SubtitleBridge::hasApiKey() const { return !apiKey().isEmpty(); }
-
-QVariantMap SubtitleBridge::settings() const {
-  if (auto* store = sharedSettingsStoreOrNull()) {
-    const rancha::Settings& s = store->get();
-    return QVariantMap{{QStringLiteral("username"), QString::fromStdString(s.openSubtitlesUsername)},
-                       {QStringLiteral("password"), QString::fromStdString(s.openSubtitlesPassword)}};
-  }
-  return {};
-}
-
-QString SubtitleBridge::apiKey() const {
-  // The OpenSubtitles API key is the application's key, not a user setting. OpenSubtitles bans applications
-  // that make their users create and paste their own developer keys. Packagers can bake the key in at build
-  // time with -DRANCHA_OPENSUBTITLES_API_KEY=...; the env var is a convenience for development builds.
-#ifdef RANCHA_OPENSUBTITLES_API_KEY
-  const QString compiled = QString::fromUtf8(RANCHA_OPENSUBTITLES_API_KEY).trimmed();
-  if (!compiled.isEmpty()) return compiled;
-#endif
-  return qEnvironmentVariable("RANCHA_OPENSUBTITLES_API_KEY").trimmed();
 }
 
 QString SubtitleBridge::subDlApiKey() const {
@@ -410,39 +397,22 @@ void SubtitleBridge::refreshLocal() {
 void SubtitleBridge::clearResults() {
   ++searchGen_;
   searching_ = false;
-  pendingSearches_ = 0;
   status_ = QStringLiteral("idle");
   error_.clear();
   results_.clear();
-  subdlResults_.clear();
-  opensubtitlesResults_.clear();
-  subdlSearchError_.clear();
-  opensubtitlesSearchError_.clear();
   emit statusChanged();
   emit resultsChanged();
 }
 
-void SubtitleBridge::search(const QString& query, const QString& languages, const QString& source) {
+void SubtitleBridge::search(const QString& query, const QString& languages) {
   refreshLocal();
   const QString text = query.trimmed();
-  const QString mode = source.trimmed().toLower();
-  const bool onlySubdl = mode == QLatin1String("subdl") || mode == QLatin1String("subdl.com");
-  const bool onlyOpenSubtitles = mode == QLatin1String("opensubtitles") || mode == QLatin1String("open_subtitles") ||
-                                 mode == QLatin1String("os");
-  const bool autoMode = !onlySubdl && !onlyOpenSubtitles;
-  const QString subKey = subDlApiKey();
-  const QString osKey = apiKey();
   auto fail = [this](const QString& message) {
     ++searchGen_;
     searching_ = false;
-    pendingSearches_ = 0;
     status_ = QStringLiteral("error");
     error_ = message;
     results_.clear();
-    subdlResults_.clear();
-    opensubtitlesResults_.clear();
-    subdlSearchError_.clear();
-    opensubtitlesSearchError_.clear();
     emit statusChanged();
     emit resultsChanged();
   };
@@ -450,28 +420,13 @@ void SubtitleBridge::search(const QString& query, const QString& languages, cons
     fail(tr("Type the name of the film or show to search for."));
     return;
   }
-  if (onlySubdl && subKey.isEmpty()) {
-    fail(tr("Add your SubDL API key in Settings > Video player to search SubDL. Local subtitle files still work."));
+  if (subDlApiKey().isEmpty()) {
+    fail(tr("Add your SubDL API key in Settings > Video player to search and download subtitles. Local subtitle files still work."));
     return;
   }
-  if (onlyOpenSubtitles && osKey.isEmpty()) {
-    fail(tr("Online subtitle search is not enabled in this build: Rancha's OpenSubtitles application key is missing. Local subtitle files still work."));
-    return;
-  }
-  if (autoMode && subKey.isEmpty() && osKey.isEmpty()) {
-    fail(tr("Online subtitle search is not configured: add your SubDL API key in Settings > Video player. Local subtitle files still work."));
-    return;
-  }
-  const bool wantSubdl = onlySubdl || (autoMode && !subKey.isEmpty());
-  const bool wantOpenSubtitles = onlyOpenSubtitles || (autoMode && !osKey.isEmpty());
 
   ++searchGen_;
   const int gen = searchGen_;
-  pendingSearches_ = 0;
-  subdlResults_.clear();
-  opensubtitlesResults_.clear();
-  subdlSearchError_.clear();
-  opensubtitlesSearchError_.clear();
   searching_ = true;
   status_ = QStringLiteral("searching");
   error_.clear();
@@ -480,47 +435,29 @@ void SubtitleBridge::search(const QString& query, const QString& languages, cons
   emit resultsChanged();
 
   const QString langText = languages.trimmed().isEmpty() ? QStringLiteral("en") : languages.trimmed();
-  if (wantSubdl) {
-    ++pendingSearches_;
-    startSubDlSearch(text, langText, gen);
-  }
-  if (wantOpenSubtitles) {
-    ++pendingSearches_;
-    startOpenSubtitlesSearch(text, langText, gen);
-  }
-  if (pendingSearches_ == 0) {
-    searching_ = false;
-    status_ = QStringLiteral("done");
-    error_ = tr("No subtitles found. Try a shorter title or another language.");
-    emit statusChanged();
-    emit resultsChanged();
-  }
+  startSubDlSearch(text, langText, gen);
 }
 
 void SubtitleBridge::startSubDlSearch(const QString& query, const QString& languages, int gen) {
   int season = 0, episode = 0;
-  bool hasEpisode = parseEpisodeTag(query, season, episode);
+  const bool hasEpisode = parseEpisodeTag(query, season, episode);
   QString title = query;
   if (hasEpisode) {
     const QString stripped = stripEpisodeTag(query);
     if (!stripped.isEmpty()) title = stripped;
-  }
-  if (!hasEpisode) {
-    if (VideoPlayer* player = VideoPlayer::instance()) {
-      if (parseEpisodeTag(QFileInfo(player->currentPath()).completeBaseName(), season, episode)) hasEpisode = true;
-    }
   }
   const QString subKey = subDlApiKey();
   QUrl url(kSubDlApiBase + QStringLiteral("/api/v2/subtitles/search"));
   QUrlQuery q;
   q.addQueryItem(QStringLiteral("film_name"), title);
   if (hasEpisode) {
+    // The query names an episode explicitly: ask for that TV episode.
     q.addQueryItem(QStringLiteral("type"), QStringLiteral("tv"));
     q.addQueryItem(QStringLiteral("season"), QString::number(season));
     q.addQueryItem(QStringLiteral("episode"), QString::number(episode));
-  } else {
-    q.addQueryItem(QStringLiteral("type"), QStringLiteral("movie"));
   }
+  // Without an episode tag leave "type" out: SubDL detects movies and TV shows on its own.
+  // Forcing type=movie made TV searches (e.g. "snow white with the red hair") return nothing.
   const QString requestLangs = subdlRequestLanguages(languages);
   if (!requestLangs.isEmpty()) q.addQueryItem(QStringLiteral("languages"), requestLangs);
   q.addQueryItem(QStringLiteral("unpack"), QStringLiteral("1"));
@@ -551,12 +488,12 @@ void SubtitleBridge::startSubDlSearch(const QString& query, const QString& langu
       else
         msg = apiMsg.isEmpty() ? tr("SubDL search failed: %1").arg(code > 0 ? QStringLiteral("HTTP %1").arg(code) : reply->errorString())
                                : tr("SubDL: %1").arg(apiMsg);
-      finishSearchPart(gen, true, {}, msg);
+      finishSearch(gen, {}, msg);
       return;
     }
     const QJsonDocument doc = QJsonDocument::fromJson(body);
     if (!doc.isObject()) {
-      finishSearchPart(gen, true, {}, tr("SubDL returned an invalid response."));
+      finishSearch(gen, {}, tr("SubDL returned an invalid response."));
       return;
     }
     const QJsonObject root = doc.object();
@@ -566,7 +503,7 @@ void SubtitleBridge::startSubDlSearch(const QString& query, const QString& langu
     if (statusFalse || errorValue.isObject() || errorValue.isString()) {
       QString msg = jsonErrorMessage(body);
       if (msg.isEmpty()) msg = tr("SubDL returned an error.");
-      finishSearchPart(gen, true, {}, tr("SubDL: %1").arg(msg));
+      finishSearch(gen, {}, tr("SubDL: %1").arg(msg));
       return;
     }
     QString topTitle = title;
@@ -624,7 +561,7 @@ void SubtitleBridge::startSubDlSearch(const QString& query, const QString& langu
         row[QStringLiteral("nId")] = nid;
         row[QStringLiteral("fileNId")] = fileNid;
         row[QStringLiteral("entryName")] = entryName;
-        row[QStringLiteral("url")] = urlPath;
+        row[QStringLiteral("url")] = stripApiKeyParam(urlPath);
         out.append(row);
       };
 
@@ -661,107 +598,19 @@ void SubtitleBridge::startSubDlSearch(const QString& query, const QString& langu
                   group.value(QStringLiteral("format")).toString(), groupSeason, groupEpisode, groupHi);
       }
     }
-    finishSearchPart(gen, true, out, {});
+    finishSearch(gen, out, {});
   });
 }
 
-void SubtitleBridge::startOpenSubtitlesSearch(const QString& query, const QString& languages, int gen) {
-  QUrl url(kApiBase + QStringLiteral("/subtitles"));
-  QUrlQuery q;
-  q.addQueryItem(QStringLiteral("query"), query);
-  q.addQueryItem(QStringLiteral("languages"), languages);
-  q.addQueryItem(QStringLiteral("order_by"), QStringLiteral("download_count"));
-  q.addQueryItem(QStringLiteral("order_direction"), QStringLiteral("desc"));
-  q.addQueryItem(QStringLiteral("per_page"), QStringLiteral("25"));
-  url.setQuery(q);
-  QNetworkRequest request(url);
-  request.setRawHeader("Api-Key", apiKey().toUtf8());
-  request.setRawHeader("User-Agent", kUserAgent.toUtf8());
-  request.setRawHeader("Accept", "application/json");
-  request.setTransferTimeout(15000);
-  QNetworkReply* reply = net_->get(request);
-  connect(reply, &QNetworkReply::finished, this, [this, reply, gen] {
-    reply->deleteLater();
-    if (gen != searchGen_) return;
-    const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QByteArray body = reply->readAll();
-    if (reply->error() != QNetworkReply::NoError || code != 200) {
-      const QString apiMsg = jsonErrorMessage(body);
-      QString msg;
-      if (code == 401 || code == 403)
-        msg = tr("OpenSubtitles refused Rancha's application API key (%1). This build's key is not valid.").arg(code);
-      else if (code == 429)
-        msg = apiMsg.isEmpty() ? tr("OpenSubtitles is limiting requests right now (429). Wait a moment and try again.")
-                               : tr("OpenSubtitles: %1").arg(apiMsg);
-      else
-        msg = apiMsg.isEmpty()
-                  ? tr("OpenSubtitles subtitle search failed: %1")
-                        .arg(code > 0 ? QStringLiteral("HTTP %1").arg(code) : reply->errorString())
-                  : tr("OpenSubtitles: %1").arg(apiMsg);
-      finishSearchPart(gen, false, {}, msg);
-      return;
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(body);
-    const QJsonArray data = doc.object().value(QStringLiteral("data")).toArray();
-    QVariantList out;
-    for (const QJsonValue& value : data) {
-      const QJsonObject item = value.toObject();
-      const QJsonObject attrs = item.value(QStringLiteral("attributes")).toObject();
-      const QJsonObject feature = attrs.value(QStringLiteral("feature_details")).toObject();
-      const QJsonArray files = attrs.value(QStringLiteral("files")).toArray();
-      if (files.isEmpty()) continue;
-      const QJsonObject firstFile = files.first().toObject();
-      const int fileId = firstFile.value(QStringLiteral("file_id")).toInt();
-      if (fileId <= 0) continue;
-      const QString lang = attrs.value(QStringLiteral("language")).toString();
-      QString title = feature.value(QStringLiteral("title")).toString();
-      if (title.isEmpty()) title = feature.value(QStringLiteral("movie_name")).toString();
-      QString release = attrs.value(QStringLiteral("release")).toString();
-      if (release.isEmpty()) release = firstFile.value(QStringLiteral("file_name")).toString();
-      QVariantMap row;
-      row[QStringLiteral("id")] = fileId;
-      row[QStringLiteral("fileId")] = fileId;
-      row[QStringLiteral("language")] = lang;
-      row[QStringLiteral("langLabel")] = languageLabel(lang);
-      row[QStringLiteral("title")] = title;
-      row[QStringLiteral("year")] = feature.value(QStringLiteral("year")).toInt();
-      row[QStringLiteral("release")] = release;
-      row[QStringLiteral("format")] = attrs.value(QStringLiteral("format")).toString().toUpper();
-      row[QStringLiteral("downloads")] = attrs.value(QStringLiteral("download_count")).toInt();
-      row[QStringLiteral("rating")] = attrs.value(QStringLiteral("ratings")).toDouble();
-      row[QStringLiteral("hearingImpaired")] = attrs.value(QStringLiteral("hearing_impaired")).toBool();
-      row[QStringLiteral("season")] = feature.value(QStringLiteral("season_number")).toInt();
-      row[QStringLiteral("episode")] = feature.value(QStringLiteral("episode_number")).toInt();
-      row[QStringLiteral("source")] = QStringLiteral("opensubtitles");
-      out.append(row);
-    }
-    finishSearchPart(gen, false, out, {});
-  });
-}
-
-void SubtitleBridge::finishSearchPart(int gen, bool fromSubDl, const QVariantList& rows, const QString& error) {
+void SubtitleBridge::finishSearch(int gen, const QVariantList& rows, const QString& error) {
   if (gen != searchGen_) return;
-  if (fromSubDl) {
-    subdlResults_ = rows;
-    subdlSearchError_ = error;
-  } else {
-    opensubtitlesResults_ = rows;
-    opensubtitlesSearchError_ = error;
-  }
-  if (pendingSearches_ > 0) --pendingSearches_;
-  if (pendingSearches_ > 0) return;
-  QVariantList merged = subdlResults_;
-  merged.append(opensubtitlesResults_);
-  results_ = merged;
+  results_ = rows;
   searching_ = false;
   error_.clear();
   if (results_.isEmpty()) {
-    QStringList errors;
-    if (!subdlSearchError_.isEmpty()) errors << subdlSearchError_;
-    if (!opensubtitlesSearchError_.isEmpty()) errors << opensubtitlesSearchError_;
-    if (!errors.isEmpty()) {
+    if (!error.isEmpty()) {
       status_ = QStringLiteral("error");
-      error_ = errors.join(QLatin1Char(' '));
+      error_ = error;
     } else {
       status_ = QStringLiteral("done");
       error_ = tr("No subtitles found. Try a shorter title or another language.");
@@ -781,44 +630,7 @@ bool SubtitleBridge::loadLocal(int index, bool asSecondary) {
 }
 
 void SubtitleBridge::download(int index, bool asSecondary) {
-  if (index < 0 || index >= results_.size()) return;
-  if (downloadStatus_ == QLatin1String("downloading")) return;
-  const QVariantMap row = results_.at(index).toMap();
-  if (row.value(QStringLiteral("source")).toString() == QLatin1String("subdl")) {
-    downloadSubDl(index, asSecondary);
-    return;
-  }
-  downloadOpenSubtitles(index, asSecondary);
-}
-
-void SubtitleBridge::downloadOpenSubtitles(int index, bool asSecondary) {
-  if (index < 0 || index >= results_.size()) return;
-  if (apiKey().isEmpty()) {
-    finishDownloadError(tr("Online subtitles are not enabled in this build: Rancha's OpenSubtitles application key is missing."));
-    return;
-  }
-  VideoPlayer* player = VideoPlayer::instance();
-  if (!player || !player->loaded()) {
-    downloadError_ = tr("Open a video first, then download its subtitle.");
-    downloadStatus_ = QStringLiteral("error");
-    emit downloadChanged();
-    emit notice(downloadError_);
-    return;
-  }
-  downloadStatus_ = QStringLiteral("downloading");
-  downloadError_.clear();
-  emit downloadChanged();
-  if (!authToken_.isEmpty()) {
-    requestDownloadLink(index, asSecondary);
-    return;
-  }
-  const QVariantMap cfg = settings();
-  if (!cfg.value(QStringLiteral("username")).toString().trimmed().isEmpty() &&
-      !cfg.value(QStringLiteral("password")).toString().isEmpty()) {
-    loginThen([this, index, asSecondary] { requestDownloadLink(index, asSecondary); });
-  } else {
-    requestDownloadLink(index, asSecondary);
-  }
+  downloadSubDl(index, asSecondary);
 }
 
 void SubtitleBridge::downloadSubDl(int index, bool asSecondary) {
@@ -839,7 +651,7 @@ void SubtitleBridge::downloadSubDl(int index, bool asSecondary) {
     return;
   }
   const QString nId = row.value(QStringLiteral("nId")).toString().trimmed();
-  QString link = row.value(QStringLiteral("url")).toString().trimmed();
+  QString link = stripApiKeyParam(row.value(QStringLiteral("url")).toString().trimmed());
   if (link.startsWith(QStringLiteral("//"))) {
     link = QStringLiteral("https:") + link;
   } else if (!link.isEmpty() && !link.startsWith(QStringLiteral("http://")) && !link.startsWith(QStringLiteral("https://"))) {
@@ -942,7 +754,8 @@ void SubtitleBridge::downloadSubDl(int index, bool asSecondary) {
     QString base = row.value(QStringLiteral("release")).toString().trimmed();
     if (base.isEmpty()) base = row.value(QStringLiteral("title")).toString().trimmed();
     if (base.isEmpty()) base = QStringLiteral("subtitle");
-    base = QFileInfo(base).completeBaseName();
+    if (!subtitleExtension(base).isEmpty()) base = QFileInfo(base).completeBaseName();
+    base = cleanName(base);
     QString lang = row.value(QStringLiteral("language")).toString().trimmed();
     QString fileName = base;
     if (!lang.isEmpty()) fileName += QLatin1Char('.') + lang;
@@ -1075,108 +888,6 @@ bool SubtitleBridge::saveSubtitleBytes(const QByteArray& bytes, const QString& f
   emit notice(asSecondary ? tr("Downloaded and loaded as the second subtitle: %1").arg(clean)
                           : tr("Downloaded and loaded: %1").arg(clean));
   return true;
-}
-
-void SubtitleBridge::loginThen(std::function<void()> next) {
-  if (loggingIn_) return;
-  loggingIn_ = true;
-  afterLogin_ = std::move(next);
-  const QVariantMap cfg = settings();
-  QNetworkRequest request(QUrl(kApiBase + QStringLiteral("/login")));
-  request.setRawHeader("Api-Key", apiKey().toUtf8());
-  request.setRawHeader("User-Agent", kUserAgent.toUtf8());
-  request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-  request.setRawHeader("Accept", "application/json");
-  request.setTransferTimeout(15000);
-  QJsonObject body{{QStringLiteral("username"), cfg.value(QStringLiteral("username")).toString().trimmed()},
-                   {QStringLiteral("password"), cfg.value(QStringLiteral("password")).toString()}};
-  QNetworkReply* reply = net_->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
-  connect(reply, &QNetworkReply::finished, this, [this, reply] {
-    reply->deleteLater();
-    loggingIn_ = false;
-    auto next = std::move(afterLogin_);
-    afterLogin_ = nullptr;
-    const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || code != 200) {
-      finishDownloadError(code == 401 || code == 403
-                              ? tr("OpenSubtitles did not accept your username/password (%1). Check them in Settings > Video player, or clear them to download without signing in.").arg(code)
-                              : tr("Could not sign in to OpenSubtitles: %1").arg(code > 0 ? QStringLiteral("HTTP %1").arg(code) : reply->errorString()));
-      return;
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-    authToken_ = doc.object().value(QStringLiteral("token")).toString();
-    if (authToken_.isEmpty()) {
-      finishDownloadError(tr("OpenSubtitles returned no sign-in token."));
-      return;
-    }
-    if (next) next();
-  });
-}
-
-void SubtitleBridge::requestDownloadLink(int index, bool asSecondary) {
-  if (index < 0 || index >= results_.size()) return;
-  const QVariantMap row = results_.at(index).toMap();
-  const int fileId = row.value(QStringLiteral("fileId")).toInt();
-  QNetworkRequest request(QUrl(kApiBase + QStringLiteral("/download")));
-  request.setRawHeader("Api-Key", apiKey().toUtf8());
-  request.setRawHeader("User-Agent", kUserAgent.toUtf8());
-  request.setRawHeader("Accept", "application/json");
-  request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-  if (!authToken_.isEmpty()) request.setRawHeader("Authorization", "Bearer " + authToken_.toUtf8());
-  request.setTransferTimeout(15000);
-  const QByteArray body = QJsonDocument(QJsonObject{{QStringLiteral("file_id"), fileId}}).toJson(QJsonDocument::Compact);
-  QNetworkReply* reply = net_->post(request, body);
-  connect(reply, &QNetworkReply::finished, this, [this, reply, index, asSecondary] {
-    reply->deleteLater();
-    const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QByteArray replyBody = reply->readAll();
-    if (reply->error() != QNetworkReply::NoError || code != 200) {
-      const QString apiMsg = jsonErrorMessage(replyBody);
-      if (code == 401 || code == 406 || code == 407) {
-        // Token expired or too many downloads: report clearly instead of silently retrying.
-        finishDownloadError(code == 406
-                                ? tr("OpenSubtitles download limit reached for this account today. Try again tomorrow or use another account.")
-                                : code == 401 ? tr("OpenSubtitles needs you to sign in again (401). Check the username and password in Settings.")
-                                              : tr("OpenSubtitles refused the download (HTTP %1).").arg(code));
-      } else {
-        finishDownloadError(apiMsg.isEmpty()
-                                ? tr("Could not get the subtitle download link: %1")
-                                      .arg(code > 0 ? QStringLiteral("HTTP %1").arg(code) : reply->errorString())
-                                : tr("OpenSubtitles: %1").arg(apiMsg));
-      }
-      return;
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(replyBody);
-    const QJsonObject obj = doc.object();
-    const QString link = obj.value(QStringLiteral("link")).toString();
-    QString fileName = obj.value(QStringLiteral("file_name")).toString();
-    if (link.isEmpty()) {
-      finishDownloadError(tr("OpenSubtitles returned no download link."));
-      return;
-    }
-    if (fileName.isEmpty()) {
-      const QVariantMap row = results_.value(index).toMap();
-      fileName = row.value(QStringLiteral("title")).toString() + QStringLiteral(".") +
-                 row.value(QStringLiteral("language")).toString() + QStringLiteral(".srt");
-    }
-    fetchSubtitleFile(link, fileName, asSecondary);
-  });
-}
-
-void SubtitleBridge::fetchSubtitleFile(const QString& link, const QString& fileName, bool asSecondary) {
-  QNetworkRequest request{QUrl(link)};
-  request.setRawHeader("User-Agent", kUserAgent.toUtf8());
-  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-  request.setTransferTimeout(30000);
-  QNetworkReply* reply = net_->get(request);
-  connect(reply, &QNetworkReply::finished, this, [this, reply, fileName, asSecondary] {
-    reply->deleteLater();
-    if (reply->error() != QNetworkReply::NoError) {
-      finishDownloadError(tr("Could not download the subtitle file: %1").arg(reply->errorString()));
-      return;
-    }
-    saveSubtitleBytes(reply->readAll(), fileName, asSecondary);
-  });
 }
 
 void SubtitleBridge::finishDownloadError(const QString& error) {

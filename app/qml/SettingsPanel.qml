@@ -1308,8 +1308,8 @@ Popup {
               }
 
               SettingsCard {
-                title: "Online subtitles (SubDL & OpenSubtitles)"
-                note: "Optional. Local subtitle files next to the video and in the downloaded subtitles folder work without any account. Rancha asks SubDL first and OpenSubtitles second, and you can choose the source for each search in the player. Your API key, username and password stay on this computer."
+                title: "Online subtitles (SubDL)"
+                note: "Optional. Local subtitle files next to the video and in the downloaded subtitles folder work without any account. Online search uses SubDL; your API key stays on this computer and is only sent to SubDL."
                 Label { text: "SubDL API key (your own key)"; Layout.topMargin: 4 }
                 RTextField {
                   Layout.fillWidth: true
@@ -1322,30 +1322,6 @@ Popup {
                 Note {
                   font.pixelSize: 11
                   text: "SubDL limits for a free API key: 2,000 search requests and 50 subtitle downloads per day (SubDL Pro raises them to 30,000 searches and 2,000 downloads per day). Create or copy your key in your <a href=\"https://subdl.com\">subdl.com account</a>."
-                }
-                Label { text: "OpenSubtitles username (optional)"; Layout.topMargin: 8 }
-                RTextField {
-                  Layout.fillWidth: true
-                  maximumLength: 80
-                  text: SettingsBridge.openSubtitlesUsername
-                  placeholderText: "Your OpenSubtitles.com username"
-                  onEditingFinished: SettingsBridge.openSubtitlesUsername = text
-                }
-                Label { text: "OpenSubtitles password (optional)"; Layout.topMargin: 4 }
-                RTextField {
-                  Layout.fillWidth: true
-                  echoMode: TextInput.Password
-                  text: SettingsBridge.openSubtitlesPassword
-                  placeholderText: "Your OpenSubtitles.com password"
-                  onEditingFinished: SettingsBridge.openSubtitlesPassword = text
-                }
-                Note {
-                  font.pixelSize: 11
-                  text: "OpenSubtitles limits with your account: searches are unlimited and a free account allows 20 subtitle downloads per day. Without signing in, downloads are limited to 5 per IP address per day. Rancha uses its own OpenSubtitles application key, so you do not need an OpenSubtitles API key. Your username and password are only sent to OpenSubtitles when downloading a subtitle. See your quota on the <a href=\"https://www.opensubtitles.com\">OpenSubtitles account page</a>."
-                }
-                Note {
-                  visible: !SubtitleBridge.hasApiKey
-                  text: "OpenSubtitles search is not enabled in this build yet because Rancha's OpenSubtitles application key is not configured by the app developer. SubDL and local subtitles still work."
                 }
               }
 
@@ -1725,7 +1701,7 @@ Popup {
               }
               SettingsCard {
                 title: "Credits and licenses"
-                note: "Rancha uses open-source software (Qt, libmpv, FFmpeg, TagLib, libarchive, zlib, SQLite, nlohmann/json and optional SDL2), fonts (Poppins and Inter, SIL Open Font License 1.1) and icons whose authors are credited in THIRD_PARTY_NOTICES.md, included beside the program. Online services (TMDB, AniList, TVmaze, SteamGridDB, SubDL, OpenSubtitles and others) belong to their respective owners and are not affiliated with Rancha."
+                note: "Rancha uses open-source software (Qt, libmpv, FFmpeg, TagLib, libarchive, zlib, SQLite, nlohmann/json and optional SDL2), fonts (Poppins and Inter, SIL Open Font License 1.1) and icons whose authors are credited in THIRD_PARTY_NOTICES.md, included beside the program. Online services (TMDB, AniList, TVmaze, SteamGridDB, SubDL and others) belong to their respective owners and are not affiliated with Rancha."
               }
               SettingsCard {
                 title: "Your data"

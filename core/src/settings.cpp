@@ -368,8 +368,6 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.videoPlayerChoice = pick(f("videoPlayerChoice"), {"ask", "builtin", "external"}, base.videoPlayerChoice);
   s.videoExternalPlayer = plainText(f("videoExternalPlayer"), 500, base.videoExternalPlayer);
   s.videoExternalArgs = plainText(f("videoExternalArgs"), 500, base.videoExternalArgs);
-  s.openSubtitlesUsername = plainText(f("openSubtitlesUsername"), 80, base.openSubtitlesUsername);
-  s.openSubtitlesPassword = secretText(f("openSubtitlesPassword"), 200, base.openSubtitlesPassword);
   s.subdlApiKey = plainText(f("subdlApiKey"), 200, base.subdlApiKey);
   s.musicVolume = number(f("musicVolume"), 0, 100, base.musicVolume);
   s.musicOverlay = pick(f("musicOverlay"), {"hidden", "compact", "expanded"}, base.musicOverlay);
@@ -440,8 +438,6 @@ ordered_json toJson(const Settings& s) {
   out["videoPlayerChoice"] = s.videoPlayerChoice;
   out["videoExternalPlayer"] = s.videoExternalPlayer;
   out["videoExternalArgs"] = s.videoExternalArgs;
-  out["openSubtitlesUsername"] = s.openSubtitlesUsername;
-  out["openSubtitlesPassword"] = s.openSubtitlesPassword;
   out["subdlApiKey"] = s.subdlApiKey;
   out["musicVolume"] = s.musicVolume;
   out["musicOverlay"] = s.musicOverlay;
@@ -538,8 +534,6 @@ const Settings& SettingsStore::reset() {
   fresh.videoPlayerChoice = current_.videoPlayerChoice;
   fresh.videoExternalPlayer = current_.videoExternalPlayer;
   fresh.videoExternalArgs = current_.videoExternalArgs;
-  fresh.openSubtitlesUsername = current_.openSubtitlesUsername;
-  fresh.openSubtitlesPassword = current_.openSubtitlesPassword;
   fresh.subdlApiKey = current_.subdlApiKey;
   fresh.emulators = current_.emulators;
   fresh.closeToTray = current_.closeToTray;

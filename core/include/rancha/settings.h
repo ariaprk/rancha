@@ -92,13 +92,10 @@ struct Settings {
   std::string iconTone = "accent";  // accent | white | black | colorful
   std::string steamGridDbKey;
   std::string tmdbKey;
-  // Qt app only (video player): how videos open, the user's own player, and subtitle search credentials.
+  // Qt app only (video player): how videos open, the user's own player, and the SubDL API key.
   std::string videoPlayerChoice = "ask";  // ask | builtin | external
   std::string videoExternalPlayer;        // full path of the user's video player program ("" = system default)
   std::string videoExternalArgs = "\"{path}\"";  // arguments; {path} is replaced with the video file
-  // OpenSubtitles application key is supplied by Rancha's developer/build, never entered by users.
-  std::string openSubtitlesUsername;      // optional OpenSubtitles.com account (for higher download limits)
-  std::string openSubtitlesPassword;      // OpenSubtitles.com password (kept only on this computer)
   std::string subdlApiKey;                // user's own SubDL.com API key (kept only on this computer)
   int musicVolume = 70;
   std::string musicOverlay = "compact";      // hidden | compact | expanded
