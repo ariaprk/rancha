@@ -292,14 +292,13 @@ Popup {
       }
       Dim { visible: root.busy; text: "Searching…" }
       Dim { visible: !root.busy && root.games !== null && root.games.length === 0; text: "Nothing found with that name. Try a shorter name." }
-      ScrollView {
+      RScrollView {
         id: gamesScroll
         visible: root.games !== null && root.games.length > 0
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(gamesFlow.implicitHeight, 96)
         contentWidth: availableWidth
         clip: true
-        ScrollBar.vertical: RScrollBar {}
         Flow {
           id: gamesFlow
           width: gamesScroll.availableWidth
@@ -335,7 +334,6 @@ Popup {
         cellWidth: Math.floor(width / Math.max(1, Math.floor(width / (thumbWidth + 10))))
         cellHeight: thumbHeight + 10
         model: root.images || []
-        ScrollBar.vertical: RScrollBar {}
         delegate: Item {
           id: thumb
           required property var modelData

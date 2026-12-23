@@ -143,6 +143,7 @@ qt_add_qml_module(rancha
     qml/RSwitch.qml
     qml/RTextField.qml
     qml/RScrollBar.qml
+    qml/RScrollView.qml
     qml/RToolTip.qml
     qml/SettingsCard.qml
     qml/ToggleRow.qml

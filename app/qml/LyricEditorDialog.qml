@@ -244,12 +244,10 @@ Popup {
       Layout.fillHeight: true
       spacing: 12
 
-      ScrollView {
+      RScrollView {
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
-        ScrollBar.vertical: RScrollBar {}
-        ScrollBar.horizontal: RScrollBar {}
         TextArea {
           id: editor
           font.family: "monospace"

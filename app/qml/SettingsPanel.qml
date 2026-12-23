@@ -258,14 +258,14 @@ Popup {
         }
 
         // ---- right: the open tab
-        ScrollView {
+        RScrollView {
           id: settingsScroll
           Layout.fillWidth: true
           Layout.fillHeight: true
           clip: true
           contentWidth: availableWidth
-          ScrollBar.vertical: RScrollBar {}
-
+          ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+  
           ColumnLayout {
             id: pane
             readonly property real sidePad: settingsScroll.availableWidth >= 1100 ? 48 : 24

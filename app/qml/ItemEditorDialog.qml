@@ -453,13 +453,12 @@ Popup {
       }
 
       // ---- the fields
-      ScrollView {
+      RScrollView {
         id: fieldsScroll
         Layout.fillWidth: true
         Layout.fillHeight: true
         contentWidth: availableWidth
         clip: true
-        ScrollBar.vertical: RScrollBar {}
         ColumnLayout {
           width: fieldsScroll.availableWidth
           spacing: 6

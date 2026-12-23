@@ -535,13 +535,12 @@ Popup {
         text: "No matches from this source."
       }
 
-      ScrollView {
+      RScrollView {
         visible: root.candidates !== null && root.shownCandidates.length > 0
         Layout.fillWidth: true
         Layout.fillHeight: true
         contentWidth: availableWidth
         clip: true
-        ScrollBar.vertical: RScrollBar {}
         ColumnLayout {
           width: parent.width
           spacing: 6
@@ -628,14 +627,13 @@ Popup {
       spacing: 8
       Dim { visible: root.loadingDetails; text: "Loading details…" }
 
-      ScrollView {
+      RScrollView {
         visible: root.details !== null
         enabled: !root.applying
         Layout.fillWidth: true
         Layout.fillHeight: true
         contentWidth: availableWidth
         clip: true
-        ScrollBar.vertical: RScrollBar {}
         ColumnLayout {
           width: parent.width
           spacing: 8

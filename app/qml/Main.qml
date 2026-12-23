@@ -626,11 +626,6 @@ ApplicationWindow {
     id: backdrop
     property var view
     property Item host
-    x: 0
-    y: 0
-    width: Math.max(1, view ? Math.max(view.contentWidth, view.width) : 1)
-    height: Math.max(1, view ? Math.max(view.contentHeight, view.height) : 1)
-    z: -1
     acceptedButtons: Qt.LeftButton
     preventStealing: true
     property bool dragging: false
@@ -1407,6 +1402,11 @@ ApplicationWindow {
         readonly property bool marqueeEnabled: ["games", "reading", "apps"].indexOf(topBar.addSection) >= 0
         property bool marqueeActive: false
         property rect marqueeRect: Qt.rect(0, 0, 0, 0)
+        // Mouse-wheel / touchpad scrolling; the views are not draggable with the mouse (that gesture selects).
+        function scrollBy(view, dy) {
+          const maxY = Math.max(0, view.contentHeight - view.height)
+          view.contentY = Math.max(0, Math.min(maxY, view.contentY - dy))
+        }
 
         // A click on empty space (the gaps between the cards, after the last one, the margins) clears the selection,
         // as in the Electron app. Clicks on an item are taken by the item itself and never reach these.
@@ -1423,6 +1423,7 @@ ApplicationWindow {
           anchors.topMargin: 4
           visible: window.viewMode !== "list"
           clip: false
+          interactive: false   // no click-drag scrolling: dragging on empty space draws the selection rectangle
           TapHandler {
             acceptedButtons: Qt.LeftButton
             onTapped: if (!reorderDrag.engaged) LibraryModel.clearSelection()
@@ -1436,6 +1437,14 @@ ApplicationWindow {
           // cover (2:3, or square when compact) + 10 px + the text block (40 px; compact 20) + the gaps around the card
           cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 20 : 40)
           ScrollBar.vertical: RScrollBar {}
+          WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: (event) => {
+              const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y * 0.5
+              libraryArea.scrollBy(grid, dy)
+              event.accepted = true
+            }
+          }
           delegate: CoverCard {
             id: cardDelegate
             required property int index
@@ -1473,6 +1482,7 @@ ApplicationWindow {
           visible: window.viewMode === "list"
           clip: true
           spacing: 2
+          interactive: false   // no click-drag scrolling: dragging on empty space draws the selection rectangle
           TapHandler {  // empty space below the rows clears the selection
             acceptedButtons: Qt.LeftButton
             onTapped: if (!reorderDrag.engaged) LibraryModel.clearSelection()
@@ -1480,6 +1490,14 @@ ApplicationWindow {
           boundsBehavior: Flickable.StopAtBounds
           model: LibraryModel
           ScrollBar.vertical: RScrollBar {}
+          WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: (event) => {
+              const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y * 0.5
+              libraryArea.scrollBy(list, dy)
+              event.accepted = true
+            }
+          }
           delegate: Rectangle {
             id: rowDelegate
             required property int index
@@ -1606,8 +1624,15 @@ ApplicationWindow {
           border.color: ThemeBridge.accentColor
           opacity: 0.95
         }
-        MarqueeBackdrop { view: grid; host: libraryArea; parent: grid.contentItem; enabled: libraryArea.marqueeEnabled && window.viewMode !== "list" }
-        MarqueeBackdrop { view: list; host: libraryArea; parent: list.contentItem; enabled: libraryArea.marqueeEnabled && window.viewMode === "list" }
+        // One hit area behind the views: a drag that starts on empty space (or the gaps between cards/rows)
+        // reaches it because the views no longer scroll by click-dragging.
+        MarqueeBackdrop {
+          anchors.fill: parent
+          z: -1
+          host: libraryArea
+          view: window.viewMode === "list" ? list : grid
+          enabled: libraryArea.marqueeEnabled
+        }
 
         Text {
           anchors.centerIn: parent

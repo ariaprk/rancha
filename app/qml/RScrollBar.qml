@@ -7,6 +7,10 @@ import Rancha
 // never sit under it). It appears while scrolling or while the pointer is on it.
 ScrollBar {
   id: control
+  implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                          implicitContentWidth + leftPadding + rightPadding)
+  implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                           implicitContentHeight + topPadding + bottomPadding)
   padding: 4
   minimumSize: orientation === Qt.Horizontal ? height / width : width / height
 

@@ -1415,7 +1415,7 @@ Item {
         MiniButton { label: "Done"; boxHeight: 30; onClicked: root.panel = "" }
       }
 
-      ScrollView {
+      RScrollView {
         id: panelScroll
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -2759,12 +2759,12 @@ Item {
           font.pixelSize: 12
         }
       }
-      ScrollView {
+      RScrollView {
         id: subResultsScroll
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
-        ScrollBar.vertical: RScrollBar {}
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         ColumnLayout {
           width: Math.max(0, subResultsScroll.availableWidth)
           spacing: 8
