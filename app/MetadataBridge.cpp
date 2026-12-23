@@ -274,7 +274,7 @@ int MetadataBridge::download(const QString& sourceId, const QString& url) {
   }
 
   QNetworkRequest net{QUrl(url)};
-  net.setTransferTimeout(online::kTimeoutMs);
+  net.setTransferTimeout(online::kPictureTimeoutMs);
   net.setRawHeader("User-Agent", "Rancha");
   // A redirect is followed only to a host that is allowed too.
   net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);

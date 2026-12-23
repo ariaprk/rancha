@@ -158,6 +158,7 @@ void SettingsBridge::setMusicShowQueue(bool value) { save("musicShowQueue", valu
 void SettingsBridge::setMusicShowLyrics(bool value) { save("musicShowLyrics", value); }
 void SettingsBridge::setBigPictureShowLyrics(bool value) { save("bigPictureShowLyrics", value); }
 void SettingsBridge::setMiniPlayerOn(bool value) { save("miniPlayerOn", value); }
+void SettingsBridge::setMusicPlayerHidden(bool value) { save("musicPlayerHidden", value); }
 void SettingsBridge::setMusicUseQueue(bool value) { save("musicUseQueue", value); }
 void SettingsBridge::setMusicQueueWidth(int value) { save("musicQueueWidth", value); }
 void SettingsBridge::setMusicNowWidth(int value) { save("musicNowWidth", value); }

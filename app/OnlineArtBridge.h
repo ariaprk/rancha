@@ -36,8 +36,9 @@ class OnlineArtBridge : public QObject {
   /// Lists the pictures of one title. Answers with imagesDone(ticket, [{id, thumb, url, width, height, style}], error).
   Q_INVOKABLE int listImages(const QString& provider, const QString& id, const QString& kind);
   /// Downloads one picture to a temporary file. Answers with downloadDone(ticket, url, error); `url` is a file URL
-  /// for LibraryModel.openPicture, "" on failure. The temporary files are deleted when the app closes.
-  Q_INVOKABLE int download(const QString& provider, const QString& url);
+  /// for LibraryModel.openPicture, "" on failure. If `url` fails, `fallbackUrl` (the smaller preview picture of the
+  /// same item, when it differs) is tried before giving up. The temporary files are deleted when the app closes.
+  Q_INVOKABLE int download(const QString& provider, const QString& url, const QString& fallbackUrl = QString());
 
  signals:
   void searchDone(int ticket, const QVariantList& games, const QString& error);

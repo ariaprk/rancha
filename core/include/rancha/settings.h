@@ -116,7 +116,8 @@ struct Settings {
   bool musicShowQueue = true;
   bool musicShowLyrics = true;  // lyric pane on at first start; the user's later choice is kept
   bool bigPictureShowLyrics = true;  // show the lyrics pane in Big Picture while a song plays
-  bool miniPlayerOn = false;         // the mini player pill in the top bar, remembered between launches
+  bool miniPlayerOn = true;          // the mini player pill in the top bar, on at first start, remembered after
+  bool musicPlayerHidden = false;    // Qt app only: the Music page player panes are hidden (shown at first start)
   bool musicUseQueue = true;    // on: the queue plays next before repeat-one/shuffle; off: only those rules
   std::vector<std::string> musicColumns{"cover", "title", "artist", "album", "duration", "lyrics"};
   MusicSort musicSort;

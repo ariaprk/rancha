@@ -61,6 +61,7 @@ struct Request {
 
 inline constexpr std::size_t kMaxArtBytes = 15 * 1024 * 1024;  // a bigger picture is refused
 inline constexpr int kTimeoutMs = 20000;
+inline constexpr int kPictureTimeoutMs = 45000;  // picture hosts can be much slower than the JSON APIs
 inline constexpr std::size_t kMaxTermLength = 120;  // in UTF-16 units, like JavaScript's slice(0, 120)
 
 /// The search text as it is sent: trimmed, at most 120 characters. "" = nothing to search (no request is made).

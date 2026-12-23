@@ -433,6 +433,7 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.musicShowLyrics = boolean(f("musicShowLyrics"), base.musicShowLyrics);
   s.bigPictureShowLyrics = boolean(f("bigPictureShowLyrics"), base.bigPictureShowLyrics);
   s.miniPlayerOn = boolean(f("miniPlayerOn"), base.miniPlayerOn);
+  s.musicPlayerHidden = boolean(f("musicPlayerHidden"), base.musicPlayerHidden);
   s.musicUseQueue = boolean(f("musicUseQueue"), base.musicUseQueue);
   s.musicColumns = musicColumnList(f("musicColumns"), base.musicColumns);
   s.musicSort = musicSortValue(f("musicSort"), base.musicSort);
@@ -507,6 +508,7 @@ ordered_json toJson(const Settings& s) {
   out["musicShowLyrics"] = s.musicShowLyrics;
   out["bigPictureShowLyrics"] = s.bigPictureShowLyrics;
   out["miniPlayerOn"] = s.miniPlayerOn;
+  out["musicPlayerHidden"] = s.musicPlayerHidden;
   out["musicUseQueue"] = s.musicUseQueue;
   out["musicColumns"] = s.musicColumns;
   out["musicSort"] = ordered_json{{"column", s.musicSort.column}, {"desc", s.musicSort.desc}};
@@ -605,6 +607,7 @@ const Settings& SettingsStore::reset() {
   fresh.showTrayIcon = current_.showTrayIcon;
   fresh.musicTrackNotifications = current_.musicTrackNotifications;
   fresh.miniPlayerOn = current_.miniPlayerOn;
+  fresh.musicPlayerHidden = current_.musicPlayerHidden;
   fresh.bigPictureShowLyrics = current_.bigPictureShowLyrics;
   fresh.gameEndNotifications = current_.gameEndNotifications;
   current_ = std::move(fresh);

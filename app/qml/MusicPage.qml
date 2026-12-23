@@ -32,8 +32,9 @@ Item {
   property bool miniPlayerOn: false
   signal miniPlayerToggled
   // "Hide music player": the player panes slide down out of view (only the bottom bar stays), and the
-  // song library takes their place (same cover / compact / list layouts as the other sections).
-  property bool playerHidden: false
+  // song library takes their place (same cover / compact / list layouts as the other sections). The choice
+  // is saved in SettingsBridge.musicPlayerHidden; the player is shown on a fresh install.
+  readonly property bool playerHidden: SettingsBridge.musicPlayerHidden
   // 0 = the player panes fill the stage, 1 = the song library fills it. One animated value drives both
   // layers: the player slides out downward and only fades near the edge, while the library fades/settles in
   // behind it. Driving both from the same value keeps them in step and avoids abrupt show/hide pops.
@@ -246,7 +247,7 @@ Item {
     if (!id) return
     PlaylistModel.select(id)
     page.showPlaylist()
-    page.playerHidden = false
+    SettingsBridge.musicPlayerHidden = false
   }
   Timer { id: libraryRefreshTimer; interval: 0; onTriggered: page.refreshLibrary() }
   function clickRow(row, modifiers) {
@@ -512,7 +513,7 @@ Item {
         text: page.playerHidden ? "Show music player" : "Hide music player"
         tip: page.playerHidden ? "Bring the queue, song list and lyrics back"
                                : "Hide the player panes and browse songs as a library"
-        onClicked: page.playerHidden = !page.playerHidden
+        onClicked: SettingsBridge.musicPlayerHidden = !SettingsBridge.musicPlayerHidden
       }
     }
 

@@ -221,7 +221,11 @@ void testMusicFields() {
   CHECK(!m.musicLyricsAutoFetch && !m.musicWatchFolders);
   CHECK(sanitizeSettings(json{{"musicReplayGain", "loud"}}).musicReplayGain == "track");
   CHECK(d.musicRowHeight == 44 && d.musicRowStripes);
-  CHECK(d.bigPictureShowLyrics && !d.miniPlayerOn);
+  CHECK(d.bigPictureShowLyrics && d.miniPlayerOn);
+  CHECK(!d.musicPlayerHidden);
+  CHECK(sanitizeSettings(json{{"musicPlayerHidden", true}}).musicPlayerHidden);
+  CHECK(sanitizeSettings(json{{"musicPlayerHidden", "yes"}}) == Settings{});
+  CHECK(toJson(d).dump().find("\"musicPlayerHidden\":false") != std::string::npos);
   {
     const Settings bp = sanitizeSettings(json{{"bigPictureShowLyrics", false}, {"miniPlayerOn", true}});
     CHECK(!bp.bigPictureShowLyrics && bp.miniPlayerOn);

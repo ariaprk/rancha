@@ -53,6 +53,7 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(bool musicShowLyrics READ musicShowLyrics WRITE setMusicShowLyrics NOTIFY changed)
   Q_PROPERTY(bool bigPictureShowLyrics READ bigPictureShowLyrics WRITE setBigPictureShowLyrics NOTIFY changed)
   Q_PROPERTY(bool miniPlayerOn READ miniPlayerOn WRITE setMiniPlayerOn NOTIFY changed)
+  Q_PROPERTY(bool musicPlayerHidden READ musicPlayerHidden WRITE setMusicPlayerHidden NOTIFY changed)
   Q_PROPERTY(bool musicUseQueue READ musicUseQueue WRITE setMusicUseQueue NOTIFY changed)
   Q_PROPERTY(int musicQueueWidth READ musicQueueWidth WRITE setMusicQueueWidth NOTIFY changed)
   Q_PROPERTY(int musicNowWidth READ musicNowWidth WRITE setMusicNowWidth NOTIFY changed)
@@ -131,6 +132,8 @@ class SettingsBridge : public QObject {
   void setBigPictureShowLyrics(bool value);
   bool miniPlayerOn() const { return settings_.miniPlayerOn; }
   void setMiniPlayerOn(bool value);
+  bool musicPlayerHidden() const { return settings_.musicPlayerHidden; }
+  void setMusicPlayerHidden(bool value);
   bool musicUseQueue() const { return settings_.musicUseQueue; }
   void setMusicUseQueue(bool value);
   int musicQueueWidth() const { return settings_.musicQueueWidth; }

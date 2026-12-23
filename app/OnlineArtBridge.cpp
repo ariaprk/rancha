@@ -210,7 +210,7 @@ int OnlineArtBridge::listImages(const QString& providerId, const QString& id, co
   return ticket;
 }
 
-int OnlineArtBridge::download(const QString& providerId, const QString& url) {
+int OnlineArtBridge::download(const QString& providerId, const QString& url, const QString& fallbackUrl) {
   const int ticket = ++nextTicket_;
   const auto fail = [this, ticket](const QString& error) {
     later([this, ticket, error] { emit downloadDone(ticket, {}, error); });
@@ -226,12 +226,22 @@ int OnlineArtBridge::download(const QString& providerId, const QString& url) {
     return ticket;
   }
 
-  // One retry after a network failure: connections to some picture hosts are flaky and a second try often works.
-  const auto attempt = std::make_shared<std::function<void(int)>>();
-  *attempt = [this, p, url, ticket, attempt](int triesLeft) {
-    QNetworkRequest net{QUrl(url)};
-    net.setTransferTimeout(online::kTimeoutMs);
+  // The full picture first, then (when it differs) the smaller preview picture the dialog already loaded,
+  // as a fallback for hosts that stall on the big file.
+  QStringList candidates;
+  candidates << url;
+  if (!fallbackUrl.isEmpty() && fallbackUrl != url && online::downloadAllowed(p, fallbackUrl.toStdString()))
+    candidates << fallbackUrl;
+
+  // One quick retry after a network failure: connections to some picture hosts are flaky and a second try often
+  // works. A timeout goes straight to the next candidate instead of waiting the same long timeout again.
+  const auto attempt = std::make_shared<std::function<void(int, int)>>();
+  *attempt = [this, p, candidates, ticket, attempt](int index, int triesLeft) {
+    const QString current = candidates.at(index);
+    QNetworkRequest net{QUrl(current)};
+    net.setTransferTimeout(online::kPictureTimeoutMs);
     net.setRawHeader("User-Agent", "Rancha");
+    net.setRawHeader("Accept", "image/*,*/*;q=0.8");
     // A redirect is followed only to a host that is allowed too (fetch would follow any).
     net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
     QNetworkReply* reply = network_.get(net);
@@ -256,33 +266,49 @@ int OnlineArtBridge::download(const QString& providerId, const QString& url) {
         reply->abort();
       }
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, ticket, state, triesLeft, attempt] {
-      const QString networkError = reply->errorString();
-      reply->deleteLater();
-      const auto done = [this, ticket](const QString& file, const QString& error) { emit downloadDone(ticket, file, error); };
-      if (state->blocked) return done({}, QStringLiteral("That picture address is not allowed."));
-      if (state->tooBig) return done({}, QStringLiteral("The picture is empty or too large."));
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, ticket, state, index, triesLeft, attempt, candidates] {
+      const QString networkError = reply->errorString().trimmed();
+      const bool timedOut = reply->error() == QNetworkReply::TimeoutError;
       const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-      if (!status.isValid()) {
-        if (triesLeft > 1) {
-          QTimer::singleShot(800, this, [attempt, triesLeft] { (*attempt)(triesLeft - 1); });
+      reply->deleteLater();
+
+      // `retrySame` is only for a short network failure (no HTTP answer, not a timeout); an HTTP error or a
+      // timeout moves on to the fallback picture at once.
+      const auto retryOrFinish = [this, ticket, index, triesLeft, attempt, candidates, timedOut](const QString& message,
+                                                                                               bool retrySame) {
+        if (retrySame && triesLeft > 1) {
+          QTimer::singleShot(800, this, [attempt, index, triesLeft] { (*attempt)(index, triesLeft - 1); });
           return;
         }
-        const QString detail = networkError.trimmed();
-        return done({}, detail.isEmpty() ? QStringLiteral("Could not download the picture.")
-                                         : QStringLiteral("Could not download the picture: %1.").arg(detail));
+        if (index + 1 < candidates.size()) {
+          (*attempt)(index + 1, 2);
+          return;
+        }
+        emit downloadDone(ticket, {}, message);
+      };
+
+      if (state->blocked) return retryOrFinish(QStringLiteral("That picture address is not allowed."), false);
+      if (state->tooBig) return retryOrFinish(QStringLiteral("The picture is empty or too large."), false);
+      if (!status.isValid()) {
+        const QString detail = networkError;
+        return retryOrFinish(detail.isEmpty() ? QStringLiteral("Could not download the picture.")
+                                              : QStringLiteral("Could not download the picture: %1.").arg(detail),
+                             !timedOut);
       }
       const int code = status.toInt();
-      if (code < 200 || code > 299) return done({}, QStringLiteral("Could not download the picture (%1).").arg(code));
+      if (code < 200 || code > 299)
+        return retryOrFinish(QStringLiteral("Could not download the picture (%1).").arg(code), false);
       QByteArray bytes = reply->readAll();
       if (bytes.isEmpty() || bytes.size() > static_cast<qsizetype>(online::kMaxArtBytes))
-        return done({}, QStringLiteral("The picture is empty or too large."));
+        return retryOrFinish(QStringLiteral("The picture is empty or too large."), false);
 
       QBuffer buffer(&bytes);
       buffer.open(QIODevice::ReadOnly);
       QImageReader reader(&buffer);
       const QByteArray format = reader.format();
-      if (format.isEmpty() || reader.read().isNull()) return done({}, QStringLiteral("The downloaded picture could not be read."));
+      if (format.isEmpty() || reader.read().isNull())
+        return retryOrFinish(QStringLiteral("The downloaded picture could not be read."), false);
       buffer.close();
 
       const QString path = QDir::temp().filePath(QStringLiteral("rancha-online-%1.%2")
@@ -292,13 +318,13 @@ int OnlineArtBridge::download(const QString& providerId, const QString& url) {
       if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
         file.close();
         QFile::remove(path);
-        return done({}, QStringLiteral("The downloaded picture could not be stored."));
+        return retryOrFinish(QStringLiteral("The downloaded picture could not be stored."), false);
       }
       file.close();
       tempPictures_ << path;
-      done(QUrl::fromLocalFile(path).toString(), {});
+      emit downloadDone(ticket, QUrl::fromLocalFile(path).toString(), {});
     });
   };
-  (*attempt)(2);
+  (*attempt)(0, 2);
   return ticket;
 }

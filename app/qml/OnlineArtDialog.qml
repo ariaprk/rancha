@@ -106,7 +106,8 @@ Popup {
     if (!provider || !chosen || downloading) return
     downloading = true
     error = ""
-    downloadTicket = OnlineArtBridge.download(provider.id, chosen.url)
+    const fallback = chosen.thumb && chosen.thumb !== chosen.url ? chosen.thumb : ""
+    downloadTicket = OnlineArtBridge.download(provider.id, chosen.url, fallback)
   }
   onClosed: {
     searchTicket = -1

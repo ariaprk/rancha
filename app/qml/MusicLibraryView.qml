@@ -105,8 +105,11 @@ Item {
     LibraryModel.setFavorites([itemId], !(item && item.isFavorite))
   }
   function scrollBy(view, dy) {
-    const maxY = Math.max(0, view.contentHeight - view.height)
-    view.contentY = Math.max(0, Math.min(maxY, view.contentY - dy))
+    // A view with a header (the playlists) puts the header above its first item, so its top is originY
+    // (negative by the header height), not 0. Clamping at 0 used to skip the playlists forever once scrolled.
+    const minY = Math.min(0, view.originY)
+    const maxY = Math.max(minY, view.contentHeight - view.height + minY)
+    view.contentY = Math.max(minY, Math.min(maxY, view.contentY - dy))
   }
   function marqueeApply(rect, baseIds) {
     const view = lib.viewMode === "list" ? libList : libGrid
@@ -153,32 +156,42 @@ Item {
     border.color: hot ? ThemeBridge.tint : ThemeBridge.border
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
-    Rectangle {
-      width: 40; height: 40; radius: 11
-      anchors.left: parent.left; anchors.leftMargin: 12; anchors.top: parent.top; anchors.topMargin: 12
-      color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
-      Icon { anchors.centerIn: parent; name: "folder"; size: 20; color: ThemeBridge.tint }
-    }
-    Column {
-      anchors.left: parent.left; anchors.leftMargin: 12
-      anchors.right: parent.right; anchors.rightMargin: 10
-      anchors.bottom: parent.bottom; anchors.bottomMargin: 10
-      spacing: 1
-      Text {
-        width: parent.width
-        elide: Text.ElideRight
-        text: card.cardName
-        color: ThemeBridge.text
-        font.family: ThemeBridge.fontBold
-        font.weight: Font.DemiBold
-        font.pixelSize: 13
+    // Icon on the left, name and song count beside it on the right (never over the icon).
+    RowLayout {
+      anchors.fill: parent
+      anchors.leftMargin: 12
+      anchors.rightMargin: 12
+      spacing: 10
+      Rectangle {
+        Layout.preferredWidth: 40
+        Layout.preferredHeight: 40
+        Layout.alignment: Qt.AlignVCenter
+        radius: 11
+        color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
+        Icon { anchors.centerIn: parent; name: "folder"; size: 20; color: ThemeBridge.tint }
       }
-      Text {
-        width: parent.width
-        elide: Text.ElideRight
-        text: card.cardSongCount + (card.cardSongCount === 1 ? " song" : " songs")
-        color: ThemeBridge.textDim
-        font.pixelSize: 11
+      ColumnLayout {
+        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignVCenter
+        spacing: 1
+        Text {
+          Layout.fillWidth: true
+          elide: Text.ElideRight
+          maximumLineCount: 1
+          text: card.cardName
+          color: ThemeBridge.text
+          font.family: ThemeBridge.fontBold
+          font.weight: Font.DemiBold
+          font.pixelSize: 13
+        }
+        Text {
+          Layout.fillWidth: true
+          elide: Text.ElideRight
+          maximumLineCount: 1
+          text: card.cardSongCount + (card.cardSongCount === 1 ? " song" : " songs")
+          color: ThemeBridge.textDim
+          font.pixelSize: 11
+        }
       }
     }
     MouseArea {
