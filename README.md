@@ -1,5 +1,8 @@
 # Rancha (Qt)
 
+**Most parts are not tested yet! You may experience weird behavior! We appreciate your bug reports.
+Do not import games from steam! We're on it and it will be fixed soon**
+
 A native rewrite of Rancha in **C++20 and Qt 6 (Qt Quick / QML)**. It lives next to the Electron app (which keeps working
 as it is) and will, step by step, get the same features: library, launcher, readers, music, Big Picture, and a video player
 with libmpv inside the window. Windows and Linux are built together from the start.
