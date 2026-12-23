@@ -122,6 +122,7 @@ qt_add_qml_module(rancha
     qml/CropDialog.qml
     qml/ItemEditorDialog.qml
     qml/MoveDialog.qml
+    qml/HiddenGamesDialog.qml
     qml/DeleteDialog.qml
     qml/BulkTagDialog.qml
     qml/ItemMenu.qml

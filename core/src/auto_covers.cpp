@@ -74,7 +74,8 @@ std::optional<std::string> autoCoverName(std::string_view itemId, const fs::path
 AutoCoverStore::AutoCoverStore(fs::path dir) : dir_(std::move(dir)) { fs::create_directories(dir_); }
 
 bool AutoCoverStore::wants(const Item& item) {
-  return item.kind == ItemKind::Readable && item.target && !item.target->empty() && !item.coverFile;
+  return (item.kind == ItemKind::Readable || item.kind == ItemKind::Video) && item.target && !item.target->empty() &&
+         !item.coverFile;
 }
 
 std::optional<std::string> AutoCoverStore::nameFor(const Item& item) const {

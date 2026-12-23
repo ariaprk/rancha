@@ -13,6 +13,7 @@ RMenu {
   signal deleteRequested(var ids)
   signal tagRequested(var ids, string mode)
   signal launchRequested(string id)
+  signal hideRequested(var ids)
   signal locateRequested(string id, bool folder)  // a missing item: choose its new place
 
   property var entries: []  // [{label, hint, run, separator, danger}]
@@ -42,7 +43,8 @@ RMenu {
           if (err !== "") LibraryModel.showStatus(err)
         }
       })
-      list.push({ label: LibraryModel.openLabel(item.kind), run: () => root.launchRequested(item.id) })
+      if (item.isRunning) list.push({ label: "Close", run: () => LibraryModel.stop(item.id) })
+      else list.push({ label: LibraryModel.openLabel(item.kind), run: () => root.launchRequested(item.id) })
       if (item.target !== "" && !item.missing && !item.storeNotInstalled) list.push({ label: "Show in file manager", run: () => LibraryModel.revealInFileManager(item.id) })
       if (item.missing) {
         list.push({ label: "Locate file…", run: () => root.locateRequested(item.id, false) })
@@ -57,6 +59,8 @@ RMenu {
     })
     if (!item.protected) list.push({ label: "Move to…", run: () => root.moveRequested([item.id]) })
     if (!item.protected) list.push({ label: "Copy to…", run: () => root.copyRequested([item.id]) })
+    if (!item.protected && !item.isFolder && item.kind === "launchable" && (item.target || "") !== "")
+      list.push({ label: "Hide", run: () => root.hideRequested([item.id]) })
     list.push({ label: LibraryModel.markLabel(item.kind, item.isDone), run: () => LibraryModel.setDone([item.id], !item.isDone) })
     if (LibraryModel.canReorder()) {
       list.push(separator)
@@ -73,6 +77,10 @@ RMenu {
   function bulkEntries() {
     const ids = LibraryModel.selectedIds
     const info = LibraryModel.selectionInfo()
+    const hideable = ids.filter(id => {
+      const item = LibraryModel.itemById(id)
+      return !item.protected && !item.isFolder && item.kind === "launchable" && (item.target || "") !== ""
+    })
     const list = [
       { label: info.everyFavorite ? "Remove from favorites" : "Add to favorites", run: () => LibraryModel.setFavorites(ids, !info.everyFavorite) },
       { label: info.everyDone ? "Mark as not done" : "Mark as done", run: () => LibraryModel.setDone(ids, !info.everyDone) },
@@ -82,6 +90,8 @@ RMenu {
       { label: "Copy to…", run: () => root.copyRequested(ids) },
       separator
     ]
+    if (hideable.length > 0)
+      list.push({ label: hideable.length === 1 ? "Hide" : "Hide " + hideable.length + " games", run: () => root.hideRequested(hideable) })
     if (info.deletable.length > 0) list.push({ label: "Delete…", danger: true, run: () => root.deleteRequested(info.deletable) })
     list.push(separator)
     list.push({ label: "Clear selection", run: () => LibraryModel.clearSelection() })

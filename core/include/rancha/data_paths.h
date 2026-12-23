@@ -51,6 +51,8 @@ struct DataPaths {
   std::filesystem::path gameStores() const { return root / "game-stores.json"; }
   /// Qt app only: downloaded covers of store games.
   std::filesystem::path storeCovers() const { return root / "store-covers"; }
+  /// Qt app only: launchable items the user hid from the library (kept out of rescans too).
+  std::filesystem::path hiddenGames() const { return root / "hidden-games.json"; }
 };
 
 /// The folder Electron calls "appData". Empty when the system gives no usable answer

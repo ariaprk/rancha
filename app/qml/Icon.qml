@@ -61,6 +61,7 @@ Item {
     "save": "M12 3v12 M7 10l5 5 5-5 M5 21h14",
     "download": "M12 4v11 M7 10l5 5 5-5 M4 21h16",
     "store": "M5 8h14l1 12H4z M9 8V6a3 3 0 0 1 6 0v2",
+    "eye": "M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z M15 12a3 3 0 1 1-6 0a3 3 0 0 1 6 0z",
     "info": "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M12 11v6 M12 7.5v.01",
     // video player: drawn for Rancha on the same 24x24 line grid
     "fullscreen": "M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5",

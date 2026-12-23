@@ -226,6 +226,7 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   m[QStringLiteral("missing")] = missingIds_.count(item.id) > 0;
   m[QStringLiteral("store")] = storeState.store;
   m[QStringLiteral("storeNotInstalled")] = storeState.notInstalled;
+  m[QStringLiteral("isRunning")] = runningIds_.contains(QString::fromStdString(item.id));
   const auto at = byId_.find(item.id);
   if (at != byId_.end()) m[QStringLiteral("location")] = QString::fromStdString(rancha::locationOf(items_, byId_, at->second));
   return m;
@@ -462,6 +463,7 @@ std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha
     if (rancha::GamingStore* store = sharedGamingStoreOrNull()) options = rancha::gameGaming(store->get(), itemId).start;
     GameRunner::Job job;
     job.name = itemName;
+    job.itemId = itemId;
     job.start = rancha::applyGameOptions(std::move(plan), options, rancha::kPlatform, false);
     job.extraEnv = job.start.env;
     job.failText = "The emulator could not be started: " + command.command;
@@ -641,6 +643,7 @@ std::string startWithWine(const rancha::Item& item, const std::string& exe) {
   plan.cwd = launch.cwd;
   GameRunner::Job job;
   job.name = item.name;
+  job.itemId = item.id;
   job.start = rancha::applyGameOptions(std::move(plan), game.start, rancha::kPlatform, true);
   job.extraEnv = launch.env;
   job.failText = "Could not start " + build->name + ": " + launch.command;
@@ -1206,6 +1209,11 @@ QString LibraryModel::launch(const QString& id) {
   if (!found || found->kind == rancha::ItemKind::Collection) return {};
   const rancha::Item item = *found;  // a copy: items_ may change below
   const QString name = QString::fromStdString(item.name);
+  if (runningIds_.contains(QString::fromStdString(item.id))) {
+    const QString text = QStringLiteral("“%1” is already running. Close it first.").arg(name);
+    setStatus(text);
+    return text;
+  }
 
   // Comics, manga and PDFs open in the built-in reader (R6), not in the system's PDF viewer.
   if (item.kind == rancha::ItemKind::Readable) {
@@ -1329,6 +1337,7 @@ QString LibraryModel::launch(const QString& id) {
     }
     GameRunner::Job job;
     job.name = it.name;
+    job.itemId = it.id;
     job.start = rancha::applyGameOptions(plan, options, rancha::kPlatform, false);
     job.extraEnv = job.start.env;
     return GameRunner::instance().run(std::move(job));
@@ -1385,6 +1394,14 @@ QString LibraryModel::launch(const QString& id) {
 }
 
 // ---------------------------------------------------------------- the game screen and missing files
+
+bool LibraryModel::isRunning(const QString& id) const { return runningIds_.contains(id); }
+
+QString LibraryModel::stop(const QString& id) {
+  if (!runningIds_.contains(id)) return QStringLiteral("That game is not running.");
+  if (!GameRunner::instance().stopItem(id.toStdString())) return QStringLiteral("The game could not be stopped.");
+  return {};
+}
 
 bool LibraryModel::opensGameScreen(const QString& id) const {
   const rancha::Item* item = find(id.toStdString());
@@ -1683,6 +1700,9 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
     const QString name = map.value(QStringLiteral("name")).toString().trimmed();
     const QString target = map.value(QStringLiteral("target")).toString().trimmed();
     if (gameKey.isEmpty() || target.isEmpty()) continue;
+    const QString targetKey = QString::fromStdString(rancha::pathKey(target.toStdString()));
+    // A hidden game stays out of the library: store rescans must not recreate or move it back in.
+    if (hiddenKeys_.contains(targetKey)) continue;
     StoreUiState state;
     state.known = true;
     state.notInstalled = !map.value(QStringLiteral("installed")).toBool();
@@ -1691,7 +1711,6 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
                                                                                           : QStringLiteral("Epic Games");
     states.insert(target, state);
     if (name.isEmpty()) continue;
-    const QString targetKey = QString::fromStdString(rancha::pathKey(target.toStdString()));
     const std::string wantedId = map.value(QStringLiteral("itemId")).toString().toStdString();
     const rancha::Item* existing = nullptr;
     if (!wantedId.empty()) {
@@ -1842,6 +1861,100 @@ void LibraryModel::storeStateChanged() {
     emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1),
                      {StoreRole, StoreNotInstalledRole, CoverUrlRole});
   emit bigPictureChanged();
+}
+
+QVariantList LibraryModel::hiddenItems() const { return hiddenEntries_; }
+
+QString LibraryModel::hideItems(const QStringList& ids) {
+  if (!repo_) return notOpen();
+  QStringList eligible;
+  for (const QString& id : ids) {
+    const rancha::Item* item = find(id.toStdString());
+    if (!item || item->kind != rancha::ItemKind::Launchable || !item->target || item->target->empty() ||
+        rancha::isProtectedSection(item->id, item->parentId))
+      continue;
+    if (runningIds_.contains(QString::fromStdString(item->id)))
+      return QStringLiteral("Close “%1” before hiding it.").arg(QString::fromStdString(item->name));
+    if (!eligible.contains(QString::fromStdString(item->id))) eligible.append(QString::fromStdString(item->id));
+  }
+  if (eligible.isEmpty()) return QStringLiteral("Only games and apps can be hidden.");
+  const QSet<QString> oldKeys = hiddenKeys_;
+  const QVariantList oldEntries = hiddenEntries_;
+  QStringList hiddenNames;
+  for (const QString& id : eligible) {
+    const rancha::Item* item = find(id.toStdString());
+    if (!item || !item->target) continue;
+    const QString key = QString::fromStdString(rancha::pathKey(*item->target));
+    if (hiddenKeys_.contains(key)) continue;
+    hiddenKeys_.insert(key);
+    const StoreUiState state = storeStateFor(*item);
+    QVariantMap entry;
+    entry[QStringLiteral("key")] = key;
+    entry[QStringLiteral("name")] = QString::fromStdString(item->name);
+    entry[QStringLiteral("target")] = QString::fromStdString(*item->target);
+    entry[QStringLiteral("store")] = state.store;
+    QString cover = item->coverFile ? coverUrl(QString::fromStdString(*item->coverFile)) : state.cover;
+    if (cover.isEmpty()) cover = AutoCoverProvider::urlFor(*item);
+    entry[QStringLiteral("cover")] = cover;
+    entry[QStringLiteral("itemId")] = QString::fromStdString(item->id);
+    hiddenEntries_.append(entry);
+    hiddenNames << QString::fromStdString(item->name);
+  }
+  if (hiddenNames.isEmpty()) return {};
+  QString error;
+  if (!saveHidden(&error)) {
+    hiddenKeys_ = oldKeys;
+    hiddenEntries_ = oldEntries;
+    return QStringLiteral("Could not save the hidden games list: %1").arg(error);
+  }
+  bool selectionTouched = false;
+  for (const QString& id : eligible) {
+    if (selection_.ids.erase(id.toStdString()) > 0) selectionTouched = true;
+    if (selection_.anchor && *selection_.anchor == id.toStdString()) selection_.anchor.reset();
+  }
+  refresh();
+  if (selectionTouched) emit selectionChanged();
+  emit hiddenChanged();
+  setStatus(hiddenNames.size() == 1 ? QStringLiteral("Hid “%1”.").arg(hiddenNames.front())
+                                    : plural(static_cast<int>(hiddenNames.size()), "hidden item", "hidden items"));
+  return {};
+}
+
+QString LibraryModel::unhideItems(const QStringList& keys) {
+  if (!repo_) return notOpen();
+  QSet<QString> wanted;
+  for (const QString& key : keys) wanted.insert(key);
+  if (wanted.isEmpty()) return {};
+  const QSet<QString> oldKeys = hiddenKeys_;
+  const QVariantList oldEntries = hiddenEntries_;
+  QVariantList kept;
+  QStringList removedKeys;
+  QStringList names;
+  for (const QVariant& value : hiddenEntries_) {
+    const QVariantMap entry = value.toMap();
+    const QString key = entry.value(QStringLiteral("key")).toString();
+    if (wanted.contains(key)) {
+      removedKeys << key;
+      names << entry.value(QStringLiteral("name")).toString();
+    } else {
+      kept << value;
+    }
+  }
+  if (removedKeys.isEmpty()) return {};
+  hiddenEntries_ = kept;
+  for (const QString& key : removedKeys) hiddenKeys_.remove(key);
+  QString error;
+  if (!saveHidden(&error)) {
+    hiddenKeys_ = oldKeys;
+    hiddenEntries_ = oldEntries;
+    return QStringLiteral("Could not save the hidden games list: %1").arg(error);
+  }
+  refresh();
+  emit hiddenChanged();
+  setStatus(names.size() == 1 ? QStringLiteral("Shown “%1” again.").arg(names.front())
+                             : plural(static_cast<int>(names.size()), "hidden item", "hidden items") +
+                                   QStringLiteral(" shown again."));
+  return {};
 }
 
 QString LibraryModel::deleteItems(const QStringList& ids) {

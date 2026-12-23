@@ -392,9 +392,12 @@ std::optional<ArtKind> artKindFromId(std::string_view id) {
 }
 
 std::vector<Provider> recommendedProviders(std::string_view itemKind) {
-  if (itemKind == "video") return {Provider::Tmdb, Provider::AniList, Provider::TvMaze, Provider::SteamGridDb};
-  if (itemKind == "readable") return {Provider::AniList, Provider::SteamGridDb, Provider::Tmdb, Provider::TvMaze};
-  return {Provider::SteamGridDb, Provider::Tmdb, Provider::AniList, Provider::TvMaze};
+  // SteamGridDB is for games (and their launchers) only: movies, series, anime and books use the three
+  // metadata sources below.
+  if (itemKind == "launchable") return {Provider::SteamGridDb, Provider::Tmdb, Provider::AniList, Provider::TvMaze};
+  if (itemKind == "video") return {Provider::Tmdb, Provider::AniList, Provider::TvMaze};
+  if (itemKind == "readable") return {Provider::AniList, Provider::Tmdb, Provider::TvMaze};
+  return {Provider::Tmdb, Provider::AniList, Provider::TvMaze};
 }
 
 // ---------------------------------------------------------------- text

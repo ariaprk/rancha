@@ -21,6 +21,7 @@ class GameRunner : public QObject {
  public:
   struct Job {
     std::string name;          // the game's name (tray menu, "the game has closed" notification); "" = the program
+    std::string itemId;        // the library item this start belongs to ("" = none): lets the UI stop it
     rancha::GameStart start;   // from applyGameOptions
     rancha::EnvVars extraEnv;  // added to Rancha's own environment (the game's and the Wine launch's variables)
     std::string failText;      // shown when the program cannot be started ("" = a plain text)
@@ -39,12 +40,18 @@ class GameRunner : public QObject {
 
   /// "" = started, or it will start once the command before it is done (a later failure is sent as failed()).
   std::string run(Job job);
+  /// Stops a running watched game of this library item (SIGTERM to its process group, then SIGKILL after a while
+  /// on Linux; TerminateProcess on Windows). True when a watched game of that item was found.
+  bool stopItem(const std::string& itemId);
 
  signals:
   void failed(const QString& message);
   /// A watched game has started (after the command before it) or has closed.
   void gameStarted(const QString& name);
   void gameFinished(const QString& name);
+  /// The same events for the library item the game belongs to ("" jobs send nothing).
+  void itemStarted(const QString& itemId);
+  void itemFinished(const QString& itemId);
 
  private:
   explicit GameRunner(QObject* parent);
@@ -53,6 +60,7 @@ class GameRunner : public QObject {
     qint64 pid = 0;
     void* handle = nullptr;  // Windows: the process handle
     std::string name;        // shown in the tray menu and the closed notification
+    std::string itemId;      // the library item this watch belongs to
     std::vector<std::string> after;
     std::string cwd;
     rancha::EnvVars env;

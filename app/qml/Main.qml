@@ -69,6 +69,13 @@ ApplicationWindow {
     target: LibraryModel
     function onLocationChanged() { SoundBridge.play("whoosh") }
     function onStatusChanged() { if (LibraryModel.status !== "") SoundBridge.play("notify") }
+    // Bringing a hidden store game back: rebuild its store state (and restore its entry if it was moved).
+    function onHiddenChanged() {
+      const games = GameStoresBridge.gamesForLibrary()
+      if (games.length === 0) return
+      const known = LibraryModel.syncStoreGames(games)
+      GameStoresBridge.setItemIds(known)
+    }
   }
   // Every game the connected stores know lives in Games automatically: installed normal, owned-only faded.
   Connections {
@@ -483,6 +490,7 @@ ApplicationWindow {
   SteamImportDialog {}                     // opens by itself while LibraryModel.steamImport is active (R10c)
   ItemEditorDialog { id: editor }
   MoveDialog { id: moveDialog }
+  HiddenGamesDialog { id: hiddenDialog }
   DeleteDialog { id: deleteDialog }
   BulkTagDialog { id: tagDialog }
   ItemMenu {
@@ -493,6 +501,10 @@ ApplicationWindow {
     onDeleteRequested: (ids) => deleteDialog.start(ids)
     onTagRequested: (ids, mode) => tagDialog.start(ids, mode)
     onLaunchRequested: (id) => LibraryModel.launch(id)
+    onHideRequested: (ids) => {
+      const problem = LibraryModel.hideItems(ids)
+      if (problem !== "") LibraryModel.showStatus(problem)
+    }
     onLocateRequested: (id, folder) => {
       if (folder) {
         locateFolder.itemId = id
@@ -1124,6 +1136,7 @@ ApplicationWindow {
           isSelected: false
           isMissing: reorderDrag.ghostData.isMissing === true
           storeNotInstalled: reorderDrag.ghostData.storeNotInstalled === true
+          isRunning: reorderDrag.ghostData.isRunning === true
           compact: grid.compactView
           insetX: window.cardInsetX
           insetY: window.cardInsetY
@@ -1351,6 +1364,14 @@ ApplicationWindow {
         RButton {
           visible: topBar.addSection === "games"
           small: true
+          icon: "eye"
+          text: LibraryModel.hiddenCount > 0 ? "Hidden games (" + LibraryModel.hiddenCount + ")" : "Hidden games"
+          tip: "Games you hid from the library — show them again here"
+          onClicked: hiddenDialog.open()
+        }
+        RButton {
+          visible: topBar.addSection === "games"
+          small: true
           icon: "store"
           text: "Manage game stores"
           tip: "Connect Steam and Epic Games, and refresh the games they know"
@@ -1401,7 +1422,7 @@ ApplicationWindow {
         // the grid's own edges and were cut off there.
         clip: true
         // File-manager style mouse selection on the Games, Reading and Applications pages.
-        readonly property bool marqueeEnabled: ["games", "reading", "apps"].indexOf(topBar.addSection) >= 0
+        readonly property bool marqueeEnabled: ["games", "reading", "apps", "video"].indexOf(topBar.addSection) >= 0
         property bool marqueeActive: false
         property rect marqueeRect: Qt.rect(0, 0, 0, 0)
         // Mouse-wheel / touchpad scrolling; the views are not draggable with the mouse (that gesture selects).
@@ -1499,6 +1520,7 @@ ApplicationWindow {
             required property bool isSelected
             required property bool isMissing
             required property bool storeNotInstalled
+            required property bool isRunning
             readonly property bool dragOrigin: reorderDrag.engaged && reorderDrag.groupMap[index] === true
             readonly property bool dropHot: reorderDrag.hotReady && reorderDrag.hotRow === index
             width: list.width - 12
@@ -1506,8 +1528,8 @@ ApplicationWindow {
             radius: ThemeBridge.radiusSmall
             // the place it came from is dimmed; a folder that will take the dragged item lights up
             opacity: dragOrigin ? 0.28 : storeNotInstalled ? 0.68 : 1
-            border.width: dropHot || dragOrigin ? 2 : 0
-            border.color: ThemeBridge.tint
+            border.width: dropHot || dragOrigin || isRunning ? 2 : 0
+            border.color: isRunning && !dropHot && !dragOrigin ? "#4ade80" : ThemeBridge.tint
             color: dropHot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
                    : isSelected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                    : rowArea.containsMouse && !reorderDrag.engaged ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
@@ -1581,6 +1603,13 @@ ApplicationWindow {
               border.width: 1
               border.color: ThemeBridge.border
               Text { id: notInstalledRowText; anchors.centerIn: parent; text: "Not installed"; color: ThemeBridge.textDim; font.pixelSize: 11; font.weight: Font.Bold }
+            }
+            Rectangle {  // "Playing": the game is running
+              visible: isRunning
+              anchors.left: rowName.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
+              width: playingRowText.implicitWidth + 16; height: playingRowText.implicitHeight + 2; radius: height / 2
+              color: "#4ade80"
+              Text { id: playingRowText; anchors.centerIn: parent; text: "Playing"; color: "#052e16"; font.pixelSize: 11; font.weight: Font.Bold }
             }
             Text {
               anchors.right: star.left; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter

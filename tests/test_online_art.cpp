@@ -73,9 +73,15 @@ void testNamesAndText() {
   CHECK(artKindFromId("wallpaper") == ArtKind::Wallpaper);
   CHECK(!artKindFromId("banner"));
   CHECK(recommendedProviders("video").front() == Provider::Tmdb);
+  CHECK(recommendedProviders("video").size() == 3);
   CHECK(recommendedProviders("readable").front() == Provider::AniList);
+  CHECK(recommendedProviders("readable").size() == 3);
   CHECK(recommendedProviders("launchable").front() == Provider::SteamGridDb);
-  CHECK(recommendedProviders("audio").size() == 4);
+  CHECK(recommendedProviders("launchable").size() == 4);
+  CHECK(recommendedProviders("audio").size() == 3);
+  for (std::string_view kind : {"video", "readable", "audio", "collection"}) {
+    for (const Provider p : recommendedProviders(kind)) CHECK(p != Provider::SteamGridDb);
+  }
 
   CHECK(cleanTerm("  dark  ") == "dark");
   CHECK(cleanTerm("\xC2\xA0\t") == "");  // a no-break space is trimmed too, like JavaScript
@@ -273,6 +279,13 @@ void testAutoCovers() {
   Item game = item;
   game.kind = ItemKind::Launchable;
   CHECK(!AutoCoverStore::wants(game));
+  Item video = item;
+  video.kind = ItemKind::Video;
+  CHECK(AutoCoverStore::wants(video));
+  CHECK(store.nameFor(video) == name);  // a chapter/video target is named from the video file
+  Item videoWithCover = video;
+  videoWithCover.coverFile = withCover.coverFile;
+  CHECK(!AutoCoverStore::wants(videoWithCover));
   Item noTarget = item;
   noTarget.target.reset();
   CHECK(!AutoCoverStore::wants(noTarget));

@@ -43,6 +43,7 @@ Item {
   readonly property string wallpaper: ownWallpaper ? item.wallpaperUrl : (item.coverUrl || '')
   readonly property int hue: item.hue || 0
   readonly property int storeRevision: GameStoresBridge.revision
+  readonly property bool running: itemId !== '' && LibraryModel.runningItemIds.indexOf(itemId) >= 0
   readonly property bool storeNotInstalled: {
     if (storeRevision < 0) return false
     return GameStoresBridge.isNotInstalled(item.target || '')
@@ -79,6 +80,7 @@ Item {
   }
   function play() {
     if (busy || leaving || itemId === '') return
+    if (running) { stop(); return }
     if (storeNotInstalled) {
       const message = GameStoresBridge.installGame(item.target || '')
       if (message !== '') root.problem = message
@@ -92,6 +94,17 @@ Item {
     phase = 'launching'
     launchTimer.mine = run
     launchTimer.restart()
+  }
+  function stop() {
+    if (itemId === '') return
+    const problem = LibraryModel.stop(itemId)
+    if (problem !== '') { root.problem = problem; return }
+    root.problem = ''
+    root.phase = 'idle'
+    root.started = false
+    root.item = LibraryModel.itemById(root.itemId)
+    root.lastPlayed = LibraryModel.lastPlayedText(root.itemId)
+    playButton.forceActiveFocus()
   }
   function cancelLaunch() {  // changed your mind during the two seconds
     run += 1
@@ -169,6 +182,15 @@ Item {
   Connections {
     target: GameStoresBridge
     function onGamesChanged() {
+      if (root.itemId !== '' && !root.busy) {
+        root.item = LibraryModel.itemById(root.itemId)
+        root.lastPlayed = LibraryModel.lastPlayedText(root.itemId)
+      }
+    }
+  }
+  Connections {
+    target: LibraryModel
+    function onRunningChanged() {
       if (root.itemId !== '' && !root.busy) {
         root.item = LibraryModel.itemById(root.itemId)
         root.lastPlayed = LibraryModel.lastPlayedText(root.itemId)
@@ -422,16 +444,17 @@ Item {
             topPadding: 16
             bottomPadding: 16
             hoverEnabled: true
-            onClicked: { SoundBridge.play(root.storeNotInstalled ? "tap" : "bp_launch"); root.play() }
+            onClicked: { SoundBridge.play(root.running ? "close" : root.storeNotInstalled ? "tap" : "bp_launch"); root.play() }
             scale: pressed ? 0.98 : hovered ? 1.045 : 1
             Behavior on scale { NumberAnimation { duration: root.ms(160); easing.type: Easing.OutCubic } }
             contentItem: Row {
               spacing: 12
-              Item {  // the filled Play triangle
+              Item {  // the filled Play triangle, or an X while the game is running
                 anchors.verticalCenter: parent.verticalCenter
                 width: 26
                 height: 26
                 Shape {
+                  visible: !root.running
                   width: 24
                   height: 24
                   scale: 26 / 24
@@ -443,10 +466,18 @@ Item {
                     PathSvg { path: 'M8 5l11 7-11 7z' }
                   }
                 }
+                Icon {
+                  visible: root.running
+                  anchors.centerIn: parent
+                  name: 'close'
+                  size: 22
+                  lineWidth: 2.6
+                  color: '#0b0c10'
+                }
               }
               Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.storeNotInstalled ? 'Install' : 'Play'
+                text: root.running ? 'Close' : root.storeNotInstalled ? 'Install' : 'Play'
                 color: '#0b0c10'
                 font.family: ThemeBridge.fontBold
                 font.weight: Font.Bold

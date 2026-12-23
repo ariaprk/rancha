@@ -237,6 +237,7 @@ void GameRunner::whileRunning(const Job& job, qint64 pid, void* handle) {
   watch.pid = pid;
   watch.handle = handle;
   watch.name = !job.name.empty() ? job.name : QFileInfo(q(job.start.plan.command)).completeBaseName().toStdString();
+  watch.itemId = job.itemId;
   watch.after = job.start.after;
   watch.cwd = job.start.plan.cwd;
   watch.env = job.extraEnv;
@@ -247,6 +248,53 @@ void GameRunner::whileRunning(const Job& job, qint64 pid, void* handle) {
   watches_.push_back(std::move(watch));
   if (!timer_.isActive()) timer_.start();
   emit gameStarted(QString::fromStdString(watches_.back().name));
+  if (!watches_.back().itemId.empty()) emit itemStarted(QString::fromStdString(watches_.back().itemId));
+}
+
+bool GameRunner::stopItem(const std::string& itemId) {
+  if (itemId.empty()) return false;
+  bool found = false;
+  for (const Watch& watch : watches_) {
+    if (watch.itemId != itemId) continue;
+    found = true;
+#ifdef Q_OS_WIN
+    if (watch.handle) {
+      TerminateProcess(static_cast<HANDLE>(watch.handle), 1);
+    } else if (watch.pid > 0) {
+      if (HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(watch.pid))) {
+        TerminateProcess(process, 1);
+        CloseHandle(process);
+      }
+    }
+#else
+    if (watch.pid > 0) {
+      const pid_t pid = static_cast<pid_t>(watch.pid);
+      if (::kill(-pid, SIGTERM) != 0) ::kill(pid, SIGTERM);
+    }
+#endif
+  }
+  if (!found) return false;
+#ifndef Q_OS_WIN
+  // A Wine/Proton game may ignore SIGTERM: make sure it really ends after a few seconds. poll() removes the
+  // watch as soon as the process is gone, so a recycled pid is never signalled.
+  for (const Watch& watch : watches_) {
+    if (watch.itemId != itemId || watch.pid <= 0) continue;
+    const pid_t pid = static_cast<pid_t>(watch.pid);
+    QTimer::singleShot(3000, this, [this, itemId, pid] {
+      bool stillRunning = false;
+      for (const Watch& current : watches_)
+        if (current.itemId == itemId && current.pid == pid) {
+          stillRunning = true;
+          break;
+        }
+      if (!stillRunning) return;
+      if (::kill(-pid, SIGKILL) != 0) ::kill(pid, SIGKILL);
+      QTimer::singleShot(300, this, [this] { poll(); });
+    });
+  }
+#endif
+  QTimer::singleShot(250, this, [this] { poll(); });
+  return true;
 }
 
 bool GameRunner::minimizeWindow() {
@@ -316,6 +364,7 @@ void GameRunner::poll() {
       if (TrayBridge* tray = TrayBridge::instance()) tray->restoreAfterGame();
     }
     emit gameFinished(QString::fromStdString(watch.name));
+    if (!watch.itemId.empty()) emit itemFinished(QString::fromStdString(watch.itemId));
   }
 }
 

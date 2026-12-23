@@ -3,11 +3,19 @@
 
 #include <QBuffer>
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QVariantMap>
 
 #include <algorithm>
 #include <functional>
 
+#include "GameRunner.h"
 #include "ReaderAccess.h"
 #include "ThemeBridge.h"
 #include "rancha/cover.h"
@@ -123,6 +131,11 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
   setActiveReaderBridge(reader_);
   connect(reader_, &ReaderBridge::closed, this, [this] { refresh(); });
 
+  connect(&GameRunner::instance(), &GameRunner::itemStarted, this,
+          [this](const QString& id) { setItemRunning(id, true); });
+  connect(&GameRunner::instance(), &GameRunner::itemFinished, this,
+          [this](const QString& id) { setItemRunning(id, false); });
+
   loadLibrary();
 }
 
@@ -136,7 +149,7 @@ QHash<int, QByteArray> LibraryModel::roleNames() const {
           {CountRole, "childCount"}, {SubtitleRole, "subtitle"}, {LocationRole, "location"},
           {CoverUrlRole, "coverUrl"}, {TargetRole, "target"},  {ParentIdRole, "parentId"},
           {ProtectedRole, "isProtected"}, {SelectedRole, "isSelected"}, {MissingRole, "isMissing"},
-          {StoreRole, "store"}, {StoreNotInstalledRole, "storeNotInstalled"}};
+          {StoreRole, "store"}, {StoreNotInstalledRole, "storeNotInstalled"}, {RunningRole, "isRunning"}};
 }
 
 QVariant LibraryModel::data(const QModelIndex& index, int role) const {
@@ -169,7 +182,7 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
       if (item.coverFile) return coverUrl(QString::fromStdString(*item.coverFile));
       const StoreUiState state = storeStateFor(item);
       if (!state.cover.isEmpty()) return state.cover;
-      return AutoCoverProvider::urlFor(item);  // R8: a book without a chosen cover shows its first page
+      return AutoCoverProvider::urlFor(item);  // R8: a book/video without a chosen cover shows its first page/frame
     }
     case TargetRole: return item.target ? QString::fromStdString(*item.target) : QString();
     case ParentIdRole: return item.parentId ? QString::fromStdString(*item.parentId) : QString();
@@ -178,6 +191,7 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
     case MissingRole: return missingIds_.count(item.id) > 0;
     case StoreRole: return storeStateFor(item).store;
     case StoreNotInstalledRole: return storeStateFor(item).notInstalled;
+    case RunningRole: return runningIds_.contains(QString::fromStdString(item.id));
     case SubtitleRole: {
       // In a flat list (search, filters, All / Favorites / Recent) the line says where the item lives.
       if (flat_) return QString::fromStdString(rancha::locationOf(items_, byId_, at));
@@ -225,6 +239,131 @@ QVariantList LibraryModel::sections() const {
     list.append(m);
   }
   return list;
+}
+
+QStringList LibraryModel::runningItemIds() const {
+  QStringList list;
+  for (const QString& id : runningIds_) list << id;
+  return list;
+}
+
+bool LibraryModel::loadHidden() {
+  hiddenKeys_.clear();
+  hiddenEntries_.clear();
+  try {
+    QFile file(QString::fromStdString(rancha::utf8Of(rancha::dataPaths().hiddenGames())));
+    if (!file.exists()) return true;
+    if (!file.open(QIODevice::ReadOnly)) {
+      qWarning("Could not read the hidden games list: %s", qPrintable(file.errorString()));
+      return false;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject()) return false;
+    const QJsonArray list = doc.object().value(QStringLiteral("hidden")).toArray();
+    for (const QJsonValue& value : list) {
+      const QJsonObject entry = value.toObject();
+      const QString key = entry.value(QStringLiteral("key")).toString();
+      const QString target = entry.value(QStringLiteral("target")).toString();
+      if (key.isEmpty() || target.isEmpty() || hiddenKeys_.contains(key)) continue;
+      hiddenKeys_.insert(key);
+      QVariantMap map;
+      map[QStringLiteral("key")] = key;
+      map[QStringLiteral("name")] = entry.value(QStringLiteral("name")).toString();
+      map[QStringLiteral("target")] = target;
+      map[QStringLiteral("store")] = entry.value(QStringLiteral("store")).toString();
+      map[QStringLiteral("cover")] = entry.value(QStringLiteral("cover")).toString();
+      map[QStringLiteral("itemId")] = entry.value(QStringLiteral("itemId")).toString();
+      hiddenEntries_.append(map);
+    }
+  } catch (const std::exception& error) {
+    qWarning("Could not read the hidden games list: %s", error.what());
+    return false;
+  }
+  return true;
+}
+
+bool LibraryModel::saveHidden(QString* error) {
+  try {
+    const auto paths = rancha::dataPaths();
+    QJsonArray list;
+    for (const QVariant& value : hiddenEntries_) {
+      const QVariantMap map = value.toMap();
+      QJsonObject entry;
+      entry[QStringLiteral("key")] = map.value(QStringLiteral("key")).toString();
+      entry[QStringLiteral("name")] = map.value(QStringLiteral("name")).toString();
+      entry[QStringLiteral("target")] = map.value(QStringLiteral("target")).toString();
+      entry[QStringLiteral("store")] = map.value(QStringLiteral("store")).toString();
+      entry[QStringLiteral("cover")] = map.value(QStringLiteral("cover")).toString();
+      entry[QStringLiteral("itemId")] = map.value(QStringLiteral("itemId")).toString();
+      list.append(entry);
+    }
+    QJsonObject root;
+    root[QStringLiteral("version")] = 1;
+    root[QStringLiteral("hidden")] = list;
+    const QString path = QString::fromStdString(rancha::utf8Of(paths.hiddenGames()));
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+      if (error) *error = file.errorString();
+      return false;
+    }
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    if (!file.commit()) {
+      if (error) *error = file.errorString();
+      return false;
+    }
+    return true;
+  } catch (const std::exception& exception) {
+    if (error) *error = QString::fromUtf8(exception.what());
+    return false;
+  }
+}
+
+std::vector<rancha::Item> LibraryModel::withoutHidden(std::vector<rancha::Item> items) {
+  if (hiddenKeys_.isEmpty()) return items;
+  std::vector<rancha::Item> visible;
+  visible.reserve(items.size());
+  for (auto& item : items) {
+    const bool hidable = item.kind == rancha::ItemKind::Launchable && item.target && !item.target->empty() &&
+                         !rancha::isProtectedSection(item.id, item.parentId);
+    if (!hidable) {
+      visible.push_back(std::move(item));
+      continue;
+    }
+    const QString key = QString::fromStdString(rancha::pathKey(*item.target));
+    if (!hiddenKeys_.contains(key)) {
+      visible.push_back(std::move(item));
+      continue;
+    }
+    // Keep the saved entry in step with the library item (a rename or a store cover that arrived later).
+    for (QVariant& value : hiddenEntries_) {
+      QVariantMap entry = value.toMap();
+      if (entry.value(QStringLiteral("key")).toString() != key) continue;
+      entry[QStringLiteral("name")] = QString::fromStdString(item.name);
+      entry[QStringLiteral("target")] = QString::fromStdString(*item.target);
+      entry[QStringLiteral("itemId")] = QString::fromStdString(item.id);
+      const StoreUiState state = storeStateFor(item);
+      if (!state.store.isEmpty()) entry[QStringLiteral("store")] = state.store;
+      if (!state.cover.isEmpty()) entry[QStringLiteral("cover")] = state.cover;
+      value = entry;
+      break;
+    }
+  }
+  return visible;
+}
+
+void LibraryModel::setItemRunning(const QString& id, bool running) {
+  if (id.isEmpty()) return;
+  if (running) {
+    if (runningIds_.contains(id)) return;
+    runningIds_.insert(id);
+  } else if (!runningIds_.remove(id)) {
+    return;
+  }
+  const int row = rowOf(id);
+  if (row >= 0) emit dataChanged(index(row), index(row), {RunningRole});
+  emit bigPictureChanged();
+  emit runningChanged();
 }
 
 LibraryModel::StoreUiState LibraryModel::storeStateFor(const rancha::Item& item) const {
@@ -342,6 +481,7 @@ void LibraryModel::toggleFavorite(int row) {
 
 void LibraryModel::loadLibrary() {
   closeLibrary();
+  loadHidden();
   try {
     const auto paths = rancha::dataPaths();
     db_ = std::make_unique<rancha::db::Database>(paths.library());
@@ -388,6 +528,7 @@ void LibraryModel::loadLibrary() {
     qWarning("Could not open the library, showing the sample instead: %s", error.what());
     showItems(rancha::sampleItems(QDateTime::currentMSecsSinceEpoch()));
   }
+  emit hiddenChanged();  // the hidden list may have changed on disk before this load
 }
 
 void LibraryModel::loadSample() {
@@ -411,7 +552,7 @@ void LibraryModel::clearStatus() { setStatus(QString()); }
 void LibraryModel::refresh() {
   if (!repo_) return;
   try {
-    items_ = repo_->listItems();
+    items_ = withoutHidden(repo_->listItems());
   } catch (const std::exception& error) {
     qWarning("Could not read the library again: %s", error.what());
     return;
@@ -429,7 +570,7 @@ void LibraryModel::closeLibrary() {
 }
 
 void LibraryModel::showItems(std::vector<rancha::Item> items) {
-  items_ = std::move(items);
+  items_ = withoutHidden(std::move(items));
   reindex();
   history_ = {};  // another library: the old places mean nothing here
   emit dataReset();

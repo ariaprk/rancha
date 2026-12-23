@@ -21,6 +21,7 @@ Item {
   required property bool isSelected
   required property bool isMissing  // its file or folder was not found
   required property bool storeNotInstalled  // owned in a connected store but not installed yet
+  required property bool isRunning  // started by Rancha and still running
   property bool compact: false
   // drag-to-reorder (set by Main.qml): a card is being dragged; this is the place it came from; this folder will take it
   property bool reordering: false
@@ -53,6 +54,20 @@ Item {
 
     HoverHandler { id: hover }
 
+
+    // Running game: a green halo around the cover so it stands out from the rest of the library.
+    Rectangle {
+      anchors.fill: cover
+      anchors.margins: -8
+      radius: cover.radius + 8
+      antialiasing: true
+      color: Qt.rgba(74 / 255, 222 / 255, 128 / 255, 0.16)
+      border.width: 3
+      border.color: "#4ade80"
+      opacity: root.isRunning ? 1 : 0
+      visible: opacity > 0
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+    }
 
     // Selection ring, as the Electron .card.selected .card-cover: outline 4px solid accent, outline-offset 3px,
     // and a 7 px halo of the accent at 18% (box-shadow 0 0 0 7px) that tints the gap. Only on selected cards
@@ -196,6 +211,37 @@ Item {
           anchors.fill: parent
           cursorShape: Qt.PointingHandCursor
           onClicked: { SoundBridge.play("pop"); root.favoriteToggled() }
+        }
+      }
+    }
+
+    Rectangle {  // "Playing": the game is running (green, like the ring around the cover)
+      visible: root.isRunning
+      anchors.left: cover.left
+      anchors.top: cover.top
+      anchors.margins: 8
+      width: playingRow.implicitWidth + 16
+      height: 22
+      radius: height / 2
+      color: "#4ade80"
+      Row {
+        id: playingRow
+        anchors.centerIn: parent
+        spacing: 5
+        Rectangle {
+          anchors.verticalCenter: parent.verticalCenter
+          width: 6
+          height: 6
+          radius: 3
+          color: "#052e16"
+        }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          text: "PLAYING"
+          color: "#052e16"
+          font.pixelSize: 10
+          font.weight: Font.Bold
+          font.letterSpacing: 0.6
         }
       }
     }

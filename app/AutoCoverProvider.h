@@ -10,10 +10,10 @@
 #include "rancha/item.h"
 
 // Automatic covers (R8, port of autoCovers.ts and the renderer's cover queue): a comic, manga or PDF without a
-// chosen cover shows its first page. The picture is made once (scaled to at most 600 x 900, JPEG) and kept in
-// the "cover-cache" folder under the name the core gives it (rancha/auto_covers.h), so it is made again only when
-// the book file changes. A book whose first page cannot be read is remembered and not tried again until the app
-// restarts.
+// chosen cover shows its first page; a movie, series or anime episode shows a frame of the video. The picture is made
+// once (scaled to at most 600 x 900, JPEG) and kept in the "cover-cache" folder under the name the core gives it
+// (rancha/auto_covers.h), so it is made again only when the book/video file changes. A file whose picture cannot be
+// read is remembered and not tried again until the app restarts.
 //
 // QML asks for "image://rancha-autocover/<name>/<target>" (urlFor), with the target in base64url so any path
 // fits in a URL. Loading runs off the GUI thread (Qt's image loading threads are the queue).

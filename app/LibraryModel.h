@@ -1,6 +1,7 @@
 #pragma once
 #include <QAbstractListModel>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -62,6 +63,8 @@ class LibraryModel : public QAbstractListModel {
   Q_PROPERTY(QString folderName READ folderName NOTIFY locationChanged)  // "Home" or the open folder's name
   Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
   Q_PROPERTY(QStringList selectedIds READ selectedIds NOTIFY selectionChanged)  // in the order shown
+  Q_PROPERTY(int hiddenCount READ hiddenCount NOTIFY hiddenChanged)              // hidden launchable items
+  Q_PROPERTY(QStringList runningItemIds READ runningItemIds NOTIFY runningChanged)  // games started by Rancha
 
  public:
   enum Roles {
@@ -87,7 +90,8 @@ class LibraryModel : public QAbstractListModel {
     SelectedRole,
     MissingRole,  // its file or folder was not found
     StoreRole,             // "Steam" / "Epic Games" for games recognized by GameStoresBridge
-    StoreNotInstalledRole  // owned in a connected store but not installed (shown faded)
+    StoreNotInstalledRole, // owned in a connected store but not installed (shown faded)
+    RunningRole            // started by Rancha and still running (shown with a green "Playing" mark)
   };
   explicit LibraryModel(QObject* parent = nullptr);
   ~LibraryModel() override;
@@ -124,6 +128,8 @@ class LibraryModel : public QAbstractListModel {
   QString folderName() const;
   int selectedCount() const { return static_cast<int>(selectedIds().size()); }
   QStringList selectedIds() const;
+  int hiddenCount() const { return static_cast<int>(hiddenEntries_.size()); }
+  QStringList runningItemIds() const;
 
   Q_INVOKABLE void open(const QString& id);       // enter a folder ("" = top level)
   Q_INVOKABLE void openRow(int row);              // enter the folder in this row, or start the item (launch)
@@ -197,6 +203,9 @@ class LibraryModel : public QAbstractListModel {
   // result is "" when it started, otherwise the text the game screen shows. Comics and PDFs open in the built-in
   // reader (R6), console games with their emulator profile (R9). Not yet: the music player.
   Q_INVOKABLE QString launch(const QString& id);
+  // Running games (started by GameRunner and watched until they close).
+  Q_INVOKABLE bool isRunning(const QString& id) const;
+  Q_INVOKABLE QString stop(const QString& id);  // "" or the error text
   // Answer for the "Rancha player or your own player?" dialog opened by launch() (Settings > Video player).
   Q_INVOKABLE void answerVideoChoice(bool builtin);
   Q_INVOKABLE void cancelVideoChoice();
@@ -211,6 +220,11 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QVariantList moveTargets(const QStringList& ids) const;  // [{id ("" = Home), name, depth, current}]
   Q_INVOKABLE QString moveItems(const QStringList& ids, const QString& parentId);
   Q_INVOKABLE QString copyItems(const QStringList& ids, const QString& parentId);
+  // Hide games/apps from the library (and keep store rescans from adding them again); the hidden list can show
+  // them again. `hideItems` takes item ids and returns "" or the error text; `unhideItems` takes hidden keys.
+  Q_INVOKABLE QString hideItems(const QStringList& ids);
+  Q_INVOKABLE QString unhideItems(const QStringList& keys);
+  Q_INVOKABLE QVariantList hiddenItems() const;  // [{key, name, target, store, cover, itemId}]
   Q_INVOKABLE QStringList deletable(const QStringList& ids) const;  // without the main sections
   Q_INVOKABLE int countHidden(const QStringList& ids) const;        // items below them that are not chosen themselves
   Q_INVOKABLE QString deleteItems(const QStringList& ids);
@@ -263,6 +277,8 @@ class LibraryModel : public QAbstractListModel {
   void viewChanged();
   void statusChanged();
   void selectionChanged();
+  void hiddenChanged();   // the hidden list changed (hide, unhide, or the list was loaded)
+  void runningChanged();  // a game started or closed
   void bigPictureChanged();  // a favorite or another field Big Picture shows changed
   void foldersToScan(const QStringList& paths);  // dropped or picked folders: ask what they hold first
   void revealRow(int row);                       // scroll this row into view
@@ -287,6 +303,10 @@ class LibraryModel : public QAbstractListModel {
   void refresh();  // reads the library again and keeps the place, the search and the history
   void setStatus(const QString& text);
   void showItems(std::vector<rancha::Item> items);
+  bool loadHidden();                       // reads hidden-games.json; false on a broken/unreadable file
+  bool saveHidden(QString* error);         // writes hidden-games.json atomically
+  std::vector<rancha::Item> withoutHidden(std::vector<rancha::Item> items);
+  void setItemRunning(const QString& id, bool running);
   void selectionUpdated();
   struct StoreUiState {
     bool known = false;
@@ -335,6 +355,9 @@ class LibraryModel : public QAbstractListModel {
   QString status_;
   QStringList tempPictures_;  // pasted pictures, deleted when the app closes
   std::unordered_set<std::string> missingIds_;  // items whose file was not found when they were opened
+  QSet<QString> hiddenKeys_;            // pathKey(target) of hidden launchable items
+  QVariantList hiddenEntries_;          // [{key, name, target, store, cover, itemId}] shown by HiddenGamesDialog
+  QSet<QString> runningIds_;            // item ids of games GameRunner is watching
   QString lastSavedId_;  // saveItem's last item (lastSavedId)
   QString pendingVideoChoiceId_;  // waiting for answerVideoChoice()
   QString pendingVideoChoicePath_;

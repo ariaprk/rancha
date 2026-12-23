@@ -8,6 +8,7 @@
 #include <QMetaObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTimer>
 #include <QUrl>
 #include <QUuid>
 #include <memory>
@@ -225,65 +226,79 @@ int OnlineArtBridge::download(const QString& providerId, const QString& url) {
     return ticket;
   }
 
-  QNetworkRequest net{QUrl(url)};
-  net.setTransferTimeout(online::kTimeoutMs);
-  net.setRawHeader("User-Agent", "Rancha");
-  // A redirect is followed only to a host that is allowed too (fetch would follow any).
-  net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
-  QNetworkReply* reply = network_.get(net);
+  // One retry after a network failure: connections to some picture hosts are flaky and a second try often works.
+  const auto attempt = std::make_shared<std::function<void(int)>>();
+  *attempt = [this, p, url, ticket, attempt](int triesLeft) {
+    QNetworkRequest net{QUrl(url)};
+    net.setTransferTimeout(online::kTimeoutMs);
+    net.setRawHeader("User-Agent", "Rancha");
+    // A redirect is followed only to a host that is allowed too (fetch would follow any).
+    net.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
+    QNetworkReply* reply = network_.get(net);
 
-  struct State {
-    bool blocked = false;
-    bool tooBig = false;
-  };
-  const auto state = std::make_shared<State>();
-  connect(reply, &QNetworkReply::redirected, reply, [reply, p, state](const QUrl& next) {
-    if (online::downloadAllowed(p, next.toString().toStdString())) {
-      emit reply->redirectAllowed();
-    } else {
-      state->blocked = true;
-      reply->abort();
-    }
-  });
-  connect(reply, &QNetworkReply::downloadProgress, reply, [reply, state](qint64 received, qint64 total) {
-    const auto limit = static_cast<qint64>(online::kMaxArtBytes);
-    if (received > limit || total > limit) {
-      state->tooBig = true;
-      reply->abort();
-    }
-  });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, ticket, state] {
-    reply->deleteLater();
-    const auto done = [this, ticket](const QString& file, const QString& error) { emit downloadDone(ticket, file, error); };
-    if (state->blocked) return done({}, QStringLiteral("That picture address is not allowed."));
-    if (state->tooBig) return done({}, QStringLiteral("The picture is empty or too large."));
-    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-    if (!status.isValid()) return done({}, QStringLiteral("Could not download the picture."));
-    const int code = status.toInt();
-    if (code < 200 || code > 299) return done({}, QStringLiteral("Could not download the picture (%1).").arg(code));
-    QByteArray bytes = reply->readAll();
-    if (bytes.isEmpty() || bytes.size() > static_cast<qsizetype>(online::kMaxArtBytes))
-      return done({}, QStringLiteral("The picture is empty or too large."));
+    struct State {
+      bool blocked = false;
+      bool tooBig = false;
+    };
+    const auto state = std::make_shared<State>();
+    connect(reply, &QNetworkReply::redirected, reply, [reply, p, state](const QUrl& next) {
+      if (online::downloadAllowed(p, next.toString().toStdString())) {
+        emit reply->redirectAllowed();
+      } else {
+        state->blocked = true;
+        reply->abort();
+      }
+    });
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply, state](qint64 received, qint64 total) {
+      const auto limit = static_cast<qint64>(online::kMaxArtBytes);
+      if (received > limit || total > limit) {
+        state->tooBig = true;
+        reply->abort();
+      }
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, ticket, state, triesLeft, attempt] {
+      const QString networkError = reply->errorString();
+      reply->deleteLater();
+      const auto done = [this, ticket](const QString& file, const QString& error) { emit downloadDone(ticket, file, error); };
+      if (state->blocked) return done({}, QStringLiteral("That picture address is not allowed."));
+      if (state->tooBig) return done({}, QStringLiteral("The picture is empty or too large."));
+      const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+      if (!status.isValid()) {
+        if (triesLeft > 1) {
+          QTimer::singleShot(800, this, [attempt, triesLeft] { (*attempt)(triesLeft - 1); });
+          return;
+        }
+        const QString detail = networkError.trimmed();
+        return done({}, detail.isEmpty() ? QStringLiteral("Could not download the picture.")
+                                         : QStringLiteral("Could not download the picture: %1.").arg(detail));
+      }
+      const int code = status.toInt();
+      if (code < 200 || code > 299) return done({}, QStringLiteral("Could not download the picture (%1).").arg(code));
+      QByteArray bytes = reply->readAll();
+      if (bytes.isEmpty() || bytes.size() > static_cast<qsizetype>(online::kMaxArtBytes))
+        return done({}, QStringLiteral("The picture is empty or too large."));
 
-    QBuffer buffer(&bytes);
-    buffer.open(QIODevice::ReadOnly);
-    QImageReader reader(&buffer);
-    const QByteArray format = reader.format();
-    if (format.isEmpty() || reader.read().isNull()) return done({}, QStringLiteral("The downloaded picture could not be read."));
-    buffer.close();
+      QBuffer buffer(&bytes);
+      buffer.open(QIODevice::ReadOnly);
+      QImageReader reader(&buffer);
+      const QByteArray format = reader.format();
+      if (format.isEmpty() || reader.read().isNull()) return done({}, QStringLiteral("The downloaded picture could not be read."));
+      buffer.close();
 
-    const QString path = QDir::temp().filePath(QStringLiteral("rancha-online-%1.%2")
-                                                   .arg(QUuid::createUuid().toString(QUuid::WithoutBraces),
-                                                        QString::fromLatin1(format)));
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+      const QString path = QDir::temp().filePath(QStringLiteral("rancha-online-%1.%2")
+                                                     .arg(QUuid::createUuid().toString(QUuid::WithoutBraces),
+                                                          QString::fromLatin1(format)));
+      QFile file(path);
+      if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+        file.close();
+        QFile::remove(path);
+        return done({}, QStringLiteral("The downloaded picture could not be stored."));
+      }
       file.close();
-      QFile::remove(path);
-      return done({}, QStringLiteral("The downloaded picture could not be stored."));
-    }
-    file.close();
-    tempPictures_ << path;
-    done(QUrl::fromLocalFile(path).toString(), {});
-  });
+      tempPictures_ << path;
+      done(QUrl::fromLocalFile(path).toString(), {});
+    });
+  };
+  (*attempt)(2);
   return ticket;
 }

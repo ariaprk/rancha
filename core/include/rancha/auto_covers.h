@@ -1,7 +1,8 @@
 #pragma once
 // AUTOMATIC COVERS: a readable item (comic folder, .cbz, .cbr, PDF) that has no cover picture of its own shows the
-// first page of the book. The picture is made once and cached in its own folder ("cover-cache" in the data folder),
-// separate from covers the user chose (those always win and are never touched here).
+// first page of the book; a video (or video collection) shows a frame of the video. The picture is made once and
+// cached in its own folder ("cover-cache" in the data folder), separate from covers the user chose (those always win
+// and are never touched here).
 //
 // Port of the cache part of the Electron app's src/main/autoCovers.ts. The cache file name holds the SHA-1 of the item
 // id plus the book file's change stamp and size ("<sha1>-<mtime ms>-<size>.jpg", the same as Electron), so replacing
@@ -32,8 +33,8 @@ class AutoCoverStore {
 
   const std::filesystem::path& dir() const { return dir_; }
 
-  /// Can this item have an automatic cover at all? Readable items with a target and no cover of their own.
-  /// (Electron also makes them for songs and videos; those come with the music and video steps.)
+  /// Can this item have an automatic cover at all? Readable and video items with a target and no cover of their own.
+  /// (Electron also makes them for songs; those come with the music step.)
   static bool wants(const Item& item);
   /// The cache name of an item's cover now (see autoCoverName), none when the item has none or its file is missing.
   std::optional<std::string> nameFor(const Item& item) const;
