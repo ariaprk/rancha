@@ -1,5 +1,6 @@
 #pragma once
 #include <QHash>
+#include <QImage>
 #include <QObject>
 #include <QPointF>
 #include <QRectF>
@@ -34,7 +35,20 @@ class CoreInfo : public QObject {
   // maximized when it arrives (so the system knows it is). A new call replaces one still running.
   Q_INVOKABLE void animateWindow(QWindow* window, const QRectF& from, const QRectF& to, int ms, bool maximizeAtEnd);
   Q_INVOKABLE bool windowAnimating(QWindow* window) const;
+  // A picture of the window as it is now, for the QML overlay that plays the maximize / restore move: the
+  // snapshot is only scaled on the GPU (smooth at the screen's refresh rate, no relayout, no jitter). Returns
+  // the id for "image://rancha-windowshot/<id>", or "" if grabbing failed (the caller then animates the window
+  // itself with animateWindow).
+  Q_INVOKABLE QString captureWindow(QWindow* window);
+  // A picture of the window laid out at `layoutRect`'s size (its final look), taken without showing it: the window
+  // is hidden from the desktop while it is put into the final window state and size for one hidden
+  // layout+render pass, then put back exactly as it was. Used so the maximize / restore move ends on a picture
+  // that matches the real window. Returns an id like captureWindow, or "" when hiding the window is not available
+  // (the caller then uses captureWindow only).
+  Q_INVOKABLE QString captureWindowAt(QWindow* window, const QRectF& layoutRect, bool maximized);
+  static QImage windowShot(const QString& id, QSize* size);
 
  private:
-  QHash<QWindow*, class QVariantAnimation*> animations_;
+  struct WindowAnimation;
+  QHash<QWindow*, WindowAnimation*> animations_;
 };

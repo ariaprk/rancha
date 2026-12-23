@@ -159,6 +159,22 @@ std::string lower(std::string text) {
   return text;
 }
 
+// customAccentList(): valid "#rrggbb" colors only, lower case, each once, at most kMaxCustomAccents.
+// Anything that is not an array keeps the fallback.
+std::vector<std::string> customAccentList(const json* value, const std::vector<std::string>& fallback) {
+  if (!value || !value->is_array()) return fallback;
+  std::vector<std::string> colors;
+  for (const json& entry : *value) {
+    if (colors.size() >= kMaxCustomAccents) break;
+    if (!entry.is_string()) continue;
+    const std::string text = lower(entry.get<std::string>());
+    if (!isAccent(text)) continue;
+    if (std::find(colors.begin(), colors.end(), text) != colors.end()) continue;
+    colors.push_back(text);
+  }
+  return colors;
+}
+
 bool onlyChars(const std::string& text, std::size_t max, std::string_view extra) {
   if (text.size() > max) return false;
   return std::all_of(text.begin(), text.end(), [&](char c) {
@@ -330,6 +346,8 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
                    ? lower(accent->get<std::string>())
                    : base.accent;
   }
+  s.colorStyle = pick(f("colorStyle"), {"gradient", "flat"}, base.colorStyle);
+  s.customAccents = customAccentList(f("customAccents"), base.customAccents);
   s.cardSize = number(f("cardSize"), kCardSizeRange.min, kCardSizeRange.max, base.cardSize);
   s.viewMode = pick(f("viewMode"), {"covers", "compact", "list"}, base.viewMode);
   s.sort = pick(f("sort"), {"custom", "name", "nameDesc", "added", "addedOld", "opened", "type"}, base.sort);
@@ -415,6 +433,8 @@ ordered_json toJson(const Settings& s) {
   ordered_json out;
   out["theme"] = s.theme;
   out["accent"] = s.accent;
+  out["colorStyle"] = s.colorStyle;
+  out["customAccents"] = s.customAccents;
   out["cardSize"] = s.cardSize;
   out["viewMode"] = s.viewMode;
   out["sort"] = s.sort;

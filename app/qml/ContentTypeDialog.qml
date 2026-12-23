@@ -87,7 +87,7 @@ Popup {
         implicitHeight: choiceColumn.implicitHeight + 18
         radius: ThemeBridge.radiusSmall
         color: choiceArea.containsMouse || activeFocus ? ThemeBridge.surface2 : "transparent"
-        border.color: activeFocus ? ThemeBridge.accentColor : ThemeBridge.border
+        border.color: activeFocus ? ThemeBridge.tint : ThemeBridge.border
         activeFocusOnTab: true
         focus: index === 0
         Keys.onReturnPressed: pick()

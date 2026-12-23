@@ -62,7 +62,7 @@ ColumnLayout {
     font.pixelSize: 13
     lineHeight: 1.38
     wrapMode: Text.WordWrap
-    linkColor: ThemeBridge.accentColor
+    linkColor: ThemeBridge.tint
     onLinkActivated: (link) => Qt.openUrlExternally(link)
     HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
   }
@@ -72,13 +72,13 @@ ColumnLayout {
     implicitWidth: badgeText.implicitWidth + 14
     implicitHeight: 20
     radius: 10
-    color: strong ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+    color: strong ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                   : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
     Text {
       id: badgeText
       anchors.centerIn: parent
       text: parent.label
-      color: parent.strong ? ThemeBridge.accentColor : ThemeBridge.textDim
+      color: parent.strong ? ThemeBridge.tint : ThemeBridge.textDim
       font.pixelSize: 11
       font.weight: Font.DemiBold
     }
@@ -166,7 +166,7 @@ ColumnLayout {
           width: parent.width * graphics.fraction(graphics.job)
           height: parent.height
           radius: 3
-          color: graphics.job.stage === "failed" ? "#ff6b6b" : ThemeBridge.accentColor
+          color: graphics.job.stage === "failed" ? "#ff6b6b" : ThemeBridge.tint
         }
       }
       RButton {

@@ -16,7 +16,7 @@ Rectangle {
   implicitWidth: big ? 44 : 34
   implicitHeight: implicitWidth
   radius: width / 2
-  color: big ? ThemeBridge.accentColor
+  color: big ? ThemeBridge.tint
              : area.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08) : "transparent"
   opacity: enabled ? 1 : 0.45
 
@@ -24,7 +24,7 @@ Rectangle {
     anchors.centerIn: parent
     name: root.iconName
     size: root.big ? 22 : 18
-    color: root.big ? "white" : root.on ? ThemeBridge.accentColor : ThemeBridge.text
+    color: root.big ? ThemeBridge.tintInk : root.on ? ThemeBridge.tint : ThemeBridge.text
   }
   Text {
     visible: root.badge !== ""
@@ -32,7 +32,7 @@ Rectangle {
     anchors.right: parent.right
     anchors.top: parent.top
     anchors.margins: 3
-    color: ThemeBridge.accentColor
+    color: ThemeBridge.tint
     font.pixelSize: 10
     font.bold: true
   }

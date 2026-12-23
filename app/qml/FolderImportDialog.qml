@@ -42,7 +42,7 @@ Popup {
   component Dim: Text { color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
   component LinkButton: Text {
     signal clicked
-    color: linkArea.containsMouse ? ThemeBridge.text : ThemeBridge.accentColor
+    color: linkArea.containsMouse ? ThemeBridge.text : ThemeBridge.tint
     font.pixelSize: 12
     MouseArea { id: linkArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: parent.clicked() }
   }

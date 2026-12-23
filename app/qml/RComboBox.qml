@@ -42,7 +42,7 @@ ComboBox {
     }
     background: Rectangle {
       radius: Math.max(0, ThemeBridge.radiusSmall - 2)
-      color: option.highlighted ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.25)
+      color: option.highlighted ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
              : option.hovered ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08) : "transparent"
     }
   }
@@ -69,7 +69,7 @@ ComboBox {
     radius: ThemeBridge.radiusSmall
     color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.hovered ? 0.10 : 0.06)
     border.width: root.activeFocus || root.popup.visible ? 1.5 : 1
-    border.color: root.activeFocus || root.popup.visible ? ThemeBridge.accentColor : ThemeBridge.border
+    border.color: root.activeFocus || root.popup.visible ? ThemeBridge.tint : ThemeBridge.border
   }
 
   popup: Popup {

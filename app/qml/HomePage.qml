@@ -164,8 +164,8 @@ Item {
     return Math.round(Math.min(170, Math.max(96, w * 1.02))) + 37
   }
   function resumeInk() {
-    return ThemeBridge.isDark ? Qt.lighter(ThemeBridge.accentColor, 1.45)
-                              : Qt.darker(ThemeBridge.accentColor, 1.25)
+    return ThemeBridge.isDark ? Qt.lighter(ThemeBridge.tint, 1.45)
+                              : Qt.darker(ThemeBridge.tint, 1.25)
   }
 
   function refresh() {
@@ -299,13 +299,13 @@ Item {
               width: 66
               height: 66
               radius: 33
-              color: Qt.rgba(ThemeBridge.accentFrom.r, ThemeBridge.accentFrom.g, ThemeBridge.accentFrom.b, 0.16)
+              color: Qt.rgba(ThemeBridge.tintFrom.r, ThemeBridge.tintFrom.g, ThemeBridge.tintFrom.b, 0.16)
               Icon {
                 anchors.centerIn: parent
                 name: "folder"
                 size: 28
                 lineWidth: 2
-                color: ThemeBridge.accentFrom
+                color: ThemeBridge.tintFrom
               }
             }
           }
@@ -342,8 +342,8 @@ Item {
                 radius: 11
                 width: addFolderRow.implicitWidth + 32
                 gradient: Gradient {
-                  GradientStop { position: 0.0; color: ThemeBridge.accentFrom }
-                  GradientStop { position: 1.0; color: ThemeBridge.accentTo }
+                  GradientStop { position: 0.0; color: ThemeBridge.tintFrom }
+                  GradientStop { position: 1.0; color: ThemeBridge.tintTo }
                 }
                 scale: addFolderMouse.pressed ? 0.96 : (addFolderMouse.containsMouse ? 1.03 : 1.0)
                 Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
@@ -351,11 +351,11 @@ Item {
                   id: addFolderRow
                   anchors.centerIn: parent
                   spacing: 7
-                  Icon { anchors.verticalCenter: parent.verticalCenter; name: "plus"; size: 16; lineWidth: 2.4; color: "white" }
+                  Icon { anchors.verticalCenter: parent.verticalCenter; name: "plus"; size: 16; lineWidth: 2.4; color: ThemeBridge.tintInk }
                   Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Add a folder"
-                    color: "white"
+                    color: ThemeBridge.tintInk
                     font.family: ThemeBridge.fontBold
                     font.weight: Font.Bold
                     font.pixelSize: 13
@@ -539,10 +539,10 @@ Item {
     implicitWidth: chipRow.implicitWidth + 24
     implicitHeight: 30
     radius: 15
-    color: chipMouse.containsMouse ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.14)
+    color: chipMouse.containsMouse ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.14)
                                    : ThemeBridge.pillColor
     border.width: 1
-    border.color: chipMouse.containsMouse ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.35)
+    border.color: chipMouse.containsMouse ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.35)
                                           : ThemeBridge.border
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
@@ -768,7 +768,7 @@ Item {
     antialiasing: true
     color: ThemeBridge.cardColor
     border.width: 1
-    border.color: hovered ? Qt.rgba(ThemeBridge.accentFrom.r, ThemeBridge.accentFrom.g, ThemeBridge.accentFrom.b, 0.45)
+    border.color: hovered ? Qt.rgba(ThemeBridge.tintFrom.r, ThemeBridge.tintFrom.g, ThemeBridge.tintFrom.b, 0.45)
                           : ThemeBridge.border
     Behavior on border.color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
@@ -866,10 +866,10 @@ Item {
         Layout.preferredHeight: 30
         Layout.alignment: Qt.AlignVCenter
         radius: 9
-        color: Qt.rgba(ThemeBridge.accentFrom.r, ThemeBridge.accentFrom.g, ThemeBridge.accentFrom.b,
+        color: Qt.rgba(ThemeBridge.tintFrom.r, ThemeBridge.tintFrom.g, ThemeBridge.tintFrom.b,
                        resumeMouse.containsMouse ? 0.25 : 0.16)
         border.width: 1
-        border.color: Qt.rgba(ThemeBridge.accentFrom.r, ThemeBridge.accentFrom.g, ThemeBridge.accentFrom.b,
+        border.color: Qt.rgba(ThemeBridge.tintFrom.r, ThemeBridge.tintFrom.g, ThemeBridge.tintFrom.b,
                               resumeMouse.containsMouse ? 0.55 : 0.30)
         Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
         scale: resumeMouse.pressed ? 0.96 : 1.0
@@ -925,7 +925,7 @@ Item {
       item: tile.item
       corner: 11
       border.width: 1
-      border.color: tile.hovered ? Qt.rgba(ThemeBridge.accentFrom.r, ThemeBridge.accentFrom.g, ThemeBridge.accentFrom.b, 0.65)
+      border.color: tile.hovered ? Qt.rgba(ThemeBridge.tintFrom.r, ThemeBridge.tintFrom.g, ThemeBridge.tintFrom.b, 0.65)
                                  : ThemeBridge.border
       Behavior on border.color { ColorAnimation { duration: ThemeBridge.fastMs } }
     }
@@ -1064,8 +1064,9 @@ Item {
       asynchronous: true
       smooth: true
       fillMode: Image.PreserveAspectCrop
-      sourceSize.width: Math.max(1, Math.round(cover.width * 2))
-      sourceSize.height: Math.max(1, Math.round(cover.height * 2))
+      // fixed decode size: a sourceSize that followed the card size reloaded the picture on every resize
+      sourceSize.width: 600
+      sourceSize.height: 900
       layer.enabled: visible
       layer.smooth: true
       layer.effect: MultiEffect {

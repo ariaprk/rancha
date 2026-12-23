@@ -10,7 +10,7 @@ import Rancha
 Item {
   id: root
   property string kind: ""
-  property color accent: ThemeBridge.accentColor
+  property color accent: ThemeBridge.tint
   readonly property color dim: Qt.rgba(ThemeBridge.textDim.r, ThemeBridge.textDim.g, ThemeBridge.textDim.b, 0.75)
   implicitWidth: 22
   implicitHeight: 14

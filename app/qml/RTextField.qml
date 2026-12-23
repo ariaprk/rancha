@@ -14,8 +14,8 @@ TextField {
   rightPadding: 10
   color: ThemeBridge.text
   placeholderTextColor: ThemeBridge.textDim
-  selectionColor: ThemeBridge.accentColor
-  selectedTextColor: "white"
+  selectionColor: ThemeBridge.tint
+  selectedTextColor: ThemeBridge.tintInk
   font.pixelSize: 13
   verticalAlignment: TextInput.AlignVCenter
   opacity: enabled ? 1 : 0.5
@@ -23,7 +23,7 @@ TextField {
     radius: ThemeBridge.radiusSmall
     color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.activeFocus ? 0.08 : 0.05)
     border.width: (root.activeFocus && root.focusRing) || root.invalid ? 1.5 : 1
-    border.color: root.invalid ? "#ff6b6b" : (root.activeFocus && root.focusRing) ? ThemeBridge.accentColor : ThemeBridge.border
+    border.color: root.invalid ? "#ff6b6b" : (root.activeFocus && root.focusRing) ? ThemeBridge.tint : ThemeBridge.border
     Behavior on border.color { ColorAnimation { duration: ThemeBridge.fastMs } }
   }
 }

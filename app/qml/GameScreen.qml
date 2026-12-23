@@ -148,7 +148,7 @@ Item {
     radius: height / 2
     color: 'transparent'
     border.width: 3
-    border.color: ThemeBridge.accentColor
+    border.color: ThemeBridge.tint
   }
 
   Rectangle {

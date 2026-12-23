@@ -88,7 +88,7 @@ Popup {
     font.pixelSize: 13
     lineHeight: 1.38
     wrapMode: Text.WordWrap
-    linkColor: ThemeBridge.accentColor
+    linkColor: ThemeBridge.tint
     onLinkActivated: (link) => Qt.openUrlExternally(link)
     HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
   }
@@ -142,7 +142,7 @@ Popup {
       Layout.fillWidth: true
       spacing: 12
       Label { text: sliderRow.name }
-      Text { text: sliderRow.shown; color: ThemeBridge.accentColor; font.pixelSize: 13; font.weight: Font.DemiBold }
+      Text { text: sliderRow.shown; color: ThemeBridge.tint; font.pixelSize: 13; font.weight: Font.DemiBold }
     }
     Note { visible: sliderRow.note !== ""; text: sliderRow.note }
     RSlider {
@@ -211,7 +211,7 @@ Popup {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
                 radius: ThemeBridge.radiusSmall
-                color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.2)
+                color: selected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.2)
                        : tabArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
                 Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
                 Rectangle {
@@ -221,7 +221,7 @@ Popup {
                   height: parent.height - 16
                   anchors.verticalCenter: parent.verticalCenter
                   radius: 2
-                  color: ThemeBridge.accentColor
+                  color: ThemeBridge.tint
                 }
                 Row {
                   anchors.left: parent.left
@@ -232,7 +232,7 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                     name: tabRow.modelData.icon
                     size: 17
-                    color: tabRow.selected ? ThemeBridge.accentColor : ThemeBridge.textDim
+                    color: tabRow.selected ? ThemeBridge.tint : ThemeBridge.textDim
                   }
                   Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -325,9 +325,9 @@ Popup {
                       Layout.fillWidth: true
                       implicitHeight: packBody.implicitHeight + 16
                       radius: ThemeBridge.radius
-                      color: chosen ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.12)
+                      color: chosen ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.12)
                                     : "transparent"
-                      border.color: chosen ? ThemeBridge.accentColor : ThemeBridge.border
+                      border.color: chosen ? ThemeBridge.tint : ThemeBridge.border
                       opacity: broken ? 0.6 : 1
 
                       MouseArea {
@@ -446,10 +446,10 @@ Popup {
                       readonly property bool chosen: ThemeBridge.accent === modelData.main
                       width: 30
                       height: 30
-                      radius: 15
+                      radius: 4
                       gradient: Gradient {
                         GradientStop { position: 0; color: swatch.modelData.from }
-                        GradientStop { position: 1; color: swatch.modelData.to }
+                        GradientStop { position: 1; color: ThemeBridge.colorStyle === "flat" ? swatch.modelData.from : swatch.modelData.to }
                       }
                       border.width: chosen ? 3 : 0
                       border.color: ThemeBridge.text
@@ -460,10 +460,86 @@ Popup {
                     }
                   }
                 }
+                Label { text: "Custom colors"; Layout.topMargin: 6 }
+                Note { text: "Pick any color you like; right-click one to remove it."; Layout.topMargin: -4 }
+                Flow {
+                  Layout.fillWidth: true
+                  spacing: 10
+                  Repeater {
+                    model: ThemeBridge.customAccents
+                    delegate: Rectangle {
+                      id: customSwatch
+                      required property string modelData
+                      readonly property bool chosen: ThemeBridge.accent === modelData
+                      width: 30
+                      height: 30
+                      radius: 4
+                      color: modelData
+                      border.width: chosen ? 3 : 0
+                      border.color: ThemeBridge.text
+                      scale: customSwatchArea.containsMouse ? 1.1 : 1
+                      Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
+                      Icon { anchors.centerIn: parent; visible: customSwatch.chosen; name: "check"; size: 14; lineWidth: 2.4; color: "white" }
+                      MouseArea {
+                        id: customSwatchArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: (mouse) => {
+                          if (mouse.button === Qt.RightButton) ThemeBridge.removeCustomAccent(customSwatch.modelData)
+                          else ThemeBridge.accent = customSwatch.modelData
+                        }
+                      }
+                      Rectangle {
+                        visible: customSwatchArea.containsMouse
+                        anchors { right: parent.right; top: parent.top; rightMargin: -4; topMargin: -4 }
+                        width: 16; height: 16; radius: 8
+                        color: ThemeBridge.surface
+                        border.width: 1; border.color: ThemeBridge.border
+                        Icon { anchors.centerIn: parent; name: "close"; size: 9; color: ThemeBridge.textDim }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: ThemeBridge.removeCustomAccent(customSwatch.modelData) }
+                      }
+                    }
+                  }
+                  Rectangle {
+                    id: addCustomSwatch
+                    width: 30
+                    height: 30
+                    radius: 4
+                    color: "transparent"
+                    border.width: 1.5
+                    border.color: ThemeBridge.border
+                    scale: addCustomSwatchArea.containsMouse ? 1.1 : 1
+                    Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
+                    Icon { anchors.centerIn: parent; name: "plus"; size: 14; color: ThemeBridge.textDim }
+                    MouseArea {
+                      id: addCustomSwatchArea
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: customColorDialog.open()
+                    }
+                  }
+                }
+                ColorDialog {
+                  id: customColorDialog
+                  title: "Choose a custom accent color"
+                  selectedColor: ThemeBridge.accentColor
+                  onAccepted: ThemeBridge.addCustomAccent(selectedColor.toString())
+                }
+                Choices {
+                  Layout.topMargin: 6
+                  name: "Color style"
+                  note: "Render the accent — and the icon tone it drives everywhere — as a two-tone gradient or one flat color."
+                  options: [{ v: "gradient", l: "Gradient" }, { v: "flat", l: "Flat" }]
+                  value: ThemeBridge.colorStyle
+                  onPicked: (value) => ThemeBridge.colorStyle = value
+                }
                 Choices {
                   Layout.topMargin: 6
                   name: "Icon color"
-                  note: "Sidebar and Big Picture icons: the accent gradient, plain white or black, or a different color for each section."
+                  note: "Applies everywhere an accent is used — highlights, selection borders, buttons, links and icons. White or black makes them all white or black; Colorful gives each section its own color."
                   options: [{ v: "accent", l: "Accent" }, { v: "white", l: "White" }, { v: "black", l: "Black" }, { v: "colorful", l: "Colorful" }]
                   value: ThemeBridge.iconTone
                   onPicked: (value) => ThemeBridge.iconTone = value
@@ -570,9 +646,9 @@ Popup {
                     Layout.fillWidth: true
                     implicitHeight: packText.implicitHeight + 18
                     radius: ThemeBridge.radius
-                    color: chosen ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.12)
+                    color: chosen ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.12)
                                   : "transparent"
-                    border.color: chosen ? ThemeBridge.accentColor : ThemeBridge.border
+                    border.color: chosen ? ThemeBridge.tint : ThemeBridge.border
                     opacity: broken ? 0.6 : 1
 
                     MouseArea {
@@ -1011,7 +1087,7 @@ Popup {
                       Text {
                         visible: detectedRow.modelData.added === true
                         text: "Added"
-                        color: ThemeBridge.accentColor
+                        color: ThemeBridge.tint
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
                       }
@@ -1696,7 +1772,7 @@ Popup {
                     Layout.fillWidth: true
                     visible: UpdateBridge.status === "available"
                     text: "Version " + UpdateBridge.latestVersion + " is available."
-                    color: ThemeBridge.accentColor
+                    color: ThemeBridge.tint
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
                   }

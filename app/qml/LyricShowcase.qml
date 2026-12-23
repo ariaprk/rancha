@@ -119,7 +119,7 @@ Popup {
           property int delta: 0
           width: 24; height: 22
           horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-          color: nudgeArea.containsMouse ? ThemeBridge.accentColor : ThemeBridge.textDim
+          color: nudgeArea.containsMouse ? ThemeBridge.tint : ThemeBridge.textDim
           font.pixelSize: 14; font.weight: Font.DemiBold
           MouseArea {
             id: nudgeArea
@@ -134,7 +134,7 @@ Popup {
           height: 22
           verticalAlignment: Text.AlignVCenter
           text: LyricsBridge.offsetMs === 0 ? "sync" : (LyricsBridge.offsetMs > 0 ? "+" : "") + (LyricsBridge.offsetMs / 1000).toFixed(1) + " s"
-          color: LyricsBridge.offsetMs === 0 ? ThemeBridge.textDim : ThemeBridge.accentColor
+          color: LyricsBridge.offsetMs === 0 ? ThemeBridge.textDim : ThemeBridge.tint
           font.pixelSize: 12
           MouseArea {
             anchors.fill: parent

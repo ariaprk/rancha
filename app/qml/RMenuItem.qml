@@ -54,7 +54,7 @@ MenuItem {
         name: "check"
         size: 14
         lineWidth: 2.2
-        color: ThemeBridge.accentColor
+        color: ThemeBridge.tint
       }
     }
     Text {
@@ -78,7 +78,7 @@ MenuItem {
     radius: 7
     color: !control.highlighted || !control.enabled || control.separator ? "transparent"
            : control.danger ? Qt.rgba(1, 0.36, 0.36, 0.22)
-           : Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.24)
+           : Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.24)
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
   }
 }

@@ -65,7 +65,7 @@ ColumnLayout {
     font.pixelSize: 13
     lineHeight: 1.38
     wrapMode: Text.WordWrap
-    linkColor: ThemeBridge.accentColor
+    linkColor: ThemeBridge.tint
     onLinkActivated: (link) => Qt.openUrlExternally(link)
     HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
   }

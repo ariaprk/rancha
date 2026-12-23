@@ -37,6 +37,7 @@ inline constexpr Range kMusicNowRange{260, 640};
 inline constexpr Range kMusicColumnWidthRange{40, 800};
 inline constexpr Range kMusicRowHeightRange{24, 96};
 inline constexpr std::size_t kMaxEmulators = 30;
+inline constexpr std::size_t kMaxCustomAccents = 30;
 
 /// All columns but the picture and the title can be made wider or narrower.
 bool isResizableColumn(std::string_view column);
@@ -66,6 +67,8 @@ struct Settings {
   std::string themeVariant = "dark";
   bool themeFollowSystem = false;  // pick the active pack's dark/light variant from the system's light or dark mode
   std::string accent = "#6c8cff";
+  std::string colorStyle = "gradient";  // gradient | flat: the accent (and the tint it drives elsewhere) as a two-tone gradient or one flat color
+  std::vector<std::string> customAccents;  // colors the user picked with the custom color picker ("#rrggbb", lower case), newest first
   int cardSize = 170;
   std::string viewMode = "covers";  // covers | compact | list
   std::string sort = "custom";      // custom | name | nameDesc | added | addedOld | opened | type

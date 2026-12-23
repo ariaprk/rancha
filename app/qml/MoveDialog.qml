@@ -65,7 +65,7 @@ Popup {
         height: 34
         radius: ThemeBridge.radiusSmall
         readonly property bool chosen: root.choice === modelData.id
-        color: chosen ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.25)
+        color: chosen ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
                : rowArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06) : "transparent"
         RowLayout {
           anchors.fill: parent

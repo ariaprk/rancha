@@ -16,7 +16,7 @@ Rectangle {
   property string sound: danger ? "delete" : "tap"
   signal clicked
   readonly property bool hovered: area.containsMouse
-  readonly property color ink: primary || danger ? "white" : ThemeBridge.text
+  readonly property color ink: primary ? ThemeBridge.tintInk : danger ? "white" : ThemeBridge.text
 
   function press() {
     if (root.sound !== "")
@@ -30,10 +30,10 @@ Rectangle {
   opacity: enabled ? 1 : 0.45
   activeFocusOnTab: enabled
   color: danger ? (hovered ? "#d94b4b" : "#c0392b")
-         : primary ? (hovered ? Qt.lighter(ThemeBridge.accentColor, 1.12) : ThemeBridge.accentColor)
+         : primary ? (hovered ? Qt.lighter(ThemeBridge.tint, 1.12) : ThemeBridge.tint)
          : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, hovered ? 0.13 : 0.07)
   border.width: activeFocus ? 2 : (primary || danger ? 0 : 1)
-  border.color: activeFocus ? Qt.lighter(ThemeBridge.accentColor, 1.3) : ThemeBridge.border
+  border.color: activeFocus ? Qt.lighter(ThemeBridge.tint, 1.3) : ThemeBridge.border
   scale: area.pressed ? 0.97 : 1
   Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
   Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }

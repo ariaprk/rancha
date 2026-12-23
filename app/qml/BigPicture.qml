@@ -376,7 +376,7 @@ Item {
     width: root.width * 0.62
     height: width
     radius: width / 2
-    color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.34)
+    color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.34)
     opacity: 0.45
     layer.enabled: true
     layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 90 }
@@ -547,11 +547,11 @@ Item {
           anchors.fill: parent
           radius: width / 2
           color: root.miniPlayerOn
-                 ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.25)
+                 ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
                  : (miniToggleArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.14)
                                                  : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07))
           border.width: 1
-          border.color: root.miniPlayerOn ? ThemeBridge.accentColor
+          border.color: root.miniPlayerOn ? ThemeBridge.tint
                       : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
         }
         Icon {
@@ -559,7 +559,7 @@ Item {
           name: "mini"
           size: Math.round(parent.width * 0.46)
           lineWidth: 2.2
-          color: root.miniPlayerOn ? ThemeBridge.accentColor : ThemeBridge.text
+          color: root.miniPlayerOn ? ThemeBridge.tint : ThemeBridge.text
         }
         MouseArea {
           id: miniToggleArea
@@ -675,7 +675,7 @@ Item {
         color: row.focused ? Qt.rgba(1, 1, 1, ThemeBridge.isDark ? 0.14 : 0.55)
                            : (rowArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06) : "transparent")
         border.width: row.focused ? 2 : 0
-        border.color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.55)
+        border.color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.55)
       }
 
       Row {
@@ -771,7 +771,7 @@ Item {
       radius: 24
       color: Qt.rgba(1, 1, 1, ThemeBridge.isDark ? 0.14 : 0.55)
       border.width: 2
-      border.color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.55)
+      border.color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.55)
     }
     Row {
       anchors.fill: parent
@@ -785,7 +785,7 @@ Item {
         width: Math.max(40, root.rowHeight - 16)
         height: width
         radius: 16
-        color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+        color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
         Icon { anchors.centerIn: parent; name: "home"; size: parent.width * 0.5; color: ThemeBridge.iconFrom }  // .bp-thumb-icon: var(--icon-1)
       }
       Column {
@@ -903,13 +903,13 @@ Item {
           radius: height / 2
           color: modelData.indexOf("Read ") === 0 || modelData === "★ Favorite"
                  ? (modelData === "★ Favorite" ? Qt.rgba(1, 0.82, 0.4, 0.35)
-                                               : Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.85))
+                                               : Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.85))
                  : Qt.rgba(1, 1, 1, ThemeBridge.isDark ? 0.14 : 0.55)
           Text {
             id: badgeText
             anchors.centerIn: parent
             text: modelData
-            color: modelData.indexOf("Read ") === 0 ? "white" : ThemeBridge.text
+            color: modelData.indexOf("Read ") === 0 ? ThemeBridge.tintInk : ThemeBridge.text
             font.pixelSize: Math.max(12, Math.min(15, root.height * 0.017))
             font.weight: Font.Bold
           }
@@ -1110,7 +1110,7 @@ Item {
       anchors.fill: parent
       radius: width / 2
       color: btn.primary
-             ? (area.containsMouse ? Qt.lighter(ThemeBridge.accentColor, 1.1) : ThemeBridge.accentColor)
+             ? (area.containsMouse ? Qt.lighter(ThemeBridge.tint, 1.1) : ThemeBridge.tint)
              : area.containsMouse ? Qt.rgba(1, 1, 1, ThemeBridge.isDark ? 0.14 : 0.5)
              : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
       border.width: btn.primary ? 0 : 1
@@ -1121,7 +1121,7 @@ Item {
       name: btn.iconName
       size: btn.width * (btn.big ? 0.48 : 0.46)
       lineWidth: btn.big ? 2.4 : 2.0
-      color: btn.primary ? "white" : btn.active ? ThemeBridge.accentColor : ThemeBridge.text
+      color: btn.primary ? ThemeBridge.tintInk : btn.active ? ThemeBridge.tint : ThemeBridge.text
     }
     Text {
       visible: btn.badge !== ""
@@ -1129,7 +1129,7 @@ Item {
       anchors.right: parent.right
       anchors.top: parent.top
       anchors.margins: 4
-      color: ThemeBridge.accentColor
+      color: ThemeBridge.tint
       font.pixelSize: 11
       font.bold: true
     }
@@ -1153,7 +1153,7 @@ Item {
     implicitHeight: 28
     radius: height / 2
     opacity: enabled ? 1 : 0.4
-    color: chosen ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
+    color: chosen ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
                   : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, modeArea.containsMouse ? 0.12 : 0.06)
     Text {
       id: labelText

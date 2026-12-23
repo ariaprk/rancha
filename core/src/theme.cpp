@@ -124,6 +124,8 @@ Palette makePalette(const ThemeSettings& s) {
   p.accentFrom = gradient.from;
   p.accentTo = gradient.to;
 
+  if (s.colorStyle == ColorStyle::Flat) p.accentFrom = p.accentTo = p.accent;
+
   applyShapeAndMotion(s, p);
   return p;
 }
@@ -159,6 +161,7 @@ Palette makePalette(const ThemeSettings& s, const ThemeDesign& design) {
     p.accentFrom = gradient.from;
     p.accentTo = gradient.to;
   }
+  if (s.colorStyle == ColorStyle::Flat) p.accentFrom = p.accentTo = p.accent;
   applyShapeAndMotion(s, p);
   return p;
 }
@@ -186,5 +189,7 @@ MotionLevel motionLevelFromString(std::string_view t) {
   return MotionLevel::Full;
 }
 const char* toString(MotionLevel m) { return m == MotionLevel::Subtle ? "subtle" : m == MotionLevel::Off ? "off" : "full"; }
+ColorStyle colorStyleFromString(std::string_view t) { return t == "flat" ? ColorStyle::Flat : ColorStyle::Gradient; }
+const char* toString(ColorStyle c) { return c == ColorStyle::Flat ? "flat" : "gradient"; }
 
 }  // namespace rancha

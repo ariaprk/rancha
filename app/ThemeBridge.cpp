@@ -194,6 +194,9 @@ void ThemeBridge::load() {
     const auto& saved = store->get();
     settings_.mode = rancha::themeModeFromString(saved.theme);
     settings_.accent = rancha::sanitizeAccent(saved.accent);
+    settings_.colorStyle = rancha::colorStyleFromString(saved.colorStyle);
+    customAccents_.clear();
+    for (const auto& hex : saved.customAccents) customAccents_.append(QString::fromStdString(hex));  // already checked by the settings store
     settings_.corners = rancha::cornerStyleFromString(saved.corners);
     settings_.glass = rancha::glassLevelFromString(saved.glass);
     settings_.motion = rancha::motionLevelFromString(saved.motion);
@@ -352,9 +355,15 @@ void ThemeBridge::setFollowSystem(bool value) {
   savePatch(patch);
   emit changed();
 }
+QString ThemeBridge::colorStyle() const { return QString::fromLatin1(rancha::toString(settings_.colorStyle)); }
 void ThemeBridge::setAccent(const QString& v) {
   settings_.accent = rancha::sanitizeAccent(v.toStdString());
   save("accent", std::string(settings_.accent));
+  recompute();
+}
+void ThemeBridge::setColorStyle(const QString& v) {
+  settings_.colorStyle = rancha::colorStyleFromString(v.toStdString());
+  save("colorStyle", std::string(rancha::toString(settings_.colorStyle)));
   recompute();
 }
 void ThemeBridge::setCorners(const QString& v) {
@@ -396,6 +405,7 @@ QColor ThemeBridge::iconFrom() const {
   return accentFrom();
 }
 QColor ThemeBridge::iconTo() const {
+  if (settings_.colorStyle == rancha::ColorStyle::Flat) return iconFrom();  // one flat color, not a gradient
   if (iconTone_ == QLatin1String("white")) return QColor(0xdf, 0xe4, 0xf0);
   if (iconTone_ == QLatin1String("black")) return QColor(0x0b, 0x0d, 0x12);
   return accentTo();
@@ -415,7 +425,35 @@ QVariantMap ThemeBridge::sectionTones() const {
   all[QStringLiteral("video")] = tone("#fb9a85", "#ef3f6f");
   all[QStringLiteral("apps")] = tone("#7be8a8", "#13a86b");
   all[QStringLiteral("music")] = tone("#d946ef", "#6d7ff0");
+  if (settings_.colorStyle == rancha::ColorStyle::Flat) {
+    for (auto it = all.begin(); it != all.end(); ++it) {
+      QVariantMap pair = it.value().toMap();
+      pair[QStringLiteral("to")] = pair[QStringLiteral("from")];
+      it.value() = pair;
+    }
+  }
   return all;
+}
+
+// The color everything outside the Appearance tab's own accent/icon pickers should highlight, select or glow
+// with. "white"/"black" override the accent everywhere; "accent" and "colorful" (when no particular section's
+// own tone applies, e.g. a generic button) keep the accent, same as the Electron icons without a section.
+QColor ThemeBridge::tint() const {
+  if (iconTone_ == QLatin1String("white") || iconTone_ == QLatin1String("black")) return iconFrom();
+  return accentColor();
+}
+QColor ThemeBridge::tintFrom() const {
+  if (iconTone_ == QLatin1String("white") || iconTone_ == QLatin1String("black")) return iconFrom();
+  return accentFrom();
+}
+QColor ThemeBridge::tintTo() const {
+  if (iconTone_ == QLatin1String("white") || iconTone_ == QLatin1String("black")) return iconTo();
+  return accentTo();
+}
+QColor ThemeBridge::tintInk() const {
+  const QColor c = tint();
+  const qreal luma = 0.299 * c.redF() + 0.587 * c.greenF() + 0.114 * c.blueF();
+  return luma > 0.6 ? QColor(0x0b, 0x0d, 0x12) : QColor(Qt::white);
 }
 
 void ThemeBridge::recompute() {
@@ -434,4 +472,26 @@ QVariantList ThemeBridge::accentPresets() const {
     list.append(m);
   }
   return list;
+}
+
+void ThemeBridge::addCustomAccent(const QString& hex) {
+  const QString color = QString::fromStdString(rancha::sanitizeAccent(hex.toStdString()));
+  if (color.compare(hex.trimmed(), Qt::CaseInsensitive) != 0) return;  // not a valid "#rrggbb": sanitizeAccent fell back to blue
+  customAccents_.removeAll(color);
+  customAccents_.prepend(color);
+  while (customAccents_.size() > static_cast<int>(rancha::kMaxCustomAccents)) customAccents_.removeLast();
+  std::vector<std::string> saved;
+  for (const QString& c : customAccents_) saved.push_back(c.toStdString());
+  nlohmann::json list = nlohmann::json::array();
+  for (const auto& c : saved) list.push_back(c);
+  savePatch(nlohmann::json{{"customAccents", list}});
+  setAccent(color);
+}
+
+void ThemeBridge::removeCustomAccent(const QString& hex) {
+  if (!customAccents_.removeOne(hex)) return;
+  nlohmann::json list = nlohmann::json::array();
+  for (const QString& c : customAccents_) list.push_back(c.toStdString());
+  savePatch(nlohmann::json{{"customAccents", list}});
+  emit changed();
 }

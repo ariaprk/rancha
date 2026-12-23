@@ -12,7 +12,7 @@ Rectangle {
   implicitWidth: text.implicitWidth + 20
   implicitHeight: 28
   radius: ThemeBridge.radiusSmall
-  color: selected ? ThemeBridge.accentColor : (area.containsMouse ? ThemeBridge.surface2 : "transparent")
+  color: selected ? ThemeBridge.tint : (area.containsMouse ? ThemeBridge.surface2 : "transparent")
   border.color: selected ? "transparent" : ThemeBridge.border
   Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
   RToolTip { shown: root.tip !== "" && area.containsMouse; text: root.tip; delay: 600 }
@@ -20,7 +20,7 @@ Rectangle {
     id: text
     anchors.centerIn: parent
     text: root.label
-    color: root.selected ? "white" : ThemeBridge.text
+    color: root.selected ? ThemeBridge.tintInk : ThemeBridge.text
     font.pixelSize: 12
   }
   MouseArea {

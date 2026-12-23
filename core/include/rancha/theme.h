@@ -14,6 +14,8 @@ enum class ThemeMode { Dark, Light };
 enum class CornerStyle { Sharp, Soft, Round };
 enum class GlassLevel { Off, Normal, Strong };
 enum class MotionLevel { Full, Subtle, Off };
+// Whether the accent (and the tint it feeds elsewhere) is a two-tone gradient or one flat color.
+enum class ColorStyle { Gradient, Flat };
 
 struct ThemeSettings {
   ThemeMode mode = ThemeMode::Dark;
@@ -22,6 +24,7 @@ struct ThemeSettings {
   GlassLevel glass = GlassLevel::Normal;
   MotionLevel motion = MotionLevel::Full;
   bool ambientGlow = true;
+  ColorStyle colorStyle = ColorStyle::Gradient;
 };
 
 struct Palette {
@@ -82,5 +85,7 @@ GlassLevel glassLevelFromString(std::string_view text);
 const char* toString(GlassLevel glass);
 MotionLevel motionLevelFromString(std::string_view text);
 const char* toString(MotionLevel motion);
+ColorStyle colorStyleFromString(std::string_view text);
+const char* toString(ColorStyle style);
 
 }  // namespace rancha

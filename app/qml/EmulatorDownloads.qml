@@ -267,13 +267,13 @@ ColumnLayout {
     implicitWidth: badgeText.implicitWidth + 14
     implicitHeight: 20
     radius: 10
-    color: strong ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+    color: strong ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                   : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
     Text {
       id: badgeText
       anchors.centerIn: parent
       text: parent.label
-      color: parent.strong ? ThemeBridge.accentColor : ThemeBridge.textDim
+      color: parent.strong ? ThemeBridge.tint : ThemeBridge.textDim
       font.pixelSize: 11
       font.weight: Font.DemiBold
     }
@@ -284,7 +284,7 @@ ColumnLayout {
     font.pixelSize: 13
     lineHeight: 1.38
     wrapMode: Text.WordWrap
-    linkColor: ThemeBridge.accentColor
+    linkColor: ThemeBridge.tint
     onLinkActivated: (link) => Qt.openUrlExternally(link)
     HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
   }
@@ -303,10 +303,10 @@ ColumnLayout {
     implicitWidth: choice.hasLogo ? 208 : 196
     implicitHeight: choice.hasLogo ? 142 : 62
     radius: ThemeBridge.radiusSmall
-    color: choice.current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.16)
+    color: choice.current ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.16)
                           : choiceArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
                                                      : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
-    border.color: choice.current ? ThemeBridge.accentColor : choice.marked ? choice.readyColor : ThemeBridge.border
+    border.color: choice.current ? ThemeBridge.tint : choice.marked ? choice.readyColor : ThemeBridge.border
     border.width: choice.marked && !choice.current ? 2 : 1
     readonly property color readyColor: "#3fb950"  // green: this console is ready to play
     Rectangle {
@@ -356,7 +356,7 @@ ColumnLayout {
           implicitWidth: 8
           implicitHeight: 8
           radius: 4
-          color: ThemeBridge.accentColor
+          color: ThemeBridge.tint
         }
         Text {
           Layout.fillWidth: true
@@ -395,7 +395,7 @@ ColumnLayout {
           implicitWidth: 8
           implicitHeight: 8
           radius: 4
-          color: ThemeBridge.accentColor
+          color: ThemeBridge.tint
         }
       }
       Text {
@@ -429,7 +429,7 @@ ColumnLayout {
         width: parent.width * downloads.fraction(progress.info)
         height: parent.height
         radius: 3
-        color: progress.info.stage === "failed" ? "#ff6b6b" : ThemeBridge.accentColor
+        color: progress.info.stage === "failed" ? "#ff6b6b" : ThemeBridge.tint
       }
     }
     Note { text: (parent.info.name || "") + "  ·  " + downloads.stageText(parent.info, parent.doneText) }
@@ -542,15 +542,15 @@ ColumnLayout {
         implicitWidth: pillText.implicitWidth + 26
         implicitHeight: 28
         radius: height / 2
-        color: pill.current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+        color: pill.current ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
              : pillArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
              : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
-        border.color: pill.current ? ThemeBridge.accentColor : ThemeBridge.border
+        border.color: pill.current ? ThemeBridge.tint : ThemeBridge.border
         Text {
           id: pillText
           anchors.centerIn: parent
           text: pill.modelData.name
-          color: pill.current ? ThemeBridge.accentColor : ThemeBridge.text
+          color: pill.current ? ThemeBridge.tint : ThemeBridge.text
           font.pixelSize: 12
           font.weight: pill.current ? Font.DemiBold : Font.Normal
         }
@@ -874,8 +874,8 @@ ColumnLayout {
               Layout.fillWidth: true
               implicitHeight: cardRow.implicitHeight + 20
               radius: ThemeBridge.radiusSmall
-              color: here ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.08) : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
-              border.color: here ? ThemeBridge.accentColor : ThemeBridge.border
+              color: here ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.08) : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+              border.color: here ? ThemeBridge.tint : ThemeBridge.border
               MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor

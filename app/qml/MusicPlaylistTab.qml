@@ -17,12 +17,12 @@ Rectangle {
   height: 34
   width: tabContent.implicitWidth + 26
   radius: 8
-  color: tabDrop.containsDrag ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
-         : active ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.14)
+  color: tabDrop.containsDrag ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
+         : active ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.14)
          : tabArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06) : "transparent"
   Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
   border.width: tabDrop.containsDrag ? 2 : 0
-  border.color: ThemeBridge.accentColor
+  border.color: ThemeBridge.tint
 
   // name and song count as one centred row, the count in a small soft badge so it stays inside the tab
   Row {
@@ -43,14 +43,14 @@ Rectangle {
       height: 18
       radius: 6
       color: tab.active
-             ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+             ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
              : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
       Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
       Text {
         id: tabCount
         anchors.centerIn: parent
         text: String(tab.count)
-        color: tab.active ? ThemeBridge.accentColor : ThemeBridge.textDim
+        color: tab.active ? ThemeBridge.tint : ThemeBridge.textDim
         font.pixelSize: 11
         font.weight: Font.DemiBold
       }
@@ -64,7 +64,7 @@ Rectangle {
     width: tab.active ? parent.width - 14 : 0
     height: 3
     radius: 1.5
-    color: ThemeBridge.accentColor
+    color: ThemeBridge.tint
     Behavior on width { NumberAnimation { duration: ThemeBridge.fastMs; easing.type: Easing.OutCubic } }
   }
   MouseArea {

@@ -29,12 +29,12 @@ Item {
     height: 34
     radius: 10
     color: panel.opened
-           ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.20)
+           ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
            : layoutMouse.containsMouse
              ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
              : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06)
     border.width: 1
-    border.color: panel.opened ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.65) : ThemeBridge.border
+    border.color: panel.opened ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.65) : ThemeBridge.border
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
     Row {
@@ -46,7 +46,7 @@ Item {
         name: root.currentMode.icon
         size: 17
         lineWidth: 2
-        color: panel.opened ? ThemeBridge.accentColor : ThemeBridge.text
+        color: panel.opened ? ThemeBridge.tint : ThemeBridge.text
       }
       Text {
         anchors.verticalCenter: parent.verticalCenter
@@ -152,12 +152,12 @@ Item {
             Layout.preferredHeight: 116
             radius: 12
             color: selected
-                   ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.17)
+                   ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.17)
                    : optionMouse.containsMouse
                      ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.10)
                      : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
             border.width: selected ? 2 : 1
-            border.color: selected ? ThemeBridge.accentColor : optionMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.24) : ThemeBridge.border
+            border.color: selected ? ThemeBridge.tint : optionMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.24) : ThemeBridge.border
             Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
             Item {
@@ -171,8 +171,8 @@ Item {
                 visible: option.modelData.m === "covers"
                 anchors.centerIn: parent
                 spacing: 5
-                Rectangle { width: 17; height: 29; radius: 3; color: option.selected ? ThemeBridge.accentFrom : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.30) }
-                Rectangle { width: 17; height: 29; radius: 3; color: option.selected ? ThemeBridge.accentTo : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.16) }
+                Rectangle { width: 17; height: 29; radius: 3; color: option.selected ? ThemeBridge.tintFrom : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.30) }
+                Rectangle { width: 17; height: 29; radius: 3; color: option.selected ? ThemeBridge.tintTo : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.16) }
               }
               // Compact preview: three small squares
               Row {
@@ -187,7 +187,7 @@ Item {
                     height: 15
                     radius: 3
                     color: option.selected
-                           ? (index === 1 ? ThemeBridge.accentTo : ThemeBridge.accentFrom)
+                           ? (index === 1 ? ThemeBridge.tintTo : ThemeBridge.tintFrom)
                            : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, index === 1 ? 0.28 : 0.16)
                   }
                 }
@@ -207,13 +207,13 @@ Item {
                       width: 8
                       height: 8
                       radius: 2
-                      color: option.selected ? ThemeBridge.accentFrom : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.25)
+                      color: option.selected ? ThemeBridge.tintFrom : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.25)
                     }
                     Rectangle {
                       width: 32
                       height: 6
                       radius: 3
-                      color: option.selected ? ThemeBridge.accentTo : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.16)
+                      color: option.selected ? ThemeBridge.tintTo : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.16)
                     }
                   }
                 }
@@ -248,7 +248,7 @@ Item {
               name: "check"
               size: 12
               lineWidth: 2.4
-              color: ThemeBridge.accentColor
+              color: ThemeBridge.tint
             }
 
             MouseArea {
@@ -293,7 +293,7 @@ Item {
         }
         Text {
           text: Math.round(root.cardWidth) + " px"
-          color: root.viewMode === "list" ? ThemeBridge.textDim : ThemeBridge.accentColor
+          color: root.viewMode === "list" ? ThemeBridge.textDim : ThemeBridge.tint
           font.family: ThemeBridge.fontBold
           font.weight: Font.Bold
           font.pixelSize: 13

@@ -62,9 +62,9 @@ Item {
       anchors.margins: -7
       radius: cover.radius + 7
       antialiasing: true
-      color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+      color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
       border.width: 4
-      border.color: ThemeBridge.accentColor
+      border.color: ThemeBridge.tint
       opacity: root.isSelected ? 1 : 0
       visible: opacity > 0
       Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
@@ -77,7 +77,7 @@ Item {
       antialiasing: true
       color: "transparent"
       border.width: 3
-      border.color: ThemeBridge.accentColor
+      border.color: ThemeBridge.tint
       visible: root.dropHot
     }
     Shape {  // .card.reorder-origin: the empty place the dragged item will land in (dashed outline 2px)
@@ -88,7 +88,7 @@ Item {
       height: cover.height + 8
       preferredRendererType: Shape.CurveRenderer
       ShapePath {
-        strokeColor: ThemeBridge.accentColor
+        strokeColor: ThemeBridge.tint
         strokeWidth: 2
         fillColor: "transparent"
         strokeStyle: ShapePath.DashLine
@@ -145,8 +145,11 @@ Item {
         asynchronous: true
         smooth: true
         fillMode: Image.PreserveAspectCrop
-        sourceSize.width: Math.max(1, Math.round(width * 2))
-        sourceSize.height: Math.max(1, Math.round(height * 2))
+        // A fixed decode size (the size automatic covers are made in, 600 x 900): tying sourceSize to the card's
+        // width made every window resize reload the picture on each frame. While it reloaded, status was not
+        // Ready, so the card showed its gradient/initials for a moment and the covers jumped.
+        sourceSize.width: 600
+        sourceSize.height: 900
         layer.enabled: visible
         // Smooth filtering: a layer is drawn unfiltered by default, so a scaled (hover, lift) or rotated cover
         // looked stair-stepped with its rounded corners chopped off.

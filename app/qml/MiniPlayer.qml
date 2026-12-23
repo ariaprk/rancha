@@ -116,7 +116,7 @@ Item {
     radius: height / 2
     color: ThemeBridge.surface
     border.width: 1.5
-    border.color: ThemeBridge.accentColor
+    border.color: ThemeBridge.tint
 
     HoverHandler { id: pillHover }
     readonly property bool expanded: pillHover.hovered || listPopup.opened
@@ -205,7 +205,7 @@ Item {
       anchors.fill: parent
       radius: width / 2
       color: btn.primary
-             ? (btnArea.containsMouse ? Qt.lighter(ThemeBridge.accentColor, 1.1) : ThemeBridge.accentColor)
+             ? (btnArea.containsMouse ? Qt.lighter(ThemeBridge.tint, 1.1) : ThemeBridge.tint)
              : btnArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.14)
              : "transparent"
     }
@@ -214,7 +214,7 @@ Item {
       name: btn.iconName
       size: Math.round(btn.buttonSize * 0.5)
       lineWidth: 2.2
-      color: btn.primary ? "white" : btn.active ? ThemeBridge.accentColor : ThemeBridge.text
+      color: btn.primary ? ThemeBridge.tintInk : btn.active ? ThemeBridge.tint : ThemeBridge.text
     }
     Text {
       visible: btn.badge !== ""
@@ -223,7 +223,7 @@ Item {
       anchors.top: parent.top
       anchors.rightMargin: 1
       anchors.topMargin: 0
-      color: ThemeBridge.accentColor
+      color: ThemeBridge.tint
       font.pixelSize: 9
       font.bold: true
     }
@@ -255,7 +255,7 @@ Item {
           width: 2
           height: 4
           radius: 1
-          color: ThemeBridge.accentColor
+          color: ThemeBridge.tint
           anchors.verticalCenter: parent.verticalCenter
           SequentialAnimation on height {
             running: MusicPlayer.playing && ThemeBridge.medMs > 0
@@ -398,7 +398,7 @@ Item {
             x: 8
             implicitHeight: upNextRow.implicitHeight + 12
             radius: 10
-            color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.12)
+            color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.12)
             Row {
               id: upNextRow
               anchors.left: parent.left
@@ -422,7 +422,7 @@ Item {
                 spacing: 0
                 Text {
                   text: "UP NEXT"
-                  color: ThemeBridge.accentColor
+                  color: ThemeBridge.tint
                   font.pixelSize: 9
                   font.bold: true
                   font.letterSpacing: 0.8
@@ -476,7 +476,7 @@ Item {
                 height: 50
                 radius: 8
                 color: rowArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
-                       : current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.16)
+                       : current ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.16)
                        : "transparent"
                 opacity: missing ? 0.45 : 1
 
@@ -501,7 +501,7 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   anchors.verticalCenterOffset: songItem.artist !== "" ? -7 : 0
                   text: songItem.title
-                  color: songItem.current ? ThemeBridge.accentColor : ThemeBridge.text
+                  color: songItem.current ? ThemeBridge.tint : ThemeBridge.text
                   font.pixelSize: 13
                   font.weight: songItem.current ? Font.DemiBold : Font.Normal
                   elide: Text.ElideRight

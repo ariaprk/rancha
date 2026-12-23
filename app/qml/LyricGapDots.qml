@@ -8,7 +8,7 @@ Item {
   id: root
   property real progress: 0            // 0 = the break just began, 1 = the next line starts
   property real dotSize: 10            // the old dots' size: sets the capsule's height
-  property color color: ThemeBridge.accentColor
+  property color color: ThemeBridge.tint
 
   readonly property real shown: Math.max(0, Math.min(1, progress))
   property real phase: 0

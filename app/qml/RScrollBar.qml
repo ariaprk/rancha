@@ -14,7 +14,7 @@ ScrollBar {
     implicitWidth: 6
     implicitHeight: 6
     radius: width / 2
-    color: control.pressed || control.hovered ? ThemeBridge.accentColor : ThemeBridge.text
+    color: control.pressed || control.hovered ? ThemeBridge.tint : ThemeBridge.text
     opacity: {
       if (control.size >= 1.0) return 0.0
       if (control.pressed || control.hovered) return 0.75

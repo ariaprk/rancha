@@ -18,6 +18,7 @@
 
 #include "AutoCoverProvider.h"
 #include "ClickFocusFilter.h"
+#include "CoreInfo.h"
 #include "MusicCoverProvider.h"
 #include "MusicPlayer.h"
 #ifdef RANCHA_MPRIS
@@ -52,6 +53,12 @@ void sendWheel(QQuickWindow* win, const QPointF& p, int dy, int dx = 0) {
   QWindowSystemInterface::handleWheelEvent(win, p, win->mapToGlobal(p.toPoint()), QPoint(), QPoint(dx, dy),
                                            Qt::NoModifier, Qt::ScrollUpdate, Qt::MouseEventNotSynthesized);
 }
+// The snapshot of the window taken for the maximize / restore animation ("image://rancha-windowshot/<id>").
+class WindowShotProvider : public QQuickImageProvider {
+ public:
+  WindowShotProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+  QImage requestImage(const QString& id, QSize* size, const QSize&) override { return CoreInfo::windowShot(id, size); }
+};
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -164,6 +171,8 @@ int main(int argc, char* argv[]) {
   engine.addImageProvider(QStringLiteral("rancha-autocover"), new AutoCoverProvider);
   // Song covers (R11): "image://rancha-songcover/<url-encoded path>[#version]", the picture embedded in a song file.
   engine.addImageProvider(QStringLiteral("rancha-songcover"), new MusicCoverProvider);
+  // The window snapshot for the maximize / restore move.
+  engine.addImageProvider(QStringLiteral("rancha-windowshot"), new WindowShotProvider);
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.loadFromModule("Rancha", "Main");

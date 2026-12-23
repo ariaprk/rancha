@@ -399,7 +399,7 @@ Item {
     width: label === "" ? 36 : Math.max(36, btnRow.implicitWidth + 20)
     height: 36
     radius: 18
-    color: active ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
+    color: active ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
                   : btnArea.containsMouse ? Qt.rgba(1, 1, 1, 0.15) : "transparent"
     opacity: enabled ? 1 : 0.35
     scale: btnArea.pressed ? 0.92 : 1
@@ -413,13 +413,13 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         name: btn.iconName
         size: btn.iconSize
-        color: btn.active ? ThemeBridge.accentColor : "white"
+        color: btn.active ? ThemeBridge.tint : "white"
       }
       Text {
         visible: btn.label !== ""
         anchors.verticalCenter: parent.verticalCenter
         text: btn.label
-        color: btn.active ? ThemeBridge.accentColor : "white"
+        color: btn.active ? ThemeBridge.tint : "white"
         font.family: ThemeBridge.fontMedium
         font.pixelSize: 12
         font.weight: Font.DemiBold
@@ -447,7 +447,7 @@ Item {
     radius: ThemeBridge.radiusSmall
     opacity: enabled ? 1 : 0.45
     scale: obArea.pressed ? 0.97 : 1
-    color: primary ? (obArea.containsMouse ? Qt.lighter(ThemeBridge.accentColor, 1.12) : ThemeBridge.accentColor)
+    color: primary ? (obArea.containsMouse ? Qt.lighter(ThemeBridge.tint, 1.12) : ThemeBridge.tint)
          : danger ? (obArea.containsMouse ? "#d94b4b" : "#c0392b")
          : (obArea.containsMouse ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(1, 1, 1, 0.1))
     border.width: primary || danger ? 0 : 1
@@ -458,10 +458,10 @@ Item {
       id: obRow
       anchors.centerIn: parent
       spacing: 7
-      Icon { visible: ob.iconName !== ""; anchors.verticalCenter: parent.verticalCenter; name: ob.iconName; size: 16; color: "white" }
+      Icon { visible: ob.iconName !== ""; anchors.verticalCenter: parent.verticalCenter; name: ob.iconName; size: 16; color: ob.primary ? ThemeBridge.tintInk : "white" }
       Text {
         text: ob.label
-        color: "white"
+        color: ob.primary ? ThemeBridge.tintInk : "white"
         font.pixelSize: 13
         font.family: ThemeBridge.fontMedium
         font.weight: Font.DemiBold
@@ -519,7 +519,7 @@ Item {
     implicitHeight: boxHeight
     radius: ThemeBridge.radiusSmall
     opacity: enabled ? 1 : 0.4
-    color: selected ? ThemeBridge.accentColor
+    color: selected ? ThemeBridge.tint
          : mbArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.11)
          : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06)
     border.width: selected ? 0 : 1
@@ -529,7 +529,7 @@ Item {
       id: mbText
       anchors.centerIn: parent
       text: mb.label
-      color: mb.selected ? "white" : mb.danger ? "#ff7b7b" : ThemeBridge.text
+      color: mb.selected ? ThemeBridge.tintInk : mb.danger ? "#ff7b7b" : ThemeBridge.text
       font.pixelSize: 12
       font.family: ThemeBridge.fontMedium
       font.weight: Font.Medium
@@ -609,7 +609,7 @@ Item {
     ColumnLayout {
       anchors.centerIn: parent
       spacing: 10
-      Icon { Layout.alignment: Qt.AlignHCenter; name: "volume"; size: 44; color: ThemeBridge.accentColor }
+      Icon { Layout.alignment: Qt.AlignHCenter; name: "volume"; size: 44; color: ThemeBridge.tint }
       Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: root.width * 0.7; text: "Audio only"; color: "white"; font.family: ThemeBridge.fontBold; font.pixelSize: 18 }
       Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: root.width * 0.7; text: VideoPlayer.title; color: Qt.rgba(1, 1, 1, 0.6); font.pixelSize: 13; elide: Text.ElideRight }
       Text { Layout.alignment: Qt.AlignHCenter; text: "The video picture is off. Toggle audio-only from the player bar."; color: Qt.rgba(1, 1, 1, 0.4); font.pixelSize: 11 }
@@ -728,10 +728,10 @@ Item {
         width: 94
         height: 94
         radius: 47
-        color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+        color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
         border.width: 1
-        border.color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.55)
-        Icon { anchors.centerIn: parent; name: "film"; size: 44; color: ThemeBridge.accentColor }
+        border.color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.55)
+        Icon { anchors.centerIn: parent; name: "film"; size: 44; color: ThemeBridge.tint }
       }
       Text {
         Layout.alignment: Qt.AlignHCenter
@@ -808,7 +808,7 @@ Item {
           Layout.fillWidth: true
           horizontalAlignment: Text.AlignHCenter
           text: "Up next: " + root.nextVideoTitle()
-          color: ThemeBridge.accentColor
+          color: ThemeBridge.tint
           font.pixelSize: 12
           elide: Text.ElideRight
         }
@@ -1070,7 +1070,7 @@ Item {
               width: track.width * (seekBar.dragging ? seekBar.dragRatio : seekBar.ratio)
               height: parent.height
               radius: parent.radius
-              color: ThemeBridge.accentColor
+              color: ThemeBridge.tint
             }
             Repeater {
               model: VideoPlayer.chapters
@@ -1116,7 +1116,7 @@ Item {
               radius: width / 2
               color: "white"
               border.width: 2
-              border.color: ThemeBridge.accentColor
+              border.color: ThemeBridge.tint
               y: (track.height - height) / 2
               x: (seekBar.dragging ? seekBar.dragRatio : seekBar.ratio) * track.width - width / 2
             }
@@ -1248,9 +1248,9 @@ Item {
           width: 46
           height: 46
           radius: 23
-          color: playArea.pressed ? Qt.darker(ThemeBridge.accentColor, 1.15)
-               : playArea.containsMouse ? Qt.lighter(ThemeBridge.accentColor, 1.12)
-               : ThemeBridge.accentColor
+          color: playArea.pressed ? Qt.darker(ThemeBridge.tint, 1.15)
+               : playArea.containsMouse ? Qt.lighter(ThemeBridge.tint, 1.12)
+               : ThemeBridge.tint
           scale: playArea.pressed ? 0.93 : 1
           Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
           Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
@@ -1258,7 +1258,7 @@ Item {
             anchors.centerIn: parent
             name: VideoPlayer.ended ? "refresh" : (VideoPlayer.playing ? "pause" : "play")
             size: 22
-            color: "white"
+            color: ThemeBridge.tintInk
           }
           MouseArea {
             id: playArea
@@ -1324,7 +1324,7 @@ Item {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: 3
-            color: ThemeBridge.accentColor
+            color: ThemeBridge.tint
             font.pixelSize: 10
             font.bold: true
           }
@@ -1463,7 +1463,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 56
                 radius: ThemeBridge.radiusSmall
-                color: current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+                color: current ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                      : plMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
                 MouseArea {
                   id: plMouse
@@ -1511,7 +1511,7 @@ Item {
                         anchors.centerIn: parent
                         name: VideoPlayer.playing ? "volume" : "play"
                         size: 12
-                        color: ThemeBridge.accentColor
+                        color: ThemeBridge.tint
                       }
                     }
                     Text {
@@ -1592,15 +1592,15 @@ Item {
               Layout.fillWidth: true
               Layout.preferredHeight: 40
               radius: ThemeBridge.radiusSmall
-              color: VideoPlayer.subtitleTrack === 0 ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18) : "transparent"
+              color: VideoPlayer.subtitleTrack === 0 ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18) : "transparent"
               border.width: 1
-              border.color: VideoPlayer.subtitleTrack === 0 ? ThemeBridge.accentColor : "transparent"
+              border.color: VideoPlayer.subtitleTrack === 0 ? ThemeBridge.tint : "transparent"
               RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 10
                 anchors.rightMargin: 10
                 spacing: 8
-                Icon { visible: VideoPlayer.subtitleTrack === 0; name: "check"; size: 14; color: ThemeBridge.accentColor }
+                Icon { visible: VideoPlayer.subtitleTrack === 0; name: "check"; size: 14; color: ThemeBridge.tint }
                 Text { Layout.fillWidth: true; text: "Off"; color: ThemeBridge.text; font.pixelSize: 13 }
               }
               MouseArea {
@@ -1618,10 +1618,10 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 42
                 radius: ThemeBridge.radiusSmall
-                color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+                color: selected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                      : subMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
                 border.width: 1
-                border.color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.6) : "transparent"
+                border.color: selected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.6) : "transparent"
                 MouseArea {
                   id: subMouse
                   anchors.fill: parent
@@ -1634,7 +1634,7 @@ Item {
                   anchors.leftMargin: 10
                   anchors.rightMargin: 10
                   spacing: 8
-                  Icon { visible: subRow.selected; name: "check"; size: 14; color: ThemeBridge.accentColor }
+                  Icon { visible: subRow.selected; name: "check"; size: 14; color: ThemeBridge.tint }
                   Text {
                     Layout.fillWidth: true
                     text: subRow.modelData.label
@@ -1745,7 +1745,7 @@ Item {
                     radius: 12
                     color: modelData
                     border.width: VideoPlayer.subColor.toUpperCase() === modelData ? 3 : 1
-                    border.color: VideoPlayer.subColor.toUpperCase() === modelData ? ThemeBridge.accentColor : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.25)
+                    border.color: VideoPlayer.subColor.toUpperCase() === modelData ? ThemeBridge.tint : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.25)
                     scale: swMouse.containsMouse ? 1.12 : 1
                     Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
                     MouseArea {
@@ -1796,10 +1796,10 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
                 radius: ThemeBridge.radiusSmall
-                color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+                color: selected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                      : audMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
                 border.width: 1
-                border.color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.6) : "transparent"
+                border.color: selected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.6) : "transparent"
                 MouseArea {
                   id: audMouse
                   anchors.fill: parent
@@ -1812,7 +1812,7 @@ Item {
                   anchors.leftMargin: 10
                   anchors.rightMargin: 10
                   spacing: 8
-                  Icon { visible: audRow.selected; name: "check"; size: 14; color: ThemeBridge.accentColor }
+                  Icon { visible: audRow.selected; name: "check"; size: 14; color: ThemeBridge.tint }
                   Text {
                     Layout.fillWidth: true
                     text: audRow.modelData.label
@@ -1855,7 +1855,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 36
                 radius: ThemeBridge.radiusSmall
-                color: current ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.2)
+                color: current ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.2)
                      : chMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
                 MouseArea {
                   id: chMouse
@@ -1872,7 +1872,7 @@ Item {
                   Text {
                     Layout.preferredWidth: 54
                     text: VideoPlayer.formatTime(chRow.modelData.time)
-                    color: chRow.current ? ThemeBridge.accentColor : ThemeBridge.textDim
+                    color: chRow.current ? ThemeBridge.tint : ThemeBridge.textDim
                     font.pixelSize: 11
                   }
                   Text {
@@ -1983,7 +1983,7 @@ Item {
               visible: root.hwReport && root.hwReport.testMessage ? true : false
               Layout.fillWidth: true
               text: root.hwReport && root.hwReport.testMessage ? String(root.hwReport.testMessage) : ""
-              color: root.hwReport && root.hwReport.testHardware === true ? ThemeBridge.accentColor : ThemeBridge.textDim
+              color: root.hwReport && root.hwReport.testHardware === true ? ThemeBridge.tint : ThemeBridge.textDim
               font.pixelSize: 11
               wrapMode: Text.WordWrap
             }
@@ -2411,7 +2411,7 @@ Item {
       id: resumeRow
       anchors.centerIn: parent
       spacing: 10
-      Icon { name: "clock"; size: 15; color: ThemeBridge.accentColor }
+      Icon { name: "clock"; size: 15; color: ThemeBridge.tint }
       Text { text: "Resumed at " + VideoPlayer.formatTime(VideoPlayer.position); color: "white"; font.pixelSize: 12; font.family: ThemeBridge.fontMedium }
       OverlayButton { label: "Start over"; onClicked: { VideoPlayer.restart(); root.resumeBannerVisible = false; } }
     }
@@ -2569,11 +2569,11 @@ Item {
       radius: 20
       color: "transparent"
       border.width: 2
-      border.color: ThemeBridge.accentColor
+      border.color: ThemeBridge.tint
       ColumnLayout {
         anchors.centerIn: parent
         spacing: 12
-        Icon { Layout.alignment: Qt.AlignHCenter; name: "film"; size: 54; color: ThemeBridge.accentColor }
+        Icon { Layout.alignment: Qt.AlignHCenter; name: "film"; size: 54; color: ThemeBridge.tint }
         Text {
           Layout.alignment: Qt.AlignHCenter
           text: "Drop videos to play"
@@ -2648,7 +2648,7 @@ Item {
       RowLayout {
         Layout.fillWidth: true
         spacing: 10
-        Icon { name: "subtitles"; size: 18; color: ThemeBridge.accentColor }
+        Icon { name: "subtitles"; size: 18; color: ThemeBridge.tint }
         Text {
           Layout.fillWidth: true
           text: "Search subtitles"
@@ -2810,12 +2810,12 @@ Item {
                     implicitWidth: langBadge.implicitWidth + 14
                     implicitHeight: 22
                     radius: ThemeBridge.radiusSmall
-                    color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+                    color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
                     Text {
                       id: langBadge
                       anchors.centerIn: parent
                       text: String(subPopupResult.row.langLabel || subPopupResult.row.language || "?")
-                      color: ThemeBridge.accentColor
+                      color: ThemeBridge.tint
                       font.pixelSize: 11
                       font.weight: Font.Medium
                     }

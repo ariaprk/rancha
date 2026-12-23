@@ -191,7 +191,7 @@ Popup {
           radius: ThemeBridge.radiusSmall
           color: providerArea.containsMouse ? ThemeBridge.surface2 : "transparent"
           border.width: 1
-          border.color: providerArea.containsMouse ? ThemeBridge.accentColor : ThemeBridge.border
+          border.color: providerArea.containsMouse ? ThemeBridge.tint : ThemeBridge.border
           activeFocusOnTab: true
           Keys.onReturnPressed: root.chooseProvider(providerRow.modelData)
           Keys.onEnterPressed: root.chooseProvider(providerRow.modelData)
@@ -247,7 +247,7 @@ Popup {
           required property int index
           text: (index + 1) + ". " + root.signupHtml(modelData)
           textFormat: Text.RichText
-          linkColor: ThemeBridge.accentColor
+          linkColor: ThemeBridge.tint
           onLinkActivated: (link) => Qt.openUrlExternally(link)
           color: ThemeBridge.text
           font.pixelSize: 13
@@ -350,7 +350,7 @@ Popup {
             radius: ThemeBridge.radiusSmall
             color: Qt.rgba(0, 0, 0, 0.25)
             border.width: thumb.isSelected ? 3 : 1
-            border.color: thumb.isSelected ? ThemeBridge.accentColor : ThemeBridge.border
+            border.color: thumb.isSelected ? ThemeBridge.tint : ThemeBridge.border
             // A rounded mask over the picture: clip only cuts a square corner, so the sharp picture used to stick
             // out of the rounded frame. The mask matches the inner edge of the selection border.
             Rectangle {

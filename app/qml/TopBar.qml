@@ -179,7 +179,7 @@ Rectangle {
       implicitWidth: hereText.implicitWidth + 24
       implicitHeight: 32
       radius: 16
-      color: LibraryModel.searchHere ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.25)
+      color: LibraryModel.searchHere ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
                                      : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
       Text {
         id: hereText
@@ -196,7 +196,7 @@ Rectangle {
       implicitHeight: 32
       radius: ThemeBridge.radiusSmall
       readonly property int chosen: LibraryModel.selectedTags.length
-      color: chosen > 0 ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.25)
+      color: chosen > 0 ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
                         : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, tagArea.containsMouse ? 0.12 : 0.07)
       visible: root.width > 900 && !root.musicMode
       Row {

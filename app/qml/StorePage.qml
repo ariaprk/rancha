@@ -47,9 +47,9 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: ThemeBridge.radiusSmall
-            color: chosen ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.16)
+            color: chosen ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.16)
                           : (subMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent")
-            border.color: chosen ? ThemeBridge.accentColor : "transparent"
+            border.color: chosen ? ThemeBridge.tint : "transparent"
             Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
             Row {
               anchors.centerIn: parent
@@ -58,7 +58,7 @@ ColumnLayout {
                 anchors.verticalCenter: parent.verticalCenter
                 name: subTabButton.modelData.icon
                 size: 15
-                color: subTabButton.chosen ? ThemeBridge.accentColor : ThemeBridge.textDim
+                color: subTabButton.chosen ? ThemeBridge.tint : ThemeBridge.textDim
               }
               Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -112,7 +112,7 @@ ColumnLayout {
         anchors.topMargin: 1
         name: StoreBridge.status === "loading" ? "refresh" : "info"
         size: 16
-        color: StoreBridge.status === "offline" ? ThemeBridge.accentColor : ThemeBridge.textDim
+        color: StoreBridge.status === "offline" ? ThemeBridge.tint : ThemeBridge.textDim
         RotationAnimator on rotation {
           from: 0; to: 360; duration: 1200; loops: Animation.Infinite
           running: StoreBridge.status === "loading"
@@ -164,7 +164,7 @@ ColumnLayout {
           radius: ThemeBridge.radius
           color: ThemeBridge.cardColor
           border.width: inUse ? 2 : 1
-          border.color: inUse ? ThemeBridge.accentColor : ThemeBridge.border
+          border.color: inUse ? ThemeBridge.tint : ThemeBridge.border
           clip: true
           onPreviewSourceChanged: previewFailed = false
 
@@ -190,8 +190,8 @@ ColumnLayout {
               visible: themeCard.previewSource === "" || themeCard.previewFailed
               color: "transparent"
               gradient: Gradient {
-                GradientStop { position: 0; color: ThemeBridge.accentFrom }
-                GradientStop { position: 1; color: ThemeBridge.accentTo }
+                GradientStop { position: 0; color: ThemeBridge.tintFrom }
+                GradientStop { position: 1; color: ThemeBridge.tintTo }
               }
               opacity: 0.28
             }
@@ -339,7 +339,7 @@ ColumnLayout {
           radius: ThemeBridge.radius
           color: ThemeBridge.cardColor
           border.width: inUse ? 2 : 1
-          border.color: inUse ? ThemeBridge.accentColor : ThemeBridge.border
+          border.color: inUse ? ThemeBridge.tint : ThemeBridge.border
           clip: true
 
           ColumnLayout {
@@ -358,15 +358,15 @@ ColumnLayout {
                 Layout.preferredHeight: 58
                 radius: ThemeBridge.radiusSmall
                 gradient: Gradient {
-                  GradientStop { position: 0; color: ThemeBridge.accentFrom }
-                  GradientStop { position: 1; color: ThemeBridge.accentTo }
+                  GradientStop { position: 0; color: ThemeBridge.tintFrom }
+                  GradientStop { position: 1; color: ThemeBridge.tintTo }
                 }
                 opacity: soundCard.modelData.previewAvailable ? 1 : 0.55
                 Icon {
                   anchors.centerIn: parent
                   name: "note"
                   size: 26
-                  color: "white"
+                  color: ThemeBridge.tintInk
                 }
               }
               ColumnLayout {

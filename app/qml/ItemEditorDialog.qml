@@ -396,7 +396,7 @@ Popup {
           radius: ThemeBridge.radius
           clip: true
           border.width: coverDrop.containsDrag ? 2 : 0
-          border.color: ThemeBridge.accentColor
+          border.color: ThemeBridge.tint
           gradient: Gradient {
             GradientStop { position: 0; color: root.face.top }
             GradientStop { position: 1; color: root.face.bottom }
@@ -553,7 +553,7 @@ Popup {
               Layout.fillWidth: true
               Layout.topMargin: 6
               spacing: 8
-              Icon { name: "wine"; size: 18; color: ThemeBridge.accentColor }
+              Icon { name: "wine"; size: 18; color: ThemeBridge.tint }
               FieldLabel { text: "Wine / Proton"; font.pixelSize: 15; Layout.fillWidth: true }
               RButton {
                 small: true
@@ -750,8 +750,8 @@ Popup {
             wrapMode: TextEdit.Wrap
             padding: 10
             color: ThemeBridge.text
-            selectionColor: ThemeBridge.accentColor
-            selectedTextColor: "white"
+            selectionColor: ThemeBridge.tint
+            selectedTextColor: ThemeBridge.tintInk
             font.pixelSize: 13
             text: root.description
             onTextChanged: root.description = text
@@ -759,7 +759,7 @@ Popup {
               radius: ThemeBridge.radiusSmall
               color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, descriptionArea.activeFocus ? 0.08 : 0.05)
               border.width: descriptionArea.activeFocus ? 1.5 : 1
-              border.color: descriptionArea.activeFocus ? ThemeBridge.accentColor : ThemeBridge.border
+              border.color: descriptionArea.activeFocus ? ThemeBridge.tint : ThemeBridge.border
             }
           }
 
@@ -772,7 +772,7 @@ Popup {
             color: ThemeBridge.surface2
             clip: true
             border.width: wallpaperDrop.containsDrag ? 2 : 1
-            border.color: wallpaperDrop.containsDrag ? ThemeBridge.accentColor : ThemeBridge.border
+            border.color: wallpaperDrop.containsDrag ? ThemeBridge.tint : ThemeBridge.border
             Image { anchors.fill: parent; visible: root.wallpaperUrl !== ""; source: root.wallpaperUrl; fillMode: Image.PreserveAspectCrop; asynchronous: true }
             Hint {
               anchors.centerIn: parent

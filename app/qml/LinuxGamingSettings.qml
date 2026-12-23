@@ -67,13 +67,13 @@ ColumnLayout {
     implicitWidth: badgeText.implicitWidth + 14
     implicitHeight: 20
     radius: 10
-    color: strong ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+    color: strong ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                   : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
     Text {
       id: badgeText
       anchors.centerIn: parent
       text: parent.label
-      color: parent.strong ? ThemeBridge.accentColor : ThemeBridge.textDim
+      color: parent.strong ? ThemeBridge.tint : ThemeBridge.textDim
       font.pixelSize: 11
       font.weight: Font.DemiBold
     }
@@ -84,7 +84,7 @@ ColumnLayout {
     font.pixelSize: 13
     lineHeight: 1.38
     wrapMode: Text.WordWrap
-    linkColor: ThemeBridge.accentColor
+    linkColor: ThemeBridge.tint
     onLinkActivated: (link) => Qt.openUrlExternally(link)
     HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
   }
@@ -116,10 +116,10 @@ ColumnLayout {
           Layout.fillWidth: true
           Layout.fillHeight: true
           radius: ThemeBridge.radiusSmall
-          color: selected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+          color: selected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                  : sectionArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
           border.width: selected ? 1 : 0
-          border.color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.55)
+          border.color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.55)
           Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
           Accessible.role: Accessible.PageTab
           Accessible.name: modelData.label
@@ -130,7 +130,7 @@ ColumnLayout {
               anchors.verticalCenter: parent.verticalCenter
               name: sectionTab.modelData.icon
               size: 15
-              color: sectionTab.selected ? ThemeBridge.accentColor : ThemeBridge.textDim
+              color: sectionTab.selected ? ThemeBridge.tint : ThemeBridge.textDim
             }
             Text {
               anchors.verticalCenter: parent.verticalCenter
@@ -234,7 +234,7 @@ ColumnLayout {
           implicitHeight: 50
           radius: ThemeBridge.radiusSmall
           color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
-          border.color: buildRow.modelData.bin === GamingBridge.defaultBuild ? ThemeBridge.accentColor : ThemeBridge.border
+          border.color: buildRow.modelData.bin === GamingBridge.defaultBuild ? ThemeBridge.tint : ThemeBridge.border
           RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 12
@@ -243,7 +243,7 @@ ColumnLayout {
             Icon {
               name: "wine"
               size: 16
-              color: buildRow.modelData.kind === "proton" ? ThemeBridge.accentColor : ThemeBridge.textDim
+              color: buildRow.modelData.kind === "proton" ? ThemeBridge.tint : ThemeBridge.textDim
             }
             ColumnLayout {
               Layout.fillWidth: true

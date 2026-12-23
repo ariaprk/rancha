@@ -387,7 +387,7 @@ Popup {
     radius: ThemeBridge.radiusSmall
     color: ThemeBridge.surface2
     border.width: selected ? 2.5 : 1
-    border.color: selected ? ThemeBridge.accentColor : ThemeBridge.border
+    border.color: selected ? ThemeBridge.tint : ThemeBridge.border
     clip: true
     Image {
       id: artImage
@@ -415,8 +415,8 @@ Popup {
       width: 20
       height: 20
       radius: 10
-      color: ThemeBridge.accentColor
-      Icon { anchors.centerIn: parent; name: "check"; size: 12; color: "white"; lineWidth: 2.4 }
+      color: ThemeBridge.tint
+      Icon { anchors.centerIn: parent; name: "check"; size: 12; color: ThemeBridge.tintInk; lineWidth: 2.4 }
     }
     MouseArea {
       anchors.fill: parent
@@ -556,7 +556,7 @@ Popup {
               radius: ThemeBridge.radiusSmall
               color: rowArea.containsMouse ? ThemeBridge.surface2 : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.03)
               border.width: 1
-              border.color: rowArea.containsMouse ? ThemeBridge.accentColor : ThemeBridge.border
+              border.color: rowArea.containsMouse ? ThemeBridge.tint : ThemeBridge.border
               RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 10

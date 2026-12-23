@@ -20,7 +20,7 @@ Slider {
       width: root.visualPosition * parent.width
       height: parent.height
       radius: height / 2
-      color: ThemeBridge.accentColor
+      color: ThemeBridge.tint
     }
   }
   handle: Rectangle {
@@ -29,9 +29,9 @@ Slider {
     width: root.chunky ? 20 : 18
     height: width
     radius: width / 2
-    color: root.chunky ? ThemeBridge.accentColor : "white"
+    color: root.chunky ? ThemeBridge.tint : "white"
     border.width: root.chunky ? 0 : 3
-    border.color: ThemeBridge.accentColor
+    border.color: ThemeBridge.tint
     scale: root.pressed ? 1.15 : (root.hovered ? 1.07 : 1)
     Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
   }

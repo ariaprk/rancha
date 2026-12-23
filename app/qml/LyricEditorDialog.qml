@@ -264,7 +264,7 @@ Popup {
           background: Rectangle {
             radius: ThemeBridge.radiusSmall
             color: "transparent"
-            border.color: editor.activeFocus ? ThemeBridge.accentColor : ThemeBridge.border
+            border.color: editor.activeFocus ? ThemeBridge.tint : ThemeBridge.border
           }
           onTextChanged: reparseTimer.restart()
           Keys.onPressed: (event) => {
@@ -306,7 +306,7 @@ Popup {
             bottomPadding: 3
             font.pixelSize: 13
             font.weight: index === root.previewLine ? Font.DemiBold : Font.Normal
-            color: index === root.previewLine ? ThemeBridge.accentColor
+            color: index === root.previewLine ? ThemeBridge.tint
                  : (modelData.start >= 0 ? ThemeBridge.text : ThemeBridge.textDim)
             MouseArea {
               anchors.fill: parent

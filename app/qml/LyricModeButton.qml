@@ -15,7 +15,7 @@ Rectangle {
   implicitWidth: 30
   implicitHeight: 24
   radius: ThemeBridge.radiusSmall
-  color: on ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+  color: on ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
             : area.containsMouse && available ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
             : "transparent"
   opacity: available ? 1 : 0.35
@@ -23,7 +23,7 @@ Rectangle {
   scale: area.pressed && available ? 0.9 : 1
   Behavior on scale { NumberAnimation { duration: 90 } }
 
-  readonly property color lit: on ? ThemeBridge.accentColor : ThemeBridge.text
+  readonly property color lit: on ? ThemeBridge.tint : ThemeBridge.text
   readonly property color dim: Qt.rgba(ThemeBridge.textDim.r, ThemeBridge.textDim.g, ThemeBridge.textDim.b, 0.8)
 
   Column {

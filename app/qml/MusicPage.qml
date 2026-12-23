@@ -58,7 +58,7 @@ Item {
   }
   function wordHtml(words, upTo) {
     const esc = s => String(s).trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    return words.map((w, i) => "<font color=\"" + (i <= upTo ? ThemeBridge.accentColor : ThemeBridge.text) + "\">"
+    return words.map((w, i) => "<font color=\"" + (i <= upTo ? ThemeBridge.tint : ThemeBridge.text) + "\">"
                      + esc(w.text) + "</font>").join(" ")
   }
   property var selection: []      // rows of SongListModel
@@ -174,7 +174,7 @@ Item {
   }
 
   readonly property color tint: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
-  readonly property color accentSoft: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+  readonly property color accentSoft: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
   readonly property string coverUrl: MusicPlayer.hasCover && MusicPlayer.currentPath !== ""
       ? "image://rancha-songcover/" + encodeURIComponent(MusicPlayer.currentPath) + "#" + MusicPlayer.coverVersion : ""
 
@@ -356,7 +356,7 @@ Item {
     width: dragLabel.implicitWidth + 24
     height: 30
     radius: 15
-    color: ThemeBridge.accentColor
+    color: ThemeBridge.tint
     Drag.keys: ["rancha/songs"]
     Drag.source: dragProxy
     Drag.hotSpot.x: 12
@@ -364,7 +364,7 @@ Item {
     Text {
       id: dragLabel
       anchors.centerIn: parent
-      color: "white"
+      color: ThemeBridge.tintInk
       font.pixelSize: 13
       text: dragProxy.songs.length === 1 ? dragProxy.songs[0].title : dragProxy.songs.length + " songs"
     }
@@ -449,7 +449,7 @@ Item {
         implicitWidth: 10
         color: SplitHandle.pressed || SplitHandle.hovered ? page.accentSoft : "transparent"
         // a thin line in the middle and a resize cursor, so the pane edges are easy to find and grab
-        Rectangle { anchors.centerIn: parent; width: parent.SplitHandle.pressed || parent.SplitHandle.hovered ? 2 : 1; height: parent.height; color: parent.SplitHandle.pressed || parent.SplitHandle.hovered ? ThemeBridge.accentColor : ThemeBridge.border }
+        Rectangle { anchors.centerIn: parent; width: parent.SplitHandle.pressed || parent.SplitHandle.hovered ? 2 : 1; height: parent.height; color: parent.SplitHandle.pressed || parent.SplitHandle.hovered ? ThemeBridge.tint : ThemeBridge.border }
         HoverHandler { cursorShape: Qt.SizeHorCursor }
       }
 
@@ -501,7 +501,7 @@ Item {
               radius: ThemeBridge.radiusSmall
               color: modelData.current ? page.accentSoft : qArea.containsMouse ? page.tint : "transparent"
               border.width: queueView.dropAt === index && !qArea.moving ? 2 : 0
-              border.color: ThemeBridge.accentColor
+              border.color: ThemeBridge.tint
               opacity: qArea.moving ? 0.5 : 1
               // the song's own cover, small; a note icon when it has none
               Rectangle {
@@ -594,7 +594,7 @@ Item {
                 radius: ThemeBridge.radiusSmall
                 color: "transparent"
                 border.width: 2
-                border.color: ThemeBridge.accentColor
+                border.color: ThemeBridge.tint
                 visible: queueDrop.containsDrag
               }
             }
@@ -656,7 +656,7 @@ Item {
                 radius: ThemeBridge.radiusSmall
                 color: "transparent"
                 border.width: 2
-                border.color: ThemeBridge.accentColor
+                border.color: ThemeBridge.tint
                 opacity: 0
                 visible: opacity > 0
                 SequentialAnimation {
@@ -709,7 +709,7 @@ Item {
                 anchors.leftMargin: 10
                 anchors.rightMargin: 10
                 spacing: 6
-                Icon { name: "queue"; size: 14; color: ThemeBridge.accentColor; Layout.alignment: Qt.AlignVCenter }
+                Icon { name: "queue"; size: 14; color: ThemeBridge.tint; Layout.alignment: Qt.AlignVCenter }
                 Text {
                   id: queueToastText
                   Layout.fillWidth: true
@@ -872,7 +872,7 @@ Item {
                       anchors.verticalCenter: parent.verticalCenter
                       width: grip.containsMouse || grip.pressed ? 2 : 1
                       height: grip.containsMouse || grip.pressed ? parent.height - 6 : 16
-                      color: grip.containsMouse || grip.pressed ? ThemeBridge.accentColor : ThemeBridge.border
+                      color: grip.containsMouse || grip.pressed ? ThemeBridge.tint : ThemeBridge.border
                       Behavior on height { NumberAnimation { duration: 120 } }
                     }
                   }
@@ -920,7 +920,7 @@ Item {
                     LyricKindIcon {  // word / line / plain as a small drawn mark instead of a word
                       visible: cell.column === "lyrics" && kind !== ""
                       kind: cell.column === "lyrics" ? cell.modelData : ""
-                      accent: songRow.playing ? ThemeBridge.accentColor : ThemeBridge.accentColor
+                      accent: songRow.playing ? ThemeBridge.tint : ThemeBridge.tint
                       anchors.verticalCenter: parent.verticalCenter
                       x: 10
                     }
@@ -931,7 +931,7 @@ Item {
                       width: parent.width - 16
                       elide: Text.ElideRight
                       text: cell.modelData
-                      color: songRow.playing ? ThemeBridge.accentColor
+                      color: songRow.playing ? ThemeBridge.tint
                              : cell.column === "title" ? ThemeBridge.text : ThemeBridge.textDim
                       font.pixelSize: 14
                       font.weight: songRow.playing && cell.column === "title" ? Font.DemiBold : Font.Normal
@@ -1179,7 +1179,7 @@ Item {
                 Layout.minimumWidth: 38
                 horizontalAlignment: Text.AlignHCenter
                 text: (LyricsBridge.offsetMs > 0 ? "+" : "") + (LyricsBridge.offsetMs / 1000).toFixed(1) + " s"
-                color: LyricsBridge.offsetMs === 0 ? ThemeBridge.textDim : ThemeBridge.accentColor
+                color: LyricsBridge.offsetMs === 0 ? ThemeBridge.textDim : ThemeBridge.tint
                 font.pixelSize: 12
                 MouseArea {  // click the value to put the sync back
                   anchors.fill: parent

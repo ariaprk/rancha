@@ -31,6 +31,8 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(bool followSystem READ followSystem WRITE setFollowSystem NOTIFY changed)  // System default mode
   Q_PROPERTY(bool systemDark READ systemDark NOTIFY changed)             // true when the system asks for dark
   Q_PROPERTY(QString accent READ accent WRITE setAccent NOTIFY changed)  // "#rrggbb"
+  Q_PROPERTY(QString colorStyle READ colorStyle WRITE setColorStyle NOTIFY changed)  // "gradient" | "flat"
+  Q_PROPERTY(QStringList customAccents READ customAccents NOTIFY changed)  // colors added with the custom color picker
   Q_PROPERTY(QString corners READ corners WRITE setCorners NOTIFY changed)
   Q_PROPERTY(QString glass READ glass WRITE setGlass NOTIFY changed)
   Q_PROPERTY(QString motion READ motion WRITE setMotion NOTIFY changed)
@@ -39,8 +41,18 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(QString iconTone READ iconTone WRITE setIconTone NOTIFY changed)
   Q_PROPERTY(QColor iconFrom READ iconFrom NOTIFY changed)  // --icon-1 / --icon-2: the icons' gradient
   Q_PROPERTY(QColor iconTo READ iconTo NOTIFY changed)
-  // "colorful": each section's own gradient, { sectionId: { from, to } } (Electron SECTION_TONES)
-  Q_PROPERTY(QVariantMap sectionTones READ sectionTones CONSTANT)
+  // "colorful": each section's own gradient, { sectionId: { from, to } } (Electron SECTION_TONES); follows colorStyle too
+  Q_PROPERTY(QVariantMap sectionTones READ sectionTones NOTIFY changed)
+  // The emphasis color every other screen should use instead of the accent once iconTone says so: the accent
+  // itself for "accent"/"colorful" (colorful only overrides a specific section's own icons/covers, computed where
+  // that context is known), or plain white/black for "white"/"black". Everything that highlights, selects or
+  // glows outside the Appearance tab's own accent/icon pickers should read this instead of accentColor.
+  Q_PROPERTY(QColor tint READ tint NOTIFY changed)
+  Q_PROPERTY(QColor tintFrom READ tintFrom NOTIFY changed)
+  Q_PROPERTY(QColor tintTo READ tintTo NOTIFY changed)
+  // A text/icon color that stays readable on top of tint(): white on dark accents, near-black on light ones
+  // (so white/black icon tones and pale custom colors never put white text on a white button).
+  Q_PROPERTY(QColor tintInk READ tintInk NOTIFY changed)
 
   // theme packs (read only): every pack found, the broken ones too (with `error` saying why)
   // [{ id, name, author, description, builtIn, error, variants: [{ id, name, dark, preview }] }]
@@ -88,6 +100,8 @@ class ThemeBridge : public QObject {
   QString pack() const { return pack_; }
   QString variant() const { return variant_; }
   QString accent() const;
+  QString colorStyle() const;
+  QStringList customAccents() const { return customAccents_; }
   QString corners() const;
   QString glass() const;
   QString motion() const;
@@ -99,6 +113,7 @@ class ThemeBridge : public QObject {
   void setVariant(const QString& value);
   void setFollowSystem(bool value);
   void setAccent(const QString& value);
+  void setColorStyle(const QString& value);
   void setCorners(const QString& value);
   void setGlass(const QString& value);
   void setMotion(const QString& value);
@@ -133,6 +148,10 @@ class ThemeBridge : public QObject {
   QColor accentColor() const { return toQt(palette_.accent); }
   QColor accentFrom() const { return toQt(palette_.accentFrom); }
   QColor accentTo() const { return toQt(palette_.accentTo); }
+  QColor tint() const;
+  QColor tintFrom() const;
+  QColor tintTo() const;
+  QColor tintInk() const;
   QColor lightCenter() const { return toQt(palette_.lightCenter); }
   QColor shadeBottom() const { return toQt(palette_.shadeBottom); }
   qreal ambientStrength() const { return palette_.ambientStrength; }
@@ -154,6 +173,10 @@ class ThemeBridge : public QObject {
   static inline QString s_fontMedium = QStringLiteral("Inter");
 
   Q_INVOKABLE QVariantList accentPresets() const;
+  // Adds a custom color ("#rrggbb"; invalid text is ignored) to the front of customAccents and makes it the
+  // accent. Already-present colors move to the front instead of duplicating; the list is capped (oldest dropped).
+  Q_INVOKABLE void addCustomAccent(const QString& hex);
+  Q_INVOKABLE void removeCustomAccent(const QString& hex);
   Q_INVOKABLE void reload();  // re-read settings.json (after the settings were reset elsewhere)
   Q_INVOKABLE void rescanPacks();  // look at the themes folder again (after the Store installed a pack)
   Q_INVOKABLE bool usePack(const QString& id, const QString& variant);
@@ -183,6 +206,7 @@ class ThemeBridge : public QObject {
   rancha::ThemeSettings settings_;
   rancha::Palette palette_;
   QString iconTone_ = QStringLiteral("accent");
+  QStringList customAccents_;
   std::vector<LoadedPack> loaded_;
   QVariantList packs_;
   QString pack_ = QString::fromLatin1(rancha::kDefaultThemePack);

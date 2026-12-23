@@ -17,6 +17,21 @@ ApplicationWindow {
     if (SettingsBridge.cleanOldDownloads) DownloadCacheBridge.clearOld()
     TrayBridge.attachWindow(window)
   }
+  // Warm up the snapshot window for the maximize / restore move once the main window is first shown
+  // (empty and transparent, so nothing of it is seen).
+  property bool warmedUp: false
+  onVisibleChanged: {
+    if (visible && !warmedUp) {
+      warmedUp = true
+      const area = CoreInfo.availableRect(window)
+      winAnim.x = area.x
+      winAnim.y = area.y
+      winAnim.width = area.width
+      winAnim.height = area.height
+      winAnim.warming = true
+      winAnim.show()
+    }
+  }
 
   // "success" when a download finishes, "error" when it fails. Each job's last stage is kept, so a sound plays once,
   // when the stage changes.
@@ -126,13 +141,27 @@ ApplicationWindow {
   ResizeEdges { anchors.fill: parent; z: 2000 }
 
   // Maximize / restore with a smooth, quick move of the window (the system does not animate a window without a frame).
-  // CoreInfo.animateWindow does the moving from C++: one setGeometry per frame, quick start, soft landing. Maximizing
-  // grows the window to the free part of ITS screen and then really maximizes it (so the system knows it is);
-  // restoring shrinks it back to where it was. With motion off in the look settings it is instant, as before.
+  // The move is played in a separate transparent, click-through window (winAnim), so it runs at the screen's own
+  // refresh rate (120 fps on a 120 Hz screen) without re-laying out the pages or re-decoding covers.
+  // Two pictures are involved:
+  //   animShotA - the window as it looks now (the starting layout);
+  //   animShotB - the window laid out at the goal size, captured in one hidden pass while the snapshot of A is
+  //               already on screen (CoreInfo.captureWindowAt). The move cross-fades from A to B, so the picture
+  //               morphs into the real final layout while it travels and ends exactly on it: the real window
+  //               (resized once: at the end for maximizing, at the start hidden behind the snapshot for restoring)
+  //               then replaces the overlay without any change of shape.
+  // If no snapshot can be taken, CoreInfo.animateWindow moves the real window instead. With motion off it is instant.
   property rect normalRect: Qt.rect(0, 0, 0, 0)   // size and place before maximizing
   readonly property int windowAnimMs: Math.round(ThemeBridge.medMs * 0.75)   // 180 ms with full motion
+  property bool animatingWindow: false
+  property rect animFrom: Qt.rect(0, 0, 0, 0)
+  property rect animTo: Qt.rect(0, 0, 0, 0)
+  property bool animMaximize: false
+  property string animShotA: ""
+  property string animShotB: ""
+  property bool animStarted: false
   function toggleMaximized() {
-    if (CoreInfo.windowAnimating(window)) return
+    if (animatingWindow || CoreInfo.windowAnimating(window)) return
     if (visibility === Window.Maximized) restoreSmooth()
     else if (visibility === Window.Windowed) maximizeSmooth()
     else showMaximized()
@@ -140,7 +169,7 @@ ApplicationWindow {
   function maximizeSmooth() {
     if (windowAnimMs <= 0) { showMaximized(); return }
     normalRect = Qt.rect(x, y, width, height)
-    CoreInfo.animateWindow(window, normalRect, CoreInfo.availableRect(window), windowAnimMs, true)
+    startWindowAnim(normalRect, CoreInfo.availableRect(window), true)
   }
   function restoreSmooth() {
     if (windowAnimMs <= 0) { showNormal(); return }
@@ -151,8 +180,142 @@ ApplicationWindow {
       const w = Math.min(1280, area.width * 0.8), h = Math.min(800, area.height * 0.8)
       goal = Qt.rect(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h)
     }
-    showNormal()
-    CoreInfo.animateWindow(window, area, goal, windowAnimMs, false)   // starts from the maximized look
+    startWindowAnim(area, goal, false)
+  }
+  function startWindowAnim(fromRect, toRect, maximize) {
+    const shot = CoreInfo.captureWindow(window)
+    if (shot === "") {  // no snapshot: move the real window from C++ instead
+      if (maximize) CoreInfo.animateWindow(window, fromRect, toRect, windowAnimMs, true)
+      else { showNormal(); CoreInfo.animateWindow(window, fromRect, toRect, windowAnimMs, false) }
+      return
+    }
+    animFrom = fromRect
+    animTo = toRect
+    animMaximize = maximize
+    animShotA = "image://rancha-windowshot/" + shot
+    animShotB = ""
+    animStarted = false
+    animatingWindow = true
+    winAnim.progress = 0
+    winAnim.morph = 0
+    winAnim.warming = false
+    winAnim.show()
+  }
+  // Called by winAnim once its first frame (the snapshot A at its starting place) is on screen.
+  function windowAnimFirstFrame() {
+    if (!animatingWindow || animStarted) return
+    animStarted = true
+    // The overlay now covers the real window with the old look, so the real window can make one hidden pass at
+    // the goal size for its final-layout picture (nothing of that pass is seen).
+    // The overlay always covers the whole work area (its position and size are set once at start-up): resizing a
+    // transparent window while showing it could flash its uninitialised surface white for a frame.
+    const shotB = CoreInfo.captureWindowAt(window, animTo, animMaximize)
+    if (!animatingWindow) return
+    if (shotB !== "") animShotB = "image://rancha-windowshot/" + shotB
+    if (!animMaximize) {
+      // Restore: put the real window at its goal now, hidden behind the full-size snapshot.
+      showNormal()
+      CoreInfo.animateWindow(window, animTo, animTo, 0, false)
+    }
+    winAnimMove.start()
+    winAnimMorph.start()
+  }
+  property int maxFramesToWait: 0   // frames the maximized window still has to draw before the overlay is removed
+  function finishWindowAnim() {
+    if (animMaximize) {
+      // Keep the (final-layout) picture on top until the real window has drawn its own maximized frame, which
+      // looks just like it: removing the overlay then changes nothing.
+      maxFramesToWait = 2
+      showMaximized()
+      maxFrameFallback.restart()
+      return
+    }
+    revealWindow()   // restore: the real window is already at its goal behind the picture
+  }
+  function revealWindow() {
+    maxFrameFallback.stop()
+    winAnimMove.stop()
+    winAnimMorph.stop()
+    maxFramesToWait = 0
+    winAnim.hide()
+    animatingWindow = false
+    animStarted = false
+    animShotA = ""
+    animShotB = ""
+    winAnim.progress = 0
+    winAnim.morph = 0
+  }
+  Timer {
+    id: maxFrameFallback
+    interval: 200
+    onTriggered: if (window.animatingWindow) window.revealWindow()
+  }
+  onFrameSwapped: {
+    if (maxFramesToWait > 0 && Math.abs(width - animTo.width) <= 2 && Math.abs(height - animTo.height) <= 2) {
+      maxFramesToWait -= 1
+      if (maxFramesToWait === 0) revealWindow()
+    }
+  }
+
+  // The transparent, click-through window that plays the maximize / restore move: the old look (A) and the
+  // final layout (B) scaled together from the starting rectangle to the goal while B fades in over A.
+  Window {
+    id: winAnim
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+    color: "transparent"
+    visible: false
+    title: ""
+    property real progress: 0
+    property real morph: 0            // 0 = old look (A), 1 = final layout (B)
+    property bool warming: false      // shown once empty at start so the first real use has no start-up hitch
+    Image {
+      // Kept fully opaque under B: fading A and B both would let the transparent window show through the middle
+      // of the cross-fade. B is painted over A with `morph`, which is an opaque blend from A to B.
+      source: window.animShotA
+      cache: false
+      asynchronous: false
+      smooth: true
+      fillMode: Image.Stretch
+      x: window.animFrom.x - winAnim.x + (window.animTo.x - window.animFrom.x) * winAnim.progress
+      y: window.animFrom.y - winAnim.y + (window.animTo.y - window.animFrom.y) * winAnim.progress
+      width: window.animFrom.width + (window.animTo.width - window.animFrom.width) * winAnim.progress
+      height: window.animFrom.height + (window.animTo.height - window.animFrom.height) * winAnim.progress
+    }
+    Image {
+      source: window.animShotB
+      opacity: winAnim.morph
+      cache: false
+      asynchronous: false
+      smooth: true
+      fillMode: Image.Stretch
+      x: window.animFrom.x - winAnim.x + (window.animTo.x - window.animFrom.x) * winAnim.progress
+      y: window.animFrom.y - winAnim.y + (window.animTo.y - window.animFrom.y) * winAnim.progress
+      width: window.animFrom.width + (window.animTo.width - window.animFrom.width) * winAnim.progress
+      height: window.animFrom.height + (window.animTo.height - window.animFrom.height) * winAnim.progress
+    }
+    NumberAnimation {
+      id: winAnimMove
+      target: winAnim
+      property: "progress"
+      from: 0
+      to: 1
+      duration: window.windowAnimMs
+      easing.type: Easing.OutCubic
+      onFinished: window.finishWindowAnim()
+    }
+    NumberAnimation {
+      id: winAnimMorph
+      target: winAnim
+      property: "morph"
+      from: 0
+      to: 1
+      duration: window.windowAnimMs
+      easing.type: Easing.Linear
+    }
+    onFrameSwapped: {
+      if (winAnim.warming) { winAnim.warming = false; winAnim.hide(); return }
+      if (window.animatingWindow && !window.animStarted && winAnim.progress === 0) window.windowAnimFirstFrame()
+    }
   }
 
   // space around a card (half of the Electron grid gaps: 22 px across, 26 px down; compact 15 and 17)
@@ -427,7 +590,7 @@ ApplicationWindow {
       radius: 18
       color: ThemeBridge.glassColor
       border.width: 2
-      border.color: ThemeBridge.accentColor
+      border.color: ThemeBridge.tint
       Text {
         id: dropText
         anchors.centerIn: parent
@@ -882,7 +1045,7 @@ ApplicationWindow {
           radius: ThemeBridge.radiusSmall
           color: ThemeBridge.surface2
           border.width: 1
-          border.color: ThemeBridge.accentColor
+          border.color: ThemeBridge.tint
           Rectangle {
             id: ghostThumb
             x: 8
@@ -910,12 +1073,12 @@ ApplicationWindow {
           width: Math.max(24, countText.implicitWidth + 14)
           height: 24
           radius: 12
-          color: ThemeBridge.accentColor
+          color: ThemeBridge.tint
           Text {
             id: countText
             anchors.centerIn: parent
             text: reorderDrag.groupSize
-            color: "white"
+            color: ThemeBridge.tintInk
             font.pixelSize: 13
             font.weight: Font.Bold
           }
@@ -939,16 +1102,16 @@ ApplicationWindow {
         width: 41
         height: 41
         radius: width / 2
-        color: ringBadge.ready ? ThemeBridge.accentColor : Qt.rgba(20 / 255, 22 / 255, 30 / 255, 0.9)
+        color: ringBadge.ready ? ThemeBridge.tint : Qt.rgba(20 / 255, 22 / 255, 30 / 255, 0.9)
         border.width: 3
-        border.color: ringBadge.ready ? ThemeBridge.accentColor : Qt.rgba(1, 1, 1, 0.18)
+        border.color: ringBadge.ready ? ThemeBridge.tint : Qt.rgba(1, 1, 1, 0.18)
       }
       Shape {
         anchors.fill: parent
         visible: !ringBadge.ready
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
-          strokeColor: ThemeBridge.accentColor
+          strokeColor: ThemeBridge.tint
           strokeWidth: 3
           fillColor: "transparent"
           capStyle: ShapePath.RoundCap
@@ -959,7 +1122,7 @@ ApplicationWindow {
         anchors.centerIn: parent
         name: "folder"
         size: 20
-        color: ringBadge.ready ? "white" : Qt.rgba(1, 1, 1, 0.85)
+        color: ringBadge.ready ? ThemeBridge.tintInk : Qt.rgba(1, 1, 1, 0.85)
       }
     }
   }
@@ -1057,9 +1220,9 @@ ApplicationWindow {
             anchors.margins: -6
             radius: ThemeBridge.radiusSmall
             visible: reorderDrag.sideItem === crumbHome
-            color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
+            color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
             border.width: 2
-            border.color: ThemeBridge.accentColor
+            border.color: ThemeBridge.tint
           }
           MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: LibraryModel.open("") }
         }
@@ -1080,9 +1243,9 @@ ApplicationWindow {
                 anchors.margins: -6
                 radius: ThemeBridge.radiusSmall
                 visible: reorderDrag.sideItem === crumb
-                color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
+                color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
                 border.width: 2
-                border.color: ThemeBridge.accentColor
+                border.color: ThemeBridge.tint
               }
               text: modelData.name
               color: index === LibraryModel.breadcrumb.length - 1 ? ThemeBridge.text : ThemeBridge.textDim
@@ -1230,9 +1393,9 @@ ApplicationWindow {
             // the place it came from is dimmed; a folder that will take the dragged item lights up
             opacity: dragOrigin ? 0.28 : 1
             border.width: dropHot || dragOrigin ? 2 : 0
-            border.color: ThemeBridge.accentColor
-            color: dropHot ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
-                   : isSelected ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+            border.color: ThemeBridge.tint
+            color: dropHot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
+                   : isSelected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                    : rowArea.containsMouse && !reorderDrag.engaged ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
             transform: Translate {
               y: reorderDrag.shiftOf(rowDelegate.index, true)

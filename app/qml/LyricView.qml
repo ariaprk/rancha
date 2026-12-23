@@ -26,7 +26,7 @@ Item {
 
   function wordHtml(words, upTo) {
     const esc = s => String(s).trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    return words.map((w, i) => "<font color=\"" + (i <= upTo ? ThemeBridge.accentColor : ThemeBridge.text) + "\">"
+    return words.map((w, i) => "<font color=\"" + (i <= upTo ? ThemeBridge.tint : ThemeBridge.text) + "\">"
                      + esc(w.text) + "</font>").join(" ")
   }
 
@@ -103,7 +103,7 @@ Item {
         font.weight: lyricLine.current ? Font.DemiBold : Font.Normal
         opacity: !root.timed || lyricLine.current ? 1 : lyricLine.past ? 0.45 : 0.7
         Behavior on opacity { NumberAnimation { duration: 260 } }
-        color: lyricLine.current && !lyricLine.byWord ? ThemeBridge.accentColor : ThemeBridge.text
+        color: lyricLine.current && !lyricLine.byWord ? ThemeBridge.tint : ThemeBridge.text
         Behavior on color { ColorAnimation { duration: 220 } }
       }
       MouseArea {  // a synced line: jump there

@@ -56,9 +56,9 @@ Rectangle {
     radius: ThemeBridge.radiusSmall
     // .nav-item.reorder-hot: accent 28% and a 2 px accent outline
     border.width: dropHot ? 2 : 0
-    border.color: ThemeBridge.accentColor
-    color: dropHot ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.28)
-         : active ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.20)
+    border.color: ThemeBridge.tint
+    color: dropHot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
+         : active ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
                   : (area.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent")
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
@@ -68,7 +68,7 @@ Rectangle {
       width: 3
       height: item.active ? parent.height - 18 : 0
       radius: 2
-      color: ThemeBridge.accentColor
+      color: ThemeBridge.tint
       Behavior on height { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
     }
     Item {
@@ -84,7 +84,7 @@ Rectangle {
         size: 24
         lineWidth: 2.3   // as the Electron .nav-icon svg (24 px, stroke 2.3): as bold as the designed section icons
         // the Icon color setting: plain white / black, otherwise the accent
-        color: ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.accentColor
+        color: ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.tint
         opacity: item.active || area.containsMouse ? 1.0 : 0.8
       }
       SectionIcon {

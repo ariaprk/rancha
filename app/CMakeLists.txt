@@ -248,8 +248,9 @@ qt_add_qml_module(rancha
 )
 
 if(WIN32)
-  # winmm: the sounds (waveOut, see SoundBridge.cpp); runtimeobject: Windows Runtime (toast notifications with a picture)
-  target_link_libraries(rancha PRIVATE shell32 winmm runtimeobject)
+  # winmm: the sounds (waveOut, see SoundBridge.cpp); runtimeobject: Windows Runtime (toast notifications with a picture);
+  # dwmapi: DWM window cloaking for the hidden final-layout capture of the maximize / restore move
+  target_link_libraries(rancha PRIVATE shell32 winmm runtimeobject dwmapi)
 endif()
 target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate Qt6::Widgets Qt6::OpenGL rancha_core)
 

@@ -115,7 +115,7 @@ ColumnLayout {
     font.pixelSize: 13
     lineHeight: 1.38
     wrapMode: Text.WordWrap
-    linkColor: ThemeBridge.accentColor
+    linkColor: ThemeBridge.tint
     onLinkActivated: (link) => Qt.openUrlExternally(link)
     HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
   }
@@ -155,7 +155,7 @@ ColumnLayout {
     RowLayout {
       Layout.fillWidth: true
       Text { Layout.fillWidth: true; text: "Sharpening"; color: ThemeBridge.text; font.pixelSize: 13 }
-      Text { text: String(editor.number("fsrStrength", 2)); color: ThemeBridge.accentColor; font.pixelSize: 13; font.weight: Font.DemiBold }
+      Text { text: String(editor.number("fsrStrength", 2)); color: ThemeBridge.tint; font.pixelSize: 13; font.weight: Font.DemiBold }
     }
     RSlider {
       Layout.fillWidth: true

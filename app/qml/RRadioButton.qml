@@ -19,13 +19,13 @@ RadioButton {
     radius: width / 2
     color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.hovered ? 0.11 : 0.06)
     border.width: 1.5
-    border.color: root.checked || root.activeFocus || root.hovered ? ThemeBridge.accentColor : ThemeBridge.border
+    border.color: root.checked || root.activeFocus || root.hovered ? ThemeBridge.tint : ThemeBridge.border
     Rectangle {
       anchors.centerIn: parent
       width: 9
       height: 9
       radius: width / 2
-      color: ThemeBridge.accentColor
+      color: ThemeBridge.tint
       visible: root.checked
     }
   }

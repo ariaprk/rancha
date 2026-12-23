@@ -21,10 +21,10 @@ Item {
   Rectangle {
     anchors.fill: parent
     radius: height / 2
-    color: root.checked ? ThemeBridge.accentColor
+    color: root.checked ? ThemeBridge.tint
                         : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, area.containsMouse ? 0.24 : 0.16)
     border.width: root.activeFocus ? 2 : 0
-    border.color: Qt.lighter(ThemeBridge.accentColor, 1.3)
+    border.color: Qt.lighter(ThemeBridge.tint, 1.3)
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
     Rectangle {
       width: parent.height - 6
@@ -32,7 +32,7 @@ Item {
       radius: width / 2
       y: 3
       x: root.checked ? parent.width - width - 3 : 3
-      color: "white"
+      color: root.checked ? ThemeBridge.tintInk : "white"
       Behavior on x { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
     }
   }

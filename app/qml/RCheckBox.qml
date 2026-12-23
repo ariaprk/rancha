@@ -20,17 +20,17 @@ CheckBox {
     radius: 5
     color: root.checkState === Qt.Unchecked
            ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.hovered ? 0.11 : 0.06)
-           : ThemeBridge.accentColor
+           : ThemeBridge.tint
     border.width: 1.5
-    border.color: root.checkState !== Qt.Unchecked ? ThemeBridge.accentColor
-                  : (root.activeFocus || root.hovered ? ThemeBridge.accentColor : ThemeBridge.border)
+    border.color: root.checkState !== Qt.Unchecked ? ThemeBridge.tint
+                  : (root.activeFocus || root.hovered ? ThemeBridge.tint : ThemeBridge.border)
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
     Icon {
       anchors.centerIn: parent
       visible: root.checkState !== Qt.Unchecked
       name: root.checkState === Qt.PartiallyChecked ? "list" : "check"
       size: 13
-      color: "white"
+      color: ThemeBridge.tintInk
       lineWidth: 2.2
     }
   }

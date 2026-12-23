@@ -66,13 +66,13 @@ ColumnLayout {
     implicitHeight: 20
     radius: 10
     color: warn ? Qt.rgba(1, 0.71, 0.33, 0.16)
-         : strong ? Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.22)
+         : strong ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
          : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
     Text {
       id: badgeText
       anchors.centerIn: parent
       text: parent.label
-      color: parent.warn ? "#ffb454" : parent.strong ? ThemeBridge.accentColor : ThemeBridge.textDim
+      color: parent.warn ? "#ffb454" : parent.strong ? ThemeBridge.tint : ThemeBridge.textDim
       font.pixelSize: 11
       font.weight: Font.DemiBold
     }
@@ -83,7 +83,7 @@ ColumnLayout {
     font.pixelSize: 13
     lineHeight: 1.38
     wrapMode: Text.WordWrap
-    linkColor: ThemeBridge.accentColor
+    linkColor: ThemeBridge.tint
     onLinkActivated: (link) => Qt.openUrlExternally(link)
     HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
   }
@@ -136,7 +136,7 @@ ColumnLayout {
           Icon {
             name: jobRow.modelData.stage === "done" ? "check" : "wine"
             size: 16
-            color: jobRow.modelData.stage === "done" ? "#3ecf8e" : ThemeBridge.accentColor
+            color: jobRow.modelData.stage === "done" ? "#3ecf8e" : ThemeBridge.tint
           }
           ColumnLayout {
             Layout.fillWidth: true
@@ -161,7 +161,7 @@ ColumnLayout {
                 width: part > 0 ? parent.width * part : parent.width * 0.25
                 height: parent.height
                 radius: parent.radius
-                color: ThemeBridge.accentColor
+                color: ThemeBridge.tint
                 Behavior on width { NumberAnimation { duration: ThemeBridge.fastMs } }
                 SequentialAnimation on x {
                   running: fill.part === 0 && fill.visible
@@ -248,7 +248,7 @@ ColumnLayout {
       delegate: Row2 {
         id: releaseRow
         required property var modelData
-        border.color: modelData.installed ? ThemeBridge.accentColor : ThemeBridge.border
+        border.color: modelData.installed ? ThemeBridge.tint : ThemeBridge.border
         RowLayout {
           anchors.fill: parent
           anchors.leftMargin: 12
@@ -320,7 +320,7 @@ ColumnLayout {
           Icon {
             name: "wine"
             size: 16
-            color: installedRow.modelData.kind === "proton" ? ThemeBridge.accentColor : ThemeBridge.textDim
+            color: installedRow.modelData.kind === "proton" ? ThemeBridge.tint : ThemeBridge.textDim
           }
           Text { Layout.fillWidth: true; text: installedRow.modelData.folder; color: ThemeBridge.text; font.pixelSize: 13; elide: Text.ElideRight }
           Badge { visible: !installedRow.modelData.works; label: "Incomplete"; warn: true }
