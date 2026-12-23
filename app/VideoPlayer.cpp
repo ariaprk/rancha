@@ -37,6 +37,7 @@
 #include <utility>
 
 #include "MusicPlayer.h"
+#include "VideoPreview.h"
 #include "rancha/data_paths.h"
 #include "rancha/file_kinds.h"
 
@@ -290,6 +291,8 @@ VideoPlayer::VideoPlayer(QObject* parent) : QObject(parent) {
 #if RANCHA_HAVE_MPV
   handle_ = createHandle();
 #endif
+  preview_ = new VideoPreview(this);
+  connect(preview_, &VideoPreview::ready, this, &VideoPlayer::previewReady);
   if (!handle_) {
     error_ = tr("The video player could not start (libmpv is missing or failed).");
   } else {
@@ -1308,6 +1311,7 @@ void VideoPlayer::show() {
 
 void VideoPlayer::close() {
   if (!active_ && !loaded_ && !loading_) return;
+  if (preview_) preview_->unload();
   loadWait_.stop();
   invalidateSnapshot();
   if (loaded_ && !loading_) saveCurrentProgress();
@@ -1347,6 +1351,7 @@ void VideoPlayer::close() {
 
 void VideoPlayer::stop() {
   if (!loaded_ && !loading_) return;
+  if (preview_) preview_->unload();
   loadWait_.stop();
   invalidateSnapshot();
   if (loaded_ && !loading_) saveCurrentProgress();
@@ -1497,6 +1502,7 @@ void VideoPlayer::playAt(int index) {
   }
   if (loaded_ && !loading_) saveCurrentProgress();
   currentIndex_ = index;
+  if (preview_) preview_->unload();
   resetPerFileState();
   loaded_ = false;
   loading_ = true;
@@ -2004,6 +2010,15 @@ void VideoPlayer::takeScreenshot() {
 #else
   emit screenshotFailed(tr("The video player could not start (libmpv is missing or failed)."));
 #endif
+}
+
+void VideoPlayer::requestPreview(double seconds) {
+  if (!loaded_ || loading_ || audioOnly_ || currentIndex_ < 0 || currentIndex_ >= static_cast<int>(playlist_.size()))
+    return;
+  if (!preview_) return;
+  double target = std::max(0.0, seconds);
+  if (duration_ > 0) target = std::min(target, std::max(0.0, duration_ - 0.05));
+  preview_->request(playlist_[currentIndex_].path, target);
 }
 
 void VideoPlayer::resetVideoAdjustments() {

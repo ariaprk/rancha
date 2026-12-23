@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
+import QtQuick.Effects
 import QtQuick.Layouts
 import Rancha
 
@@ -17,7 +18,7 @@ Item {
 
   readonly property var win: Window.window
   readonly property bool isFullScreen: win !== null && win.visibility === Window.FullScreen
-  readonly property bool dialogVisible: openDialog.visible || folderDialog.visible || subtitleDialog.visible
+  readonly property bool dialogVisible: openDialog.visible || folderDialog.visible || subtitleDialog.visible || subtitleSearchPopup.visible
   readonly property bool shortcutsActive: VideoPlayer.active && !dialogVisible
   readonly property bool transportKeys: shortcutsActive && panel === ""
 
@@ -35,6 +36,7 @@ Item {
   property bool toastVisible: false
   property bool resumeBannerVisible: false
   property string subSearchLang: "en"
+  property string previewPath: ""
   property bool miniMode: false
   property int savedX: 0
   property int savedY: 0
@@ -1043,6 +1045,18 @@ Item {
             const pad = 7;
             return Math.max(0, Math.min(1, (px - pad) / Math.max(1, width - pad * 2)));
           }
+          property int previewBucket: -1
+          function requestPreviewAt(px) {
+            if (!VideoPlayer.loaded || VideoPlayer.duration <= 0 || VideoPlayer.audioOnly) {
+              root.previewPath = "";
+              return;
+            }
+            const t = Math.max(0, Math.min(VideoPlayer.duration, ratioAt(px) * VideoPlayer.duration));
+            const bucket = Math.floor(t);
+            if (bucket === previewBucket) return;
+            previewBucket = bucket;
+            VideoPlayer.requestPreview(t);
+          }
 
           Rectangle {
             id: track
@@ -1109,6 +1123,43 @@ Item {
           }
 
           Rectangle {
+            visible: seekBar.hovered && root.previewPath !== "" && !VideoPlayer.audioOnly
+            z: 4
+            width: 192
+            height: 108
+            radius: 6
+            color: "#f0121218"
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.22)
+            clip: true
+            x: Math.max(0, Math.min(seekBar.width - width, 7 + seekBar.shownRatio * (seekBar.width - 14) - width / 2))
+            y: -22 - height - 8
+            Rectangle {
+              id: previewMask
+              anchors.fill: parent
+              anchors.margins: 1
+              radius: 5
+              visible: false
+              layer.enabled: true
+              layer.smooth: true
+            }
+            Image {
+              id: previewImage
+              anchors.fill: parent
+              anchors.margins: 1
+              source: root.previewPath
+              visible: status === Image.Ready
+              fillMode: Image.PreserveAspectFit
+              asynchronous: true
+              cache: false
+              smooth: true
+              layer.enabled: previewImage.visible
+              layer.smooth: true
+              layer.effect: MultiEffect { maskEnabled: true; maskSource: previewMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+            }
+          }
+
+          Rectangle {
             visible: seekBar.hovered || seekBar.dragging
             z: 5
             width: seekTipLabel.implicitWidth + 14
@@ -1135,10 +1186,11 @@ Item {
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             preventStealing: true
-            onEntered: (mouse) => { seekBar.hovered = true; seekBar.hoverRatio = seekBar.ratioAt(mouse.x); root.showChrome(); }
-            onExited: { if (!seekBar.dragging) seekBar.hovered = false; }
+            onEntered: (mouse) => { seekBar.hovered = true; seekBar.hoverRatio = seekBar.ratioAt(mouse.x); seekBar.requestPreviewAt(mouse.x); root.showChrome(); }
+            onExited: { if (!seekBar.dragging) { seekBar.hovered = false; seekBar.previewBucket = -1; } }
             onPositionChanged: (mouse) => {
               seekBar.hoverRatio = seekBar.ratioAt(mouse.x);
+              seekBar.requestPreviewAt(mouse.x);
               if (seekBar.dragging) {
                 seekBar.dragRatio = seekBar.hoverRatio;
                 root.showChrome();
@@ -1159,12 +1211,14 @@ Item {
               const r = seekBar.ratioAt(mouse.x);
               VideoPlayer.seek(Math.max(0, Math.min(VideoPlayer.duration, r * VideoPlayer.duration)));
               seekBar.hovered = seekMouse.containsMouse;
+              if (seekBar.hovered) seekBar.requestPreviewAt(mouse.x);
               root.scheduleHide();
             }
             onCanceled: {
               seekBar.dragging = false;
               root.seekDragging = false;
               seekBar.hovered = false;
+              seekBar.previewBucket = -1;
               root.scheduleHide();
             }
             onWheel: (wheel) => {
@@ -1605,172 +1659,13 @@ Item {
               RButton { text: "Next track"; icon: "next"; small: true; enabled: VideoPlayer.subtitleTracks.length > 0; onClicked: VideoPlayer.cycleSubtitleTrack() }
             }
 
-            // ---- subtitle search: local files and SubDL ------------------------------------------------
-            Rectangle {
+            // ---- subtitle search: local files and SubDL (opens in its own popup) -----------------------
+            RButton {
               Layout.fillWidth: true
-              Layout.preferredHeight: subSearchColumn.implicitHeight + 20
-              Layout.topMargin: 4
-              radius: ThemeBridge.radiusSmall
-              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
-              border.width: 1
-              border.color: ThemeBridge.border
-              ColumnLayout {
-                id: subSearchColumn
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 7
-                RowLayout {
-                  Layout.fillWidth: true
-                  spacing: 8
-                  Icon { name: "search"; size: 14; color: ThemeBridge.accentColor }
-                  Text { Layout.fillWidth: true; text: "Find subtitles"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
-                  Text { visible: SubtitleBridge.searching; text: "Searching…"; color: ThemeBridge.textDim; font.pixelSize: 11 }
-                }
-                RTextField {
-                  id: subSearch
-                  Layout.fillWidth: true
-                  placeholderText: "Film or show name"
-                  onAccepted: SubtitleBridge.search(text, root.subSearchLang)
-                }
-                Row {
-                  spacing: 5
-                  Repeater {
-                    model: [
-                      { label: "English", value: "en" }, { label: "فارسی", value: "fa" },
-                      { label: "English + فارسی", value: "en,fa" }, { label: "العربية", value: "ar" },
-                      { label: "Türkçe", value: "tr" }, { label: "Français", value: "fr" }
-                    ]
-                    delegate: MiniButton {
-                      required property var modelData
-                      label: modelData.label
-                      boxHeight: 24
-                      selected: root.subSearchLang === modelData.value
-                      onClicked: root.subSearchLang = modelData.value
-                    }
-                  }
-                }
-                RowLayout {
-                  Layout.fillWidth: true
-                  spacing: 6
-                  RButton {
-                    text: SubtitleBridge.searching ? "Searching…" : "Search online"
-                    icon: "search"
-                    small: true
-                    enabled: !SubtitleBridge.searching && subSearch.text.trim() !== ""
-                    onClicked: SubtitleBridge.search(subSearch.text, root.subSearchLang)
-                  }
-                  MiniButton { label: "Refresh local"; onClicked: SubtitleBridge.refreshLocal() }
-                }
-                Text {
-                  visible: SettingsBridge.subdlApiKey.trim() === ""
-                  Layout.fillWidth: true
-                  text: "Online search is not configured yet: add your SubDL API key in Settings > Video player. Local subtitle files still work."
-                  color: ThemeBridge.textDim
-                  font.pixelSize: 11
-                  wrapMode: Text.WordWrap
-                }
-                Text {
-                  visible: SubtitleBridge.error !== ""
-                  Layout.fillWidth: true
-                  text: SubtitleBridge.error
-                  color: SubtitleBridge.status === "error" ? "#ff8a8a" : ThemeBridge.textDim
-                  font.pixelSize: 11
-                  wrapMode: Text.WordWrap
-                }
-                Text {
-                  visible: SubtitleBridge.downloadError !== ""
-                  Layout.fillWidth: true
-                  text: SubtitleBridge.downloadError
-                  color: "#ff8a8a"
-                  font.pixelSize: 11
-                  wrapMode: Text.WordWrap
-                }
-                Repeater {
-                  model: SubtitleBridge.results
-                  delegate: Rectangle {
-                    id: subResult
-                    required property var modelData
-                    required property int index
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: subResultColumn.implicitHeight + 14
-                    radius: ThemeBridge.radiusSmall
-                    color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.05)
-                    ColumnLayout {
-                      id: subResultColumn
-                      anchors.left: parent.left
-                      anchors.right: parent.right
-                      anchors.verticalCenter: parent.verticalCenter
-                      anchors.leftMargin: 8
-                      anchors.rightMargin: 8
-                      spacing: 4
-                      RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        Text {
-                          Layout.fillWidth: true
-                          text: (subResult.modelData.title ? subResult.modelData.title + (subResult.modelData.year ? " (" + subResult.modelData.year + ")" : "") + " · " : "") + String(subResult.modelData.release || "")
-                          color: ThemeBridge.text
-                          font.pixelSize: 11
-                          elide: Text.ElideRight
-                        }
-                      }
-                      RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 5
-                        MiniButton { label: String(subResult.modelData.langLabel || subResult.modelData.language || "?"); boxHeight: 20; selected: true; tip: "Subtitle language" }
-                        Text {
-                          Layout.fillWidth: true
-                          text: [String(subResult.modelData.format || ""), (subResult.modelData.downloads || 0) > 0 ? subResult.modelData.downloads + " downloads" : "", subResult.modelData.hearingImpaired ? "HI" : ""].filter(function(x) { return x !== ""; }).join(" · ")
-                          color: ThemeBridge.textDim
-                          font.pixelSize: 10
-                          elide: Text.ElideRight
-                        }
-                        MiniButton {
-                          label: SubtitleBridge.downloadStatus === "downloading" ? "…" : "Main"
-                          boxHeight: 22
-                          tip: "Download and use as the main subtitle"
-                          onClicked: SubtitleBridge.download(subResult.index, false)
-                        }
-                        MiniButton {
-                          label: "Second"
-                          boxHeight: 22
-                          tip: "Download and use as the second subtitle (dual subtitles)"
-                          onClicked: SubtitleBridge.download(subResult.index, true)
-                        }
-                      }
-                    }
-                  }
-                }
-                Text {
-                  visible: SubtitleBridge.localResults.length > 0
-                  text: "Subtitle files found on this computer"
-                  color: ThemeBridge.textDim
-                  font.pixelSize: 11
-                }
-                Repeater {
-                  model: SubtitleBridge.localResults
-                  delegate: RowLayout {
-                    id: localSubRow
-                    required property var modelData
-                    required property int index
-                    Layout.fillWidth: true
-                    spacing: 5
-                    Icon { name: "subtitles"; size: 13; color: ThemeBridge.textDim }
-                    Text {
-                      Layout.fillWidth: true
-                      text: localSubRow.modelData.name + " · " + String(localSubRow.modelData.language || "")
-                      color: ThemeBridge.text
-                      font.pixelSize: 11
-                      elide: Text.ElideMiddle
-                    }
-                    MiniButton { label: "Main"; boxHeight: 22; tip: "Load as the main subtitle"; onClicked: SubtitleBridge.loadLocal(localSubRow.index, false) }
-                    MiniButton { label: "Second"; boxHeight: 22; tip: "Load as the second subtitle"; onClicked: SubtitleBridge.loadLocal(localSubRow.index, true) }
-                  }
-                }
-              }
+              text: SubtitleBridge.searching ? "Searching subtitles…" : "Find subtitles…"
+              icon: "search"
+              small: true
+              onClicked: subtitleSearchPopup.open()
             }
 
             ColumnLayout {
@@ -2697,6 +2592,307 @@ Item {
     }
   }
 
+  // ---- subtitle search popup (SubDL) -------------------------------------------------------------------------
+  Popup {
+    id: subtitleSearchPopup
+    onAboutToShow: SoundBridge.play("open")
+    onAboutToHide: SoundBridge.play("close")
+    modal: true
+    focus: true
+    dim: true
+    padding: 20
+    closePolicy: Popup.CloseOnEscape
+    anchors.centerIn: Overlay.overlay
+    width: Math.min(780, (Overlay.overlay ? Overlay.overlay.width : 940) - 48)
+    height: Math.min(680, (Overlay.overlay ? Overlay.overlay.height : 760) - 48)
+    property string filterText: subPopupFilter.text
+    property var filteredResults: {
+      const all = SubtitleBridge.results || [];
+      const query = filterText.trim().toLowerCase();
+      const words = query === "" ? [] : query.split(/\s+/);
+      function pad2(n) { return (n < 10 ? "0" : "") + n; }
+      const out = [];
+      for (let i = 0; i < all.length; ++i) {
+        const r = all[i];
+        if (words.length > 0) {
+          const tags = [];
+          if (r.season > 0) tags.push("s" + r.season, "s" + pad2(r.season), "season " + r.season);
+          if (r.episode > 0) tags.push("e" + r.episode, "ep" + r.episode, "e" + pad2(r.episode), "ep" + pad2(r.episode), "episode " + r.episode);
+          if (r.season > 0 && r.episode > 0) tags.push("s" + r.season + "e" + r.episode, "s" + pad2(r.season) + "e" + pad2(r.episode));
+          const hay = [r.title, r.year ? String(r.year) : "", r.release, r.language, r.langLabel, r.format, r.entryName]
+                        .concat(tags).filter(function(x) { return x !== undefined && x !== null && String(x) !== ""; })
+                        .join(" ").toLowerCase();
+          let matched = true;
+          for (let w = 0; w < words.length; ++w)
+            if (hay.indexOf(words[w]) < 0) { matched = false; break; }
+          if (!matched) continue;
+        }
+        out.push({ row: r, originalIndex: i });
+      }
+      return out;
+    }
+    function runSearch() {
+      if (subPopupSearch.text.trim() === "" || SubtitleBridge.searching) return;
+      subPopupFilter.text = "";
+      SubtitleBridge.search(subPopupSearch.text, root.subSearchLang);
+    }
+    onOpened: {
+      if (subPopupSearch.text.trim() === "") subPopupSearch.text = SubtitleBridge.suggestedQuery();
+      subPopupFilter.text = "";
+      subPopupSearch.forceActiveFocus();
+    }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.width: 1; border.color: ThemeBridge.border }
+    contentItem: ColumnLayout {
+      spacing: 12
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+        Icon { name: "subtitles"; size: 18; color: ThemeBridge.accentColor }
+        Text {
+          Layout.fillWidth: true
+          text: "Search subtitles"
+          color: ThemeBridge.text
+          font.family: ThemeBridge.fontBold
+          font.pixelSize: 18
+          font.weight: Font.Bold
+        }
+        Text {
+          text: "SubDL"
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+        }
+        RButton { text: "Close"; small: true; onClicked: subtitleSearchPopup.close() }
+      }
+      Rectangle { Layout.fillWidth: true; height: 1; color: ThemeBridge.border }
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        RTextField {
+          id: subPopupSearch
+          Layout.fillWidth: true
+          placeholderText: "Film or show name (e.g. Show S01E01 or Show S1 Ep01)"
+          onAccepted: subtitleSearchPopup.runSearch()
+        }
+        RButton {
+          text: SubtitleBridge.searching ? "Searching…" : "Search"
+          icon: "search"
+          primary: true
+          enabled: !SubtitleBridge.searching && subPopupSearch.text.trim() !== ""
+          onClicked: subtitleSearchPopup.runSearch()
+        }
+      }
+      Text {
+        text: "Language"
+        color: ThemeBridge.textDim
+        font.pixelSize: 12
+      }
+      Flow {
+        Layout.fillWidth: true
+        spacing: 6
+        Repeater {
+          model: [
+            { label: "English", value: "en" }, { label: "فارسی", value: "fa" },
+            { label: "English + فارسی", value: "en,fa" }, { label: "العربية", value: "ar" },
+            { label: "Türkçe", value: "tr" }, { label: "Français", value: "fr" },
+            { label: "Español", value: "es" }, { label: "Deutsch", value: "de" },
+            { label: "Русский", value: "ru" }, { label: "日本語", value: "ja" },
+            { label: "한국어", value: "ko" }, { label: "中文", value: "zh" }
+          ]
+          delegate: Chip {
+            required property var modelData
+            label: modelData.label
+            selected: root.subSearchLang === modelData.value
+            onClicked: root.subSearchLang = modelData.value
+          }
+        }
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        RTextField {
+          id: subPopupFilter
+          Layout.fillWidth: true
+          enabled: SubtitleBridge.results.length > 0
+          placeholderText: "Filter results (episode, language, release…)"
+        }
+        RButton { text: "Refresh local files"; small: true; onClicked: SubtitleBridge.refreshLocal() }
+      }
+      Text {
+        visible: SettingsBridge.subdlApiKey.trim() === ""
+        Layout.fillWidth: true
+        text: "Online search is not configured yet: add your SubDL API key in Settings > Video player. Local subtitle files still work."
+        color: ThemeBridge.textDim
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
+      }
+      Text {
+        visible: SubtitleBridge.error !== ""
+        Layout.fillWidth: true
+        text: SubtitleBridge.error
+        color: SubtitleBridge.status === "error" ? "#ff8a8a" : ThemeBridge.textDim
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
+      }
+      Text {
+        visible: SubtitleBridge.downloadError !== ""
+        Layout.fillWidth: true
+        text: SubtitleBridge.downloadError
+        color: "#ff8a8a"
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        visible: SubtitleBridge.results.length > 0
+        spacing: 8
+        Text {
+          Layout.fillWidth: true
+          text: "Results: " + subtitleSearchPopup.filteredResults.length + " of " + SubtitleBridge.results.length
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+        }
+        Text {
+          visible: SubtitleBridge.searching
+          text: "Searching…"
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+        }
+      }
+      ScrollView {
+        id: subResultsScroll
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        clip: true
+        ScrollBar.vertical: RScrollBar {}
+        ColumnLayout {
+          width: Math.max(0, subResultsScroll.availableWidth)
+          spacing: 8
+          Text {
+            visible: SubtitleBridge.results.length > 0 && subtitleSearchPopup.filteredResults.length === 0
+            Layout.fillWidth: true
+            text: "No results match the filter."
+            color: ThemeBridge.textDim
+            font.pixelSize: 12
+          }
+          Repeater {
+            model: subtitleSearchPopup.filteredResults
+            delegate: Rectangle {
+              id: subPopupResult
+              required property var modelData
+              readonly property var row: modelData.row
+              Layout.fillWidth: true
+              implicitHeight: subPopupResultColumn.implicitHeight + 24
+              radius: ThemeBridge.radiusSmall
+              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.045)
+              border.width: 1
+              border.color: ThemeBridge.border
+              ColumnLayout {
+                id: subPopupResultColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                spacing: 7
+                Text {
+                  Layout.fillWidth: true
+                  text: (subPopupResult.row.title ? subPopupResult.row.title + (subPopupResult.row.year ? " (" + subPopupResult.row.year + ")" : "") + " · " : "") + String(subPopupResult.row.release || "")
+                  color: ThemeBridge.text
+                  font.pixelSize: 13
+                  font.weight: Font.Medium
+                  elide: Text.ElideRight
+                }
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Rectangle {
+                    implicitWidth: langBadge.implicitWidth + 14
+                    implicitHeight: 22
+                    radius: ThemeBridge.radiusSmall
+                    color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.18)
+                    Text {
+                      id: langBadge
+                      anchors.centerIn: parent
+                      text: String(subPopupResult.row.langLabel || subPopupResult.row.language || "?")
+                      color: ThemeBridge.accentColor
+                      font.pixelSize: 11
+                      font.weight: Font.Medium
+                    }
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    text: [
+                      subPopupResult.row.season > 0 ? "S" + (subPopupResult.row.season < 10 ? "0" : "") + subPopupResult.row.season : "",
+                      subPopupResult.row.episode > 0 ? "E" + (subPopupResult.row.episode < 10 ? "0" : "") + subPopupResult.row.episode : "",
+                      String(subPopupResult.row.format || ""),
+                      (subPopupResult.row.downloads || 0) > 0 ? subPopupResult.row.downloads + " downloads" : "",
+                      subPopupResult.row.hearingImpaired ? "HI" : ""
+                    ].filter(function(x) { return x !== ""; }).join(" · ")
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                  }
+                  RButton {
+                    text: SubtitleBridge.downloadStatus === "downloading" ? "…" : "Main"
+                    small: true
+                    tip: "Download and use as the main subtitle"
+                    onClicked: SubtitleBridge.download(subPopupResult.modelData.originalIndex, false)
+                  }
+                  RButton {
+                    text: "Second"
+                    small: true
+                    tip: "Download and use as the second subtitle (dual subtitles)"
+                    onClicked: SubtitleBridge.download(subPopupResult.modelData.originalIndex, true)
+                  }
+                }
+              }
+            }
+          }
+          Text {
+            visible: SubtitleBridge.localResults.length > 0
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            text: "Subtitle files found on this computer"
+            color: ThemeBridge.textDim
+            font.pixelSize: 12
+          }
+          Repeater {
+            model: SubtitleBridge.localResults
+            delegate: Rectangle {
+              id: localSubCard
+              required property var modelData
+              required property int index
+              Layout.fillWidth: true
+              implicitHeight: localSubRow.implicitHeight + 20
+              radius: ThemeBridge.radiusSmall
+              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.045)
+              border.width: 1
+              border.color: ThemeBridge.border
+              RowLayout {
+                id: localSubRow
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                spacing: 8
+                Icon { name: "subtitles"; size: 15; color: ThemeBridge.textDim }
+                Text {
+                  Layout.fillWidth: true
+                  text: localSubCard.modelData.name + " · " + String(localSubCard.modelData.language || "")
+                  color: ThemeBridge.text
+                  font.pixelSize: 13
+                  elide: Text.ElideMiddle
+                }
+                RButton { text: "Main"; small: true; tip: "Load as the main subtitle"; onClicked: SubtitleBridge.loadLocal(localSubCard.index, false) }
+                RButton { text: "Second"; small: true; tip: "Load as the second subtitle"; onClicked: SubtitleBridge.loadLocal(localSubCard.index, true) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   // ---- file dialogs ------------------------------------------------------------------------------------------
 
   FileDialog {
@@ -2801,13 +2997,16 @@ Item {
       root.resumeBannerVisible = true;
       resumeTimer.restart();
     }
-    function onCurrentChanged() { root.resumeBannerVisible = false; }
+    function onCurrentChanged() { root.resumeBannerVisible = false; root.previewPath = ""; seekBar.previewBucket = -1; }
+    function onPreviewReady(seconds, fileUrl) {
+      if (seekBar.hovered || seekBar.dragging) root.previewPath = fileUrl;
+    }
     function onErrorChanged() { if (VideoPlayer.error !== "") root.chromeVisible = true; }
   }
   onPanelChanged: {
     root.showChrome();
-    if (panel === "subtitles" && subSearch.text === "")
-      subSearch.text = SubtitleBridge.suggestedQuery();
+    if (panel === "subtitles" && subPopupSearch.text === "")
+      subPopupSearch.text = SubtitleBridge.suggestedQuery();
   }
   onSeekDraggingChanged: root.scheduleHide()
   onDropActiveChanged: root.scheduleHide()

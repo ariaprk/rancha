@@ -75,6 +75,8 @@ qt_add_executable(rancha
   MusicPlayer.cpp
   VideoPlayer.h
   VideoPlayer.cpp
+  VideoPreview.h
+  VideoPreview.cpp
   VideoSurface.h
   VideoSurface.cpp
   SubtitleBridge.h

@@ -28,6 +28,7 @@
 #include "rancha/video_settings.h"
 
 struct mpv_handle;
+class VideoPreview;
 
 class VideoPlayer : public QObject {
   Q_OBJECT
@@ -323,6 +324,8 @@ class VideoPlayer : public QObject {
   Q_INVOKABLE void clearLoopAB();
   Q_INVOKABLE void seekToChapter(int index);
   Q_INVOKABLE void takeScreenshot();
+  // Ask the seek-bar preview worker for a thumbnail at `seconds` (asynchronous; emits previewReady).
+  Q_INVOKABLE void requestPreview(double seconds);
   Q_INVOKABLE void resetVideoAdjustments();
   Q_INVOKABLE QString formatTime(double seconds) const;
 
@@ -349,6 +352,7 @@ class VideoPlayer : public QObject {
   void notice(const QString& message);
   void screenshotSaved(const QString& path);
   void screenshotFailed(const QString& message);
+  void previewReady(double seconds, const QString& fileUrl);
   void hwdecReportChanged();
   void hwdecTested(bool hardware, const QString& active, const QString& message);
   void audioDevicesChanged();
@@ -495,6 +499,7 @@ class VideoPlayer : public QObject {
 
   bool screenshotPending_ = false;
   QString screenshotPath_;
+  VideoPreview* preview_ = nullptr;
 
   bool audioOnly_ = false;
   bool applyingPrefs_ = false;

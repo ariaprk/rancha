@@ -140,7 +140,9 @@ QString singleRequestedLanguage(const QString& languages) {
 }
 
 const QRegularExpression& episodeRegex() {
-  static const QRegularExpression re(QStringLiteral(R"((?i)(?:s(\d{1,2})[\s._-]*e(\d{1,3})|(\d{1,2})x(\d{1,3}))"));
+  // Accepts S01E01 / S1 E1 / S1 Ep01 / S1 Episode 1 / Season 1 Episode 1 / 1x01.
+  static const QRegularExpression re(QStringLiteral(
+      R"((?i)(?:season[\s._-]*(\d{1,2})[\s._-]*(?:episode|ep|e)[\s._-]*(\d{1,3})|s(\d{1,2})[\s._-]*(?:episode|ep|e)[\s._-]*(\d{1,3})|(\d{1,2})x(\d{1,3})))"));
   return re;
 }
 
@@ -148,8 +150,17 @@ bool parseEpisodeTag(const QString& text, int& season, int& episode) {
   auto matches = episodeRegex().globalMatch(text);
   while (matches.hasNext()) {
     const QRegularExpressionMatch m = matches.next();
-    const int s = !m.captured(1).isEmpty() ? m.captured(1).toInt() : m.captured(3).toInt();
-    const int e = !m.captured(2).isEmpty() ? m.captured(2).toInt() : m.captured(4).toInt();
+    int s = 0, e = 0;
+    if (!m.captured(1).isEmpty()) {
+      s = m.captured(1).toInt();
+      e = m.captured(2).toInt();
+    } else if (!m.captured(3).isEmpty()) {
+      s = m.captured(3).toInt();
+      e = m.captured(4).toInt();
+    } else {
+      s = m.captured(5).toInt();
+      e = m.captured(6).toInt();
+    }
     if (s > 0 && e > 0) {
       season = s;
       episode = e;
