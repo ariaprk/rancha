@@ -21,6 +21,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <fstream>
 #include <map>
@@ -232,6 +233,28 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   return m;
 }
 
+void LibraryModel::reloadVideoPositions() const {
+  videoPositions_.clear();
+  try {
+    const QString path = QString::fromStdU16String(rancha::dataPaths().videoProgress().u16string());
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return;
+    const QByteArray data = file.readAll();
+    videoPositions_ = rancha::sanitizeVideoPositions(
+        nlohmann::json::parse(data.constData(), data.constData() + data.size()));
+  } catch (const std::exception& error) {
+    qWarning("Could not read the video progress: %s", error.what());
+  }
+}
+
+double LibraryModel::videoProgressFor(const rancha::Item& item) const {
+  if (item.kind != rancha::ItemKind::Video || !item.target) return 0.0;
+  const std::string path = rancha::splitChapterTarget(*item.target).path;
+  const auto found = videoPositions_.find(path);
+  if (found == videoPositions_.end() || found->second.duration <= 0.0) return 0.0;
+  return std::clamp(found->second.seconds / found->second.duration, 0.0, 1.0);
+}
+
 QVariantMap LibraryModel::bigPictureItemMap(const rancha::Item& item) const {
   QVariantMap m = itemMap(item);
   if (m.value(QStringLiteral("coverUrl")).toString().isEmpty()) m[QStringLiteral("coverUrl")] = m.value(QStringLiteral("autoCoverUrl"));
@@ -241,8 +264,21 @@ QVariantMap LibraryModel::bigPictureItemMap(const rancha::Item& item) const {
   const auto colors = rancha::coverColors(item.hue);
   m[QStringLiteral("childCount")] = children;
   m[QStringLiteral("kindText")] = QString::fromStdString(rancha::bigPictureKindLabel(item, children));
-  m[QStringLiteral("progressText")] = QString::fromStdString(rancha::bigPictureProgressText(item));
-  m[QStringLiteral("progress")] = item.progress.value_or(0.0);
+  // Continue progress only makes sense for things that are consumed part by part: reading and video.
+  // Games/apps and music have no reliable progress, so Home shows no bar for them.
+  double progress = 0.0;
+  QString progressText;
+  if (item.kind == rancha::ItemKind::Readable) {
+    progress = std::clamp(item.progress.value_or(0.0), 0.0, 1.0);
+    if (progress > 0.0 && progress < 1.0)
+      progressText = QString::number(static_cast<int>(std::lround(progress * 100.0))) + QStringLiteral("%");
+  } else if (item.kind == rancha::ItemKind::Video) {
+    progress = videoProgressFor(item);
+    if (progress > 0.0 && progress < 1.0)
+      progressText = QString::number(static_cast<int>(std::lround(progress * 100.0))) + QStringLiteral("%");
+  }
+  m[QStringLiteral("progressText")] = progressText;
+  m[QStringLiteral("progress")] = progress;
   const bool game = item.kind == rancha::ItemKind::Launchable && rancha::opensGameScreen(items_, byId_, item);
   m[QStringLiteral("mediaType")] =
       item.kind == rancha::ItemKind::Launchable ? (game ? QStringLiteral("game") : QStringLiteral("app"))
@@ -300,6 +336,7 @@ QVariantList LibraryModel::bigPictureCategories() const {
 }
 
 QVariantList LibraryModel::bigPictureList(const QString& categoryId, const QString& folderId) const {
+  reloadVideoPositions();
   const auto categories = rancha::buildBigPictureCategories(items_);
   const auto category = rancha::findBigPictureCategory(categories, categoryId.toStdString());
   if (!category) return {};
@@ -335,6 +372,7 @@ QVariantList LibraryModel::bigPictureList(const QString& categoryId, const QStri
 }
 
 QVariantMap LibraryModel::homeFeed() const {
+  reloadVideoPositions();
   const rancha::HomeFeed feed = rancha::buildHomeFeed(items_, byId_);
   QVariantMap out;
   QVariantList sections;

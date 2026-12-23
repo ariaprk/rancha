@@ -109,6 +109,33 @@ void SettingsBridge::save(const char* key, const nlohmann::json& value) {
 
 void SettingsBridge::setUiScale(int value) { save("uiScale", value); }
 void SettingsBridge::setCardSize(int value) { save("cardSize", value); }
+QVariantMap SettingsBridge::sectionViewModes() const {
+  QVariantMap out;
+  for (const auto& [key, mode] : settings_.sectionViewModes)
+    out.insert(QString::fromStdString(key), QString::fromStdString(mode));
+  return out;
+}
+QVariantMap SettingsBridge::sectionCardSizes() const {
+  QVariantMap out;
+  for (const auto& [key, size] : settings_.sectionCardSizes)
+    out.insert(QString::fromStdString(key), size);
+  return out;
+}
+void SettingsBridge::setSectionViewMode(const QString& key, const QString& mode) {
+  if (key.trimmed().isEmpty()) return;
+  if (mode != QLatin1String("covers") && mode != QLatin1String("compact") && mode != QLatin1String("list")) return;
+  nlohmann::json modes = nlohmann::json::object();
+  for (const auto& entry : settings_.sectionViewModes) modes[entry.first] = entry.second;
+  modes[key.toStdString()] = mode.toStdString();
+  save("sectionViewModes", modes);
+}
+void SettingsBridge::setSectionCardSize(const QString& key, int value) {
+  if (key.trimmed().isEmpty()) return;
+  nlohmann::json sizes = nlohmann::json::object();
+  for (const auto& entry : settings_.sectionCardSizes) sizes[entry.first] = entry.second;
+  sizes[key.toStdString()] = value;
+  save("sectionCardSizes", sizes);
+}
 void SettingsBridge::setSounds(bool value) { save("sounds", value); }
 void SettingsBridge::setSidebarCollapsed(bool value) { save("sidebarCollapsed", value); }
 void SettingsBridge::setSoundPack(const QString& value) { save("soundPack", value.toStdString()); }

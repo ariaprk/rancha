@@ -135,11 +135,13 @@ Popup {
         onToggled: root.fi.subfolders = checked
       }
       RowLayout {
+        visible: root.fi.content !== "music"
         spacing: 12
         Pick { text: "Keep the folder structure"; checked: root.fi.layout === "tree"; onClicked: root.fi.layout = "tree" }
         Pick { text: "One plain list"; checked: root.fi.layout === "flat"; onClicked: root.fi.layout = "flat" }
       }
       RowLayout {
+        visible: root.fi.content !== "music"
         Layout.fillWidth: true
         spacing: 6
         Choice { text: "Put it all in a new collection named"; checked: root.fi.wrap; onToggled: root.fi.wrap = checked }

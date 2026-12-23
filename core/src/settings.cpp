@@ -128,6 +128,34 @@ std::map<std::string, int> musicColumnWidthList(const json* value, const std::ma
   return widths;
 }
 
+// sectionViewModeList(): per-tab layout names, valid modes only; keys are short plain strings.
+std::map<std::string, std::string> sectionViewModeList(const json* value,
+                                                      const std::map<std::string, std::string>& fallback) {
+  if (!value || !value->is_object()) return fallback;
+  std::map<std::string, std::string> modes;
+  for (auto it = value->begin(); it != value->end(); ++it) {
+    if (it.key().empty() || it.key().size() > 80 || !it.value().is_string()) continue;
+    const std::string& mode = it.value().get_ref<const std::string&>();
+    if (mode != "covers" && mode != "compact" && mode != "list") continue;
+    modes[it.key()] = mode;
+  }
+  return modes;
+}
+
+// sectionCardSizeList(): per-tab cover sizes, whole pixels inside the card size range.
+std::map<std::string, int> sectionCardSizeList(const json* value, const std::map<std::string, int>& fallback) {
+  if (!value || !value->is_object()) return fallback;
+  std::map<std::string, int> sizes;
+  for (auto it = value->begin(); it != value->end(); ++it) {
+    if (it.key().empty() || it.key().size() > 80 || !it.value().is_number()) continue;
+    const double raw = it.value().get<double>();
+    if (!std::isfinite(raw)) continue;
+    sizes[it.key()] = static_cast<int>(std::clamp(jsRound(raw), static_cast<double>(kCardSizeRange.min),
+                                                  static_cast<double>(kCardSizeRange.max)));
+  }
+  return sizes;
+}
+
 // musicSortValue(): an older file may hold null (the folder's own order, no longer offered).
 MusicSort musicSortValue(const json* value, const MusicSort& fallback) {
   if (!value || !value->is_object()) return fallback;
@@ -350,6 +378,8 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.customAccents = customAccentList(f("customAccents"), base.customAccents);
   s.cardSize = number(f("cardSize"), kCardSizeRange.min, kCardSizeRange.max, base.cardSize);
   s.viewMode = pick(f("viewMode"), {"covers", "compact", "list"}, base.viewMode);
+  s.sectionViewModes = sectionViewModeList(f("sectionViewModes"), base.sectionViewModes);
+  s.sectionCardSizes = sectionCardSizeList(f("sectionCardSizes"), base.sectionCardSizes);
   s.sort = pick(f("sort"), {"custom", "name", "nameDesc", "added", "addedOld", "opened", "type"}, base.sort);
   s.motion = pick(f("motion"), {"full", "subtle", "off"}, base.motion);
   s.sidebarCollapsed = boolean(f("sidebarCollapsed"), base.sidebarCollapsed);
@@ -507,6 +537,9 @@ ordered_json toJson(const Settings& s) {
   out["showTrayIcon"] = s.showTrayIcon;
   out["musicTrackNotifications"] = s.musicTrackNotifications;
   out["gameEndNotifications"] = s.gameEndNotifications;
+  // Qt app only: layout and cover size saved per sidebar tab.
+  out["sectionViewModes"] = s.sectionViewModes;
+  out["sectionCardSizes"] = s.sectionCardSizes;
   return out;
 }
 

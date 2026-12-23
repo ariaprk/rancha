@@ -17,7 +17,10 @@ Slider {
     radius: height / 2
     color: root.chunky ? (ThemeBridge.isDark ? "#4b4f58" : "#404040") : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.15)
     Rectangle {
-      width: root.visualPosition * parent.width
+      // `position` is the logical value (0 = start, 1 = end). When the slider is mirrored (RTL) the
+      // fill grows from the right edge instead of the left, while the handle follows visualPosition.
+      width: root.position * parent.width
+      x: root.mirrored ? parent.width - width : 0
       height: parent.height
       radius: height / 2
       color: ThemeBridge.tint

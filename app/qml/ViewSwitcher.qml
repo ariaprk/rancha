@@ -125,7 +125,7 @@ Item {
         }
         Item { Layout.fillWidth: true }
         Text {
-          text: "Applies to folders"
+          text: "Saved for this tab"
           color: ThemeBridge.textDim
           font.pixelSize: 11
         }

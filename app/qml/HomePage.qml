@@ -187,6 +187,10 @@ Item {
     function onBigPictureChanged() { if (root.visible) root.refresh() }
     function onLocationChanged() { if (root.visible) root.refresh() }
   }
+  Connections {
+    target: VideoPlayer
+    function onActiveChanged() { if (!VideoPlayer.active && root.visible) root.refresh() }
+  }
 
   Flickable {
     id: scroll
@@ -761,6 +765,8 @@ Item {
     id: row
     property var item
     readonly property real prog: root.clamp01(item ? item.progress : 0)
+    readonly property bool showProgress: (root.mediaType(row.item) === "reading"
+                                          || root.mediaType(row.item) === "video") && row.prog > 0
     readonly property bool hovered: rowMouse.containsMouse
 
     height: 92
@@ -830,6 +836,7 @@ Item {
           elide: Text.ElideRight
         }
         RowLayout {
+          visible: row.showProgress
           Layout.fillWidth: true
           Layout.topMargin: 4
           spacing: 8

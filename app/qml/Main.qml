@@ -126,14 +126,29 @@ ApplicationWindow {
   title: "Rancha"
   color: ThemeBridge.bg
 
-  property string viewMode: "covers"   // covers | compact | list
+  // Layout and cover size are saved per sidebar tab (the key below): Games can stay large posters while
+  // Music is compact, for example. The global Settings values are the fallback for tabs without an entry.
+  readonly property string layoutKey: {
+    if (LibraryModel.viewType !== "folder") return LibraryModel.viewType   // all | favorites | recent
+    const crumbs = LibraryModel.breadcrumb
+    return crumbs.length > 0 ? "section:" + String(crumbs[0].id) : "home"
+  }
+  readonly property string viewMode: {
+    const modes = SettingsBridge.sectionViewModes
+    const chosen = modes[layoutKey]
+    return chosen === undefined || chosen === "" ? SettingsBridge.viewMode : chosen
+  }
   // Home shows the Spotlight page while we are at the top of the library, not searching and not filtering by tag.
   // Typing a search or opening Favorites/Recent/All items switches back to the regular grid/list.
   readonly property bool homeMode: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""
                                    && LibraryModel.query.trim() === "" && LibraryModel.selectedTags.length === 0
   // The mini player's on/off state lives in SettingsBridge.miniPlayerOn so it survives a restart. It is shown
   // in the top bar of every page, including the Music page and Big Picture.
-  readonly property real cardWidth: SettingsBridge.cardSize  // wanted width of a card in "covers" view (the setting, as in Electron)
+  readonly property real cardWidth: {
+    const sizes = SettingsBridge.sectionCardSizes
+    const chosen = sizes[layoutKey]
+    return chosen === undefined ? SettingsBridge.cardSize : chosen
+  }
 
   Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
   // Coming back to the window (maybe after plugging a drive in or moving a file) checks again which files exist.
@@ -1229,6 +1244,14 @@ ApplicationWindow {
     }
   }
 
+  // Song tags/covers changed (tag editor, rescan, lyrics): library views that show audio rows (All items,
+  // Recent, Favorites, folders) repaint their title, initials, subtitle and cover.
+  Connections {
+    target: SongListModel
+    function onDataChanged() { LibraryModel.refreshAudioMetadata() }
+    function onModelReset() { LibraryModel.refreshAudioMetadata() }
+  }
+
   RowLayout {
     anchors.fill: parent
     spacing: 0
@@ -1259,11 +1282,12 @@ ApplicationWindow {
         id: topBar
         Layout.fillWidth: true
         musicMode: musicPage.visible || window.homeMode
+        musicLibraryMode: musicPage.visible && musicPage.playerHidden
         miniPlayerOn: SettingsBridge.miniPlayerOn
         viewMode: window.viewMode
         cardWidth: window.cardWidth
-        onViewModeSelected: (mode) => window.viewMode = mode
-        onCardWidthSelected: (value) => SettingsBridge.cardSize = Math.round(value)
+        onViewModeSelected: (mode) => SettingsBridge.setSectionViewMode(window.layoutKey, mode)
+        onCardWidthSelected: (value) => SettingsBridge.setSectionCardSize(window.layoutKey, Math.round(value))
         // Both bulk adds fit the open section: the folder question only offers its kinds, the file picker its files.
         onAddFolderClicked: contentDialog.ask(topBar.addSection)
         onAddFilesClicked: {
@@ -1388,6 +1412,8 @@ ApplicationWindow {
         visible: topBar.addVisible && topBar.addSection === "music"
         Layout.fillWidth: true
         Layout.fillHeight: true
+        viewMode: window.viewMode
+        cardWidth: window.cardWidth
         onAddFolderRequested: contentDialog.ask("music")
         miniPlayerOn: SettingsBridge.miniPlayerOn
         onMiniPlayerToggled: SettingsBridge.miniPlayerOn = !SettingsBridge.miniPlayerOn
@@ -1421,8 +1447,9 @@ ApplicationWindow {
         // first or last column, a lit-up folder and the cards sliding aside during a drag reach a few pixels past
         // the grid's own edges and were cut off there.
         clip: true
-        // File-manager style mouse selection on the Games, Reading and Applications pages.
-        readonly property bool marqueeEnabled: ["games", "reading", "apps", "video"].indexOf(topBar.addSection) >= 0
+        // File-manager style mouse selection (drag a rectangle from empty space / the gaps between items) on
+        // every library view, including All items, Favorites, Recent and search results.
+        readonly property bool marqueeEnabled: true
         property bool marqueeActive: false
         property rect marqueeRect: Qt.rect(0, 0, 0, 0)
         // Mouse-wheel / touchpad scrolling; the views are not draggable with the mouse (that gesture selects).
@@ -1513,6 +1540,7 @@ ApplicationWindow {
             required property string kind
             required property string initials
             required property string subtitle
+            required property string coverUrl
             required property color topColor
             required property color bottomColor
             required property bool isFavorite
@@ -1570,17 +1598,52 @@ ApplicationWindow {
               }
               onDoubleClicked: (event) => { if (event.button === Qt.LeftButton && !isFolder) LibraryModel.openRow(index) }
             }
-            Rectangle {
+            Item {
               id: thumb
               x: 8
               anchors.verticalCenter: parent.verticalCenter
-              width: 34; height: 40; radius: 7
+              width: 34; height: 40
               opacity: isMissing ? 0.5 : 1
-              gradient: Gradient {
-                GradientStop { position: 0; color: topColor }
-                GradientStop { position: 1; color: bottomColor }
+              Rectangle {
+                anchors.fill: parent
+                radius: 7
+                visible: rowCover.status !== Image.Ready
+                gradient: Gradient {
+                  GradientStop { position: 0; color: topColor }
+                  GradientStop { position: 1; color: bottomColor }
+                }
               }
-              Text { anchors.centerIn: parent; text: initials; color: "white"; font.pixelSize: 12; font.family: ThemeBridge.fontBold; font.weight: Font.Bold }
+              Rectangle {
+                id: rowCoverMask
+                anchors.fill: parent
+                radius: 7
+                visible: false
+                layer.enabled: true
+                layer.smooth: true
+              }
+              Image {
+                id: rowCover
+                anchors.fill: parent
+                source: coverUrl
+                visible: status === Image.Ready
+                asynchronous: true
+                smooth: true
+                fillMode: Image.PreserveAspectCrop
+                sourceSize.width: 68
+                sourceSize.height: 80
+                layer.enabled: visible
+                layer.smooth: true
+                layer.effect: MultiEffect { maskEnabled: true; maskSource: rowCoverMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+              }
+              Text {
+                anchors.centerIn: parent
+                visible: rowCover.status !== Image.Ready
+                text: initials
+                color: "white"
+                font.pixelSize: 12
+                font.family: ThemeBridge.fontBold
+                font.weight: Font.Bold
+              }
             }
             Text {
               id: rowName

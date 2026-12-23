@@ -160,6 +160,7 @@ qt_add_qml_module(rancha
     qml/EmulatorDownloads.qml
     qml/TagEditorDialog.qml
     qml/MusicPage.qml
+    qml/MusicLibraryView.qml
     qml/VideoPlayerScreen.qml
     qml/MusicLayoutDialog.qml
     qml/MusicPlaylistTab.qml

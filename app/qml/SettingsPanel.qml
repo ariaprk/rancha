@@ -602,7 +602,7 @@ Popup {
                   Layout.topMargin: 6
                   name: "Card size"
                   shown: SettingsBridge.cardSize + " px"
-                  note: "Width of covers in the grid."
+                  note: "Default width of covers. The layout button in the top bar saves a size for each tab separately."
                   from: SettingsBridge.cardSizeMin
                   to: SettingsBridge.cardSizeMax
                   step: 5

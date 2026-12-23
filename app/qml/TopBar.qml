@@ -14,6 +14,9 @@ Rectangle {
   // and the search field takes their room. (The Music page has its own layout; Home is the spotlight page.)
   // Music's Add menu gets the music items (playlist, songs, folder).
   property bool musicMode: false
+  // On the Music page with the player hidden the songs are shown as a library, so the layout switcher
+  // (covers / compact / list) comes back.
+  property bool musicLibraryMode: false
   // The mini player pill (when on) sits left of the window buttons; the search gives up some of its width for it.
   property bool miniPlayerOn: false
   signal viewModeSelected(string mode)
@@ -66,7 +69,8 @@ Rectangle {
     "games": ["collection", "pc", "rom", "files", "folder"],
     "apps": ["collection", "pc", "files", "folder"],
     "video": ["collection", "video", "files", "folder"],
-    "music": ["musicPlaylist", "collection", "audio", "files", "folder"],
+    // Music uses playlists instead of collections, so its Add menu has no "New collection".
+    "music": ["musicPlaylist", "audio", "files", "folder"],
     "reading": ["collection", "readable", "files", "folder"]
   })
   readonly property var addShown: addMenus[addSection]
@@ -269,7 +273,7 @@ Rectangle {
     }
 
     ViewSwitcher {  // labelled layout button with previews and card size
-      visible: !root.musicMode
+      visible: !root.musicMode || root.musicLibraryMode
       viewMode: root.viewMode
       cardWidth: root.cardWidth
       onPicked: mode => root.pickView(mode)

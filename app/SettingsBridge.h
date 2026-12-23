@@ -3,6 +3,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 #include <vector>
@@ -22,6 +23,11 @@ class SettingsBridge : public QObject {
 
   Q_PROPERTY(int uiScale READ uiScale WRITE setUiScale NOTIFY changed)
   Q_PROPERTY(int cardSize READ cardSize WRITE setCardSize NOTIFY changed)
+  // Qt app only: layout and cover size saved separately for each sidebar tab. The two fields above are
+  // the defaults for tabs that have no entry yet.
+  Q_PROPERTY(QString viewMode READ viewMode NOTIFY changed)
+  Q_PROPERTY(QVariantMap sectionViewModes READ sectionViewModes NOTIFY changed)
+  Q_PROPERTY(QVariantMap sectionCardSizes READ sectionCardSizes NOTIFY changed)
   Q_PROPERTY(bool sounds READ sounds WRITE setSounds NOTIFY changed)
   Q_PROPERTY(bool sidebarCollapsed READ sidebarCollapsed WRITE setSidebarCollapsed NOTIFY changed)
   Q_PROPERTY(QString soundPack READ soundPack WRITE setSoundPack NOTIFY changed)  // a SoundBridge pack id
@@ -96,6 +102,9 @@ class SettingsBridge : public QObject {
 
   int uiScale() const { return settings_.uiScale; }
   int cardSize() const { return settings_.cardSize; }
+  QString viewMode() const { return QString::fromStdString(settings_.viewMode); }
+  QVariantMap sectionViewModes() const;
+  QVariantMap sectionCardSizes() const;
   bool sounds() const { return settings_.sounds; }
   bool sidebarCollapsed() const { return settings_.sidebarCollapsed; }
   QString soundPack() const { return QString::fromStdString(settings_.soundPack); }
@@ -153,6 +162,9 @@ class SettingsBridge : public QObject {
 
   void setUiScale(int value);
   void setCardSize(int value);
+  // Saves the layout / card size for one tab key (e.g. "section:games", "all", "favorites", "recent").
+  Q_INVOKABLE void setSectionViewMode(const QString& key, const QString& mode);
+  Q_INVOKABLE void setSectionCardSize(const QString& key, int value);
   void setSounds(bool value);
   void setSidebarCollapsed(bool value);
   void setSoundPack(const QString& value);

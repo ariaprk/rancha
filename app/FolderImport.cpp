@@ -151,8 +151,9 @@ void FolderImport::openFirst() {
   allPrograms_ = false;
   gameFolders_ = false;
   const auto defaults = rancha::scan::defaultsFor(content_);
-  layout_ = defaults.layout;
-  wrap_ = defaults.wrap;
+  const bool music = content_ == rancha::ScanContent::Music;  // songs belong to playlists, never to collections
+  layout_ = music ? rancha::scan::Layout::Flat : defaults.layout;
+  wrap_ = music ? false : defaults.wrap;
   wrapName_.clear();
   emulator_.clear();
   search_.clear();
@@ -256,8 +257,9 @@ void FolderImport::setContent(const QString& value) {
   if (next == content_) return;
   content_ = next;
   const auto defaults = rancha::scan::defaultsFor(next);  // each kind of content has its own usual choice
-  layout_ = defaults.layout;
-  wrap_ = defaults.wrap;
+  const bool music = next == rancha::ScanContent::Music;
+  layout_ = music ? rancha::scan::Layout::Flat : defaults.layout;
+  wrap_ = music ? false : defaults.wrap;
   rescan();
 }
 

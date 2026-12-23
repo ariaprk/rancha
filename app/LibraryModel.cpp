@@ -1,5 +1,6 @@
 #include "LibraryModel.h"
 #include "AutoCoverProvider.h"
+#include "SongListModel.h"
 
 #include <QBuffer>
 #include <QDateTime>
@@ -152,19 +153,44 @@ QHash<int, QByteArray> LibraryModel::roleNames() const {
           {StoreRole, "store"}, {StoreNotInstalledRole, "storeNotInstalled"}, {RunningRole, "isRunning"}};
 }
 
+namespace {
+QString songCoverUrlFor(const QString& path) {
+  if (path.isEmpty()) return {};
+  return QStringLiteral("image://rancha-songcover/") + QString::fromLatin1(QUrl::toPercentEncoding(path));
+}
+
+QVariantMap audioSongInfo(const rancha::Item& item) {
+  if (item.kind != rancha::ItemKind::Audio) return {};
+  if (SongListModel* songs = SongListModel::instance()) return songs->songById(QString::fromStdString(item.id));
+  return {};
+}
+
+QString audioSubtitle(const QVariantMap& song) {
+  const QString artist = song.value(QStringLiteral("artist")).toString();
+  const QString album = song.value(QStringLiteral("album")).toString();
+  if (!artist.isEmpty() && !album.isEmpty()) return artist + QStringLiteral(" · ") + album;
+  return !artist.isEmpty() ? artist : album;
+}
+}  // namespace
+
 QVariant LibraryModel::data(const QModelIndex& index, int role) const {
   if (!index.isValid() || index.row() < 0 || index.row() >= static_cast<int>(view_.size())) return {};
   const std::size_t at = view_[static_cast<std::size_t>(index.row())];
   const rancha::Item& item = items_[at];
+  const QVariantMap song = audioSongInfo(item);
+  const QString songTitle = song.value(QStringLiteral("title")).toString();
+  const QString displayName = (role == NameRole || role == Qt::DisplayRole) && !songTitle.isEmpty()
+                                  ? songTitle
+                                  : QString::fromStdString(item.name);
   switch (role) {
     case IdRole: return QString::fromStdString(item.id);
-    case NameRole: case Qt::DisplayRole: return QString::fromStdString(item.name);
+    case NameRole: case Qt::DisplayRole: return displayName;
     case KindRole: return QString::fromLatin1(rancha::toString(item.kind));
     case IsFolderRole: return item.kind == rancha::ItemKind::Collection;
     case HueRole: return item.hue;
     case FavoriteRole: return item.isFavorite;
     case DoneRole: return item.isDone;
-    case InitialsRole: return QString::fromStdString(rancha::initials(item.name));
+    case InitialsRole: return QString::fromStdString(rancha::initials(displayName.toStdString()));
     case TopColorRole: return ThemeBridge::toQt(rancha::coverColors(item.hue).top);
     case BottomColorRole: return ThemeBridge::toQt(rancha::coverColors(item.hue).bottom);
     case GlowColorRole: return ThemeBridge::toQt(rancha::coverColors(item.hue).glow);
@@ -182,6 +208,11 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
       if (item.coverFile) return coverUrl(QString::fromStdString(*item.coverFile));
       const StoreUiState state = storeStateFor(item);
       if (!state.cover.isEmpty()) return state.cover;
+      // A song without a chosen cover shows its embedded cover, like the Music page.
+      if (!song.isEmpty() && song.value(QStringLiteral("hasCover")).toBool()) {
+        const QString url = songCoverUrlFor(song.value(QStringLiteral("path")).toString());
+        if (!url.isEmpty()) return url;
+      }
       return AutoCoverProvider::urlFor(item);  // R8: a book/video without a chosen cover shows its first page/frame
     }
     case TargetRole: return item.target ? QString::fromStdString(*item.target) : QString();
@@ -193,6 +224,11 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
     case StoreNotInstalledRole: return storeStateFor(item).notInstalled;
     case RunningRole: return runningIds_.contains(QString::fromStdString(item.id));
     case SubtitleRole: {
+      // A song shows its artist / album like in the Music page, in every view (All, Recent, Favorites, folders).
+      if (item.kind == rancha::ItemKind::Audio) {
+        const QString sub = audioSubtitle(song);
+        if (!sub.isEmpty()) return sub;
+      }
       // In a flat list (search, filters, All / Favorites / Recent) the line says where the item lives.
       if (flat_) return QString::fromStdString(rancha::locationOf(items_, byId_, at));
       if (item.kind == rancha::ItemKind::Collection) {
@@ -204,6 +240,12 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
     }
     default: return {};
   }
+}
+
+void LibraryModel::refreshAudioMetadata() {
+  if (view_.empty()) return;
+  emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1),
+                   {NameRole, InitialsRole, CoverUrlRole, SubtitleRole});
 }
 
 QString LibraryModel::viewType() const {

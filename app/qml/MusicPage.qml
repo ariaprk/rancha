@@ -16,6 +16,7 @@ Item {
   // (which has no focus ring). Space stays play / pause (the Shortcut below), and shortcuts keep Ctrl/Alt.
   Keys.onPressed: (event) => {
     if (event.isAutoRepeat) return
+    if (page.playerHidden) return  // type-to-search belongs to the player's song list
     if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
     const t = event.text
     if (t.length !== 1 || t.charCodeAt(0) <= 0x20) return
@@ -30,6 +31,20 @@ Item {
   signal musicSettingsRequested  // the gear in the lyric pane: Settings > Music
   property bool miniPlayerOn: false
   signal miniPlayerToggled
+  // "Hide music player": the player panes slide down out of view (only the bottom bar stays), and the
+  // song library takes their place (same cover / compact / list layouts as the other sections).
+  property bool playerHidden: false
+  // 0 = the player panes fill the stage, 1 = the song library fills it. One animated value drives both
+  // layers: the player slides out downward and only fades near the edge, while the library fades/settles in
+  // behind it. Driving both from the same value keeps them in step and avoids abrupt show/hide pops.
+  readonly property int stageAnimMs: Math.max(1, Math.round(ThemeBridge.medMs))
+  property real libraryReveal: page.playerHidden ? 1 : 0
+  Behavior on libraryReveal {
+    NumberAnimation { duration: page.stageAnimMs; easing.type: Easing.OutCubic }
+  }
+  property string viewMode: "covers"
+  property real cardWidth: 170
+  property var librarySongs: []
   // Lyric text size: Settings > Music (small | medium | large). Fixed sizes close to the rest of the app's text,
   // as in Tauon; the Interface size setting scales them with everything else. A narrow pane only steps them
   // down so a long line wraps instead of crowding the edges.
@@ -190,6 +205,50 @@ Item {
   function isSelected(row) { return page.selection.indexOf(row) >= 0 }
   function selectedSongs() { return SongListModel.songsAt(page.selection.slice().sort((a, b) => a - b)) }
   function selectedIds() { return selectedSongs().map(s => s.itemId) }
+  property int favoriteRevision: 0
+  function toggleFavoriteIds(ids) {
+    const valid = ids.filter(id => id && String(id).length > 0)
+    if (valid.length === 0) return
+    let all = true
+    for (const id of valid) {
+      const it = LibraryModel.itemById(id)
+      if (!it || !it.isFavorite) { all = false; break }
+    }
+    LibraryModel.setFavorites(valid, !all)
+  }
+  function allFavorite(ids) {
+    if (ids.length === 0) return false
+    for (const id of ids) {
+      const it = LibraryModel.itemById(id)
+      if (!it || !it.isFavorite) return false
+    }
+    return true
+  }
+  // ----- the song library shown while the player is hidden -----
+  function refreshLibrary() {
+    page.librarySongs = SongListModel.allSongs()
+  }
+  function librarySelectedIds() { return musicLibraryView ? musicLibraryView.selectedIds() : [] }
+  function librarySelectedSongs() { return musicLibraryView ? musicLibraryView.selectedSongs() : [] }
+  function playLibrarySong(index) {
+    const song = page.librarySongs[index]
+    if (!song || song.missing) return
+    const songs = page.librarySongs.filter(s => s && !s.missing)
+    let start = 0
+    for (let i = 0; i < songs.length; ++i) if (songs[i].itemId === song.itemId) { start = i; break }
+    if (songs.length > 0) MusicPlayer.playList(songs, start)
+  }
+  function playLibrarySelected() {
+    const songs = page.librarySelectedSongs()
+    if (songs.length > 0) MusicPlayer.playList(songs, 0)
+  }
+  function openPlaylistInPlayer(id) {
+    if (!id) return
+    PlaylistModel.select(id)
+    page.showPlaylist()
+    page.playerHidden = false
+  }
+  Timer { id: libraryRefreshTimer; interval: 0; onTriggered: page.refreshLibrary() }
   function clickRow(row, modifiers) {
     if ((modifiers & Qt.ShiftModifier) && page.anchorRow >= 0) {
       const out = []
@@ -306,8 +365,14 @@ Item {
   function tabIndex(id) { return PlaylistModel.all().findIndex(p => p.id === id) }
 
   Component.onCompleted: {
-    showPlaylist(); LyricsBridge.loadCurrent()
+    showPlaylist(); LyricsBridge.loadCurrent(); refreshLibrary()
     if (page.visible) { page.forceActiveFocus(); fitTimer.restart() }
+  }
+  Connections {
+    target: SongListModel
+    function onViewChanged() { libraryRefreshTimer.restart() }
+    function onDataChanged() { libraryRefreshTimer.restart() }
+    function onModelReset() { libraryRefreshTimer.restart() }
   }
   Connections {
     target: PlaylistModel
@@ -315,7 +380,8 @@ Item {
   }
   Connections {  // a folder or files added to the library (Add folder, drops): show the new songs at once
     target: LibraryModel
-    function onDataReset() { SongListModel.reload() }
+    function onDataReset() { SongListModel.reload(); page.favoriteRevision++ }
+    function onBigPictureChanged() { page.favoriteRevision++ }
   }
   Connections {
     target: SongListModel
@@ -370,9 +436,118 @@ Item {
     }
   }
 
+  RMenu {
+    id: librarySongMenu
+    RMenuItem { text: "Play"; enabled: page.librarySelectedSongs().length > 0; onTriggered: page.playLibrarySelected() }
+    RMenuItem { text: "Play next"; enabled: page.librarySelectedSongs().length > 0; onTriggered: MusicPlayer.enqueueNext(page.librarySelectedSongs()) }
+    RMenuItem { text: "Add to queue"; hint: "Middle click"; enabled: page.librarySelectedSongs().length > 0; onTriggered: MusicPlayer.enqueue(page.librarySelectedSongs()) }
+    RMenuItem {
+      text: {
+        page.favoriteRevision
+        return page.allFavorite(page.librarySelectedIds()) ? "Remove from favorites" : "Add to favorites"
+      }
+      onTriggered: page.toggleFavoriteIds(page.librarySelectedIds())
+    }
+    RMenuSeparator {}
+    RMenu {
+      id: libraryAddToMenu
+      title: "Add to playlist"
+      RMenuItem { text: "New playlist…"; onTriggered: PlaylistModel.create("", page.librarySelectedIds()) }
+      RMenuSeparator {}
+      Instantiator {
+        model: PlaylistModel
+        delegate: RMenuItem {
+          required property string playlistId
+          required property string name
+          text: name
+          showCheck: true
+          on: {
+            PlaylistModel.revision
+            const ids = page.librarySelectedIds()
+            return ids.length > 0 && PlaylistModel.hasAll(playlistId, ids)
+          }
+          onTriggered: PlaylistModel.toggleSongs(playlistId, page.librarySelectedIds())
+        }
+        onObjectAdded: (index, object) => libraryAddToMenu.insertItem(index + 2, object)
+        onObjectRemoved: (index, object) => libraryAddToMenu.removeItem(object)
+      }
+    }
+    RMenuSeparator {}
+    RMenuItem { text: "Edit tags…"; enabled: page.librarySelectedIds().length > 0; onTriggered: page.editTags(page.librarySelectedSongs()) }
+    RMenuItem { text: "Edit lyrics…"; enabled: page.librarySelectedIds().length === 1; onTriggered: page.editLyrics(page.librarySelectedSongs()[0]) }
+    RMenuSeparator {}
+    RMenu {
+      id: libraryRateMenu
+      title: "Rating"
+      Instantiator {
+        model: [5, 4, 3, 2, 1, 0]
+        delegate: RMenuItem {
+          required property int modelData
+          text: modelData === 0 ? "No rating" : "★".repeat(modelData)
+          onTriggered: { for (const id of page.librarySelectedIds()) SongListModel.setRating(id, modelData) }
+        }
+        onObjectAdded: (index, object) => libraryRateMenu.insertItem(index, object)
+        onObjectRemoved: (index, object) => libraryRateMenu.removeItem(object)
+      }
+    }
+  }
+
   ColumnLayout {
     anchors.fill: parent
     spacing: 0
+
+    // Fixed row: the Hide / Show player button stays visible in both states.
+    RowLayout {
+      Layout.fillWidth: true
+      Layout.leftMargin: 16
+      Layout.rightMargin: 16
+      Layout.topMargin: 8
+      Layout.bottomMargin: 2
+      spacing: 8
+      Item { Layout.fillWidth: true }
+      RButton {
+        id: playerToggle
+        small: true
+        icon: page.playerHidden ? "expand" : "collapse"
+        text: page.playerHidden ? "Show music player" : "Hide music player"
+        tip: page.playerHidden ? "Bring the queue, song list and lyrics back"
+                               : "Hide the player panes and browse songs as a library"
+        onClicked: page.playerHidden = !page.playerHidden
+      }
+    }
+
+    Item {
+      id: stage
+      Layout.fillWidth: true
+      Layout.fillHeight: true
+      clip: true
+
+      // The song library takes the player's place while it is hidden (and is revealed as the player slides away).
+      MusicLibraryView {
+        id: musicLibraryView
+        anchors.fill: parent
+        visible: page.libraryReveal > 0.001 || page.playerHidden
+        opacity: Math.min(1, page.libraryReveal / 0.55)
+        scale: 0.985 + 0.015 * page.libraryReveal
+        transformOrigin: Item.Center
+        enabled: page.playerHidden
+        viewMode: page.viewMode
+        cardWidth: page.cardWidth
+        songs: page.librarySongs
+        onSongActivated: (index) => page.playLibrarySong(index)
+        onMenuRequested: (index) => librarySongMenu.popup()
+        onPlaylistOpenRequested: (playlistId) => page.openPlaylistInPlayer(playlistId)
+      }
+
+      ColumnLayout {
+        id: playerStage
+        width: stage.width
+        height: stage.height
+        visible: page.libraryReveal < 0.999 || !page.playerHidden
+        y: page.libraryReveal * stage.height
+        opacity: page.libraryReveal <= 0.78 ? 1 : Math.max(0, 1 - (page.libraryReveal - 0.78) / 0.22)
+        enabled: !page.playerHidden
+        spacing: 0
 
     // ===== playlist tabs =====
     RowLayout {
@@ -604,7 +779,21 @@ Item {
           id: queueMenu
           property int row: -1  // -1: opened on the empty part of the pane, so only the queue's own items show
           readonly property bool onSong: row >= 0
+          readonly property string songId: {
+            if (row < 0 || row >= MusicPlayer.queue.length) return ""
+            const q = MusicPlayer.queue[row]
+            return q && q.itemId ? q.itemId : ""
+          }
           RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Play"; onTriggered: MusicPlayer.playAt(queueMenu.row) }
+          RMenuItem {
+            visible: queueMenu.onSong && queueMenu.songId !== ""
+            height: visible ? implicitHeight : 0
+            text: {
+              page.favoriteRevision
+              return page.allFavorite([queueMenu.songId]) ? "Remove from favorites" : "Add to favorites"
+            }
+            onTriggered: page.toggleFavoriteIds([queueMenu.songId])
+          }
           RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move up"; sound: "queue_move"; enabled: queueMenu.row > 0; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row - 1) }
           RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Move down"; sound: "queue_move"; enabled: queueMenu.row < MusicPlayer.queue.length - 1; onTriggered: MusicPlayer.moveEntry(queueMenu.row, queueMenu.row + 1) }
           RMenuItem { visible: queueMenu.onSong; height: visible ? implicitHeight : 0; text: "Remove"; hint: "Middle click"; danger: true; onTriggered: MusicPlayer.removeAt(queueMenu.row) }
@@ -1018,6 +1207,13 @@ Item {
           }
           RMenuItem { text: "Play next"; onTriggered: MusicPlayer.enqueueNext(page.selectedSongs()) }
           RMenuItem { text: "Add to queue"; hint: "Middle click"; onTriggered: MusicPlayer.enqueue(page.selectedSongs()) }
+          RMenuItem {
+            text: {
+              page.favoriteRevision
+              return page.allFavorite(page.selectedIds()) ? "Remove from favorites" : "Add to favorites"
+            }
+            onTriggered: page.toggleFavoriteIds(page.selectedIds())
+          }
           RMenuSeparator {}
           RMenu {
             id: addToMenu
@@ -1224,6 +1420,9 @@ Item {
       }
     }
 
+      }  // playerStage
+    }  // stage
+
     // ===== bottom: the player bar =====
     // Top row: the song (cover, title, artist), the transport buttons in the middle and the volume / lyrics /
     // mini player buttons; bottom row: a wide seek bar with "00:34 / 02:58" that grows with the window. It
@@ -1426,6 +1625,7 @@ Item {
       page.fittedColumns = SongListModel.columns.join(",")
       page.forceActiveFocus()
       fitTimer.restart()
+      page.refreshLibrary()
     }
   }
 

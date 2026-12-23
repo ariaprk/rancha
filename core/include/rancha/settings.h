@@ -71,6 +71,10 @@ struct Settings {
   std::vector<std::string> customAccents;  // colors the user picked with the custom color picker ("#rrggbb", lower case), newest first
   int cardSize = 170;
   std::string viewMode = "covers";  // covers | compact | list
+  // Qt app only: the layout and cover size chosen for each sidebar tab (key -> covers|compact|list / px).
+  // The fields above are the defaults for tabs that have no entry yet.
+  std::map<std::string, std::string> sectionViewModes;
+  std::map<std::string, int> sectionCardSizes;
   std::string sort = "custom";      // custom | name | nameDesc | added | addedOld | opened | type
   std::string motion = "full";      // full | subtle | off
   bool sidebarCollapsed = false;

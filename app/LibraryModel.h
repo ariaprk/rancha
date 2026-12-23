@@ -27,6 +27,7 @@
 #include "rancha/library_view.h"
 #include "rancha/nav_history.h"
 #include "rancha/selection.h"
+#include "rancha/video_progress.h"
 
 // The items on screen, as a list for QML (grid or list views draw only what is visible).
 // Q3: the data is the real library (library.db in the data folder, shared with the Electron app).
@@ -252,6 +253,8 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QVariantMap homeFeed() const;
   Q_INVOKABLE void activateItem(const QString& id);  // a game screen, a book, a video/app...
   Q_INVOKABLE void toggleFavoriteById(const QString& id);
+  // Song tags or covers changed (SongListModel): repaint the audio rows in whichever library view is open.
+  Q_INVOKABLE void refreshAudioMetadata();
 
   // ---- pictures (covers and wallpapers): {ok, url, width, height} or {ok: false, error}
   Q_INVOKABLE QVariantMap openPicture(const QUrl& url);
@@ -322,6 +325,9 @@ class LibraryModel : public QAbstractListModel {
   const rancha::Item* find(const std::string& id) const;
   QVariantMap itemMap(const rancha::Item& item) const;
   QVariantMap bigPictureItemMap(const rancha::Item& item) const;
+  void reloadVideoPositions() const;
+  double videoProgressFor(const rancha::Item& item) const;
+  mutable rancha::VideoPositions videoPositions_;
   QString nameOrHome(const std::optional<std::string>& id) const;
   QString notOpen() const;  // the error text when there is no real library
   bool launchVideoBuiltin(const rancha::Item& item, const QString& path, const QString& name);
