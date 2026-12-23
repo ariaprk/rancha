@@ -1,10 +1,12 @@
 // Tests for the settings port (core/src/settings.cpp): the same rules as sanitizeSettings,
 // sanitizeEmulators and SettingsStore in the Electron app.
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <random>
 #include <string>
+#include <vector>
 
 #include "check.h"
 #include "rancha/settings.h"
@@ -94,6 +96,20 @@ void testValues() {
   Settings base;
   base.theme = "light";
   CHECK(sanitizeSettings(json{{"theme", "nope"}}, base).theme == "light");
+
+  // Accent color style and the saved custom accent colors.
+  CHECK(sanitizeSettings(json{{"colorStyle", "flat"}}).colorStyle == "flat");
+  CHECK(sanitizeSettings(json{{"colorStyle", "rainbow"}}).colorStyle == "gradient");
+  const Settings accents = sanitizeSettings(json{{"customAccents", {"#AABBCC", "red", "#aabbcc", 5, "#112233"}}});
+  CHECK(accents.customAccents == (std::vector<std::string>{"#aabbcc", "#112233"}));
+  CHECK(sanitizeSettings(json{{"customAccents", "x"}}).customAccents.empty());
+  std::vector<std::string> many;
+  for (int i = 0; i < 40; ++i) {
+    char color[8];
+    std::snprintf(color, sizeof(color), "#%06x", i);
+    many.emplace_back(color);
+  }
+  CHECK(sanitizeSettings(json{{"customAccents", many}}).customAccents.size() == rancha::kMaxCustomAccents);
 
   // Theme packs: old files (only "theme") become the Rancha pack's variant; new files carry both fields.
   CHECK(Settings{}.themePack == "rancha" && Settings{}.themeVariant == "dark");
@@ -382,7 +398,7 @@ void testFileFormat() {
     store.update(json{{"musicColumnWidths", {{"genre", 70}, {"artist", 150}}}});
   }
   const std::string text = readAll(file);
-  CHECK(text.rfind("{\n  \"theme\": \"dark\",\n  \"accent\": \"#6c8cff\",\n  \"cardSize\": 170,", 0) == 0);
+  CHECK(text.rfind("{\n  \"theme\": \"dark\",\n  \"accent\": \"#6c8cff\",\n  \"colorStyle\": \"gradient\",\n  \"customAccents\": [],\n  \"cardSize\": 170,", 0) == 0);
   CHECK(text.find("\"emulators\": [],") != std::string::npos);
   CHECK(text.find("\"themePack\": \"rancha\"") != std::string::npos);
   CHECK(text.find("\"themeVariant\": \"dark\"") != std::string::npos);

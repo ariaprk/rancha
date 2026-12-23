@@ -85,6 +85,14 @@ void testColorTheme() {
   bad.accent = "nonsense";
   CHECK(toHex(makePalette(bad).accent) == "#6c8cff");
 
+  // Flat accent style: both gradient stops are the accent itself.
+  ThemeSettings flat;
+  flat.colorStyle = ColorStyle::Flat;
+  const Palette fp = makePalette(flat);
+  CHECK(toHex(fp.accentFrom) == "#6c8cff" && toHex(fp.accentTo) == "#6c8cff");
+  CHECK(colorStyleFromString("flat") == ColorStyle::Flat && colorStyleFromString("???") == ColorStyle::Gradient);
+  CHECK(std::string(toString(ColorStyle::Flat)) == "flat" && std::string(toString(ColorStyle::Gradient)) == "gradient");
+
   // names saved in settings.json: the old "airy" reads as the new Light
   CHECK(themeModeFromString("light") == ThemeMode::Light && themeModeFromString("airy") == ThemeMode::Light &&
         themeModeFromString("???") == ThemeMode::Dark);
