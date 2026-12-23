@@ -12,14 +12,14 @@ Status and decisions: `docs/STATUS.md`. Plan and order of the milestones: `docs/
 ## Download
 
 <!-- LATEST-RELEASE:START -->
-Latest release: **[v2.0.2](https://github.com/ariaprk/rancha/releases/tag/v2.0.2)**
+Latest release: **[v2.1.0](https://github.com/ariaprk/rancha/releases/tag/v2.1.0)**
 
 | System | File | Notes |
 | --- | --- | --- |
-| Linux (x86_64) | [Rancha-2.0.2-linux-x86_64.AppImage](https://github.com/ariaprk/rancha/releases/download/v2.0.2/Rancha-2.0.2-linux-x86_64.AppImage) | `chmod +x` it, then run it. |
-| Arch Linux (x86_64) | [Rancha-2.0.2-linux-x86_64.pkg.tar.zst](https://github.com/ariaprk/rancha/releases/download/v2.0.2/Rancha-2.0.2-linux-x86_64.pkg.tar.zst) | `sudo pacman -U Rancha-*.pkg.tar.zst`. |
-| Windows 10/11 | [Rancha-2.0.2-windows-portable.zip](https://github.com/ariaprk/rancha/releases/download/v2.0.2/Rancha-2.0.2-windows-portable.zip) | Portable: unzip it and run `rancha.exe`. |
-| Windows 10/11 | [Rancha-2.0.2-windows-setup.exe](https://github.com/ariaprk/rancha/releases/download/v2.0.2/Rancha-2.0.2-windows-setup.exe) | Setup installer (no admin needed). |
+| Linux (x86_64) | [Rancha-2.1.0-linux-x86_64.AppImage](https://github.com/ariaprk/rancha/releases/download/v2.1.0/Rancha-2.1.0-linux-x86_64.AppImage) | `chmod +x` it, then run it. |
+| Arch Linux (x86_64) | [Rancha-2.1.0-linux-x86_64.pkg.tar.zst](https://github.com/ariaprk/rancha/releases/download/v2.1.0/Rancha-2.1.0-linux-x86_64.pkg.tar.zst) | `sudo pacman -U Rancha-*.pkg.tar.zst`. |
+| Windows 10/11 | [Rancha-2.1.0-windows-portable.zip](https://github.com/ariaprk/rancha/releases/download/v2.1.0/Rancha-2.1.0-windows-portable.zip) | Portable: unzip it and run `rancha.exe`. |
+| Windows 10/11 | [Rancha-2.1.0-windows-setup.exe](https://github.com/ariaprk/rancha/releases/download/v2.1.0/Rancha-2.1.0-windows-setup.exe) | Setup installer (no admin needed). |
 
 All releases and older versions: [Releases page](https://github.com/ariaprk/rancha/releases).
 <!-- LATEST-RELEASE:END -->
