@@ -184,7 +184,7 @@ Rectangle {
       anchors.topMargin: 0
       anchors.bottom: parent.bottom
       anchors.bottomMargin: 11
-      width: root.expandedWidth - 22
+      width: Math.max(0, panel.width - 22)  // follow the collapsing panel so drop hit areas never extend past it
       spacing: 2
 
       Item {  // brand: as tall as the title bar (56 px)

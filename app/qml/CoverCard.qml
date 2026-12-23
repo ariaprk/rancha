@@ -26,8 +26,8 @@ Item {
   property bool reordering: false
   property bool dragOrigin: false
   property bool dropHot: false
-  property real insetX: compact ? 7.5 : 11   // half of the column gap (22 px; compact 15 px)
-  property real insetY: compact ? 8.5 : 13   // half of the row gap (26 px; compact 17 px)
+  property real insetX: compact ? 11 : 15   // half of the column gap (30 px; compact 22 px)
+  property real insetY: compact ? 11 : 16   // half of the row gap (32 px; compact 22 px)
   signal activated                              // double-click (a folder: one click)
   signal clicked(bool ctrl, bool shift)         // select
   signal menuRequested                          // right-click

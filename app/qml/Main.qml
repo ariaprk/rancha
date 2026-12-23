@@ -333,9 +333,10 @@ ApplicationWindow {
     }
   }
 
-  // space around a card (half of the Electron grid gaps: 22 px across, 26 px down; compact 15 and 17)
-  readonly property real cardInsetX: viewMode === "compact" ? 7.5 : 11
-  readonly property real cardInsetY: viewMode === "compact" ? 8.5 : 13
+  // space around a card: 30 px across and 32 px down (compact 22 px), a little wider than Electron's gaps so the
+  // empty space between cards is easier to grab for a selection rectangle
+  readonly property real cardInsetX: viewMode === "compact" ? 11 : 15
+  readonly property real cardInsetY: viewMode === "compact" ? 11 : 16
 
   // soft light and shade behind everything, as in the Electron app (values come from the core)
   AmbientBackground {}
@@ -488,6 +489,7 @@ ApplicationWindow {
     id: itemMenu
     onEditRequested: (id) => editor.edit(id)
     onMoveRequested: (ids) => moveDialog.start(ids)
+    onCopyRequested: (ids) => moveDialog.startCopy(ids)
     onDeleteRequested: (ids) => deleteDialog.start(ids)
     onTagRequested: (ids, mode) => tagDialog.start(ids, mode)
     onLaunchRequested: (id) => LibraryModel.launch(id)
@@ -1470,7 +1472,7 @@ ApplicationWindow {
           anchors.topMargin: 4
           visible: window.viewMode === "list"
           clip: true
-          spacing: 2
+          spacing: 10
           interactive: false   // no click-drag scrolling: dragging on empty space draws the selection rectangle
           boundsBehavior: Flickable.StopAtBounds
           model: LibraryModel

@@ -9,6 +9,7 @@ RMenu {
   id: root
   signal editRequested(string id)
   signal moveRequested(var ids)
+  signal copyRequested(var ids)
   signal deleteRequested(var ids)
   signal tagRequested(var ids, string mode)
   signal launchRequested(string id)
@@ -55,6 +56,7 @@ RMenu {
       run: () => LibraryModel.setFavorites([item.id], !item.isFavorite)
     })
     if (!item.protected) list.push({ label: "Move to…", run: () => root.moveRequested([item.id]) })
+    if (!item.protected) list.push({ label: "Copy to…", run: () => root.copyRequested([item.id]) })
     list.push({ label: LibraryModel.markLabel(item.kind, item.isDone), run: () => LibraryModel.setDone([item.id], !item.isDone) })
     if (LibraryModel.canReorder()) {
       list.push(separator)
@@ -77,6 +79,7 @@ RMenu {
       { label: "Add a tag…", run: () => root.tagRequested(ids, "add") },
       { label: "Remove a tag…", run: () => root.tagRequested(ids, "remove") },
       { label: "Move to…", run: () => root.moveRequested(ids) },
+      { label: "Copy to…", run: () => root.copyRequested(ids) },
       separator
     ]
     if (info.deletable.length > 0) list.push({ label: "Delete…", danger: true, run: () => root.deleteRequested(info.deletable) })

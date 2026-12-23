@@ -446,6 +446,27 @@ void LibraryModel::rebuild() {
   request.searchHere = searchHere_;
   auto result = rancha::buildView(items_, byId_, request);
 
+  // In Games (and any collection nested under it), installed games always come before entries that are only
+  // owned in a connected store — in every sort mode. The chosen sort still decides the order inside each group.
+  const bool globalSearch = !query_.trimmed().isEmpty() && !searchHere_;
+  if (viewType_ == rancha::ViewType::Folder && !currentId_.empty() && !globalSearch) {
+    bool inGames = false;
+    std::string id = currentId_;
+    for (int guard = 0; guard < 128 && !inGames; ++guard) {
+      const auto found = byId_.find(id);
+      if (found == byId_.end()) break;
+      const rancha::Item& folder = items_[found->second];
+      if (folder.id == "games") { inGames = true; break; }
+      if (!folder.parentId) break;
+      id = *folder.parentId;
+    }
+    if (inGames) {
+      std::stable_partition(result.items.begin(), result.items.end(), [&](std::size_t index) {
+        return !storeStateFor(items_[index]).notInstalled;
+      });
+    }
+  }
+
   beginResetModel();
   view_ = std::move(result.items);
   const QString title = QString::fromStdString(result.title);

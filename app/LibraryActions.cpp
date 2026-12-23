@@ -221,7 +221,7 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   m[QStringLiteral("emulator")] = optionalText(item.emulator);
   m[QStringLiteral("core")] = optionalText(item.core);
   m[QStringLiteral("isFavorite")] = item.isFavorite;
-  m[QStringLiteral("isDone")] = doneIds_.count(item.id) > 0;
+  m[QStringLiteral("isDone")] = item.isDone;
   m[QStringLiteral("protected")] = rancha::isProtectedSection(item.id, item.parentId);
   m[QStringLiteral("missing")] = missingIds_.count(item.id) > 0;
   m[QStringLiteral("store")] = storeState.store;
@@ -1043,7 +1043,7 @@ QVariantMap LibraryModel::selectionInfo() const {
     const rancha::Item* item = find(id);
     if (!item) continue;
     everyFavorite = everyFavorite && item->isFavorite;
-    everyDone = everyDone && doneIds_.count(id) > 0;
+    everyDone = everyDone && item->isDone;
     if (item->kind == rancha::ItemKind::Audio) ++songs;
   }
   return {{QStringLiteral("count"), static_cast<int>(ids.size())},
@@ -1493,6 +1493,85 @@ QString LibraryModel::moveItems(const QStringList& ids, const QString& parentId)
   }
 }
 
+QString LibraryModel::copyItems(const QStringList& ids, const QString& parentId) {
+  if (!repo_) return notOpen();
+  const auto list = toStd(deletable(ids));
+  if (list.empty()) return QStringLiteral("The main sections cannot be copied.");
+  const std::optional<std::string> parent = parentId.isEmpty() ? std::nullopt : std::optional(parentId.toStdString());
+  if (parent) {
+    const auto found = byId_.find(*parent);
+    if (found == byId_.end() || items_[found->second].kind != rancha::ItemKind::Collection)
+      return QStringLiteral("Choose a collection to copy into.");
+  }
+
+  int copied = 0;
+  std::vector<std::string> favorites;
+  std::vector<std::string> dones;
+  const auto duplicatePicture = [&](const std::optional<std::string>& name) -> std::optional<std::string> {
+    if (!name || !covers_) return std::nullopt;
+    try {
+      const auto path = covers_->pathOf(*name);
+      if (!path) return std::nullopt;
+      QFile file(QString::fromStdString(path->string()));
+      if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
+      const QByteArray bytes = file.readAll();
+      file.close();
+      if (bytes.isEmpty()) return std::nullopt;
+      const std::string added = covers_->add(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
+      if (added.empty()) return std::nullopt;
+      return added;
+    } catch (...) {
+      return std::nullopt;
+    }
+  };
+
+  std::function<std::string(const rancha::Item&, const std::optional<std::string>&, int)> copyOne;
+  copyOne = [&](const rancha::Item& source, const std::optional<std::string>& targetParent, int depth) -> std::string {
+    if (depth > 128) return {};
+    rancha::NewItem input;
+    input.parentId = targetParent;
+    input.kind = source.kind;
+    input.name = source.name;
+    if (!source.description.empty()) input.description = source.description;
+    if (source.target) input.target = source.target;
+    input.tags = source.tags;
+    input.hue = source.hue;
+    if (const auto cover = duplicatePicture(source.coverFile)) input.coverFile = *cover;
+    if (const auto wallpaper = duplicatePicture(source.wallpaperFile)) input.wallpaperFile = *wallpaper;
+    if (source.emulator) input.emulator = source.emulator;
+    if (source.core) input.core = source.core;
+    const rancha::Item created = repo_->createItem(input);
+    ++copied;
+    if (source.isFavorite) favorites.push_back(created.id);
+    if (source.isDone) dones.push_back(created.id);
+    if (rancha::GamingStore* store = sharedGamingStoreOrNull()) {
+      const auto& settings = store->get();
+      const auto game = settings.games.find(source.id);
+      if (game != settings.games.end()) store->setGame(created.id, game->second);
+    }
+    for (std::size_t childIndex : rancha::childrenOf(items_, source.id, rancha::SortMode::Custom)) {
+      copyOne(items_[childIndex], created.id, depth + 1);
+    }
+    return created.id;
+  };
+
+  try {
+    for (const auto& id : list) {
+      const rancha::Item* source = find(id);
+      if (source) copyOne(*source, parent, 0);
+    }
+    if (!favorites.empty()) repo_->setFavoriteMany(favorites, true);
+    if (!dones.empty()) repo_->setDoneMany(dones, true);
+    refresh();
+    setStatus(copied == 0 ? QStringLiteral("Nothing was copied.")
+                          : QStringLiteral("Copied %1 to %2.").arg(plural(copied, "item", "items"), nameOrHome(parent)));
+    return {};
+  } catch (const std::exception& error) {
+    refresh();
+    return QString::fromUtf8(error.what());
+  }
+}
+
 QStringList LibraryModel::deletable(const QStringList& ids) const {
   QStringList out;
   for (const auto& id : ids) {
@@ -1626,37 +1705,83 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
         if (at != byId_.end()) existing = &items_[at->second];
       }
     }
-    if (existing) {
-      const std::string id = existing->id;
-      claimed.insert(QString::fromStdString(id));
-      itemIds.insert(gameKey, QString::fromStdString(id));
+    auto applyPrefix = [&](const std::string& id) {
+      const QString prefix = map.value(QStringLiteral("prefix")).toString().trimmed();
+      if (prefix.isEmpty()) return;
+      if (rancha::GamingStore* store = sharedGamingStoreOrNull()) {
+        rancha::GameGaming game = rancha::gameGaming(store->get(), id);
+        if (game.prefix != prefix.toStdString()) {
+          game.prefix = prefix.toStdString();
+          store->setGame(id, game);
+        }
+      }
+    };
+    auto patchExisting = [&](const rancha::Item& item) {
       bool patchNeeded = false;
       rancha::ItemPatch patch;
-      if (!existing->target || rancha::pathKey(*existing->target) != targetKey) {
+      if (!item.target || rancha::pathKey(*item.target) != targetKey) {
         patch.target = target.toStdString();
         patchNeeded = true;
       }
-      if (existing->name.empty()) {
+      if (item.name.empty()) {
         patch.name = name.toStdString();
         patchNeeded = true;
       }
       if (patchNeeded) {
         try {
-          repo_->updateItem(id, patch);
+          repo_->updateItem(item.id, patch);
           changed = true;
         } catch (const std::exception& error) {
           if (problem.isEmpty()) problem = QString::fromUtf8(error.what());
         }
       }
-      if (!existing->parentId) toGames.append(QString::fromStdString(id));
-      const QString prefix = map.value(QStringLiteral("prefix")).toString().trimmed();
-      if (!prefix.isEmpty()) {
-        if (rancha::GamingStore* store = sharedGamingStoreOrNull()) {
-          rancha::GameGaming game = rancha::gameGaming(store->get(), id);
-          if (game.prefix != prefix.toStdString()) {
-            game.prefix = prefix.toStdString();
-            store->setGame(id, game);
+    };
+    if (existing) {
+      const bool atGamesRoot = !existing->parentId || (existing->parentId && *existing->parentId == "games");
+      patchExisting(*existing);
+      if (atGamesRoot) {
+        const std::string id = existing->id;
+        claimed.insert(QString::fromStdString(id));
+        itemIds.insert(gameKey, QString::fromStdString(id));
+        if (!existing->parentId) toGames.append(QString::fromStdString(id));
+        applyPrefix(id);
+      } else {
+        // The user moved this entry into their own collection. Keep it there, and restore the canonical entry
+        // under Games so the main library list stays complete on store rescans.
+        claimed.insert(QString::fromStdString(existing->id));
+        const rancha::Item* rootEntry = nullptr;
+        for (const auto& candidate : items_) {
+          if (candidate.kind == rancha::ItemKind::Collection || !candidate.parentId ||
+              *candidate.parentId != "games" || !candidate.target)
+            continue;
+          if (rancha::pathKey(*candidate.target) != targetKey) continue;
+          if (claimed.contains(QString::fromStdString(candidate.id))) continue;
+          rootEntry = &candidate;
+          break;
+        }
+        if (rootEntry) {
+          const std::string id = rootEntry->id;
+          claimed.insert(QString::fromStdString(id));
+          itemIds.insert(gameKey, QString::fromStdString(id));
+          patchExisting(*rootEntry);
+          applyPrefix(id);
+        } else if (hasGamesSection) {
+          rancha::NewItem item;
+          item.parentId = std::string("games");
+          item.kind = rancha::ItemKind::Launchable;
+          item.name = name.toStdString();
+          item.target = target.toStdString();
+          try {
+            const rancha::Item created = repo_->createItem(item);
+            itemIds.insert(gameKey, QString::fromStdString(created.id));
+            claimed.insert(QString::fromStdString(created.id));
+            changed = true;
+            applyPrefix(created.id);
+          } catch (const std::exception& error) {
+            if (problem.isEmpty()) problem = QString::fromUtf8(error.what());
           }
+        } else {
+          itemIds.insert(gameKey, QString::fromStdString(existing->id));
         }
       }
     } else if (hasGamesSection) {
@@ -1670,14 +1795,7 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
         itemIds.insert(gameKey, QString::fromStdString(created.id));
         claimed.insert(QString::fromStdString(created.id));
         changed = true;
-        const QString prefix = map.value(QStringLiteral("prefix")).toString().trimmed();
-        if (!prefix.isEmpty()) {
-          if (rancha::GamingStore* store = sharedGamingStoreOrNull()) {
-            rancha::GameGaming game = rancha::gameGaming(store->get(), created.id);
-            game.prefix = prefix.toStdString();
-            store->setGame(created.id, game);
-          }
-        }
+        applyPrefix(created.id);
       } catch (const std::exception& error) {
         if (problem.isEmpty()) problem = QString::fromUtf8(error.what());
       }
@@ -1690,9 +1808,27 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
     } catch (const std::exception&) {
     }
   }
+  bool orderChanged = false;
+  for (auto it = states.constBegin(); it != states.constEnd(); ++it) {
+    const auto old = storeStates_.constFind(it.key());
+    if (old == storeStates_.constEnd() || old->notInstalled != it->notInstalled) {
+      orderChanged = true;
+      break;
+    }
+  }
+  if (!orderChanged) {
+    for (auto it = storeStates_.constBegin(); it != storeStates_.constEnd(); ++it) {
+      if (!states.contains(it.key()) && it->notInstalled) {
+        orderChanged = true;
+        break;
+      }
+    }
+  }
   storeStates_ = states;
   if (changed) {
     refresh();
+  } else if (orderChanged) {
+    rebuild();
   } else if (!view_.empty()) {
     emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1),
                      {StoreRole, StoreNotInstalledRole, CoverUrlRole});

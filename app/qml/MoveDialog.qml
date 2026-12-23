@@ -3,8 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// "Move to…": pick a destination among the collections. The items themselves (and everything inside them) are left
-// out, because an item cannot be moved into itself. Port of the Electron app's MoveDialog.tsx.
+// "Move to…" / "Copy to…": pick a destination among the collections. The items themselves (and everything inside
+// them) are left out, because an item cannot be moved or copied into itself. Port of the Electron app's MoveDialog.tsx.
 Popup {
   onAboutToShow: SoundBridge.play("open")
   onAboutToHide: SoundBridge.play("close")
@@ -23,18 +23,24 @@ Popup {
   property string heading: ""
   property bool busy: false
   property string error: ""
+  property bool copyMode: false
 
-  function start(itemIds) {
+  function start(itemIds) { begin(itemIds, false) }
+  function startCopy(itemIds) { begin(itemIds, true) }
+
+  function begin(itemIds, copy) {
     ids = LibraryModel.deletable(itemIds)  // the main sections stay where they are
     if (ids.length === 0) return
+    copyMode = copy
     targets = LibraryModel.moveTargets(ids)
-    heading = ids.length === 1 ? "Move “" + LibraryModel.itemById(ids[0]).name + "” to…" : "Move " + ids.length + " items to…"
+    const verb = copy ? "Copy" : "Move"
+    heading = ids.length === 1 ? verb + " “" + LibraryModel.itemById(ids[0]).name + "” to…" : verb + " " + ids.length + " items to…"
     choice = undefined
     error = ""
     busy = false
     open()
   }
-  // Moving needs a destination where at least one of the items is not already.
+  // Moving or copying needs a destination other than where the items already are.
   readonly property bool canMove: choice !== undefined && !(targets.find(t => t.id === choice) || {}).current
 
   background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
@@ -96,13 +102,13 @@ Popup {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
       RButton { text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
-      RButton { text: root.busy ? "Moving…" : "Move here"; enabled: root.canMove && !root.busy; primary: true; onClicked: root.move() }
+      RButton { text: root.busy ? (root.copyMode ? "Copying…" : "Moving…") : (root.copyMode ? "Copy here" : "Move here"); enabled: root.canMove && !root.busy; primary: true; onClicked: root.move() }
     }
   }
 
   function move() {
     busy = true
-    const problem = LibraryModel.moveItems(ids, choice)
+    const problem = root.copyMode ? LibraryModel.copyItems(ids, choice) : LibraryModel.moveItems(ids, choice)
     busy = false
     if (problem !== "") { error = problem; return }
     LibraryModel.clearSelection()

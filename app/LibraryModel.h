@@ -210,6 +210,7 @@ class LibraryModel : public QAbstractListModel {
   // ---- organizing (one or many ids)
   Q_INVOKABLE QVariantList moveTargets(const QStringList& ids) const;  // [{id ("" = Home), name, depth, current}]
   Q_INVOKABLE QString moveItems(const QStringList& ids, const QString& parentId);
+  Q_INVOKABLE QString copyItems(const QStringList& ids, const QString& parentId);
   Q_INVOKABLE QStringList deletable(const QStringList& ids) const;  // without the main sections
   Q_INVOKABLE int countHidden(const QStringList& ids) const;        // items below them that are not chosen themselves
   Q_INVOKABLE QString deleteItems(const QStringList& ids);
