@@ -42,6 +42,15 @@ Item {
   readonly property bool ownWallpaper: (item.wallpaperUrl || '') !== ''
   readonly property string wallpaper: ownWallpaper ? item.wallpaperUrl : (item.coverUrl || '')
   readonly property int hue: item.hue || 0
+  readonly property int storeRevision: GameStoresBridge.revision
+  readonly property bool storeNotInstalled: {
+    if (storeRevision < 0) return false
+    return GameStoresBridge.isNotInstalled(item.target || '')
+  }
+  readonly property string storeLabel: {
+    if (storeRevision < 0) return ''
+    return GameStoresBridge.storeName(item.target || '')
+  }
 
   signal closed
 
@@ -70,6 +79,12 @@ Item {
   }
   function play() {
     if (busy || leaving || itemId === '') return
+    if (storeNotInstalled) {
+      const message = GameStoresBridge.installGame(item.target || '')
+      if (message !== '') root.problem = message
+      else root.problem = ''
+      return
+    }
     busy = true
     problem = ''
     run += 1
@@ -149,6 +164,16 @@ Item {
     color: 'transparent'
     border.width: 3
     border.color: ThemeBridge.tint
+  }
+
+  Connections {
+    target: GameStoresBridge
+    function onGamesChanged() {
+      if (root.itemId !== '' && !root.busy) {
+        root.item = LibraryModel.itemById(root.itemId)
+        root.lastPlayed = LibraryModel.lastPlayedText(root.itemId)
+      }
+    }
   }
 
   Rectangle {
@@ -397,7 +422,7 @@ Item {
             topPadding: 16
             bottomPadding: 16
             hoverEnabled: true
-            onClicked: { SoundBridge.play("bp_launch"); root.play() }
+            onClicked: { SoundBridge.play(root.storeNotInstalled ? "tap" : "bp_launch"); root.play() }
             scale: pressed ? 0.98 : hovered ? 1.045 : 1
             Behavior on scale { NumberAnimation { duration: root.ms(160); easing.type: Easing.OutCubic } }
             contentItem: Row {
@@ -421,7 +446,7 @@ Item {
               }
               Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: 'Play'
+                text: root.storeNotInstalled ? 'Install' : 'Play'
                 color: '#0b0c10'
                 font.family: ThemeBridge.fontBold
                 font.weight: Font.Bold
@@ -461,6 +486,15 @@ Item {
               Text { text: root.lastPlayed; color: Qt.rgba(1, 1, 1, 0.62); font.pixelSize: 12 }
             }
           }
+        }
+
+        Text {
+          visible: root.storeNotInstalled
+          width: Math.min(640, parent.width)
+          text: "Not installed — owned in " + (root.storeLabel !== '' ? root.storeLabel : 'your store') + ". Press Install to add it."
+          color: Qt.rgba(1, 1, 1, 0.78)
+          font.pixelSize: 14
+          wrapMode: Text.WordWrap
         }
 
         Rectangle {  // why it could not be started

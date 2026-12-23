@@ -135,7 +135,8 @@ QHash<int, QByteArray> LibraryModel::roleNames() const {
           {BottomColorRole, "bottomColor"}, {GlowColorRole, "glowColor"}, {TagsRole, "tags"},
           {CountRole, "childCount"}, {SubtitleRole, "subtitle"}, {LocationRole, "location"},
           {CoverUrlRole, "coverUrl"}, {TargetRole, "target"},  {ParentIdRole, "parentId"},
-          {ProtectedRole, "isProtected"}, {SelectedRole, "isSelected"}, {MissingRole, "isMissing"}};
+          {ProtectedRole, "isProtected"}, {SelectedRole, "isSelected"}, {MissingRole, "isMissing"},
+          {StoreRole, "store"}, {StoreNotInstalledRole, "storeNotInstalled"}};
 }
 
 QVariant LibraryModel::data(const QModelIndex& index, int role) const {
@@ -164,12 +165,19 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
       return it == counts_.end() ? 0 : it->second;
     }
     case LocationRole: return QString::fromStdString(rancha::locationOf(items_, byId_, at));
-    case CoverUrlRole: return item.coverFile ? coverUrl(QString::fromStdString(*item.coverFile)) : AutoCoverProvider::urlFor(item);  // R8: a book without a chosen cover shows its first page
+    case CoverUrlRole: {
+      if (item.coverFile) return coverUrl(QString::fromStdString(*item.coverFile));
+      const StoreUiState state = storeStateFor(item);
+      if (!state.cover.isEmpty()) return state.cover;
+      return AutoCoverProvider::urlFor(item);  // R8: a book without a chosen cover shows its first page
+    }
     case TargetRole: return item.target ? QString::fromStdString(*item.target) : QString();
     case ParentIdRole: return item.parentId ? QString::fromStdString(*item.parentId) : QString();
     case ProtectedRole: return rancha::isProtectedSection(item.id, item.parentId);
     case SelectedRole: return selection_.ids.count(item.id) > 0;
     case MissingRole: return missingIds_.count(item.id) > 0;
+    case StoreRole: return storeStateFor(item).store;
+    case StoreNotInstalledRole: return storeStateFor(item).notInstalled;
     case SubtitleRole: {
       // In a flat list (search, filters, All / Favorites / Recent) the line says where the item lives.
       if (flat_) return QString::fromStdString(rancha::locationOf(items_, byId_, at));
@@ -209,6 +217,7 @@ QVariantList LibraryModel::breadcrumb() const {
 QVariantList LibraryModel::sections() const {
   QVariantList list;
   for (std::size_t i : rancha::childrenOf(items_, "", rancha::SortMode::Custom)) {
+    if (items_[i].kind != rancha::ItemKind::Collection) continue;  // only real collections become sidebar tabs
     QVariantMap m;
     m[QStringLiteral("id")] = QString::fromStdString(items_[i].id);
     m[QStringLiteral("name")] = QString::fromStdString(items_[i].name);
@@ -216,6 +225,12 @@ QVariantList LibraryModel::sections() const {
     list.append(m);
   }
   return list;
+}
+
+LibraryModel::StoreUiState LibraryModel::storeStateFor(const rancha::Item& item) const {
+  if (!item.target) return {};
+  const auto found = storeStates_.constFind(QString::fromStdString(*item.target));
+  return found == storeStates_.constEnd() ? StoreUiState{} : *found;
 }
 
 QStringList LibraryModel::selectedTags() const {
@@ -335,6 +350,31 @@ void LibraryModel::loadLibrary() {
     covers_ = std::make_unique<rancha::CoverStore>(paths.covers());
     libraryError_.clear();
     auto items = repo_->listItems();
+    // Repair libraries written by the old per-game import dialogs: it created launchables at the top level,
+    // where they showed up as broken sidebar tabs. Put them inside the matching main section.
+    {
+      std::vector<std::string> toGames, toReading, toVideo, toMusic;
+      for (const auto& item : items) {
+        if (item.parentId || item.kind == rancha::ItemKind::Collection) continue;
+        switch (item.kind) {
+          case rancha::ItemKind::Launchable: toGames.push_back(item.id); break;
+          case rancha::ItemKind::Readable: toReading.push_back(item.id); break;
+          case rancha::ItemKind::Video: toVideo.push_back(item.id); break;
+          case rancha::ItemKind::Audio: toMusic.push_back(item.id); break;
+          default: break;
+        }
+      }
+      bool changed = false;
+      try {
+        if (!toGames.empty()) { repo_->moveMany(toGames, std::string("games")); changed = true; }
+        if (!toReading.empty()) { repo_->moveMany(toReading, std::string("reading")); changed = true; }
+        if (!toVideo.empty()) { repo_->moveMany(toVideo, std::string("video")); changed = true; }
+        if (!toMusic.empty()) { repo_->moveMany(toMusic, std::string("music")); changed = true; }
+      } catch (const std::exception& error) {
+        qWarning("Could not move old top-level games into their sections: %s", error.what());
+      }
+      if (changed) items = repo_->listItems();
+    }
     // R8: drop automatic covers of items that no longer exist (autoCovers.ts sweeps when the library opens).
     std::vector<std::string> ids;
     ids.reserve(items.size());

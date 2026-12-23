@@ -194,13 +194,13 @@ std::vector<QueryResult> runQuery(const QueryInput& input) {
 }
 
 std::vector<std::size_t> sortItems(const std::vector<Item>& items, std::vector<std::size_t> list, SortMode sort) {
-  const bool foldersFirst = sort == SortMode::Name || sort == SortMode::NameDesc || sort == SortMode::Type;
+  // Collections (folders the user makes) always stay at the top of a folder, in every sort mode.
   auto compare = [&](std::size_t left, std::size_t right) -> int {
     const Item& a = items[left];
     const Item& b = items[right];
     const bool folderA = a.kind == ItemKind::Collection;
     const bool folderB = b.kind == ItemKind::Collection;
-    if (foldersFirst && folderA != folderB) return folderA ? -1 : 1;
+    if (folderA != folderB) return folderA ? -1 : 1;
     switch (sort) {
       case SortMode::Name: return byName(a, b);
       case SortMode::NameDesc: return byName(b, a);

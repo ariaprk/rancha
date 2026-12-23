@@ -47,6 +47,10 @@ struct DataPaths {
   std::filesystem::path subtitles() const { return root / "subtitles"; }
   /// Qt app only: optional diagnostics written by the video player.
   std::filesystem::path logs() const { return root / "logs"; }
+  /// Qt app only: connected game stores (Steam / Epic), their tokens and the games they know.
+  std::filesystem::path gameStores() const { return root / "game-stores.json"; }
+  /// Qt app only: downloaded covers of store games.
+  std::filesystem::path storeCovers() const { return root / "store-covers"; }
 };
 
 /// The folder Electron calls "appData". Empty when the system gives no usable answer

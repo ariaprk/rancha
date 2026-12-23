@@ -63,14 +63,14 @@ Rectangle {
   readonly property var addMenus: ({
     "": ["collection", "files", "folder"],
     // every section can hold its own collections too (Games > Racing, Video > Series...)
-    "games": ["collection", "pc", "rom", "files", "folder", "steam"],
+    "games": ["collection", "pc", "rom", "files", "folder"],
     "apps": ["collection", "pc", "files", "folder"],
     "video": ["collection", "video", "files", "folder"],
     "music": ["musicPlaylist", "collection", "audio", "files", "folder"],
     "reading": ["collection", "readable", "files", "folder"]
   })
   readonly property var addShown: addMenus[addSection]
-                                  ?? ["collection", "pc", "rom", "video", "readable", "audio", "files", "folder", "steam"]
+                                  ?? ["collection", "pc", "rom", "video", "readable", "audio", "files", "folder"]
   function adds(what) { return addShown.indexOf(what) >= 0 }
   readonly property bool addsOne: ["collection", "pc", "rom", "video", "readable", "audio"].some(k => adds(k))
 
@@ -126,15 +126,6 @@ Rectangle {
         RMenuSeparator { visible: root.addsOne && root.adds("files"); height: visible ? implicitHeight : 0 }
         RMenuItem { text: root.addSection === "music" ? "Add songs…" : "Add several files at once…"; visible: root.adds("files"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.addFilesClicked() }
         RMenuItem { text: root.addSection === "music" ? "Add a folder…" : "Add a whole folder…"; visible: root.adds("folder"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: root.addFolderClicked() }
-        RMenuSeparator { visible: root.adds("steam"); height: visible ? implicitHeight : 0 }
-        RMenuItem { text: "Steam games…"; visible: root.adds("steam"); height: visible ? implicitHeight : 0; enabled: LibraryModel.canAdd; onTriggered: LibraryModel.steamImport.start() }
-        RMenuItem {
-          text: "Heroic / Lutris games…"
-          visible: root.adds("steam") && GamingBridge.available
-          height: visible ? implicitHeight : 0
-          enabled: LibraryModel.canAdd
-          onTriggered: storeImport.openScan()
-        }
       }
     }
 
@@ -289,5 +280,4 @@ Rectangle {
     WindowControls { Layout.leftMargin: root.miniPlayerOn ? 4 : 10 }
   }
 
-  StoreImportDialog { id: storeImport }
 }

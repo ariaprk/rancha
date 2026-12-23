@@ -92,6 +92,8 @@ qt_add_executable(rancha
   PlaylistModel.h
   PlaylistModel.cpp
   UpdateBridge.cpp
+  GameStoresBridge.h
+  GameStoresBridge.cpp
   StoreBridge.h
   StoreBridge.cpp
 )
@@ -169,6 +171,7 @@ qt_add_qml_module(rancha
     qml/MiniPlayer.qml
     qml/UpdateDialog.qml
     qml/StorePage.qml
+    qml/GameStoresSettings.qml
   RESOURCES
     assets/fonts/inter-400.ttf
     assets/fonts/inter-500.ttf

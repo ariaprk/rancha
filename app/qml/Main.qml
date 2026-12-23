@@ -16,6 +16,9 @@ ApplicationWindow {
   Component.onCompleted: {
     if (SettingsBridge.cleanOldDownloads) DownloadCacheBridge.clearOld()
     TrayBridge.attachWindow(window)
+    GameStoresBridge.start()
+    const known = LibraryModel.syncStoreGames(GameStoresBridge.gamesForLibrary())
+    GameStoresBridge.setItemIds(known)
   }
   // Warm up the snapshot window for the maximize / restore move once the main window is first shown
   // (empty and transparent, so nothing of it is seen).
@@ -66,6 +69,18 @@ ApplicationWindow {
     target: LibraryModel
     function onLocationChanged() { SoundBridge.play("whoosh") }
     function onStatusChanged() { if (LibraryModel.status !== "") SoundBridge.play("notify") }
+  }
+  // Every game the connected stores know lives in Games automatically: installed normal, owned-only faded.
+  Connections {
+    target: GameStoresBridge
+    function onGamesChanged() {
+      const known = LibraryModel.syncStoreGames(GameStoresBridge.gamesForLibrary())
+      GameStoresBridge.setItemIds(known)
+    }
+    function onCoversChanged() {
+      const known = LibraryModel.syncStoreGames(GameStoresBridge.gamesForLibrary())
+      GameStoresBridge.setItemIds(known)
+    }
   }
 
   // "Add several files at once…": the file types of the open section (TopBar.addSection); Home and the user's own
@@ -604,6 +619,82 @@ ApplicationWindow {
     }
   }
 
+  // A transparent layer BEHIND the cards/rows of a view: a press on empty space starts a file-manager style
+  // selection rectangle. It sits inside the view's contentItem, so it scrolls with the items, and only takes
+  // presses that miss every delegate. Holding Shift or Ctrl adds the rectangle's hits to the current selection.
+  component MarqueeBackdrop: MouseArea {
+    id: backdrop
+    property var view
+    property Item host
+    x: 0
+    y: 0
+    width: Math.max(1, view ? Math.max(view.contentWidth, view.width) : 1)
+    height: Math.max(1, view ? Math.max(view.contentHeight, view.height) : 1)
+    z: -1
+    acceptedButtons: Qt.LeftButton
+    preventStealing: true
+    property bool dragging: false
+    property point startPoint: Qt.point(0, 0)
+    property var baseIds: []
+
+    function intersects(a, b) {
+      return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+    }
+    function applyRect(rect) {
+      if (!view || !host) return
+      host.marqueeRect = rect
+      host.marqueeActive = true
+      const hits = []
+      for (let i = 0; i < view.count; ++i) {
+        const it = view.itemAtIndex(i)
+        if (!it) continue
+        const p = it.mapToItem(host, 0, 0)
+        const r = Qt.rect(p.x, p.y, it.width, it.height)
+        if (!intersects(rect, r)) continue
+        const data = LibraryModel.itemAt(i)
+        if (data && data.id && hits.indexOf(data.id) < 0) hits.push(data.id)
+      }
+      let ids = baseIds.slice()
+      for (const id of hits)
+        if (ids.indexOf(id) < 0) ids.push(id)
+      LibraryModel.setSelection(ids)
+    }
+    onPressed: (mouse) => {
+      if (!view || !host || reorderDrag.engaged) return
+      startPoint = mapToItem(host, mouse.x, mouse.y)
+      dragging = false
+      const keep = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
+      baseIds = keep ? LibraryModel.selectedIds.slice() : []
+    }
+    onPositionChanged: (mouse) => {
+      if (!pressed || !view || !host || reorderDrag.engaged) return
+      const p = mapToItem(host, mouse.x, mouse.y)
+      const dx = p.x - startPoint.x
+      const dy = p.y - startPoint.y
+      if (!dragging && Math.abs(dx) + Math.abs(dy) < 5) return
+      dragging = true
+      applyRect(Qt.rect(Math.min(startPoint.x, p.x), Math.min(startPoint.y, p.y), Math.abs(dx), Math.abs(dy)))
+    }
+    onReleased: (mouse) => {
+      if (host) host.marqueeActive = false
+      if (!view || !host) return
+      if (dragging) {
+        const p = mapToItem(host, mouse.x, mouse.y)
+        const dx = p.x - startPoint.x
+        const dy = p.y - startPoint.y
+        applyRect(Qt.rect(Math.min(startPoint.x, p.x), Math.min(startPoint.y, p.y), Math.abs(dx), Math.abs(dy)))
+        host.marqueeActive = false
+      } else if ((mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) === 0 && !reorderDrag.engaged) {
+        LibraryModel.clearSelection()
+      }
+      dragging = false
+    }
+    onCanceled: {
+      dragging = false
+      if (host) host.marqueeActive = false
+    }
+  }
+
   // DRAG-TO-REORDER, as the Electron reorderDrag.ts: like moving apps on a phone's home screen. Pressing on a card and
   // moving 6 px lifts it: a copy (the ghost) follows the pointer while the other cards slide aside to open a gap, and
   // the dimmed original shows the place it will land in. Letting go glides the ghost into the gap and saves the order.
@@ -1035,6 +1126,7 @@ ApplicationWindow {
           isFavorite: reorderDrag.ghostData.isFavorite === true
           isSelected: false
           isMissing: reorderDrag.ghostData.isMissing === true
+          storeNotInstalled: reorderDrag.ghostData.storeNotInstalled === true
           compact: grid.compactView
           insetX: window.cardInsetX
           insetY: window.cardInsetY
@@ -1259,6 +1351,17 @@ ApplicationWindow {
           }
         }
         Item { Layout.fillWidth: true }
+        RButton {
+          visible: topBar.addSection === "games"
+          small: true
+          icon: "store"
+          text: "Manage game stores"
+          tip: "Connect Steam and Epic Games, and refresh the games they know"
+          onClicked: {
+            lookPanel.pickTab("gameStores")
+            if (!lookPanel.opened) lookPanel.open()
+          }
+        }
       }
 
       // The Music section (R11) shows its own page (playlists, queue, song list, now playing) instead of cards.
@@ -1292,6 +1395,7 @@ ApplicationWindow {
 
       // the items of the open folder
       Item {
+        id: libraryArea
         visible: !musicPage.visible && !window.homeMode
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -1299,6 +1403,10 @@ ApplicationWindow {
         // first or last column, a lit-up folder and the cards sliding aside during a drag reach a few pixels past
         // the grid's own edges and were cut off there.
         clip: true
+        // File-manager style mouse selection on the Games, Reading and Applications pages.
+        readonly property bool marqueeEnabled: ["games", "reading", "apps"].indexOf(topBar.addSection) >= 0
+        property bool marqueeActive: false
+        property rect marqueeRect: Qt.rect(0, 0, 0, 0)
 
         // A click on empty space (the gaps between the cards, after the last one, the margins) clears the selection,
         // as in the Electron app. Clicks on an item are taken by the item itself and never reach these.
@@ -1385,13 +1493,14 @@ ApplicationWindow {
             required property bool isFolder
             required property bool isSelected
             required property bool isMissing
+            required property bool storeNotInstalled
             readonly property bool dragOrigin: reorderDrag.engaged && reorderDrag.groupMap[index] === true
             readonly property bool dropHot: reorderDrag.hotReady && reorderDrag.hotRow === index
             width: list.width - 12
             height: 52
             radius: ThemeBridge.radiusSmall
             // the place it came from is dimmed; a folder that will take the dragged item lights up
-            opacity: dragOrigin ? 0.28 : 1
+            opacity: dragOrigin ? 0.28 : storeNotInstalled ? 0.68 : 1
             border.width: dropHot || dragOrigin ? 2 : 0
             border.color: ThemeBridge.tint
             color: dropHot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
@@ -1449,7 +1558,7 @@ ApplicationWindow {
             Text {
               id: rowName
               anchors.left: thumb.right; anchors.leftMargin: 14; anchors.verticalCenter: parent.verticalCenter
-              text: name; color: isMissing ? ThemeBridge.textDim : ThemeBridge.text
+              text: name; color: isMissing || storeNotInstalled ? ThemeBridge.textDim : ThemeBridge.text
               font.family: ThemeBridge.fontBold; font.weight: Font.DemiBold; font.pixelSize: 15
             }
             Rectangle {  // "Missing": the file was not found
@@ -1458,6 +1567,15 @@ ApplicationWindow {
               width: pillText.implicitWidth + 16; height: pillText.implicitHeight + 2; radius: height / 2
               color: "#ffb454"
               Text { id: pillText; anchors.centerIn: parent; text: "Missing"; color: "#2b1500"; font.pixelSize: 11; font.weight: Font.Bold }
+            }
+            Rectangle {  // "Not installed": owned in a connected store but not installed
+              visible: storeNotInstalled && !isMissing
+              anchors.left: rowName.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
+              width: notInstalledRowText.implicitWidth + 16; height: notInstalledRowText.implicitHeight + 2; radius: height / 2
+              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
+              border.width: 1
+              border.color: ThemeBridge.border
+              Text { id: notInstalledRowText; anchors.centerIn: parent; text: "Not installed"; color: ThemeBridge.textDim; font.pixelSize: 11; font.weight: Font.Bold }
             }
             Text {
               anchors.right: star.left; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
@@ -1472,6 +1590,24 @@ ApplicationWindow {
             }
           }
         }
+
+        // The selection box drawn over the cards/rows while dragging from empty space.
+        Rectangle {
+          visible: libraryArea.marqueeActive
+          x: libraryArea.marqueeRect.x
+          y: libraryArea.marqueeRect.y
+          width: libraryArea.marqueeRect.width
+          height: libraryArea.marqueeRect.height
+          z: 50
+          radius: 2
+          antialiasing: true
+          color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.16)
+          border.width: 1.5
+          border.color: ThemeBridge.accentColor
+          opacity: 0.95
+        }
+        MarqueeBackdrop { view: grid; host: libraryArea; parent: grid.contentItem; enabled: libraryArea.marqueeEnabled && window.viewMode !== "list" }
+        MarqueeBackdrop { view: list; host: libraryArea; parent: list.contentItem; enabled: libraryArea.marqueeEnabled && window.viewMode === "list" }
 
         Text {
           anchors.centerIn: parent

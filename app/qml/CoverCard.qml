@@ -20,6 +20,7 @@ Item {
   required property bool isFavorite
   required property bool isSelected
   required property bool isMissing  // its file or folder was not found
+  required property bool storeNotInstalled  // owned in a connected store but not installed yet
   property bool compact: false
   // drag-to-reorder (set by Main.qml): a card is being dragged; this is the place it came from; this folder will take it
   property bool reordering: false
@@ -106,12 +107,12 @@ Item {
       // No clip here: everything inside already stays in the cover (the picture is masked). A clip on an item that
       // is rotated (the lifted ghost) becomes a hard, unsmoothed stencil cut, which showed as jagged, cut-off edges.
       antialiasing: true
-      opacity: root.dragOrigin ? 0.28 : 1
+      opacity: root.dragOrigin ? 0.28 : root.storeNotInstalled ? 0.72 : 1
       Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
-      // a missing file: grayscale(.85) brightness(.7)
-      layer.enabled: root.isMissing
+      // a missing file: grayscale(.85) brightness(.7); a store game that is not installed is grey and lighter
+      layer.enabled: root.isMissing || root.storeNotInstalled
       layer.smooth: true
-      layer.effect: MultiEffect { saturation: -0.85; brightness: -0.3 }
+      layer.effect: MultiEffect { saturation: -0.85; brightness: root.storeNotInstalled ? -0.18 : -0.3 }
       gradient: Gradient {
         // with a picture the placeholder colors are not drawn: they showed as dark slivers at the rounded corners
         GradientStop { position: 0.0; color: coverImage.status === Image.Ready ? "transparent" : root.topColor }
@@ -219,6 +220,28 @@ Item {
       }
     }
 
+    Rectangle {  // "Not installed": owned in the connected store, but not installed on this PC
+      visible: root.storeNotInstalled && !root.isMissing
+      anchors.left: cover.left
+      anchors.bottom: cover.bottom
+      anchors.margins: 8
+      width: notInstalledText.implicitWidth + 16
+      height: notInstalledText.implicitHeight + 4
+      radius: height / 2
+      color: Qt.rgba(0, 0, 0, 0.62)
+      border.width: 1
+      border.color: Qt.rgba(1, 1, 1, 0.22)
+      Text {
+        id: notInstalledText
+        anchors.centerIn: parent
+        text: "Not installed"
+        color: "white"
+        font.pixelSize: 11
+        font.weight: Font.Bold
+        font.letterSpacing: 0.33
+      }
+    }
+
     Column {  // the text block: 40 px high; a name with no second line may wrap onto two lines (then "...")
       anchors.top: cover.bottom
       anchors.topMargin: 10
@@ -234,7 +257,7 @@ Item {
       Text {
         width: parent.width
         text: root.name
-        color: root.isMissing ? ThemeBridge.textDim : ThemeBridge.text
+        color: root.isMissing || root.storeNotInstalled ? ThemeBridge.textDim : ThemeBridge.text
         // as .card-text-wrap in Electron (overflow-wrap: anywhere): break between words, inside a word only when it is too long
         wrapMode: root.compact || root.subtitle !== "" ? Text.NoWrap : Text.WrapAtWordBoundaryOrAnywhere
         maximumLineCount: root.compact || root.subtitle !== "" ? 1 : 2

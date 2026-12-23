@@ -45,7 +45,8 @@ Popup {
   }
   readonly property var tabs: [
     { id: "appearance", label: "Appearance", icon: "palette", note: "Colors, shapes and effects." },
-    { id: "store", label: "Store", icon: "store", note: "Theme and sound packs from the Rancha Store." },
+    { id: "store", label: "Themes & Sounds", icon: "store", note: "Theme and sound packs from the Rancha Store." },
+    { id: "gameStores", label: "Game stores", icon: "gamepad", note: "Steam and Epic Games accounts and their games." },
     { id: "size", label: "Size and motion", icon: "sliders", note: "How big things are, and how they move and sound." },
     { id: "reader", label: "Comic reader", icon: "book", note: "How comics, manga and PDFs open." },
     { id: "music", label: "Music", icon: "note", note: "Playback, lyrics, folders and the small player." },
@@ -428,7 +429,7 @@ Popup {
                   spacing: 8
                   RButton {
                     icon: "store"
-                    text: "Browse the Store"
+                    text: "Browse Themes & Sounds"
                     tip: "Download more theme packs"
                     onClicked: root.pickTab("store")
                   }
@@ -718,7 +719,12 @@ Popup {
               }
             }
 
-            // ===== Store =====
+            // ===== Game stores =====
+            GameStoresSettings {
+              visible: root.tab === "gameStores"
+            }
+
+            // ===== Themes & Sounds (the Rancha store) =====
             StorePage {
               visible: root.tab === "store"
               Layout.fillWidth: true

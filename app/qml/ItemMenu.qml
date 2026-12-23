@@ -34,8 +34,15 @@ RMenu {
     const list = []
     if (item.isFolder) list.push({ label: "Open", run: () => LibraryModel.open(item.id) })
     else {
+      if (item.storeNotInstalled) list.push({
+        label: "Install",
+        run: () => {
+          const err = GameStoresBridge.installGame(item.target)
+          if (err !== "") LibraryModel.showStatus(err)
+        }
+      })
       list.push({ label: LibraryModel.openLabel(item.kind), run: () => root.launchRequested(item.id) })
-      if (item.target !== "" && !item.missing) list.push({ label: "Show in file manager", run: () => LibraryModel.revealInFileManager(item.id) })
+      if (item.target !== "" && !item.missing && !item.storeNotInstalled) list.push({ label: "Show in file manager", run: () => LibraryModel.revealInFileManager(item.id) })
       if (item.missing) {
         list.push({ label: "Locate file…", run: () => root.locateRequested(item.id, false) })
         if (item.kind === "readable") list.push({ label: "Locate folder…", run: () => root.locateRequested(item.id, true) })

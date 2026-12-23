@@ -15,6 +15,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QProcess>
+#include <QSet>
 #include <QRandomGenerator>
 #include <QStandardPaths>
 #include <QUuid>
@@ -211,7 +212,8 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   m[QStringLiteral("tags")] = toQt(item.tags);
   m[QStringLiteral("hue")] = item.hue;
   m[QStringLiteral("coverFile")] = optionalText(item.coverFile);
-  m[QStringLiteral("coverUrl")] = item.coverFile ? coverUrl(QString::fromStdString(*item.coverFile)) : QString();
+  const StoreUiState storeState = storeStateFor(item);
+  m[QStringLiteral("coverUrl")] = item.coverFile ? coverUrl(QString::fromStdString(*item.coverFile)) : storeState.cover;
   // R8: the automatic cover (first page of a comic, manga or PDF), kept apart so the editor still shows "no image".
   m[QStringLiteral("autoCoverUrl")] = item.coverFile ? QString() : AutoCoverProvider::urlFor(item);
   m[QStringLiteral("wallpaperFile")] = optionalText(item.wallpaperFile);
@@ -222,6 +224,8 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   m[QStringLiteral("isDone")] = doneIds_.count(item.id) > 0;
   m[QStringLiteral("protected")] = rancha::isProtectedSection(item.id, item.parentId);
   m[QStringLiteral("missing")] = missingIds_.count(item.id) > 0;
+  m[QStringLiteral("store")] = storeState.store;
+  m[QStringLiteral("storeNotInstalled")] = storeState.notInstalled;
   const auto at = byId_.find(item.id);
   if (at != byId_.end()) m[QStringLiteral("location")] = QString::fromStdString(rancha::locationOf(items_, byId_, at->second));
   return m;
@@ -230,6 +234,7 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
 QVariantMap LibraryModel::bigPictureItemMap(const rancha::Item& item) const {
   QVariantMap m = itemMap(item);
   if (m.value(QStringLiteral("coverUrl")).toString().isEmpty()) m[QStringLiteral("coverUrl")] = m.value(QStringLiteral("autoCoverUrl"));
+  // Store games without a downloaded cover yet keep their colored placeholder. (no-op comment)
   const auto count = counts_.find(item.id);
   const int children = count == counts_.end() ? 0 : count->second;
   const auto colors = rancha::coverColors(item.hue);
@@ -812,6 +817,8 @@ QString LibraryModel::importStoreGames(const QVariantList& games) {
     const std::string key = rancha::pathKey(target.toStdString());
     if (!known.insert(key).second) continue;
     rancha::NewItem item;
+    item.parentId = viewType_ == rancha::ViewType::Folder && !currentId_.empty() ? std::optional<std::string>(currentId_)
+                                                                                : std::optional<std::string>("games");
     item.kind = rancha::ItemKind::Launchable;
     item.name = name.toStdString();
     item.target = target.toStdString();
@@ -1000,6 +1007,24 @@ void LibraryModel::selectAllShown() {
 void LibraryModel::clearSelection() {
   if (selection_.ids.empty() && !selection_.anchor) return;
   selection_ = {};
+  selectionUpdated();
+}
+
+void LibraryModel::setSelection(const QStringList& ids) {
+  const auto shown = shownIds();
+  std::unordered_set<std::string> allowed(shown.begin(), shown.end());
+  rancha::Selection next;
+  for (const auto& id : ids) {
+    const auto key = id.toStdString();
+    if (allowed.count(key)) next.ids.insert(key);
+  }
+  if (!shown.empty()) {
+    for (const auto& id : shown) {
+      if (next.ids.count(id)) { next.anchor = id; break; }
+    }
+  }
+  if (next == selection_) return;
+  selection_ = next;
   selectionUpdated();
 }
 
@@ -1491,6 +1516,196 @@ int LibraryModel::countHidden(const QStringList& ids) const {
     }
   }
   return hidden;
+}
+
+QString LibraryModel::createSection(const QString& name) {
+  if (!repo_) return notOpen();
+  const QString trimmed = name.trimmed();
+  if (trimmed.isEmpty()) return QStringLiteral("Type a name for the collection.");
+  try {
+    rancha::NewItem item;
+    item.kind = rancha::ItemKind::Collection;
+    item.name = trimmed.toStdString();
+    repo_->createItem(item);
+    refresh();
+    setStatus(QStringLiteral("Created the collection “%1”.").arg(trimmed));
+    return {};
+  } catch (const std::exception& error) {
+    return QString::fromUtf8(error.what());
+  }
+}
+
+QString LibraryModel::renameSection(const QString& id, const QString& name) {
+  if (!repo_) return notOpen();
+  const rancha::Item* item = find(id.toStdString());
+  if (!item || item->parentId || item->kind != rancha::ItemKind::Collection)
+    return QStringLiteral("Only collections in the sidebar can be renamed.");
+  if (rancha::isProtectedSection(item->id, item->parentId))
+    return QStringLiteral("The main sections cannot be renamed.");
+  const QString trimmed = name.trimmed();
+  if (trimmed.isEmpty()) return QStringLiteral("Type a name for the collection.");
+  try {
+    rancha::ItemPatch patch;
+    patch.name = trimmed.toStdString();
+    repo_->updateItem(id.toStdString(), patch);
+    refresh();
+    setStatus(QStringLiteral("Renamed the collection to “%1”.").arg(trimmed));
+    return {};
+  } catch (const std::exception& error) {
+    return QString::fromUtf8(error.what());
+  }
+}
+
+QString LibraryModel::deleteSection(const QString& id) {
+  if (!repo_) return notOpen();
+  const rancha::Item* item = find(id.toStdString());
+  if (!item || item->parentId || item->kind != rancha::ItemKind::Collection)
+    return QStringLiteral("Only collections in the sidebar can be deleted.");
+  if (rancha::isProtectedSection(item->id, item->parentId))
+    return QStringLiteral("The main sections cannot be deleted.");
+  const QString name = QString::fromStdString(item->name);
+  try {
+    const auto result = repo_->deleteMany({id.toStdString()});
+    if (covers_)
+      for (const auto& file : result.covers) covers_->remove(file);
+    refresh();
+    setStatus(QStringLiteral("Deleted the collection “%1”.").arg(name));
+    return {};
+  } catch (const std::exception& error) {
+    return QString::fromUtf8(error.what());
+  }
+}
+
+QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
+  QHash<QString, StoreUiState> states;
+  QVariantMap itemIds;
+  if (!repo_) {
+    storeStates_ = states;
+    return itemIds;
+  }
+  // Existing non-collection items by their location (so a game already in the library is reused, not doubled).
+  QHash<QString, QString> byTarget;
+  for (const auto& item : items_) {
+    if (item.kind == rancha::ItemKind::Collection || !item.target) continue;
+    const QString key = QString::fromStdString(rancha::pathKey(*item.target));
+    if (!byTarget.contains(key)) byTarget.insert(key, QString::fromStdString(item.id));
+  }
+  const bool hasGamesSection = [&] {
+    const auto it = byId_.find("games");
+    return it != byId_.end() && items_[it->second].kind == rancha::ItemKind::Collection;
+  }();
+  QSet<QString> claimed;
+  QStringList toGames;
+  bool changed = false;
+  QString problem;
+  for (const QVariant& value : games) {
+    const QVariantMap map = value.toMap();
+    const QString gameKey = map.value(QStringLiteral("key")).toString();
+    const QString name = map.value(QStringLiteral("name")).toString().trimmed();
+    const QString target = map.value(QStringLiteral("target")).toString().trimmed();
+    if (gameKey.isEmpty() || target.isEmpty()) continue;
+    StoreUiState state;
+    state.known = true;
+    state.notInstalled = !map.value(QStringLiteral("installed")).toBool();
+    state.cover = map.value(QStringLiteral("cover")).toString();
+    state.store = map.value(QStringLiteral("store")).toString() == QLatin1String("steam") ? QStringLiteral("Steam")
+                                                                                          : QStringLiteral("Epic Games");
+    states.insert(target, state);
+    if (name.isEmpty()) continue;
+    const QString targetKey = QString::fromStdString(rancha::pathKey(target.toStdString()));
+    const std::string wantedId = map.value(QStringLiteral("itemId")).toString().toStdString();
+    const rancha::Item* existing = nullptr;
+    if (!wantedId.empty()) {
+      const auto it = byId_.find(wantedId);
+      if (it != byId_.end() && items_[it->second].kind != rancha::ItemKind::Collection) existing = &items_[it->second];
+    }
+    if (!existing) {
+      const auto it = byTarget.find(targetKey);
+      if (it != byTarget.end() && !claimed.contains(*it)) {
+        const auto at = byId_.find(it->toStdString());
+        if (at != byId_.end()) existing = &items_[at->second];
+      }
+    }
+    if (existing) {
+      const std::string id = existing->id;
+      claimed.insert(QString::fromStdString(id));
+      itemIds.insert(gameKey, QString::fromStdString(id));
+      bool patchNeeded = false;
+      rancha::ItemPatch patch;
+      if (!existing->target || rancha::pathKey(*existing->target) != targetKey) {
+        patch.target = target.toStdString();
+        patchNeeded = true;
+      }
+      if (existing->name.empty()) {
+        patch.name = name.toStdString();
+        patchNeeded = true;
+      }
+      if (patchNeeded) {
+        try {
+          repo_->updateItem(id, patch);
+          changed = true;
+        } catch (const std::exception& error) {
+          if (problem.isEmpty()) problem = QString::fromUtf8(error.what());
+        }
+      }
+      if (!existing->parentId) toGames.append(QString::fromStdString(id));
+      const QString prefix = map.value(QStringLiteral("prefix")).toString().trimmed();
+      if (!prefix.isEmpty()) {
+        if (rancha::GamingStore* store = sharedGamingStoreOrNull()) {
+          rancha::GameGaming game = rancha::gameGaming(store->get(), id);
+          if (game.prefix != prefix.toStdString()) {
+            game.prefix = prefix.toStdString();
+            store->setGame(id, game);
+          }
+        }
+      }
+    } else if (hasGamesSection) {
+      rancha::NewItem item;
+      item.parentId = std::string("games");
+      item.kind = rancha::ItemKind::Launchable;
+      item.name = name.toStdString();
+      item.target = target.toStdString();
+      try {
+        const rancha::Item created = repo_->createItem(item);
+        itemIds.insert(gameKey, QString::fromStdString(created.id));
+        claimed.insert(QString::fromStdString(created.id));
+        changed = true;
+        const QString prefix = map.value(QStringLiteral("prefix")).toString().trimmed();
+        if (!prefix.isEmpty()) {
+          if (rancha::GamingStore* store = sharedGamingStoreOrNull()) {
+            rancha::GameGaming game = rancha::gameGaming(store->get(), created.id);
+            game.prefix = prefix.toStdString();
+            store->setGame(created.id, game);
+          }
+        }
+      } catch (const std::exception& error) {
+        if (problem.isEmpty()) problem = QString::fromUtf8(error.what());
+      }
+    }
+  }
+  if (!toGames.isEmpty()) {
+    const auto list = toStd(toGames);
+    try {
+      if (repo_->moveMany(list, std::string("games")) > 0) changed = true;
+    } catch (const std::exception&) {
+    }
+  }
+  storeStates_ = states;
+  if (changed) {
+    refresh();
+  } else if (!view_.empty()) {
+    emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1),
+                     {StoreRole, StoreNotInstalledRole, CoverUrlRole});
+  }
+  if (!problem.isEmpty()) setStatus(problem);
+  return itemIds;
+}
+
+void LibraryModel::storeStateChanged() {
+  if (!view_.empty())
+    emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1),
+                     {StoreRole, StoreNotInstalledRole, CoverUrlRole});
+  emit bigPictureChanged();
 }
 
 QString LibraryModel::deleteItems(const QStringList& ids) {

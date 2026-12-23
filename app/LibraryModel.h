@@ -1,5 +1,6 @@
 #pragma once
 #include <QAbstractListModel>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -84,7 +85,9 @@ class LibraryModel : public QAbstractListModel {
     ParentIdRole,
     ProtectedRole,  // one of the five main sections
     SelectedRole,
-    MissingRole  // its file or folder was not found
+    MissingRole,  // its file or folder was not found
+    StoreRole,             // "Steam" / "Epic Games" for games recognized by GameStoresBridge
+    StoreNotInstalledRole  // owned in a connected store but not installed (shown faded)
   };
   explicit LibraryModel(QObject* parent = nullptr);
   ~LibraryModel() override;
@@ -150,6 +153,11 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE void clickRow(int row, bool ctrl, bool shift);
   Q_INVOKABLE void selectAllShown();
   Q_INVOKABLE void clearSelection();
+  Q_INVOKABLE void setSelection(const QStringList& ids);  // marquee selection (only items currently shown)
+  // All games recognized by the connected stores: adds the missing ones inside Games, keeps existing items
+  // (with their collections, tags and edits) and returns {gameKey: libraryItemId}.
+  Q_INVOKABLE QVariantMap syncStoreGames(const QVariantList& games);
+  Q_INVOKABLE void storeStateChanged();
   Q_INVOKABLE bool isSelectedRow(int row) const;
   Q_INVOKABLE int rowOf(const QString& id) const;  // -1 when it is not shown
   // {count, everyFavorite, everyDone, songs, deletable: [ids that are not main sections]}
@@ -205,6 +213,10 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QStringList deletable(const QStringList& ids) const;  // without the main sections
   Q_INVOKABLE int countHidden(const QStringList& ids) const;        // items below them that are not chosen themselves
   Q_INVOKABLE QString deleteItems(const QStringList& ids);
+  // ---- sidebar collections (only custom top-level collections; the five main sections are protected)
+  Q_INVOKABLE QString createSection(const QString& name);
+  Q_INVOKABLE QString renameSection(const QString& id, const QString& name);
+  Q_INVOKABLE QString deleteSection(const QString& id);
   Q_INVOKABLE bool canReorder() const;  // custom order, inside a folder
   Q_INVOKABLE void reorder(const QString& id, bool later);
   // Drag-to-reorder: the ids that travel (the selection when the pressed item is part of it, in display order),
@@ -275,6 +287,14 @@ class LibraryModel : public QAbstractListModel {
   void setStatus(const QString& text);
   void showItems(std::vector<rancha::Item> items);
   void selectionUpdated();
+  struct StoreUiState {
+    bool known = false;
+    bool notInstalled = false;
+    QString cover;
+    QString store;
+  };
+  StoreUiState storeStateFor(const rancha::Item& item) const;
+  QHash<QString, StoreUiState> storeStates_;
   bool updateMissing();                        // recomputes missingIds_ (real library only); true when it changed
   void missingChanged(const std::string& id);  // repaints the row of this item
   std::vector<std::string> shownIds() const;
