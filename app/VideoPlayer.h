@@ -505,7 +505,8 @@ class VideoPlayer : public QObject {
   bool applyingPrefs_ = false;
   bool autoSkippedIntro_ = false;
   bool autoSkippedOutro_ = false;
-  bool hwdecFallbackTried_ = false;
+  QStringList hwdecQueue_;
+  int hwdecQueueIndex_ = 0;
   QString pendingSecondaryPath_;
   QVariantList audioDevices_;
   QVariantMap hwdecReport_;

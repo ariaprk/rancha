@@ -91,7 +91,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.*'
-          modules: 'qtpdf qtshadertools'
+          modules: 'qtpdf qtshadertools qtmultimedia'
           cache: true
 
       - name: Install Linux build libraries

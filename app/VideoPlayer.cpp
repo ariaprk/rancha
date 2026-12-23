@@ -125,6 +125,60 @@ bool isAllowedAspect(const QString& value) {
          value == QLatin1String("21:9") || value == QLatin1String("1:1") || value == QLatin1String("9:16");
 }
 
+bool isAutoHwdec(const QString& mode) {
+  return mode == QLatin1String("auto-safe") || mode == QLatin1String("auto");
+}
+
+// The hardware decoders worth trying, best first. Auto modes are resolved to explicit APIs instead of handing
+// libmpv "auto-safe": some libmpv builds try Vulkan video decoding first with the libmpv render API, which can
+// leave the built-in player on a black frame. On Linux VA-API (or NVDEC on NVIDIA) is the reliable path.
+QStringList autoHwdecCandidates() {
+#if defined(Q_OS_LINUX)
+  bool renderNode = false;
+  QDir dri(QStringLiteral("/dev/dri"));
+  if (dri.exists()) {
+    renderNode = !dri.entryList(QStringList{QStringLiteral("renderD*")}, QDir::System | QDir::Files).isEmpty();
+  }
+  if (!renderNode) return {QStringLiteral("no")};
+  bool nvidia = false;
+  QDir drm(QStringLiteral("/sys/class/drm"));
+  if (drm.exists()) {
+    for (const QString& card : drm.entryList(QStringList{QStringLiteral("card*")}, QDir::Dirs | QDir::System)) {
+      if (card.contains(QLatin1Char('-'))) continue;
+      QFile vendor(QStringLiteral("/sys/class/drm/%1/device/vendor").arg(card));
+      if (!vendor.open(QIODevice::ReadOnly)) continue;
+      if (QString::fromLatin1(vendor.readAll()).trimmed().compare(QLatin1String("0x10de"), Qt::CaseInsensitive) == 0) {
+        nvidia = true;
+        break;
+      }
+    }
+  }
+  if (nvidia) return {QStringLiteral("nvdec"), QStringLiteral("vaapi")};
+  return {QStringLiteral("vaapi")};
+#elif defined(Q_OS_WIN)
+  return {QStringLiteral("d3d11va"), QStringLiteral("dxva2")};
+#elif defined(Q_OS_MACOS)
+  return {QStringLiteral("videotoolbox")};
+#else
+  return {};
+#endif
+}
+
+QStringList hwdecCandidates(const std::string& setting, bool fallback) {
+  const QString mode = QString::fromStdString(setting);
+  if (mode == QLatin1String("no")) return {QStringLiteral("no")};
+  QStringList out;
+  if (isAutoHwdec(mode)) {
+    out = autoHwdecCandidates();
+    // Auto always ends in software so a broken GPU driver cannot leave the player without a picture.
+    if (!out.contains(QStringLiteral("no"))) out << QStringLiteral("no");
+    return out;
+  }
+  out << mode;
+  if (fallback) out << QStringLiteral("no");
+  return out;
+}
+
 std::mutex g_frameMutex;
 std::atomic<bool> g_frameQueued{false};
 constexpr std::uint64_t kScreenshotReplyId = 0x52414e4348415348ULL;
@@ -560,7 +614,11 @@ void VideoPlayer::applySettingsToMpv() {
   if (!handle_) return;
   applyVolume();
   setDouble("speed", settings_.speed);
-  setString("hwdec", fromStd(settings_.hwdec));
+  if (hwdecQueue_.isEmpty()) {
+    hwdecQueue_ = hwdecCandidates(settings_.hwdec, settings_.hwdecFallback);
+    hwdecQueueIndex_ = 0;
+  }
+  setString("hwdec", hwdecQueue_.value(hwdecQueueIndex_, QStringLiteral("no")).toUtf8().constData());
   setString("sub-auto", settings_.autoLoadSubs ? QStringLiteral("fuzzy") : QStringLiteral("no"));
   applySubtitleStyle();
   applySubtitleTiming();
@@ -717,19 +775,22 @@ void VideoPlayer::drain() {
         if (!end) break;
         if (end->reason == MPV_END_FILE_REASON_ERROR) {
           if (loading_ || loaded_) {
-            // Hardware decoding can fail on a codec the GPU or driver does not really support. With the
-            // fallback on, try this file once more in software instead of failing.
-            if (settings_.hwdec != "no" && settings_.hwdecFallback && !hwdecFallbackTried_ &&
+            // Hardware decoding can fail on a codec the GPU or driver does not really support. Move to the
+            // next decoder in the queue (another GPU API, then software) instead of failing the file.
+            if (hwdecQueueIndex_ + 1 < hwdecQueue_.size() &&
                 currentIndex_ >= 0 && currentIndex_ < static_cast<int>(playlist_.size())) {
-              hwdecFallbackTried_ = true;
-              setString("hwdec", QStringLiteral("no"));
+              ++hwdecQueueIndex_;
+              const QString next = hwdecQueue_.at(hwdecQueueIndex_);
               loading_ = true;
               loaded_ = false;
               paused_ = false;
               ended_ = false;
               buffering_ = false;
               eofHandled_ = false;
-              emit notice(tr("Hardware decoding failed for this video; continuing in software."));
+              if (next == QLatin1String("no"))
+                emit notice(tr("Hardware decoding failed for this video; continuing in software."));
+              else
+                emit notice(tr("Hardware decoding failed for this video; trying %1.").arg(next));
               loadCurrent();
               break;
             }
@@ -1166,7 +1227,8 @@ void VideoPlayer::resetPerFileState() {
   pendingSecondaryPath_.clear();
   autoSkippedIntro_ = false;
   autoSkippedOutro_ = false;
-  hwdecFallbackTried_ = false;
+  hwdecQueue_.clear();
+  hwdecQueueIndex_ = 0;
   skipIntroAvailable_ = false;
   skipOutroAvailable_ = false;
   emit skipChanged();
@@ -1541,7 +1603,6 @@ void VideoPlayer::loadCurrent() {
   if (!handle_ || currentIndex_ < 0 || currentIndex_ >= static_cast<int>(playlist_.size())) return;
   const Entry entry = playlist_[currentIndex_];
   applySettingsToMpv();
-  if (hwdecFallbackTried_) setString("hwdec", QStringLiteral("no"));
   setFlag("pause", false);
   setString("sid", QStringLiteral("auto"));
   setString("aid", QStringLiteral("auto"));
@@ -2111,7 +2172,9 @@ void VideoPlayer::setHwdec(const QString& value) {
   const std::string next = clean.toStdString();
   if (next == settings_.hwdec) return;
   settings_.hwdec = next;
-  if (!hwdecFallbackTried_) setString("hwdec", clean);
+  hwdecQueue_ = hwdecCandidates(settings_.hwdec, settings_.hwdecFallback);
+  hwdecQueueIndex_ = 0;
+  setString("hwdec", hwdecQueue_.value(0, QStringLiteral("no")).toUtf8().constData());
   scheduleSettingsSave();
   emit settingsChanged();
 }
@@ -2119,6 +2182,8 @@ void VideoPlayer::setHwdec(const QString& value) {
 void VideoPlayer::setHwdecFallback(bool value) {
   if (value == settings_.hwdecFallback) return;
   settings_.hwdecFallback = value;
+  hwdecQueue_.clear();
+  hwdecQueueIndex_ = 0;
   scheduleSettingsSave();
   emit settingsChanged();
 }
@@ -2738,7 +2803,8 @@ void VideoPlayer::detectHwdec() {
   report[QStringLiteral("detail")] = QStringLiteral("Hardware decoding depends on what mpv finds on this system.");
 #endif
   report[QStringLiteral("apis")] = apis;
-  report[QStringLiteral("recommended")] = QStringLiteral("auto-safe");
+  report[QStringLiteral("recommended")] =
+      QStringList(autoHwdecCandidates()).value(0, QStringLiteral("no"));
   if (!mediaInfo_.isEmpty()) {
     report[QStringLiteral("current")] = mediaInfo_.value(QStringLiteral("hwdec")).toString();
     report[QStringLiteral("active")] = mediaInfo_.value(QStringLiteral("hwdecActive")).toBool();
@@ -2755,7 +2821,7 @@ void VideoPlayer::testHwdec() {
     emit notice(tr("Open a video first, then test hardware decoding on it."));
     return;
   }
-  const QString mode = hwdec();
+  const QString mode = hwdecCandidates(settings_.hwdec, settings_.hwdecFallback).value(0, QStringLiteral("no"));
   hwdecTestRunning_ = true;
   emit hwdecReportChanged();
   QThreadPool::globalInstance()->start([this, path, mode] {
