@@ -1659,7 +1659,7 @@ Popup {
               }
               SettingsCard {
                 title: "Updates"
-                note: "Rancha checks GitHub for a newer version when it starts and every 24 hours while it is open."
+                note: "Rancha checks GitHub for a newer version when it starts and every 24 hours while it is open. A known available update is checked again on every start."
                 RowLayout {
                   spacing: 10
                   RButton {
@@ -1667,10 +1667,19 @@ Popup {
                     enabled: !UpdateBridge.checking
                     onClicked: UpdateBridge.checkNow()
                   }
+                  RButton {
+                    text: "View releases"
+                    onClicked: UpdateBridge.openReleasesPage()
+                  }
+                }
+                RowLayout {
+                  spacing: 10
+                  visible: UpdateBridge.status === "failed" || UpdateBridge.status === "upToDate"
+                           || UpdateBridge.status === "available"
                   Text {
                     Layout.fillWidth: true
                     visible: UpdateBridge.status === "failed"
-                    text: "Update check failed"
+                    text: "Update check failed."
                     color: "#ff6b6b"
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
@@ -1678,8 +1687,8 @@ Popup {
                   Text {
                     Layout.fillWidth: true
                     visible: UpdateBridge.status === "upToDate"
-                    text: "You have the latest version."
-                    color: ThemeBridge.textDim
+                    text: "The latest released version is installed."
+                    color: "#3fb950"
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
                   }
@@ -1691,10 +1700,16 @@ Popup {
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
                   }
+                  RButton {
+                    visible: UpdateBridge.status === "available"
+                    primary: true
+                    text: "Download update"
+                    onClicked: UpdateBridge.openDownloadPage()
+                  }
                 }
                 ToggleRow {
                   name: "Check for updates automatically"
-                  note: "Ask GitHub for the newest release every 24 hours (and at start) and tell you when one is available."
+                  note: "Ask GitHub for the newest release every 24 hours (and at start) and tell you when one is available. A known available update is still checked on every start."
                   checked: SettingsBridge.updateAutoCheck
                   onToggled: (value) => SettingsBridge.updateAutoCheck = value
                 }

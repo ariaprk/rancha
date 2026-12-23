@@ -169,10 +169,44 @@ ApplicationWindow {
 
   ContentTypeDialog { id: contentDialog }  // "What are you adding?", then the folder picker
   UpdateDialog { id: updateDialog }
-  // A newer release on GitHub (UpdateBridge checks on start and every 24 hours): the big popup.
+  // A newer release on GitHub: the popup. A failed check: the small red snackbar at the bottom.
   Connections {
     target: UpdateBridge
     function onUpdateFound() { updateDialog.open() }
+    function onCheckFailed() {
+      updateSnackbar.opacity = 1
+      updateSnackbarTimer.restart()
+    }
+  }
+  Rectangle {
+    id: updateSnackbar
+    parent: Overlay.overlay
+    z: 5000
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: 20
+    width: Math.min(updateSnackbarText.implicitWidth + 28, window.width - 40)
+    height: updateSnackbarText.implicitHeight + 12
+    radius: height / 2
+    color: "#d93025"
+    opacity: 0
+    visible: opacity > 0
+    Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+    Text {
+      id: updateSnackbarText
+      anchors.centerIn: parent
+      width: parent.width - 28
+      text: "Update check failed."
+      color: "white"
+      font.pixelSize: 12
+      horizontalAlignment: Text.AlignHCenter
+      wrapMode: Text.NoWrap
+    }
+  }
+  Timer {
+    id: updateSnackbarTimer
+    interval: 3500
+    onTriggered: updateSnackbar.opacity = 0
   }
   // "Rancha player or your own player?" when a video is opened with the "Ask me" preference.
   Connections {

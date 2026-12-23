@@ -351,6 +351,12 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
     const json* last = f("updateLastCheck");
     s.updateLastCheck = last && last->is_number_integer() && last->get<long long>() >= 0 ? last->get<long long>()
                                                                                         : base.updateLastCheck;
+    const json* lastVersion = f("updateLastCheckVersion");
+    s.updateLastCheckVersion = lastVersion && lastVersion->is_string() ? jsTrim(lastVersion->get<std::string>())
+                                                                       : base.updateLastCheckVersion;
+    const json* pending = f("updatePendingVersion");
+    s.updatePendingVersion = pending && pending->is_string() ? jsTrim(pending->get<std::string>())
+                                                             : base.updatePendingVersion;
   }
   s.readerLayout = pick(f("readerLayout"), {"single", "double", "scroll"}, base.readerLayout);
   s.readerFit = pick(f("readerFit"), {"page", "width"}, base.readerFit);
@@ -424,6 +430,8 @@ ordered_json toJson(const Settings& s) {
   out["cleanOldDownloads"] = s.cleanOldDownloads;
   out["updateAutoCheck"] = s.updateAutoCheck;
   out["updateLastCheck"] = s.updateLastCheck;
+  out["updateLastCheckVersion"] = s.updateLastCheckVersion;
+  out["updatePendingVersion"] = s.updatePendingVersion;
   out["readerLayout"] = s.readerLayout;
   out["readerFit"] = s.readerFit;
   out["readerDirection"] = s.readerDirection;

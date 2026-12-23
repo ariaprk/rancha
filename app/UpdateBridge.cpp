@@ -1,6 +1,5 @@
 #include "UpdateBridge.h"
 
-#include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
 #include <QDesktopServices>
@@ -21,7 +20,9 @@
 namespace {
 
 constexpr qint64 kDayMs = 24LL * 60 * 60 * 1000;
-const char* kReleasesUrl = "https://api.github.com/repos/ariaprk/rancha/releases?per_page=30";
+constexpr char kReleasesUrl[] = "https://api.github.com/repos/ariaprk/rancha/releases?per_page=30";
+constexpr char kDownloadPageUrl[] = "https://github.com/ariaprk/rancha";
+constexpr char kReleasesPageUrl[] = "https://github.com/ariaprk/rancha/releases";
 
 // ---- version numbers (SemVer: v2.0.0, 2.0.0-beta.1, ...) ----
 
@@ -99,14 +100,14 @@ UpdateBridge::UpdateBridge(QObject* parent) : QObject(parent), network_(new QNet
   periodic_.setInterval(15 * 60 * 1000);  // checks every 15 min whether 24 hours have passed since the last check
   connect(&periodic_, &QTimer::timeout, this, [this] {
     if (!autoCheckEnabled() || checking_) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (lastAttemptMs_ != 0 && now - lastAttemptMs_ < kDayMs) return;
     const qint64 last = lastCheckTime();
-    if (last == 0 || QDateTime::currentMSecsSinceEpoch() - last >= kDayMs) checkNow();
+    if (last == 0 || lastCheckVersion() != currentVersion() || now - last >= kDayMs) checkNow();
   });
   periodic_.start();
-  // On every start: check once (when automatic checks are on), after the window has had a moment to show.
-  QTimer::singleShot(1500, this, [this] {
-    if (autoCheckEnabled() && !checking_) checkNow();
-  });
+  // After the window has had a moment to show, check if this launch should look for updates.
+  QTimer::singleShot(1500, this, [this] { checkOnLaunch(); });
 }
 
 QString UpdateBridge::currentVersion() const { return QString::fromLatin1(rancha::kVersion); }
@@ -121,20 +122,67 @@ qint64 UpdateBridge::lastCheckTime() const {
   return store ? static_cast<qint64>(store->get().updateLastCheck) : 0;
 }
 
-void UpdateBridge::saveLastCheck(qint64 ms) {
+QString UpdateBridge::lastCheckVersion() const {
+  const rancha::SettingsStore* store = sharedSettingsStoreOrNull();
+  return store ? QString::fromStdString(store->get().updateLastCheckVersion) : QString();
+}
+
+QString UpdateBridge::pendingVersion() const {
+  const rancha::SettingsStore* store = sharedSettingsStoreOrNull();
+  return store ? QString::fromStdString(store->get().updatePendingVersion) : QString();
+}
+
+void UpdateBridge::savePendingVersion(const QString& version) {
   auto* store = sharedSettingsStoreOrNull();
   if (!store) return;
   try {
-    store->update(nlohmann::json{{"updateLastCheck", static_cast<long long>(ms)}});
+    store->update(nlohmann::json{{"updatePendingVersion", version.toStdString()}});
   } catch (const std::exception& error) {
-    qWarning("Could not save the update check time: %s", error.what());
+    qWarning("Could not save the pending update version: %s", error.what());
   }
 }
 
-void UpdateBridge::setStatus(const QString& status) {
-  if (status_ == status) return;
-  status_ = status;
-  emit changed();
+void UpdateBridge::saveCheckResult(qint64 ms, const QString& installed, const QString& pending) {
+  auto* store = sharedSettingsStoreOrNull();
+  if (!store) return;
+  try {
+    store->update(nlohmann::json{{"updateLastCheck", static_cast<long long>(ms)},
+                                 {"updateLastCheckVersion", installed.toStdString()},
+                                 {"updatePendingVersion", pending.toStdString()}});
+  } catch (const std::exception& error) {
+    qWarning("Could not save the update check result: %s", error.what());
+  }
+}
+
+void UpdateBridge::clearLatest() {
+  latestTag_.clear();
+  latestVersion_.clear();
+  latestName_.clear();
+  releaseUrl_.clear();
+  releaseNotes_.clear();
+}
+
+void UpdateBridge::checkOnLaunch() {
+  if (checking_) return;
+  const QString installed = currentVersion();
+  const QString pending = pendingVersion();
+  bool knownUpdate = false;
+  if (!pending.isEmpty()) {
+    // A remembered newer release forces a check on every start, regardless of automatic checks and the
+    // 24-hour interval, until a successful check sees that the installed version has caught up.
+    const Version remembered = parseVersion(pending);
+    const Version current = parseVersion(installed);
+    if (!(current.valid && remembered.valid && compareVersions(remembered, current) > 0))
+      savePendingVersion(QString());  // the user installed the remembered release
+    knownUpdate = true;
+  }
+  bool due = knownUpdate;
+  if (!due && autoCheckEnabled()) {
+    const qint64 last = lastCheckTime();
+    due = last == 0 || lastCheckVersion() != installed ||
+          QDateTime::currentMSecsSinceEpoch() - last >= kDayMs;
+  }
+  if (due) checkNow();
 }
 
 void UpdateBridge::checkNow() {
@@ -161,10 +209,14 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
     if (reply_ == reply) reply_ = nullptr;
     reply->deleteLater();
     checking_ = false;
+    lastAttemptMs_ = QDateTime::currentMSecsSinceEpoch();
+    // A newer release may exist that we do not know of, so never keep showing stale release details.
+    // The remembered pending version is left alone: the next start checks again.
+    clearLatest();
     updateAvailable_ = false;
-    saveLastCheck(QDateTime::currentMSecsSinceEpoch());
     status_ = QStringLiteral("failed");
     emit changed();
+    emit checkFailed();
   };
 
   const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -203,12 +255,15 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
   if (reply_ == reply) reply_ = nullptr;
   reply->deleteLater();
   checking_ = false;
-  saveLastCheck(QDateTime::currentMSecsSinceEpoch());
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  lastAttemptMs_ = now;
 
   if (!haveBest) {
     // No suitable release in the list: nothing newer to offer.
+    clearLatest();
     updateAvailable_ = false;
     status_ = QStringLiteral("upToDate");
+    saveCheckResult(now, currentVersion(), QString());
     emit changed();
     return;
   }
@@ -222,22 +277,18 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
     releaseNotes_ = bestRelease.value(QStringLiteral("body")).toString();
     updateAvailable_ = true;
     status_ = QStringLiteral("available");
+    saveCheckResult(now, currentVersion(), latestVersion_);
     emit changed();
     emit updateFound();
   } else {
-    latestTag_.clear();
-    latestVersion_.clear();
-    latestName_.clear();
-    releaseUrl_.clear();
-    releaseNotes_.clear();
+    clearLatest();
     updateAvailable_ = false;
     status_ = QStringLiteral("upToDate");
+    saveCheckResult(now, currentVersion(), QString());
     emit changed();
   }
 }
 
-void UpdateBridge::openReleasePage() const {
-  const QUrl url = releaseUrl_.isEmpty() ? QUrl(QStringLiteral("https://github.com/ariaprk/rancha/releases/latest"))
-                                         : QUrl(releaseUrl_);
-  QDesktopServices::openUrl(url);
-}
+void UpdateBridge::openDownloadPage() const { QDesktopServices::openUrl(QUrl(QString::fromLatin1(kDownloadPageUrl))); }
+
+void UpdateBridge::openReleasesPage() const { QDesktopServices::openUrl(QUrl(QString::fromLatin1(kReleasesPageUrl))); }

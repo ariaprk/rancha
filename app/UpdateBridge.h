@@ -8,9 +8,10 @@
 class QNetworkAccessManager;
 class QNetworkReply;
 
-// Checks GitHub for a newer Rancha release: on start (unless the user turned automatic checks off) and every
-// 24 hours while the app stays open. A newer version raises updateFound() (the big popup in Main.qml); a
-// failed check leaves status "failed" (shown in red in Settings > About > Updates).
+// Checks GitHub for a newer Rancha release: on start when automatic checks are on or when a previously found
+// update is still remembered, and every 24 hours while the app stays open. A newer version raises updateFound()
+// (the popup in Main.qml); a failed check clears the stale release info, leaves status "failed" and raises
+// checkFailed() (the small red snackbar at the bottom of the window).
 class UpdateBridge : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -41,24 +42,32 @@ class UpdateBridge : public QObject {
 
   // Manual check (Settings > About > Updates > Check now); works even when automatic checks are off.
   Q_INVOKABLE void checkNow();
-  // Opens the latest release page in the browser.
-  Q_INVOKABLE void openReleasePage() const;
+  // Opens the Rancha GitHub page (download links for the newest release are in its README).
+  Q_INVOKABLE void openDownloadPage() const;
+  // Opens the releases page in the browser.
+  Q_INVOKABLE void openReleasesPage() const;
 
  signals:
   void changed();
   void updateFound();
+  void checkFailed();
 
  private:
+  void checkOnLaunch();
   void fetch();
   void handleReply(QNetworkReply* reply);
-  void setStatus(const QString& status);
-  void saveLastCheck(qint64 ms);
+  void clearLatest();
+  void savePendingVersion(const QString& version);
+  void saveCheckResult(qint64 ms, const QString& installed, const QString& pending);
   bool autoCheckEnabled() const;
   qint64 lastCheckTime() const;
+  QString lastCheckVersion() const;
+  QString pendingVersion() const;
 
   QNetworkAccessManager* network_ = nullptr;
   QPointer<QNetworkReply> reply_;
   QTimer periodic_;
+  qint64 lastAttemptMs_ = 0;  // in-memory throttle so a failed periodic check is not retried every 15 minutes
   bool checking_ = false;
   bool updateAvailable_ = false;
   QString latestVersion_;

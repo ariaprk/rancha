@@ -3,8 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// The big "Update available" popup (asked by UpdateBridge.updateFound): the version you have, the newest one
-// on GitHub and its release notes. Checked on start and every 24 hours when automatic checks are on.
+// The "Update available" popup (raised by UpdateBridge.updateFound): the version you have, the newest one on
+// GitHub and its release notes. Download update opens the Rancha GitHub page, whose README links the new builds.
 Popup {
   id: root
   onAboutToShow: SoundBridge.play("open")
@@ -110,12 +110,12 @@ Popup {
         font.pixelSize: 12
         elide: Text.ElideRight
       }
-      RButton { text: "Later"; onClicked: root.close() }
+      RButton { text: "Close"; onClicked: root.close() }
       RButton {
         primary: true
-        text: "Open release page"
+        text: "Download update"
         onClicked: {
-          UpdateBridge.openReleasePage()
+          UpdateBridge.openDownloadPage()
           root.close()
         }
       }

@@ -233,10 +233,16 @@ void testMusicFields() {
   CHECK(sanitizeSettings(json{{"readerPageTurn", "wild"}}).readerPageTurn == "full");
   CHECK(sanitizeSettings(json{{"readerPageTurnSpeed", 3}}).readerPageTurnSpeed == "normal");
   CHECK(sanitizeSettings(json{{"readerPageTurnEffects", true}}).readerPageTurnEffects);
-  CHECK(d.updateAutoCheck && d.updateLastCheck == 0);
-  const Settings upd = sanitizeSettings(json{{"updateAutoCheck", false}, {"updateLastCheck", 1700000000123LL}});
-  CHECK(!upd.updateAutoCheck && upd.updateLastCheck == 1700000000123LL);
+  CHECK(d.updateAutoCheck && d.updateLastCheck == 0 && d.updateLastCheckVersion.empty() &&
+        d.updatePendingVersion.empty());
+  const Settings upd = sanitizeSettings(json{{"updateAutoCheck", false},
+                                             {"updateLastCheck", 1700000000123LL},
+                                             {"updateLastCheckVersion", " 2.0.1 "},
+                                             {"updatePendingVersion", "2.1.0"}});
+  CHECK(!upd.updateAutoCheck && upd.updateLastCheck == 1700000000123LL && upd.updateLastCheckVersion == "2.0.1" &&
+        upd.updatePendingVersion == "2.1.0");
   CHECK(sanitizeSettings(json{{"updateLastCheck", -5}}).updateLastCheck == 0);
+  CHECK(sanitizeSettings(json{{"updatePendingVersion", 5}}).updatePendingVersion.empty());
   Settings baseTurn;
   baseTurn.readerPageTurn = "off";
   CHECK(sanitizeSettings(json{{"readerPageTurn", "nope"}}, baseTurn).readerPageTurn == "off");
