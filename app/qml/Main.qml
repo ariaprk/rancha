@@ -662,7 +662,7 @@ ApplicationWindow {
       baseIds = keep ? LibraryModel.selectedIds.slice() : []
     }
     onPositionChanged: (mouse) => {
-      if (!pressed || !view || !host || reorderDrag.engaged) return
+      if (!pressed || !view || !host || reorderDrag.engaged || !host.marqueeEnabled) return
       const p = mapToItem(host, mouse.x, mouse.y)
       const dx = p.x - startPoint.x
       const dy = p.y - startPoint.y
@@ -1408,13 +1408,6 @@ ApplicationWindow {
           view.contentY = Math.max(0, Math.min(maxY, view.contentY - dy))
         }
 
-        // A click on empty space (the gaps between the cards, after the last one, the margins) clears the selection,
-        // as in the Electron app. Clicks on an item are taken by the item itself and never reach these.
-        TapHandler {
-          acceptedButtons: Qt.LeftButton
-          onTapped: if (!reorderDrag.engaged) LibraryModel.clearSelection()
-        }
-
         GridView {
           id: grid
           anchors.fill: parent
@@ -1424,10 +1417,6 @@ ApplicationWindow {
           visible: window.viewMode !== "list"
           clip: false
           interactive: false   // no click-drag scrolling: dragging on empty space draws the selection rectangle
-          TapHandler {
-            acceptedButtons: Qt.LeftButton
-            onTapped: if (!reorderDrag.engaged) LibraryModel.clearSelection()
-          }
           boundsBehavior: Flickable.StopAtBounds
           model: LibraryModel
           readonly property bool compactView: window.viewMode === "compact"
@@ -1440,7 +1429,7 @@ ApplicationWindow {
           WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (event) => {
-              const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y * 0.5
+              const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2 : event.angleDelta.y
               libraryArea.scrollBy(grid, dy)
               event.accepted = true
             }
@@ -1483,17 +1472,13 @@ ApplicationWindow {
           clip: true
           spacing: 2
           interactive: false   // no click-drag scrolling: dragging on empty space draws the selection rectangle
-          TapHandler {  // empty space below the rows clears the selection
-            acceptedButtons: Qt.LeftButton
-            onTapped: if (!reorderDrag.engaged) LibraryModel.clearSelection()
-          }
           boundsBehavior: Flickable.StopAtBounds
           model: LibraryModel
           ScrollBar.vertical: RScrollBar {}
           WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (event) => {
-              const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.angleDelta.y * 0.5
+              const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2 : event.angleDelta.y
               libraryArea.scrollBy(list, dy)
               event.accepted = true
             }
@@ -1631,7 +1616,6 @@ ApplicationWindow {
           z: -1
           host: libraryArea
           view: window.viewMode === "list" ? list : grid
-          enabled: libraryArea.marqueeEnabled
         }
 
         Text {
