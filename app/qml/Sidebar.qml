@@ -254,14 +254,19 @@ Rectangle {
           width: 32
           height: 32
           radius: ThemeBridge.radiusSmall
-          color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, collapseArea.containsMouse ? 0.14 : 0.07)
+          color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b,
+                         collapseArea.containsMouse ? 0.24 : 0.12)
+          border.width: 1
+          border.color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b,
+                                collapseArea.containsMouse ? 0.65 : 0.35)
           Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+          Behavior on border.color { ColorAnimation { duration: ThemeBridge.fastMs } }
           Icon {
             anchors.centerIn: parent
             name: "collapse"
             size: 18
             lineWidth: 2.2
-            color: ThemeBridge.text
+            color: ThemeBridge.tint
           }
           MouseArea {
             id: collapseArea
