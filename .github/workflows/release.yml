@@ -187,8 +187,8 @@ jobs:
           Copy-Item THIRD_PARTY_NOTICES.md $stage
           Copy-Item app/assets/fonts/OFL-Inter.txt $stage
           Copy-Item app/assets/fonts/README-Poppins.txt $stage
-          Copy-Item app/assets/consoles/CREDITS.txt $stage
-          Copy-Item app/assets/emulators/CREDITS.txt $stage
+          Copy-Item app/assets/consoles/CREDITS.txt -Destination (Join-Path $stage "CREDITS-consoles.txt")
+          Copy-Item app/assets/emulators/CREDITS.txt -Destination (Join-Path $stage "CREDITS-emulators.txt")
           & windeployqt --release --compiler-runtime --no-translations --qmldir app/qml "$stage/rancha.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # windeployqt only deploys Qt. The vcpkg libraries Rancha links (zlib, libarchive, TagLib) and
@@ -248,8 +248,9 @@ jobs:
           cp app/assets/icons/rancha-256.png "$appdir/usr/share/icons/hicolor/256x256/apps/rancha.png"
           cp app/assets/icons/rancha.png "$appdir/usr/share/icons/hicolor/1024x1024/apps/rancha.png"
           cp LICENSE THIRD_PARTY_NOTICES.md "$appdir/usr/share/doc/rancha/"
-          cp app/assets/fonts/OFL-Inter.txt app/assets/fonts/README-Poppins.txt \
-             app/assets/consoles/CREDITS.txt app/assets/emulators/CREDITS.txt "$appdir/usr/share/doc/rancha/"
+          cp app/assets/fonts/OFL-Inter.txt app/assets/fonts/README-Poppins.txt "$appdir/usr/share/doc/rancha/"
+          cp app/assets/consoles/CREDITS.txt "$appdir/usr/share/doc/rancha/CREDITS-consoles.txt"
+          cp app/assets/emulators/CREDITS.txt "$appdir/usr/share/doc/rancha/CREDITS-emulators.txt"
           tools="$RUNNER_TEMP/linuxdeploy"
           mkdir -p "$tools"
           curl -sSfL -o "$tools/linuxdeploy" https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
@@ -293,8 +294,9 @@ jobs:
           cp app/assets/icons/rancha.png "$root/usr/share/icons/hicolor/1024x1024/apps/rancha.png"
           cp LICENSE "$root/usr/share/licenses/rancha/LICENSE"
           cp THIRD_PARTY_NOTICES.md "$root/usr/share/licenses/rancha/THIRD_PARTY_NOTICES.md"
-          cp app/assets/fonts/OFL-Inter.txt app/assets/fonts/README-Poppins.txt \
-             app/assets/consoles/CREDITS.txt app/assets/emulators/CREDITS.txt "$root/usr/share/licenses/rancha/"
+          cp app/assets/fonts/OFL-Inter.txt app/assets/fonts/README-Poppins.txt "$root/usr/share/licenses/rancha/"
+          cp app/assets/consoles/CREDITS.txt "$root/usr/share/licenses/rancha/CREDITS-consoles.txt"
+          cp app/assets/emulators/CREDITS.txt "$root/usr/share/licenses/rancha/CREDITS-emulators.txt"
           cat > "$root/.PKGINFO" <<EOF
           pkgname = rancha
           pkgbase = rancha
