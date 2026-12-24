@@ -69,22 +69,10 @@ Rectangle {
     border.width: dropHot ? 2 : 0
     border.color: ThemeBridge.tint
     color: dropHot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
-         : active ? (root.darkStyle ? "#242424" : Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20))
                   : (area.containsMouse
                      ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.darkStyle ? 0.05 : 0.07)
                      : "transparent")
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
-
-    Rectangle {  // selection bar
-      visible: !root.darkStyle
-      x: 0
-      anchors.verticalCenter: parent.verticalCenter
-      width: 3
-      height: item.active && !root.darkStyle ? parent.height - 18 : 0
-      radius: 2
-      color: ThemeBridge.tint
-      Behavior on height { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
-    }
     Item {
       id: iconBox
       x: 14

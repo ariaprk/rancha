@@ -137,10 +137,9 @@ Rectangle {
     border.width: dropHot ? 2 : 0
     border.color: ThemeBridge.tint
     color: dropHot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
-         : active ? (root.darkStyle ? "#242424" : Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20))
-                  : (homeArea.containsMouse
-                     ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.darkStyle ? 0.05 : 0.07)
-                     : "transparent")
+         : (homeArea.containsMouse
+            ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.darkStyle ? 0.05 : 0.07)
+            : "transparent")
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
     Item {
       id: homeIconBox

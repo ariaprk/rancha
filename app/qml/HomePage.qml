@@ -84,13 +84,19 @@ Item {
     const c = Qt.color(root.mediaColor(item))
     return Qt.rgba(c.r, c.g, c.b, 0.5)
   }
+  function sectionColor(def, second) {
+    if (ThemeBridge.iconTone === "colorful") {
+      const tone = ThemeBridge.sectionTones[def.id]
+      if (tone) return second ? Qt.color(tone.to) : Qt.color(tone.from)
+    }
+    return second ? ThemeBridge.tintTo : ThemeBridge.tintFrom
+  }
   function tileColor(def, alpha) {
-    const c = def.rgb
-    return Qt.rgba(c[0] / 255, c[1] / 255, c[2] / 255, alpha)
+    const c = root.sectionColor(def, false)
+    return Qt.rgba(c.r, c.g, c.b, alpha)
   }
   function tileColorSolid(def) {
-    const c = def.rgb
-    return Qt.rgba(c[0] / 255, c[1] / 255, c[2] / 255, 1)
+    return root.sectionColor(def, false)
   }
   function sectionCount(def) {
     const c = root.counts || {}
@@ -595,11 +601,12 @@ Item {
     Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs; easing.type: Easing.OutCubic } }
     Behavior on border.color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
-    // diagonal-looking tint: color from the top-left fading into the card
+    // diagonal-looking tint: color from the top-left fading into the card (only with the background glow on)
     Rectangle {
       anchors.fill: parent
       radius: parent.radius
       antialiasing: true
+      visible: ThemeBridge.ambientStrength > 0
       gradient: Gradient {
         orientation: Gradient.Horizontal
         GradientStop { position: 0.0; color: root.tileColor(tile.def, tile.hovered ? 0.25 : 0.19) }
@@ -610,7 +617,7 @@ Item {
       anchors.fill: parent
       radius: parent.radius
       antialiasing: true
-      visible: tile.hovered
+      visible: tile.hovered && ThemeBridge.ambientStrength > 0
       gradient: Gradient {
         orientation: Gradient.Vertical
         GradientStop { position: 0.0; color: root.tileColor(tile.def, 0.16) }
@@ -625,24 +632,11 @@ Item {
       anchors.bottomMargin: 4
       size: 76
       source: "../assets/icons/" + root.sectionIcons[tile.def.id] + ".png"
-      tint: root.tileColorSolid(tile.def)
-      tint2: tint
+      tint: root.sectionColor(tile.def, false)
+      tint2: root.sectionColor(tile.def, true)
       opacity: 0.13
     }
 
-    Rectangle {
-      x: 14; y: 13
-      width: 34; height: 34
-      radius: 10
-      color: root.tileColor(tile.def, 0.20)
-      SectionIcon {
-        anchors.centerIn: parent
-        size: 18
-        source: "../assets/icons/" + root.sectionIcons[tile.def.id] + ".png"
-        tint: root.tileColorSolid(tile.def)
-        tint2: tint
-      }
-    }
     Icon {
       anchors.right: parent.right
       anchors.top: parent.top
