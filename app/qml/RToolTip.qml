@@ -11,12 +11,13 @@ Popup {
   property string text: ""
   property bool shown: false      // the owner's condition: true while the pointer rests on it
   property int delay: 600
+  property int maxWidth: 300
 
   padding: 7
   margins: 6
-  // Long hints wrap at 300 px: the text is as wide as its content up to that, then wraps and the box
+  // Long hints wrap at maxWidth: the text is as wide as its content up to that, then wraps and the box
   // grows downwards.
-  implicitWidth: Math.min(300, label.implicitWidth) + leftPadding + rightPadding
+  implicitWidth: Math.min(maxWidth, label.implicitWidth) + leftPadding + rightPadding
   implicitHeight: label.implicitHeight + topPadding + bottomPadding
   closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent | Popup.CloseOnReleaseOutsideParent
 

@@ -20,7 +20,7 @@ Rectangle {
     x: 24
     y: 24
     width: card.width - 48
-    spacing: 16
+    spacing: 18
     Text {
       visible: card.title !== ""
       Layout.fillWidth: true

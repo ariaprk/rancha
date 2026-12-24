@@ -49,15 +49,14 @@ ColumnLayout {
     { label: "Low", value: "low" }
   ]
 
-  component Heading: Text {
-    Layout.fillWidth: true
+  component Heading: OptionLabel {
     Layout.topMargin: 12
     Layout.bottomMargin: 2
-    color: ThemeBridge.textDim
-    font.pixelSize: 11
-    font.weight: Font.DemiBold
-    font.letterSpacing: 0.8
-    font.capitalization: Font.AllUppercase
+    labelColor: ThemeBridge.textDim
+    labelSize: 11
+    labelWeight: Font.DemiBold
+    uppercase: true
+    infoSize: 14
   }
   component Note: Text {
     Layout.fillWidth: true
@@ -70,7 +69,11 @@ ColumnLayout {
     HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
   }
 
-  Heading { text: "While the game runs"; Layout.topMargin: 0 }
+  Heading {
+    Layout.topMargin: 0
+    text: "While the game runs"
+    note: "Rancha can only tell when a program it starts itself has closed; a game opened through Steam or a link stays minimized or hidden until you bring Rancha back. If the tray icon is unavailable, \"Hide to the tray\" minimizes the window instead."
+  }
   RComboBox {
     Layout.fillWidth: true
     textRole: "label"
@@ -79,9 +82,14 @@ ColumnLayout {
     currentIndex: Math.max(0, editor.whileChoices.findIndex(c => c.value === (editor.text("whilePlaying") || "stay")))
     onActivated: editor.patchText("whilePlaying", currentValue)
   }
-  Note { text: "Rancha can only tell when a program it starts itself has closed; a game opened through Steam or a link stays minimized or hidden until you bring Rancha back. If the tray icon is unavailable, \"Hide to the tray\" minimizes the window instead." }
 
-  Heading { text: "Game arguments"; visible: !editor.withWine }
+  Heading {
+    text: "Game arguments"
+    visible: !editor.withWine
+    note: editor.withWine
+          ? "This game runs through Wine / Proton: its arguments and variables are set in the Wine / Proton options."
+          : "Added after the game's program, split like a command line (put quotes around a part that has spaces)."
+  }
   RTextField {
     visible: !editor.withWine
     Layout.fillWidth: true
@@ -89,23 +97,23 @@ ColumnLayout {
     text: editor.text("args")
     onEditingFinished: editor.patchText("args", text)
   }
-  Note {
-    text: editor.withWine
-          ? "This game runs through Wine / Proton: its arguments and variables are set in the Wine / Proton options."
-          : "Added after the game's program, split like a command line (put quotes around a part that has spaces)."
-  }
 
-  Heading { text: "Working folder" }
+  Heading {
+    text: "Working folder"
+    note: "The folder the game starts in. Leave it empty for the folder its program is in."
+  }
   RTextField {
     Layout.fillWidth: true
     placeholderText: "the game's own folder"
     text: editor.text("workingDir")
     onEditingFinished: editor.patchText("workingDir", text.trim())
   }
-  Note { text: "The folder the game starts in. Leave it empty for the folder its program is in." }
 
-  Heading { text: "Environment variables"; visible: !editor.withWine }
-  Note { visible: !editor.withWine; text: "Set when the game starts. A name is a letter or _ first, then letters, digits and _ (a name in red is not used)." }
+  Heading {
+    text: "Environment variables"
+    visible: !editor.withWine
+    note: "Set when the game starts. A name is a letter or _ first, then letters, digits and _ (a name in red is not used)."
+  }
   Repeater {
     model: editor.withWine ? [] : editor.rows
     delegate: RowLayout {
@@ -154,7 +162,10 @@ ColumnLayout {
     onClicked: editor.rows = editor.rows.concat([{ key: "", value: "" }])
   }
 
-  Heading { text: "Commands" }
+  Heading {
+    text: "Commands"
+    note: "Run without a shell, split like a command line. The game waits for the command before it. The command after it only runs for a program Rancha starts itself."
+  }
   RTextField {
     Layout.fillWidth: true
     placeholderText: "before the game, for example  sh ~/scripts/before.sh"
@@ -168,7 +179,6 @@ ColumnLayout {
     text: editor.text("afterCommand")
     onEditingFinished: editor.patchText("afterCommand", text.trim())
   }
-  Note { text: "Run without a shell, split like a command line. The game waits for the command before it. The command after it only runs for a program Rancha starts itself." }
 
   Heading { text: "Windows"; visible: GamingBridge.windows }
   ToggleRow {

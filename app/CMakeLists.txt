@@ -146,6 +146,7 @@ qt_add_qml_module(rancha
     qml/RScrollBar.qml
     qml/RScrollView.qml
     qml/RToolTip.qml
+    qml/OptionLabel.qml
     qml/SettingsCard.qml
     qml/ToggleRow.qml
     qml/WineOptionsEditor.qml

@@ -83,6 +83,12 @@ Popup {
   ]
 
   // ---- small building blocks
+  component Divider: Rectangle {
+    Layout.fillWidth: true
+    Layout.preferredHeight: 1
+    color: ThemeBridge.border
+    opacity: 0.55
+  }
   component Note: Text {
     Layout.fillWidth: true
     color: ThemeBridge.textDim
@@ -109,12 +115,11 @@ Popup {
     property var value
     signal picked(var value)
     Layout.fillWidth: true
-    spacing: 10
-    Label { text: choices.name }
-    Note { visible: choices.note !== ""; text: choices.note }
+    spacing: 8
+    Divider {}
+    OptionLabel { text: choices.name; note: choices.note }
     Flow {
       Layout.fillWidth: true
-      Layout.topMargin: 2
       spacing: 8
       Repeater {
         model: choices.options
@@ -139,13 +144,13 @@ Popup {
     signal moved(real value)
     Layout.fillWidth: true
     spacing: 8
+    Divider {}
     RowLayout {
       Layout.fillWidth: true
       spacing: 12
-      Label { text: sliderRow.name }
+      OptionLabel { Layout.fillWidth: true; text: sliderRow.name; note: sliderRow.note }
       Text { text: sliderRow.shown; color: ThemeBridge.tint; font.pixelSize: 13; font.weight: Font.DemiBold }
     }
-    Note { visible: sliderRow.note !== ""; text: sliderRow.note }
     RSlider {
       Layout.fillWidth: true
       Layout.topMargin: 2
@@ -296,8 +301,11 @@ Popup {
               spacing: 20
               SettingsCard {
                 title: "Colors"
-                Label { text: "Theme pack" }
-                Note { text: "Each pack brings one or more looks. The Rancha pack comes with the app; download more packs from the Store. Your accent color, corners and effects still shape the look." }
+                Divider {}
+                OptionLabel {
+                  text: "Theme pack"
+                  note: "Each pack brings one or more looks. The Rancha pack comes with the app; download more packs from the Store. Your accent color, corners and effects still shape the look."
+                }
                 ToggleRow {
                   name: "System default"
                   note: "Pick the active theme pack's dark or light look from whether your system is in dark or light mode."
@@ -434,8 +442,8 @@ Popup {
                     onClicked: root.pickTab("store")
                   }
                 }
-                Label { text: "Accent color"; Layout.topMargin: 6 }
-                Note { text: "Used for highlights, selection and glow."; Layout.topMargin: -4 }
+                Divider {}
+                OptionLabel { text: "Accent color"; note: "Used for highlights, selection and glow." }
                 Flow {
                   Layout.fillWidth: true
                   spacing: 10
@@ -461,8 +469,8 @@ Popup {
                     }
                   }
                 }
-                Label { text: "Custom colors"; Layout.topMargin: 6 }
-                Note { text: "Pick any color you like; right-click one to remove it."; Layout.topMargin: -4 }
+                Divider {}
+                OptionLabel { text: "Custom colors"; note: "Pick any color you like; right-click one to remove it." }
                 Flow {
                   Layout.fillWidth: true
                   spacing: 10
@@ -898,8 +906,11 @@ Popup {
                 checked: SettingsBridge.bigPictureShowLyrics
                 onToggled: (value) => SettingsBridge.bigPictureShowLyrics = value
               }
-              Label { Layout.topMargin: 8; text: "Where to look, in this order" }
-              Note { text: "The first source that has the song wins. \"Local file\" is a .lrc next to the song or lyrics inside its tags." }
+              Divider {}
+              OptionLabel {
+                text: "Where to look, in this order"
+                note: "The first source that has the song wins. \"Local file\" is a .lrc next to the song or lyrics inside its tags."
+              }
               Repeater {
                 model: lyricCard.rows()
                 delegate: RowLayout {
@@ -973,7 +984,8 @@ Popup {
               }
               // Each column is a chip in one compact flow, so the list stays short. The title column is
               // always shown (the same rule as the header's right-click menu and Edit layout).
-              Label { Layout.topMargin: 6; text: "Columns in the song list" }
+              Divider {}
+              Label { text: "Columns in the song list" }
               Flow {
                 Layout.fillWidth: true
                 spacing: 6
@@ -1222,7 +1234,13 @@ Popup {
                       text: card.modelData.name
                       onEditingFinished: emulatorsTab.error = SettingsBridge.changeEmulator(card.modelData.id, "name", text)
                     }
-                    Label { text: "Command-line arguments"; Layout.topMargin: 4 }
+                    Divider {}
+                    OptionLabel {
+                      text: "Command-line arguments"
+                      note: "{rom} = the game file or folder, {entry} = the main file found inside the folder"
+                            + (card.modelData.retroarch ? ", {core} = the RetroArch core (read from the \"cores\" folder next to the program)" : "") + "."
+                            + (card.modelData.preset === "custom" ? "" : " These arguments are a starting point and not verified: check the emulator’s documentation if a game does not start.")
+                    }
                     RTextField {
                       Layout.fillWidth: true
                       maximumLength: 1000
@@ -1237,12 +1255,6 @@ Popup {
                       text: card.modelData.entry
                       placeholderText: "for example code\\*.rpx   (empty = give the folder itself)"
                       onEditingFinished: emulatorsTab.error = SettingsBridge.changeEmulator(card.modelData.id, "entry", text)
-                    }
-                    Note {
-                      font.pixelSize: 11
-                      text: "{rom} = the game file or folder, {entry} = the main file found inside the folder"
-                            + (card.modelData.retroarch ? ", {core} = the RetroArch core (read from the \"cores\" folder next to the program)" : "") + "."
-                            + (card.modelData.preset === "custom" ? "" : " These arguments are a starting point and not verified: check the emulator’s documentation if a game does not start.")
                     }
                   }
                 }
@@ -1286,7 +1298,8 @@ Popup {
                           ? "Rancha's built-in libmpv player opens videos directly, with subtitles, resume and the playlist."
                           : "Your own installed video player opens videos directly. Leave the path empty to use the system default app for video files."
                 }
-                Label { text: "My video player program"; Layout.topMargin: 4 }
+                Divider {}
+                OptionLabel { text: "My video player program" }
                 RowLayout {
                   Layout.fillWidth: true
                   spacing: 6
@@ -1299,17 +1312,17 @@ Popup {
                   }
                   RButton { icon: "folder"; text: "Browse…"; onClicked: externalPlayerDialog.open() }
                 }
-                Label { text: "Arguments"; Layout.topMargin: 4 }
+                Divider {}
+                OptionLabel {
+                  text: "Arguments"
+                  note: "Use {path} where the video file should go, e.g. \"{path}\" or --fullscreen \"{path}\". Start options such as full screen for a particular player go here. On Linux the program must be executable."
+                }
                 RTextField {
                   Layout.fillWidth: true
                   maximumLength: 500
                   text: SettingsBridge.videoExternalArgs
                   placeholderText: '"{path}"'
                   onEditingFinished: SettingsBridge.videoExternalArgs = text
-                }
-                Note {
-                  font.pixelSize: 11
-                  text: "Use {path} where the video file should go, e.g. \"{path}\" or --fullscreen \"{path}\". Start options such as full screen for a particular player go here. On Linux the program must be executable."
                 }
               }
 
