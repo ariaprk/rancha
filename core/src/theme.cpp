@@ -74,9 +74,9 @@ Palette makePalette(const ThemeSettings& s) {
   Palette p;
   switch (s.mode) {
     case ThemeMode::Dark:
-      // The deep counterpart of Airy Light: blue-ink glass with a cool accent halo.
+      // Flat near-black with one soft glow of the accent in the top right (AmbientBackground).
       p.isDark = true;
-      p.bg = hex("#0f1524");
+      p.bg = hex("#19191C");
       p.surface = hex("#182136");
       p.surface2 = hex("#202c46");
       p.text = hex("#e9eefb");
@@ -86,13 +86,13 @@ Palette makePalette(const ThemeSettings& s) {
               : s.glass == GlassLevel::Strong ? rgb(15, 22, 39, 0.54)
               : rgb(17, 25, 44, 0.70);
       p.glassBorder = rgb(190, 214, 255, 0.18);
-      p.sidebar = rgb(14, 21, 36, 0.84);
-      p.topBar = rgb(255, 255, 255, 0.04);
+      p.sidebar = rgb(16, 16, 16, 0.0);
+      p.topBar = hex("#101010");
       p.card = rgb(255, 255, 255, 0.055);
       p.pill = rgb(255, 255, 255, 0.075);
-      p.ambientStrength = 0.36;
-      p.lightCenter = rgb(104, 130, 196, 0.17);
-      p.shadeBottom = rgb(2, 5, 14, 0.46);
+      p.ambientStrength = 0.11;
+      p.lightCenter = rgb(0, 0, 0, 0.0);
+      p.shadeBottom = rgb(0, 0, 0, 0.0);
       break;
     case ThemeMode::Light:
       // Airy: a pale periwinkle canvas, frosted white glass, deep blue-gray text, a halo of the accent.

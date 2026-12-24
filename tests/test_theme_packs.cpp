@@ -232,14 +232,14 @@ void testThemePacks() {
       const ThemeVariant& light = builtin->variants[1];
       CHECK(dark.id == "dark" && dark.name == "Dark" && dark.isDark && dark.preview == "preview-dark.png");
       CHECK(light.id == "light" && light.name == "Light" && !light.isDark && light.preview == "preview-light.png");
-      CHECK(sameRgb(dark.design.bg, 0x0f, 0x15, 0x24) && sameRgb(dark.design.surface, 0x18, 0x21, 0x36) &&
+      CHECK(sameRgb(dark.design.bg, 0x19, 0x19, 0x1c) && sameRgb(dark.design.surface, 0x18, 0x21, 0x36) &&
             sameRgb(dark.design.surface2, 0x20, 0x2c, 0x46) && sameRgb(dark.design.text, 0xe9, 0xee, 0xfb) &&
             sameRgb(dark.design.textDim, 0x98, 0xa7, 0xc9));
       CHECK(sameRgb(light.design.bg, 0xe3, 0xea, 0xf8) && sameRgb(light.design.surface, 255, 255, 255) &&
             sameRgb(light.design.surface2, 0xe9, 0xef, 0xfb) && sameRgb(light.design.text, 0x19, 0x23, 0x3f) &&
             sameRgb(light.design.textDim, 0x5b, 0x68, 0x87));
       CHECK(!dark.design.hasAccent && !light.design.hasAccent);
-      CHECK(near(dark.design.ambientStrength, 0.36) && near(light.design.ambientStrength, 0.28));
+      CHECK(near(dark.design.ambientStrength, 0.11) && near(light.design.ambientStrength, 0.28));
 
       // With default settings, Rancha's pack gives the same palette as the built-in Dark/Light themes.
       ThemeSettings def;

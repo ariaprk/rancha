@@ -9,9 +9,9 @@
       "name": "Dark",
       "dark": true,
       "preview": "preview-dark.png",
-      "ambientStrength": 0.36,
+      "ambientStrength": 0.11,
       "colors": {
-        "bg": "#0f1524",
+        "bg": "#19191C",
         "surface": "#182136",
         "surface2": "#202c46",
         "text": "#e9eefb",
@@ -21,12 +21,12 @@
         "glass": "#11192cb3",
         "glassStrong": "#0f16278a",
         "glassBorder": "#bed6ff2e",
-        "sidebar": "#0e1524d6",
-        "topBar": "#ffffff0a",
+        "sidebar": "#00000000",
+        "topBar": "#101010",
         "card": "#ffffff0e",
         "pill": "#ffffff13",
-        "lightCenter": "#6882c42b",
-        "shadeBottom": "#02050e75"
+        "lightCenter": "#00000000",
+        "shadeBottom": "#00000000"
       }
     },
     {

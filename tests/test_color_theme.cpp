@@ -49,11 +49,12 @@ void testColorTheme() {
   // palettes: Airy Light and its deep Dark counterpart
   ThemeSettings dark;
   Palette d = makePalette(dark);
-  CHECK(d.isDark && toHex(d.bg) == "#0f1524" && toHex(d.surface) == "#182136" && toHex(d.surface2) == "#202c46" &&
+  CHECK(d.isDark && toHex(d.bg) == "#19191c" && toHex(d.surface) == "#182136" && toHex(d.surface2) == "#202c46" &&
         toHex(d.text) == "#e9eefb");
   CHECK(d.glass.a == 0.70 && d.radius == 12 && d.radiusSmall == 8 && d.blurK == 1.0 && d.fastMs == 140 && d.medMs == 240);
-  CHECK(toHex(d.accent) == "#6c8cff" && d.ambientStrength == 0.36);
-  CHECK(d.sidebar.a == 0.84 && d.card.a == 0.055 && d.pill.a == 0.075 && d.topBar.a == 0.04);
+  CHECK(toHex(d.accent) == "#6c8cff" && d.ambientStrength == 0.11);
+  CHECK(d.sidebar.a == 0.0 && d.card.a == 0.055 && d.pill.a == 0.075 && d.topBar.a == 1.0 &&
+        toHex(d.topBar) == "#101010");
 
   ThemeSettings light;
   light.mode = ThemeMode::Light;
