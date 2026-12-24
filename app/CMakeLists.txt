@@ -186,6 +186,7 @@ qt_add_qml_module(rancha
     assets/icons/apps.png
     assets/icons/book.png
     assets/icons/game.png
+    assets/icons/icon-atlas.png
     assets/icons/music.png
     assets/icons/play.png
     assets/icons/video-game.png
