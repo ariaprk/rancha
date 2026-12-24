@@ -3,23 +3,27 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// The top bar: Add, search, tag filter, sort and the layout control (which also holds card size).
-// Q5: search (Ctrl+K, Esc clears), "only here / everywhere" and the tag filter work.
-// Q4: Add opens a small menu; "Add a folder…" works (adding one item comes with the item editor).
+// The full-width top bar: Home (over the sidebar column), back / forward, the breadcrumb, search, tag filter,
+// sort, layout control, Add, the mini player and the window buttons. One layout for both themes; the colors follow
+// the active palette.
 Rectangle {
   id: root
   property string viewMode: "covers"
   property real cardWidth: 170
-  // On Home and on the Music page the library's sort and layout controls do not apply, so they hide
-  // and the search field takes their room. (The Music page has its own layout; Home is the spotlight page.)
-  // Music's Add menu gets the music items (playlist, songs, folder).
+  // On Home and on the Music page the library's sort and layout controls do not apply, so they hide.
   property bool musicMode: false
-  // On the Music page with the player hidden the songs are shown as a library, so the layout switcher
-  // (covers / compact / list) comes back.
+  // On the Music page with the player hidden the songs are shown as a library, so the layout switcher comes back.
   property bool musicLibraryMode: false
   // The mini player pill (when on) sits left of the window buttons; the search gives up some of its width for it.
   property bool miniPlayerOn: false
+  property bool homeMode: false
+  property int shownCount: 0
+  property var dragState: null
+  property real sidebarWidth: 250
   signal viewModeSelected(string mode)
+  signal hiddenGamesClicked
+  signal manageStoresClicked
+  signal homeContextRequested(real x, real y)
   function pickView(mode: string) {
     if (root.viewMode !== mode) SoundBridge.play("tap")
     root.viewModeSelected(mode)
@@ -29,20 +33,34 @@ Rectangle {
   signal addFilesClicked
   signal createClicked(string kind, bool rom)
 
-  // This bar IS the top of the window (title bar and toolbar in one, 48 px, like the Electron app): no frame of
-  // the system, our own window buttons at the right end, and no line under it.
-  implicitHeight: 56
-  // A soft band of its own (a little darker than the page, fading out below, no hard line), so it reads as the top
-  // of the window and still belongs to the page.
+  readonly property bool darkLook: ThemeBridge.isDark
+  readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
+  readonly property color searchBg: darkLook ? "#1F1F1F" : "#FFFFFF"
+  readonly property color searchFg: darkLook ? "#FFFFFF" : ThemeBridge.text
+  readonly property color searchDim: darkLook ? "#999999" : ThemeBridge.textDim
+  readonly property color searchHint: darkLook ? "#777777" : ThemeBridge.textDim
+  readonly property color addInk: {
+    const c = ThemeBridge.accentColor
+    const luma = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+    return luma > 0.6 ? "#0b0d12" : "#ffffff"
+  }
+  function buttonBg(hovered) {
+    if (root.darkLook) return hovered ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04)
+    return hovered ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
+                   : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06)
+  }
+
+  implicitHeight: 60
   color: ThemeBridge.topBarColor
   Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
-  Rectangle {
+  Rectangle {  // the soft fade under the light bar
+    visible: !root.darkLook
     anchors.top: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
     height: 8
     gradient: Gradient {
-      GradientStop { position: 0.0; color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, ThemeBridge.isDark ? 0.07 : 0.05) }
+      GradientStop { position: 0.0; color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.05) }
       GradientStop { position: 1.0; color: "transparent" }
     }
   }
@@ -56,8 +74,6 @@ Rectangle {
 
   // The Add menu fits where you are: Home gets collections and the bulk adds, each built-in section only its own
   // kind of item (and the bulk adds), Favorites / Recent / All items / search get no Add button at all.
-  // addSection = the top-level folder the open folder is in ("" = Home); a folder the user made at the top shows
-  // the full menu, as before.
   readonly property bool addVisible: LibraryModel.viewType === "folder" && !LibraryModel.flat
   readonly property string addSection: {
     const crumbs = LibraryModel.breadcrumb
@@ -65,11 +81,9 @@ Rectangle {
   }
   readonly property var addMenus: ({
     "": ["collection", "files", "folder"],
-    // every section can hold its own collections too (Games > Racing, Video > Series...)
     "games": ["collection", "pc", "rom", "files", "folder"],
     "apps": ["collection", "pc", "files", "folder"],
     "video": ["collection", "video", "files", "folder"],
-    // Music uses playlists instead of collections, so its Add menu has no "New collection".
     "music": ["musicPlaylist", "audio", "files", "folder"],
     "reading": ["collection", "readable", "files", "folder"]
   })
@@ -78,21 +92,384 @@ Rectangle {
   function adds(what) { return addShown.indexOf(what) >= 0 }
   readonly property bool addsOne: ["collection", "pc", "rom", "video", "readable", "audio"].some(k => adds(k))
 
-  RowLayout {
-    anchors.fill: parent
-    anchors.leftMargin: 20
-    anchors.rightMargin: 8
-    spacing: 10
+  // Hit tests for drag-to-reorder (window coords): the Home entry in the left column and the breadcrumb path.
+  function homeDropTargetAt(x, y) {
+    const p = homeButton.mapFromItem(null, x, y)
+    return p.x >= 0 && p.y >= 0 && p.x <= homeButton.width && p.y <= homeButton.height
+           ? { id: "@home", item: homeButton } : null
+  }
+  function crumbTargetAt(x, y) {
+    if (root.homeMode || root.width <= 1030) return null
+    const here = LibraryModel.currentId === "" ? "@home" : LibraryModel.currentId
+    const hit = (it) => {
+      if (!it || !it.visible) return false
+      const p = it.mapFromItem(null, x, y)
+      return p.x >= 0 && p.y >= 0 && p.x <= it.width && p.y <= it.height
+    }
+    if (!LibraryModel.flat && hit(darkCrumbHome)) return here !== "@home" ? { id: "@home", item: darkCrumbHome } : null
+    if (!LibraryModel.flat) {
+      for (let i = 0; i < darkCrumbRepeater.count; ++i) {
+        const crumb = darkCrumbRepeater.itemAt(i)
+        if (hit(crumb) && crumb.crumbId !== here) return { id: crumb.crumbId, item: crumb }
+      }
+    }
+    return null
+  }
 
-    Rectangle {  // Add (hidden where nothing can be added)
+  Shortcut {
+    sequence: "Ctrl+K"
+    onActivated: {
+      searchField.forceActiveFocus()
+      searchField.selectAll()
+    }
+  }
+
+  // ---- Home, in the left column above the other sidebar entries
+  Rectangle {
+    id: homeButton
+    x: 11
+    width: root.sidebarWidth - 22
+    height: 44
+    anchors.verticalCenter: parent.verticalCenter
+    radius: ThemeBridge.radiusSmall
+    readonly property bool active: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""
+    readonly property bool dropHot: root.dragState !== null && root.dragState.sideHot === "@home"
+    border.width: dropHot ? 2 : 0
+    border.color: ThemeBridge.tint
+    color: dropHot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
+         : active ? (root.darkStyle ? "#242424" : Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20))
+                  : (homeArea.containsMouse
+                     ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.darkStyle ? 0.05 : 0.07)
+                     : "transparent")
+    Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+    Item {
+      id: homeIconBox
+      x: 14
+      anchors.verticalCenter: parent.verticalCenter
+      width: 28
+      height: 28
+      Icon {
+        anchors.centerIn: parent
+        name: "home"
+        size: 26
+        lineWidth: 2.3
+        color: root.darkStyle
+               ? ThemeBridge.accentColor
+               : ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.tint
+        opacity: root.darkStyle ? (homeButton.active || homeArea.containsMouse ? 1.0 : 0.9)
+                                : (homeButton.active || homeArea.containsMouse ? 1.0 : 0.8)
+      }
+    }
+    Text {
+      anchors.left: homeIconBox.right
+      anchors.leftMargin: 12
+      anchors.verticalCenter: parent.verticalCenter
+      text: "Home"
+      color: root.darkStyle
+             ? (homeButton.active ? "#ffffff" : homeArea.containsMouse ? "#BBBBBB" : "#999999")
+             : (homeButton.active || homeArea.containsMouse ? ThemeBridge.text : ThemeBridge.textDim)
+      Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+      renderType: Text.NativeRendering
+      font.family: ThemeBridge.fontMedium
+      font.weight: homeButton.active ? Font.Bold : Font.Medium
+      font.pixelSize: 15
+    }
+    MouseArea {
+      id: homeArea
+      anchors.fill: parent
+      hoverEnabled: true
+      acceptedButtons: Qt.LeftButton | Qt.RightButton
+      cursorShape: Qt.PointingHandCursor
+      onClicked: (mouse) => {
+        if (mouse.button === Qt.RightButton) {
+          const p = homeButton.mapToItem(null, mouse.x, mouse.y)
+          root.homeContextRequested(p.x, p.y)
+          return
+        }
+        SoundBridge.play("tap")
+        LibraryModel.open("")
+      }
+    }
+  }
+
+  // ---- the rest of the bar, starting after the sidebar column
+  RowLayout {
+    id: mainRow
+    anchors.left: parent.left
+    anchors.leftMargin: root.sidebarWidth + 8
+    anchors.right: parent.right
+    anchors.rightMargin: 8
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    spacing: 8
+
+    Rectangle {  // back: 36x36, radius 8
+      visible: !root.homeMode
+      implicitWidth: 36
+      implicitHeight: 36
+      radius: 8
+      color: root.buttonBg(backArea.containsMouse)
+      opacity: LibraryModel.canGoBack ? 1 : (root.darkLook ? 0.35 : 0.4)
+      Icon { anchors.centerIn: parent; name: "chevL"; size: 22; lineWidth: 2.4; color: ThemeBridge.text }
+      MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: LibraryModel.back() }
+    }
+    Rectangle {  // forward
+      visible: !root.homeMode
+      implicitWidth: 36
+      implicitHeight: 36
+      radius: 8
+      color: root.buttonBg(forwardArea.containsMouse)
+      opacity: LibraryModel.canGoForward ? 1 : (root.darkLook ? 0.35 : 0.4)
+      Icon { anchors.centerIn: parent; name: "chevR"; size: 22; lineWidth: 2.4; color: ThemeBridge.text }
+      MouseArea { id: forwardArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: LibraryModel.forward() }
+    }
+
+    // breadcrumb (elides and collapses when the bar gets narrow)
+    RowLayout {
+      visible: !root.homeMode && root.width > 1030
+      spacing: 6
+      Layout.maximumWidth: Math.max(80, Math.min(280, root.width - 990))
+      Text {  // a flat list (search, tag filter, All items, Favorites, Recent) shows its title instead of the path
+        visible: LibraryModel.flat
+        Layout.fillWidth: true
+        text: LibraryModel.title + "  •  " + root.shownCount + (root.shownCount === 1 ? " item" : " items")
+        color: ThemeBridge.text
+        font.family: ThemeBridge.fontBold
+        font.weight: Font.Bold
+        font.pixelSize: 16
+        elide: Text.ElideRight
+      }
+      Text {
+        id: darkCrumbHome
+        visible: !LibraryModel.flat
+        text: "Home"
+        color: LibraryModel.currentId === "" ? ThemeBridge.text : ThemeBridge.textDim
+        font.family: ThemeBridge.fontBold
+        font.weight: LibraryModel.currentId === "" ? Font.Bold : Font.Medium
+        font.pixelSize: 16
+        Rectangle {  // a dragged item will go to Home
+          z: -1
+          anchors.fill: parent
+          anchors.margins: -6
+          radius: ThemeBridge.radiusSmall
+          visible: root.dragState !== null && root.dragState.sideItem === darkCrumbHome
+          color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
+          border.width: 2
+          border.color: ThemeBridge.tint
+        }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: LibraryModel.open("") }
+      }
+      Repeater {
+        id: darkCrumbRepeater
+        model: LibraryModel.flat ? [] : LibraryModel.breadcrumb
+        delegate: RowLayout {
+          id: darkCrumb
+          required property var modelData
+          required property int index
+          readonly property string crumbId: modelData.id
+          spacing: 6
+          Icon { name: "chevR"; size: 16; color: ThemeBridge.textDim }
+          Text {
+            Layout.maximumWidth: 140
+            elide: Text.ElideRight
+            Rectangle {
+              z: -1
+              anchors.fill: parent
+              anchors.margins: -6
+              radius: ThemeBridge.radiusSmall
+              visible: root.dragState !== null && root.dragState.sideItem === darkCrumb
+              color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
+              border.width: 2
+              border.color: ThemeBridge.tint
+            }
+            text: modelData.name
+            color: index === LibraryModel.breadcrumb.length - 1 ? ThemeBridge.text : ThemeBridge.textDim
+            renderType: Text.NativeRendering
+            font.family: ThemeBridge.fontMedium
+            font.weight: index === LibraryModel.breadcrumb.length - 1 ? Font.Bold : Font.Medium
+            font.pixelSize: 16
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: LibraryModel.open(modelData.id) }
+          }
+        }
+      }
+    }
+
+    // Hidden games / Manage game stores: compact icon buttons on the games section
+    Rectangle {
+      visible: root.addSection === "games"
+      implicitWidth: 36
+      implicitHeight: 36
+      radius: 8
+      color: root.buttonBg(hiddenArea.containsMouse)
+      Icon { anchors.centerIn: parent; name: "eye"; size: 22; lineWidth: 2; color: ThemeBridge.text }
+      MouseArea { id: hiddenArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.hiddenGamesClicked() }
+      RToolTip { shown: hiddenArea.containsMouse; text: LibraryModel.hiddenCount > 0 ? "Hidden games (" + LibraryModel.hiddenCount + ")" : "Hidden games"; delay: 600 }
+    }
+    Rectangle {
+      visible: root.addSection === "games"
+      implicitWidth: 36
+      implicitHeight: 36
+      radius: 8
+      color: root.buttonBg(storesArea.containsMouse)
+      Icon { anchors.centerIn: parent; name: "store"; size: 22; lineWidth: 2; color: ThemeBridge.text }
+      MouseArea { id: storesArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.manageStoresClicked() }
+      RToolTip { shown: storesArea.containsMouse; text: "Manage game stores"; delay: 600 }
+    }
+
+    Item { Layout.fillWidth: true }
+
+    Rectangle {  // search
+      id: searchBox
+      Layout.fillWidth: true
+      Layout.preferredWidth: 270
+      Layout.maximumWidth: 270
+      Layout.minimumWidth: 64
+      implicitHeight: 36
+      radius: 8
+      color: root.searchBg
+      Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
+      border.width: searchField.activeFocus ? 2 : 0
+      border.color: ThemeBridge.accentColor
+      Icon { id: searchIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 20; color: root.searchDim }
+      TextField {
+        id: searchField
+        anchors.left: searchIcon.right
+        anchors.leftMargin: 8
+        anchors.right: searchRight.left
+        anchors.rightMargin: 6
+        anchors.verticalCenter: parent.verticalCenter
+        placeholderText: "Search"
+        placeholderTextColor: root.searchDim
+        color: root.searchFg
+        font.pixelSize: 14
+        background: null
+        text: LibraryModel.query
+        onTextEdited: LibraryModel.query = text
+        Keys.onEscapePressed: { LibraryModel.query = ""; focus = false }
+      }
+      Item {
+        id: searchRight
+        anchors.right: parent.right
+        anchors.rightMargin: 10
+        anchors.verticalCenter: parent.verticalCenter
+        width: 42
+        height: 24
+        Text {
+          anchors.centerIn: parent
+          visible: LibraryModel.query.length === 0
+          text: "Ctrl K"
+          color: root.searchHint
+          font.family: ThemeBridge.fontMedium
+          font.pixelSize: 11
+        }
+        Item {
+          anchors.fill: parent
+          visible: LibraryModel.query.length > 0
+          Icon { anchors.centerIn: parent; name: "close"; size: 16; lineWidth: 2.2; color: root.searchDim }
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { LibraryModel.query = ""; searchField.forceActiveFocus() }
+          }
+        }
+      }
+    }
+
+    Rectangle {  // search only inside the open folder, or everywhere (shown while searching in a folder)
+      readonly property bool inFolder: LibraryModel.viewType === "folder" && LibraryModel.currentId !== ""
+      visible: inFolder && LibraryModel.query.trim() !== ""
+      implicitWidth: hereText.implicitWidth + 20
+      implicitHeight: 36
+      radius: 8
+      color: LibraryModel.searchHere ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
+                                     : root.buttonBg(false)
+      Text {
+        id: hereText
+        anchors.centerIn: parent
+        text: LibraryModel.searchHere ? "Only here" : "Everywhere"
+        color: LibraryModel.searchHere ? ThemeBridge.text : ThemeBridge.textDim
+        font.pixelSize: 13
+      }
+      MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { SoundBridge.play("tap"); LibraryModel.searchHere = !LibraryModel.searchHere } }
+    }
+
+    Rectangle {  // tag filter (compact icon button)
+      id: tagButton
+      visible: root.width > 1150 && !root.musicMode
+      implicitWidth: 36
+      implicitHeight: 36
+      radius: 8
+      readonly property int chosen: LibraryModel.selectedTags.length
+      color: chosen > 0 ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
+                        : root.buttonBg(tagArea.containsMouse)
+      Icon { anchors.centerIn: parent; name: "tag"; size: 22; lineWidth: 2; color: tagButton.chosen > 0 ? ThemeBridge.tint : ThemeBridge.textDim }
+      MouseArea {
+        id: tagArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        enabled: LibraryModel.allTags.length > 0
+        onClicked: tagMenu.popup()
+      }
+      RToolTip { shown: tagArea.containsMouse && !tagMenu.opened; text: LibraryModel.selectedTags.length === 0 ? "Filter by tags" : "Tags: " + LibraryModel.selectedTags.join(", "); delay: 600 }
+      RMenu {
+        id: tagMenu
+        Instantiator {
+          model: LibraryModel.allTags
+          delegate: RMenuItem {
+            required property var modelData
+            showCheck: true
+            on: LibraryModel.selectedTags.indexOf(modelData.tag) >= 0
+            text: modelData.tag
+            hint: String(modelData.count)
+            onTriggered: LibraryModel.toggleTag(modelData.tag)
+          }
+          onObjectAdded: (index, object) => tagMenu.insertItem(index, object)
+          onObjectRemoved: (index, object) => tagMenu.removeItem(object)
+        }
+        RMenuSeparator {}
+        RMenuItem { text: "Clear tags"; enabled: LibraryModel.selectedTags.length > 0; onTriggered: LibraryModel.clearTags() }
+      }
+    }
+
+    Rectangle {  // sort (compact icon button)
+      visible: !root.musicMode
+      implicitWidth: 36
+      implicitHeight: 36
+      radius: 8
+      color: root.buttonBg(sortArea.containsMouse)
+      Icon { anchors.centerIn: parent; name: "sort"; size: 22; lineWidth: 2; color: ThemeBridge.textDim }
+      MouseArea { id: sortArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sortMenu.popup() }
+      RToolTip { shown: sortArea.containsMouse && !sortMenu.opened; text: "Sort: " + root.sortNames[LibraryModel.sortMode]; delay: 600 }
+      RMenu {
+        id: sortMenu
+        RMenuItem { text: "Custom order"; showCheck: true; on: LibraryModel.sortMode === "custom"; onTriggered: LibraryModel.sortMode = "custom" }
+        RMenuItem { text: "Name A-Z"; showCheck: true; on: LibraryModel.sortMode === "name"; onTriggered: LibraryModel.sortMode = "name" }
+        RMenuItem { text: "Name Z-A"; showCheck: true; on: LibraryModel.sortMode === "nameDesc"; onTriggered: LibraryModel.sortMode = "nameDesc" }
+        RMenuItem { text: "Newest added"; showCheck: true; on: LibraryModel.sortMode === "added"; onTriggered: LibraryModel.sortMode = "added" }
+        RMenuItem { text: "Oldest added"; showCheck: true; on: LibraryModel.sortMode === "addedOld"; onTriggered: LibraryModel.sortMode = "addedOld" }
+        RMenuItem { text: "Recently opened"; showCheck: true; on: LibraryModel.sortMode === "opened"; onTriggered: LibraryModel.sortMode = "opened" }
+        RMenuItem { text: "Type"; showCheck: true; on: LibraryModel.sortMode === "type"; onTriggered: LibraryModel.sortMode = "type" }
+      }
+    }
+
+    ViewSwitcher {  // compact layout button (same popup with previews and card size)
+      visible: !root.musicMode || root.musicLibraryMode
+      compact: true
+      viewMode: root.viewMode
+      cardWidth: root.cardWidth
+      onPicked: mode => root.pickView(mode)
+      onCardWidthSelected: value => root.cardWidthSelected(value)
+    }
+
+    Rectangle {  // Add: accent instead of green
       visible: root.addVisible
-      implicitWidth: addRow.implicitWidth + 30
-      implicitHeight: 38
-      radius: 12
-      // "a clear, fresh green button (the one thing that always stands out)": the same in every theme
+      implicitWidth: root.width < 1010 ? 36 : addRow.implicitWidth + 24
+      implicitHeight: 36
+      radius: 8
       gradient: Gradient {
-        GradientStop { position: 0.0; color: "#2fd37a" }
-        GradientStop { position: 1.0; color: "#14a455" }
+        GradientStop { position: 0.0; color: ThemeBridge.accentFrom }
+        GradientStop { position: 1.0; color: ThemeBridge.accentTo }
       }
       scale: addArea.containsMouse ? 1.03 : 1.0
       Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
@@ -101,17 +478,19 @@ Rectangle {
         anchors.centerIn: parent
         spacing: 6
         Icon {
-          anchors.verticalCenter: parent.verticalCenter; name: "plus"; size: 18; lineWidth: 2.8; color: "white"
+          anchors.verticalCenter: parent.verticalCenter; name: "plus"; size: 22; lineWidth: 2.8; color: root.addInk
           rotation: addArea.containsMouse ? 90 : 0
           Behavior on rotation { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutBack } }
         }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: "Add"; color: "white"; font.family: ThemeBridge.fontBold; font.weight: Font.Bold; font.pixelSize: 15 }
+        Text {
+          visible: root.width >= 1010
+          anchors.verticalCenter: parent.verticalCenter; text: "Add"; color: root.addInk
+          font.family: ThemeBridge.fontBold; font.weight: Font.Bold; font.pixelSize: 15
+        }
       }
       MouseArea { id: addArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: addMenu.popup(0, parent.height + 4) }
       RMenu {
         id: addMenu
-        // Only what fits the open section (see addShown); a hidden row takes no room in the menu.
-        // Music: the old three buttons beside the playlist tabs live here now.
         RMenuItem {
           text: "New playlist…"
           visible: root.adds("musicPlaylist")
@@ -133,155 +512,7 @@ Rectangle {
       }
     }
 
-    Rectangle {  // search
-      Layout.fillWidth: true
-      // on the Music page the card size, sort and view buttons are hidden, so the search stretches into that room
-      Layout.maximumWidth: root.musicMode ? 100000 : (root.miniPlayerOn ? 280 : 440)
-      Layout.minimumWidth: root.miniPlayerOn ? 110 : 140
-      implicitHeight: 32
-      radius: 16
-      // frosted glass in every theme; clicking it does not change its color (as in Electron). No real blur yet.
-      gradient: Gradient {
-        GradientStop { position: 0.0; color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.82) }
-        GradientStop { position: 1.0; color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.55) }
-      }
-      border.width: 1
-      border.color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.95)
-      Icon { id: searchIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 18; color: ThemeBridge.textDim }
-      TextField {
-        id: searchField
-        anchors.left: searchIcon.right
-        anchors.leftMargin: 6
-        anchors.right: parent.right
-        anchors.rightMargin: 10
-        anchors.verticalCenter: parent.verticalCenter
-        placeholderText: "Search everything  (Ctrl+K)"
-        placeholderTextColor: ThemeBridge.textDim
-        color: ThemeBridge.text
-        font.pixelSize: 14
-        background: null
-        // The model clears the search when another place opens; typing sends every change to the model.
-        text: LibraryModel.query
-        onTextEdited: LibraryModel.query = text
-        Keys.onEscapePressed: { LibraryModel.query = ""; focus = false }
-      }
-      Shortcut { sequence: "Ctrl+K"; onActivated: { searchField.forceActiveFocus(); searchField.selectAll() } }
-    }
-
-    Rectangle {  // search only inside the open folder, or everywhere (shown while searching in a folder)
-      readonly property bool inFolder: LibraryModel.viewType === "folder" && LibraryModel.currentId !== ""
-      visible: inFolder && LibraryModel.query.trim() !== ""
-      implicitWidth: hereText.implicitWidth + 24
-      implicitHeight: 32
-      radius: 16
-      color: LibraryModel.searchHere ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
-                                     : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
-      Text {
-        id: hereText
-        anchors.centerIn: parent
-        text: LibraryModel.searchHere ? "Only here" : "Everywhere"
-        color: LibraryModel.searchHere ? ThemeBridge.text : ThemeBridge.textDim
-        font.pixelSize: 13
-      }
-      MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { SoundBridge.play("tap"); LibraryModel.searchHere = !LibraryModel.searchHere } }
-    }
-
-    Rectangle {  // tag filter: an item must have every chosen tag
-      implicitWidth: tagRow.implicitWidth + 28
-      implicitHeight: 32
-      radius: ThemeBridge.radiusSmall
-      readonly property int chosen: LibraryModel.selectedTags.length
-      color: chosen > 0 ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
-                        : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, tagArea.containsMouse ? 0.12 : 0.07)
-      visible: root.width > 900 && !root.musicMode
-      Row {
-        id: tagRow
-        anchors.centerIn: parent
-        spacing: 8
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          text: LibraryModel.allTags.length === 0 ? "No tags yet"
-                : parent.parent.chosen === 0 ? "Tags"
-                : parent.parent.chosen === 1 ? LibraryModel.selectedTags[0]
-                : parent.parent.chosen + " tags"
-          color: parent.parent.chosen > 0 ? ThemeBridge.text : ThemeBridge.textDim
-          font.pixelSize: 14
-        }
-        Icon { anchors.verticalCenter: parent.verticalCenter; name: "chevDown"; size: 14; color: ThemeBridge.textDim }
-      }
-      MouseArea {
-        id: tagArea
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        enabled: LibraryModel.allTags.length > 0
-        onClicked: tagMenu.popup()
-      }
-      RMenu {
-        id: tagMenu
-        Instantiator {
-          model: LibraryModel.allTags
-          delegate: RMenuItem {
-            required property var modelData
-            // not "checkable": a click would replace the binding below
-            showCheck: true
-            on: LibraryModel.selectedTags.indexOf(modelData.tag) >= 0
-            text: modelData.tag
-            hint: String(modelData.count)
-            onTriggered: LibraryModel.toggleTag(modelData.tag)
-          }
-          onObjectAdded: (index, object) => tagMenu.insertItem(index, object)
-          onObjectRemoved: (index, object) => tagMenu.removeItem(object)
-        }
-        RMenuSeparator {}
-        RMenuItem { text: "Clear tags"; enabled: LibraryModel.selectedTags.length > 0; onTriggered: LibraryModel.clearTags() }
-      }
-    }
-
-    Item { Layout.fillWidth: true; visible: !root.musicMode }
-
-    Rectangle {  // sort
-      visible: !root.musicMode
-      implicitWidth: sortRow.implicitWidth + 24
-      implicitHeight: 34
-      radius: 10
-      color: sortArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
-                                    : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06)
-      border.width: 1
-      border.color: ThemeBridge.border
-      Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
-      Row {
-        id: sortRow
-        anchors.centerIn: parent
-        spacing: 7
-        Icon { anchors.verticalCenter: parent.verticalCenter; name: "sort"; size: 16; lineWidth: 1.9; color: ThemeBridge.textDim }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: "Sort: " + root.sortNames[LibraryModel.sortMode]; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.weight: Font.Medium; font.pixelSize: 13 }
-        Icon { anchors.verticalCenter: parent.verticalCenter; name: "chevDown"; size: 13; color: ThemeBridge.textDim }
-      }
-      MouseArea { id: sortArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sortMenu.popup() }
-      RToolTip { shown: sortArea.containsMouse && !sortMenu.opened; text: "Change the order of items in this folder"; delay: 600 }
-      RMenu {
-        id: sortMenu
-        RMenuItem { text: "Custom order"; showCheck: true; on: LibraryModel.sortMode === "custom"; onTriggered: LibraryModel.sortMode = "custom" }
-        RMenuItem { text: "Name A-Z"; showCheck: true; on: LibraryModel.sortMode === "name"; onTriggered: LibraryModel.sortMode = "name" }
-        RMenuItem { text: "Name Z-A"; showCheck: true; on: LibraryModel.sortMode === "nameDesc"; onTriggered: LibraryModel.sortMode = "nameDesc" }
-        RMenuItem { text: "Newest added"; showCheck: true; on: LibraryModel.sortMode === "added"; onTriggered: LibraryModel.sortMode = "added" }
-        RMenuItem { text: "Oldest added"; showCheck: true; on: LibraryModel.sortMode === "addedOld"; onTriggered: LibraryModel.sortMode = "addedOld" }
-        RMenuItem { text: "Recently opened"; showCheck: true; on: LibraryModel.sortMode === "opened"; onTriggered: LibraryModel.sortMode = "opened" }
-        RMenuItem { text: "Type"; showCheck: true; on: LibraryModel.sortMode === "type"; onTriggered: LibraryModel.sortMode = "type" }
-      }
-    }
-
-    ViewSwitcher {  // labelled layout button with previews and card size
-      visible: !root.musicMode || root.musicLibraryMode
-      viewMode: root.viewMode
-      cardWidth: root.cardWidth
-      onPicked: mode => root.pickView(mode)
-      onCardWidthSelected: value => root.cardWidthSelected(value)
-    }
-
-    MiniPlayer { open: root.miniPlayerOn; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 2 }
+    MiniPlayer { open: root.miniPlayerOn; compact: root.width < 1150; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 2 }
     WindowControls { Layout.leftMargin: root.miniPlayerOn ? 4 : 10 }
   }
-
 }

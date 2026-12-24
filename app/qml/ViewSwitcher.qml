@@ -10,6 +10,7 @@ Item {
   id: root
   property string viewMode: "covers"
   property real cardWidth: 170
+  property bool compact: false   // dark top bar: a 36x36 icon button that opens the same popup
   signal picked(string mode)
   signal cardWidthSelected(real value)
 
@@ -20,35 +21,42 @@ Item {
   ]
   readonly property var currentMode: modes.find(x => x.m === viewMode) || modes[0]
 
-  implicitWidth: layoutButton.width
-  implicitHeight: 34
+  implicitWidth: compact ? 36 : layoutButton.width
+  implicitHeight: compact ? 36 : 34
 
   Rectangle {
     id: layoutButton
-    width: layoutRow.implicitWidth + 24
-    height: 34
-    radius: 10
-    color: panel.opened
-           ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
-           : layoutMouse.containsMouse
-             ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
-             : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06)
-    border.width: 1
+    width: root.compact ? 36 : layoutRow.implicitWidth + 24
+    height: root.compact ? 36 : 34
+    radius: root.compact ? 8 : 10
+    color: root.compact
+           ? (panel.opened
+              ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
+              : ThemeBridge.isDark
+                ? (layoutMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04))
+                : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, layoutMouse.containsMouse ? 0.12 : 0.06))
+           : panel.opened
+             ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
+             : layoutMouse.containsMouse
+               ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
+               : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06)
+    border.width: root.compact ? 0 : 1
     border.color: panel.opened ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.65) : ThemeBridge.border
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
     Row {
       id: layoutRow
       anchors.centerIn: parent
-      spacing: 7
+      spacing: root.compact ? 0 : 7
       Icon {
         anchors.verticalCenter: parent.verticalCenter
         name: root.currentMode.icon
-        size: 17
+        size: root.compact ? 22 : 17
         lineWidth: 2
-        color: panel.opened ? ThemeBridge.tint : ThemeBridge.text
+        color: panel.opened ? ThemeBridge.tint : root.compact ? ThemeBridge.textDim : ThemeBridge.text
       }
       Text {
+        visible: !root.compact
         anchors.verticalCenter: parent.verticalCenter
         text: root.currentMode.label
         color: ThemeBridge.text
@@ -57,6 +65,7 @@ Item {
         font.pixelSize: 13
       }
       Icon {
+        visible: !root.compact
         anchors.verticalCenter: parent.verticalCenter
         name: "chevDown"
         size: 13

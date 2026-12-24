@@ -14,6 +14,7 @@ import Rancha
 Item {
   id: root
   property bool open: false
+  property bool compact: false   // narrow dark top bar: keep the cover and play/pause, drop the title
   visible: open
   // width/height follow the pill, so hosts that anchor the mini player to the right (the reader, the game
   // screen, Big Picture) place it correctly, and layouts (the top bar) measure it through implicitWidth.
@@ -149,11 +150,12 @@ Item {
         pixelSize: 90
         iconSize: 16
       }
-      EqBars { anchors.verticalCenter: parent.verticalCenter }
+      EqBars { visible: !root.compact; anchors.verticalCenter: parent.verticalCenter }
       Text {
         id: titleText
+        visible: !root.compact
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, 110)
+        width: root.compact ? 0 : Math.min(implicitWidth, 110)
         text: MusicPlayer.title !== "" ? MusicPlayer.title : "Nothing playing"
         color: ThemeBridge.text
         font.pixelSize: 13

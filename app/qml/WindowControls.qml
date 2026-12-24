@@ -15,26 +15,26 @@ Row {
     id: btn
     property bool isClose: false
     default property alias glyphs: glyph.data
+    readonly property bool darkLook: ThemeBridge.isDark
     readonly property bool hot: area.containsMouse
     readonly property color glyphColor: hot ? (isClose ? "white" : ThemeBridge.text) : ThemeBridge.textDim
     signal clicked
-    width: 34
-    height: 32
+    width: 36
+    height: 36
     scale: area.pressed ? 0.9 : 1.0
     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
-    Rectangle {  // the disc behind the glyph
+    Rectangle {  // the 36x36 rounded button behind the glyph
       anchors.centerIn: parent
-      width: 32
-      height: 32
-      radius: 16
+      width: 36
+      height: 36
+      radius: 8
       antialiasing: true
-      color: btn.isClose ? (area.pressed ? "#c93a3f" : "#e5484d")
-                         : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, area.pressed ? 0.20 : 0.12)
-      opacity: btn.hot ? 1 : 0
-      scale: btn.hot ? 1 : 0.7
-      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
-      Behavior on scale { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+      color: btn.isClose && btn.hot
+             ? (area.pressed ? "#c93a3f" : "#e5484d")
+             : btn.darkLook
+               ? Qt.rgba(1, 1, 1, (btn.hot || area.pressed) ? 0.08 : 0.04)
+               : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, (btn.hot || area.pressed) ? 0.12 : 0.06)
     }
     Item {  // 14 x 14 area for the glyph
       id: glyph

@@ -142,6 +142,8 @@ ApplicationWindow {
   // Typing a search or opening Favorites/Recent/All items switches back to the regular grid/list.
   readonly property bool homeMode: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""
                                    && LibraryModel.query.trim() === "" && LibraryModel.selectedTags.length === 0
+  // Dark restyle (built-in Rancha dark variant only).
+  readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
   // The mini player's on/off state lives in SettingsBridge.miniPlayerOn so it survives a restart. It is shown
   // in the top bar of every page, including the Music page and Big Picture.
   readonly property real cardWidth: {
@@ -810,18 +812,12 @@ ApplicationWindow {
     // The open folder itself takes nothing (the item is already there).
     function sideTargetAt(x, y) {
       const here = LibraryModel.currentId === "" ? "@home" : LibraryModel.currentId
-      const hit = (it) => {
-        if (!it || !it.visible) return false
-        const p = it.mapFromItem(null, x, y)
-        return p.x >= 0 && p.y >= 0 && p.x <= it.width && p.y <= it.height
-      }
       const entry = sidebar.dropTargetAt(x, y)
       if (entry) return entry.dropId !== here ? { id: entry.dropId, item: entry } : null
-      if (hit(crumbHome)) return here !== "@home" ? { id: "@home", item: crumbHome } : null
-      for (let i = 0; i < crumbRepeater.count; ++i) {
-        const crumb = crumbRepeater.itemAt(i)
-        if (hit(crumb)) return crumb.crumbId !== here ? { id: crumb.crumbId, item: crumb } : null
-      }
+      const home = topBar.homeDropTargetAt(x, y)
+      if (home) return here !== "@home" ? home : null
+      const crumb = topBar.crumbTargetAt(x, y)
+      if (crumb) return crumb
       return null
     }
 
@@ -1252,7 +1248,7 @@ ApplicationWindow {
     function onModelReset() { LibraryModel.refreshAudioMetadata() }
   }
 
-  RowLayout {
+  ColumnLayout {
     anchors.fill: parent
     spacing: 0
 
@@ -1263,148 +1259,54 @@ ApplicationWindow {
       onTapped: (point, button) => musicPage.blurSearchOutside(point.position.x, point.position.y)
     }
 
-    Sidebar {
-      id: sidebar
-      dropHot: reorderDrag.sideHot
-      Layout.fillHeight: true
-      Layout.preferredWidth: implicitWidth
-      onSettingsClicked: lookPanel.opened ? lookPanel.close() : lookPanel.open()
-      onBigPictureClicked: bigPicture.open()
-      onVideoPlayerClicked: { if (lookPanel.opened) lookPanel.close(); if (bigPicture.opened) bigPicture.close(); VideoPlayer.show() }
+    TopBar {
+      id: topBar
+      Layout.fillWidth: true
+      sidebarWidth: 250
+      musicMode: musicPage.visible || window.homeMode
+      musicLibraryMode: musicPage.visible && musicPage.playerHidden
+      homeMode: window.homeMode
+      shownCount: grid.count
+      dragState: reorderDrag
+      miniPlayerOn: SettingsBridge.miniPlayerOn
+      viewMode: window.viewMode
+      cardWidth: window.cardWidth
+      onHomeContextRequested: (x, y) => sidebar.openSectionMenu("", "", x, y)
+      onViewModeSelected: (mode) => SettingsBridge.setSectionViewMode(window.layoutKey, mode)
+      onCardWidthSelected: (value) => SettingsBridge.setSectionCardSize(window.layoutKey, Math.round(value))
+      onHiddenGamesClicked: hiddenDialog.open()
+      onManageStoresClicked: {
+        lookPanel.pickTab("gameStores")
+        if (!lookPanel.opened) lookPanel.open()
+      }
+      // Both bulk adds fit the open section: the folder question only offers its kinds, the file picker its files.
+      onAddFolderClicked: contentDialog.ask(topBar.addSection)
+      onAddFilesClicked: {
+        filesPicker.nameFilters = window.sectionFileFilters(topBar.addSection)
+        filesPicker.open()
+      }
+      onCreateClicked: (kind, rom) => editor.create(kind, rom)
     }
 
-    ColumnLayout {
+    RowLayout {
       Layout.fillWidth: true
       Layout.fillHeight: true
       spacing: 0
 
-      TopBar {
-        id: topBar
-        Layout.fillWidth: true
-        musicMode: musicPage.visible || window.homeMode
-        musicLibraryMode: musicPage.visible && musicPage.playerHidden
-        miniPlayerOn: SettingsBridge.miniPlayerOn
-        viewMode: window.viewMode
-        cardWidth: window.cardWidth
-        onViewModeSelected: (mode) => SettingsBridge.setSectionViewMode(window.layoutKey, mode)
-        onCardWidthSelected: (value) => SettingsBridge.setSectionCardSize(window.layoutKey, Math.round(value))
-        // Both bulk adds fit the open section: the folder question only offers its kinds, the file picker its files.
-        onAddFolderClicked: contentDialog.ask(topBar.addSection)
-        onAddFilesClicked: {
-          filesPicker.nameFilters = window.sectionFileFilters(topBar.addSection)
-          filesPicker.open()
-        }
-        onCreateClicked: (kind, rom) => editor.create(kind, rom)
+      Sidebar {
+        id: sidebar
+        dropHot: reorderDrag.sideHot
+        Layout.fillHeight: true
+        Layout.preferredWidth: implicitWidth
+        onSettingsClicked: lookPanel.opened ? lookPanel.close() : lookPanel.open()
+        onBigPictureClicked: bigPicture.open()
+        onVideoPlayerClicked: { if (lookPanel.opened) lookPanel.close(); if (bigPicture.opened) bigPicture.close(); VideoPlayer.show() }
       }
 
-      // breadcrumb: back / forward and the path (Home has its own heading instead)
-      RowLayout {
-        visible: !window.homeMode
+      ColumnLayout {
         Layout.fillWidth: true
-        Layout.leftMargin: 24
-        Layout.rightMargin: 24
-        Layout.topMargin: 14
-        Layout.bottomMargin: 4
-        spacing: 6
-
-        Rectangle {
-          implicitWidth: 38; implicitHeight: 34; radius: ThemeBridge.radiusSmall
-          color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, backArea.containsMouse ? 0.12 : 0.07)
-          opacity: LibraryModel.canGoBack ? 1 : 0.4
-          Icon { anchors.centerIn: parent; name: "chevL"; size: 20; lineWidth: 2.6; color: ThemeBridge.text }
-          MouseArea { id: backArea; anchors.fill: parent; hoverEnabled: true; onClicked: LibraryModel.back() }
-        }
-        Rectangle {  // forward: undoes a Back
-          implicitWidth: 38; implicitHeight: 34; radius: ThemeBridge.radiusSmall
-          color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, forwardArea.containsMouse ? 0.12 : 0.07)
-          opacity: LibraryModel.canGoForward ? 1 : 0.4
-          Icon { anchors.centerIn: parent; name: "chevR"; size: 20; lineWidth: 2.6; color: ThemeBridge.text }
-          MouseArea { id: forwardArea; anchors.fill: parent; hoverEnabled: true; onClicked: LibraryModel.forward() }
-        }
-        Item { implicitWidth: 6 }
-        Text {  // a flat list (search, tag filter, All items, Favorites, Recent) shows its title instead of the path
-          visible: LibraryModel.flat
-          text: LibraryModel.title + "  •  " + grid.count + (grid.count === 1 ? " item" : " items")
-          color: ThemeBridge.text
-          font.family: ThemeBridge.fontBold
-          font.weight: Font.Bold
-          font.pixelSize: 18
-          elide: Text.ElideRight
-          Layout.fillWidth: true
-        }
-        Text {
-          id: crumbHome
-          visible: !LibraryModel.flat
-          text: "Home"
-          color: LibraryModel.currentId === "" ? ThemeBridge.text : ThemeBridge.textDim
-          font.family: ThemeBridge.fontBold
-          font.weight: LibraryModel.currentId === "" ? Font.Bold : Font.Medium   // .crumb 16px 500, .crumb.current 700
-          font.pixelSize: 16
-          Rectangle {  // a dragged item will go to Home (.crumb.reorder-hot)
-            z: -1
-            anchors.fill: parent
-            anchors.margins: -6
-            radius: ThemeBridge.radiusSmall
-            visible: reorderDrag.sideItem === crumbHome
-            color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
-            border.width: 2
-            border.color: ThemeBridge.tint
-          }
-          MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: LibraryModel.open("") }
-        }
-        Repeater {
-          id: crumbRepeater
-          model: LibraryModel.flat ? [] : LibraryModel.breadcrumb
-          delegate: RowLayout {
-            id: crumb
-            required property var modelData
-            required property int index
-            readonly property string crumbId: modelData.id
-            spacing: 6
-            Icon { name: "chevR"; size: 16; color: ThemeBridge.textDim }
-            Text {
-              Rectangle {  // a dragged item will go into this folder
-                z: -1
-                anchors.fill: parent
-                anchors.margins: -6
-                radius: ThemeBridge.radiusSmall
-                visible: reorderDrag.sideItem === crumb
-                color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
-                border.width: 2
-                border.color: ThemeBridge.tint
-              }
-              text: modelData.name
-              color: index === LibraryModel.breadcrumb.length - 1 ? ThemeBridge.text : ThemeBridge.textDim
-              // the path in Poppins Medium, the open folder Bold (.crumb 16px 500, .crumb.current 700)
-              renderType: Text.NativeRendering
-              font.family: ThemeBridge.fontMedium
-              font.weight: index === LibraryModel.breadcrumb.length - 1 ? Font.Bold : Font.Medium
-              font.pixelSize: 16
-              MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: LibraryModel.open(modelData.id) }
-            }
-          }
-        }
-        Item { Layout.fillWidth: true }
-        RButton {
-          visible: topBar.addSection === "games"
-          small: true
-          icon: "eye"
-          text: LibraryModel.hiddenCount > 0 ? "Hidden games (" + LibraryModel.hiddenCount + ")" : "Hidden games"
-          tip: "Games you hid from the library — show them again here"
-          onClicked: hiddenDialog.open()
-        }
-        RButton {
-          visible: topBar.addSection === "games"
-          small: true
-          icon: "store"
-          text: "Manage game stores"
-          tip: "Connect Steam and Epic Games, and refresh the games they know"
-          onClicked: {
-            lookPanel.pickTab("gameStores")
-            if (!lookPanel.opened) lookPanel.open()
-          }
-        }
-      }
+        Layout.fillHeight: true
+        spacing: 0
 
       // The Music section (R11) shows its own page (playlists, queue, song list, now playing) instead of cards.
       MusicPage {
@@ -1724,6 +1626,7 @@ ApplicationWindow {
         }
       }
     }
+  }
   }
 
   // The console-style screen of a game (double-click a game; apps in Applications start at once). Above everything.

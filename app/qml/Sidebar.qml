@@ -3,22 +3,19 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// The left bar: brand, Home / All items / Favorites / Recent, the sections, and Big Picture / Settings at the bottom.
-// It opens and collapses with the small button beside the Rancha name (the state is kept in SettingsBridge).
-// When it is collapsed, an outward arrow sits right next to the logo: clicking the logo (or the arrow) opens it again.
-// Right-clicking an entry or empty space opens its menu: custom collections can be renamed and deleted, the five
-// built-in sections can never be deleted.
+// The left bar: All items / Favorites / Recent, the sections, and Video player / Big Picture / Settings at the bottom.
+// Home lives in the top bar above the same column. Right-clicking an entry or empty space opens its menu: custom
+// collections can be renamed and deleted, the five built-in sections can never be deleted.
 Rectangle {
   id: root
   // drag-to-reorder: the entry a dragged item will go into ("@home" = Home, otherwise a section id; "" = none)
   property string dropHot: ""
   signal settingsClicked
 
-  // The entry that takes dragged items (Home or a section) under a window point, or null. Its dropId says where to.
+  // A section entry under a window point, or null. Its dropId says where to. (Home is tested in the top bar.)
   function dropTargetAt(x, y) {
-    const entries = [navHome]
-    for (let i = 0; i < sectionRepeater.count; ++i) entries.push(sectionRepeater.itemAt(i))
-    for (const it of entries) {
+    for (let i = 0; i < sectionRepeater.count; ++i) {
+      const it = sectionRepeater.itemAt(i)
       if (!it || !it.visible || it.dropId === "") continue
       const p = it.mapFromItem(null, x, y)
       if (p.x >= 0 && p.y >= 0 && p.x <= it.width && p.y <= it.height) return it
@@ -28,11 +25,11 @@ Rectangle {
   signal bigPictureClicked
   signal videoPlayerClicked
 
-  readonly property int collapsedWidth: 72
   readonly property int expandedWidth: 250
-  readonly property bool collapsed: SettingsBridge.sidebarCollapsed
-  readonly property bool expanded: !collapsed
-  implicitWidth: collapsed ? collapsedWidth : expandedWidth
+  readonly property bool expanded: true
+  // Dark restyle (built-in Rancha dark variant only; light and theme packs keep their look).
+  readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
+  implicitWidth: expandedWidth
   color: "transparent"
   z: 100   // above the library, below the drag ghost (900), game screen (1100) and reader (1200)
 
@@ -72,15 +69,18 @@ Rectangle {
     border.width: dropHot ? 2 : 0
     border.color: ThemeBridge.tint
     color: dropHot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
-         : active ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
-                  : (area.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent")
+         : active ? (root.darkStyle ? "#242424" : Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20))
+                  : (area.containsMouse
+                     ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.darkStyle ? 0.05 : 0.07)
+                     : "transparent")
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
 
     Rectangle {  // selection bar
+      visible: !root.darkStyle
       x: 0
       anchors.verticalCenter: parent.verticalCenter
       width: 3
-      height: item.active ? parent.height - 18 : 0
+      height: item.active && !root.darkStyle ? parent.height - 18 : 0
       radius: 2
       color: ThemeBridge.tint
       Behavior on height { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
@@ -95,20 +95,24 @@ Rectangle {
         anchors.centerIn: parent
         visible: item.pngName === ""
         name: item.iconName
-        size: 24
+        size: 26
         lineWidth: 2.3   // as the Electron .nav-icon svg (24 px, stroke 2.3): as bold as the designed section icons
-        // the Icon color setting: plain white / black, otherwise the accent
-        color: ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.tint
-        opacity: item.active || area.containsMouse ? 1.0 : 0.8
+        // dark restyle: every sidebar icon follows the accent color; theme packs / light keep the Icon color setting
+        color: root.darkStyle
+               ? ThemeBridge.accentColor
+               : ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.tint
+        opacity: root.darkStyle ? (item.active || area.containsMouse ? 1.0 : 0.9)
+                                : (item.active || area.containsMouse ? 1.0 : 0.8)
       }
       SectionIcon {
         anchors.centerIn: parent
         visible: item.pngName !== ""
         size: 28
         source: item.pngName === "" ? "" : "../assets/icons/" + item.pngName + ".png"
-        tint: item.tone ? item.tone.from : ThemeBridge.iconFrom
-        tint2: item.tone ? item.tone.to : ThemeBridge.iconTo
-        opacity: item.active || area.containsMouse ? 1.0 : 0.8
+        tint: root.darkStyle ? ThemeBridge.accentFrom : item.tone ? item.tone.from : ThemeBridge.iconFrom
+        tint2: root.darkStyle ? ThemeBridge.accentTo : item.tone ? item.tone.to : ThemeBridge.iconTo
+        opacity: root.darkStyle ? (item.active || area.containsMouse ? 1.0 : 0.9)
+                                : (item.active || area.containsMouse ? 1.0 : 0.8)
       }
     }
     Text {
@@ -119,7 +123,9 @@ Rectangle {
       // as the Electron .nav-item: the open entry bold in the full text color (white in dark, black in light),
       // the others a little lighter and dimmer, full color on hover. 15 px: its capitals are about half the height
       // of the 28 px icons, so text and icon read as one line.
-      color: item.active || area.containsMouse ? ThemeBridge.text : ThemeBridge.textDim
+      color: root.darkStyle
+             ? (item.active ? "#ffffff" : area.containsMouse ? "#BBBBBB" : "#999999")
+             : (item.active || area.containsMouse ? ThemeBridge.text : ThemeBridge.textDim)
       Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
       renderType: Text.NativeRendering
       font.family: root.navFamily
@@ -153,14 +159,14 @@ Rectangle {
     anchors.left: parent.left
     anchors.top: parent.top
     anchors.bottom: parent.bottom
-    width: root.collapsed ? root.collapsedWidth : root.expandedWidth
-    color: ThemeBridge.bg
-    Behavior on width { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
+    width: root.expandedWidth
+    color: root.darkStyle ? "transparent" : ThemeBridge.bg
     Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
     clip: true
 
     Rectangle {
       anchors.fill: parent
+      visible: !root.darkStyle
       color: ThemeBridge.sidebarColor
       Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
     }
@@ -175,111 +181,16 @@ Rectangle {
       }
     }
 
-    DragArea { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 56 }  // the brand row moves the window
-
     ColumnLayout {
       anchors.left: parent.left
       anchors.leftMargin: 11
       anchors.top: parent.top
-      anchors.topMargin: 0
+      anchors.topMargin: 2
       anchors.bottom: parent.bottom
       anchors.bottomMargin: 11
-      width: Math.max(0, panel.width - 22)  // follow the collapsing panel so drop hit areas never extend past it
+      width: Math.max(0, panel.width - 22)
       spacing: 2
 
-      Item {  // brand: as tall as the title bar (56 px)
-        Layout.preferredHeight: 56
-        Layout.bottomMargin: 4
-        Layout.fillWidth: true
-        Row {
-          x: 14
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: 10
-          Image {
-            source: "../assets/icons/rancha-256.png"
-            sourceSize.width: 56
-            sourceSize.height: 56
-            width: 28
-            height: 28
-            anchors.verticalCenter: parent.verticalCenter
-            fillMode: Image.PreserveAspectFit
-            smooth: true
-            mipmap: true
-          }
-          Text {
-            text: "Rancha"
-            color: ThemeBridge.text
-            font.family: ThemeBridge.fontBold
-            font.weight: Font.Bold
-            font.pixelSize: 20
-            anchors.verticalCenter: parent.verticalCenter
-            opacity: root.expanded ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
-          }
-        }
-        // Collapsed: click the logo to open the sidebar, and an outward arrow right against the logo says so.
-        MouseArea {
-          x: 14
-          anchors.verticalCenter: parent.verticalCenter
-          width: 28
-          height: 28
-          enabled: root.collapsed
-          cursorShape: root.collapsed ? Qt.PointingHandCursor : Qt.ArrowCursor
-          onClicked: SettingsBridge.sidebarCollapsed = false
-        }
-        Icon {
-          visible: root.collapsed
-          x: 44
-          anchors.verticalCenter: parent.verticalCenter
-          name: "chevR"
-          size: 14
-          lineWidth: 2.4
-          color: ThemeBridge.accentColor
-        }
-        MouseArea {
-          visible: root.collapsed
-          x: 44
-          anchors.verticalCenter: parent.verticalCenter
-          width: 18
-          height: 28
-          cursorShape: Qt.PointingHandCursor
-          onClicked: SettingsBridge.sidebarCollapsed = false
-        }
-        // Expanded: the collapse button opposite the name and logo.
-        Rectangle {
-          visible: root.expanded
-          anchors.right: parent.right
-          anchors.rightMargin: 0
-          anchors.verticalCenter: parent.verticalCenter
-          width: 32
-          height: 32
-          radius: ThemeBridge.radiusSmall
-          color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b,
-                         collapseArea.containsMouse ? 0.24 : 0.12)
-          border.width: 1
-          border.color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b,
-                                collapseArea.containsMouse ? 0.65 : 0.35)
-          Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
-          Behavior on border.color { ColorAnimation { duration: ThemeBridge.fastMs } }
-          Icon {
-            anchors.centerIn: parent
-            name: "collapse"
-            size: 18
-            lineWidth: 2.2
-            color: ThemeBridge.tint
-          }
-          MouseArea {
-            id: collapseArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: { SoundBridge.play("tap"); SettingsBridge.sidebarCollapsed = true }
-          }
-          RToolTip { shown: collapseArea.containsMouse; text: "Collapse the sidebar"; delay: 600 }
-        }
-      }
-
-      NavItem { id: navHome; dropId: "@home"; label: "Home"; iconName: "home"; active: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""; onClicked: LibraryModel.open(""); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
       NavItem { label: "All items"; iconName: "list"; active: LibraryModel.viewType === "all"; onClicked: LibraryModel.showAll(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
       NavItem { label: "Favorites"; iconName: "star"; active: LibraryModel.viewType === "favorites"; onClicked: LibraryModel.showFavorites(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
       NavItem { label: "Recent"; iconName: "clock"; active: LibraryModel.viewType === "recent"; onClicked: LibraryModel.showRecent(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }

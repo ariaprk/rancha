@@ -52,7 +52,8 @@ Item {
     }
   }
 
-  readonly property color accent: ThemeBridge.tint
+  readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
+  readonly property color accent: darkStyle ? ThemeBridge.accentColor : ThemeBridge.tint
   readonly property bool dark: ThemeBridge.isDark
   function accentOnWhite(share) {   // color-mix(in srgb, accent share, #fff)
     return Qt.rgba(accent.r * share + (1 - share), accent.g * share + (1 - share), accent.b * share + (1 - share), 1)
@@ -61,20 +62,29 @@ Item {
     return Qt.rgba(accent.r, accent.g, accent.b, alpha)
   }
 
+  // Dark restyle: the flat #101010 background carries one very soft glow of the user's accent in the top right.
+  Glow {
+    visible: root.darkStyle && ThemeBridge.ambientStrength > 0
+    cx: root.width * 0.94; cy: root.height * 0.02; rx: 980; ry: 700
+    inner: root.accentAlpha(ThemeBridge.ambientStrength)
+    fade: 0.72
+  }
+
   // the accent light of the "ambient" setting: top left strong, bottom right faint
   Glow {
-    visible: ThemeBridge.ambientStrength > 0
+    visible: !root.darkStyle && ThemeBridge.ambientStrength > 0
     cx: root.width * 0.08; cy: root.height * -0.10; rx: 980; ry: 660
     inner: root.accentAlpha(ThemeBridge.ambientStrength)
   }
   Glow {
-    visible: ThemeBridge.ambientStrength > 0
+    visible: !root.darkStyle && ThemeBridge.ambientStrength > 0
     cx: root.width; cy: root.height * 1.10; rx: 760; ry: 540
     inner: root.accentAlpha(root.dark ? 0.18 : 0.12)
   }
 
   // the gentle shade over the lower half (linear-gradient(180deg, transparent 55%, shade-bottom))
   Rectangle {
+    visible: !root.darkStyle
     anchors.fill: parent
     gradient: Gradient {
       GradientStop { position: 0.0; color: Qt.rgba(ThemeBridge.shadeBottom.r, ThemeBridge.shadeBottom.g, ThemeBridge.shadeBottom.b, 0) }
@@ -85,6 +95,7 @@ Item {
 
   // the soft light around the middle
   Glow {
+    visible: !root.darkStyle
     cx: root.width * 0.58; cy: root.height * 0.42; rx: 1180; ry: 800
     inner: ThemeBridge.lightCenter
     fade: 0.72
@@ -92,12 +103,12 @@ Item {
 
   // the airy halos: accent mixed with white in Light, a low accent glow in Dark
   Glow {
-    visible: ThemeBridge.ambientStrength > 0
+    visible: !root.darkStyle && ThemeBridge.ambientStrength > 0
     cx: root.width * 0.92; cy: root.height * 0.04; rx: 820; ry: 620
     inner: root.dark ? root.accentAlpha(0.22) : root.accentOnWhite(0.26)
   }
   Glow {
-    visible: ThemeBridge.ambientStrength > 0
+    visible: !root.darkStyle && ThemeBridge.ambientStrength > 0
     cx: root.width * 0.04; cy: root.height; rx: 740; ry: 560
     inner: root.dark ? root.accentAlpha(0.14) : root.accentOnWhite(0.16)
   }
