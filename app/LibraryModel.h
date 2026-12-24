@@ -4,6 +4,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
@@ -149,7 +150,16 @@ class LibraryModel : public QAbstractListModel {
   // "Add a folder": scans `folder` for `content` (games | roms | videos | comics | music | all) and opens the preview.
   // Things are added into the open folder (Home on the All items / Favorites / Recent pages).
   Q_INVOKABLE void addFolder(const QUrl& folder, const QString& content);
+  // A music folder is a playlist's source: it is scanned in the background and every song inside it is added
+  // directly (no preview dialog, no tick boxes), then musicFoldersRescanned(add = true) says so.
   Q_INVOKABLE void addFolders(const QStringList& paths, const QString& content);  // a queue: one preview after another
+  // Rescans music folders in the background, adds every new song and drops audio items whose files are gone.
+  // `paths` empty is fine: the missing songs are checked without scanning a folder.
+  Q_INVOKABLE void rescanMusicFolders(const QStringList& paths);
+  Q_INVOKABLE void importMusicFolders(const QStringList& paths);
+  // Startup check: removes missing audio items from the library (and returns their ids so the playlists can
+  // forget them too). Items on a folder that is not there at all (for example an unplugged drive) are kept.
+  Q_INVOKABLE QStringList removeMissingAudio();
   // "Add several files at once" and files dropped on the window: the kind comes from the extension, folders go to
   // the folder scan (foldersToScan).
   Q_INVOKABLE void addFiles(const QList<QUrl>& files);
@@ -276,6 +286,8 @@ class LibraryModel : public QAbstractListModel {
   // in the open playlist (also songs that were in the library already).
   void folderImported(const QString& folder);
   void filesImported(const QStringList& paths);
+  // A background music folder scan finished. Result: {ok, error, add, folders, added, removedIds, removed}.
+  void musicFoldersRescanned(const QVariantMap& result);
   void queryChanged();
   void viewChanged();
   void statusChanged();
@@ -334,6 +346,11 @@ class LibraryModel : public QAbstractListModel {
   QString launchVideoExternal(const QString& path, const QString& name, const std::string& player,
                               const std::string& argsTemplate);
   void recordVideoOpened(const rancha::Item& item, const QString& name, const QString& statusText);
+  void startMusicFolders(const QStringList& paths, bool add);
+  void finishMusicFolders(int generation, bool add, const QStringList& requested, const QStringList& scanned,
+                          const std::shared_ptr<std::vector<rancha::ImportNode>>& nodes, const QString& problem);
+  QThreadPool musicScanPool_;
+  int musicScanGeneration_ = 0;
 
   std::vector<rancha::Item> items_;
   rancha::ItemIndex byId_;

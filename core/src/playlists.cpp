@@ -33,7 +33,8 @@ std::string lower(std::string s) {
 
 std::string playlistsToJson(const std::vector<Playlist>& lists) {
   json arr = json::array();
-  for (const auto& p : lists) arr.push_back({{"id", p.id}, {"name", p.name}, {"items", p.items}});
+  for (const auto& p : lists)
+    arr.push_back({{"id", p.id}, {"name", p.name}, {"items", p.items}, {"folders", p.folders}});
   return json{{"version", 1}, {"playlists", arr}}.dump(2);
 }
 
@@ -61,6 +62,15 @@ std::vector<Playlist> playlistsFromJson(const std::string& body) {
         if (s.is_string() && !s.get<std::string>().empty()) {
           const std::string id = s.get<std::string>();
           if (songs.insert(id).second) p.items.push_back(id);
+        }
+    }
+    const auto folders = e.find("folders");
+    if (folders != e.end() && folders->is_array()) {
+      std::set<std::string> seenFolders;
+      for (const auto& f : *folders)
+        if (f.is_string()) {
+          const std::string folder = trimmed(f.get<std::string>());
+          if (!folder.empty() && seenFolders.insert(folder).second) p.folders.push_back(folder);
         }
     }
     out.push_back(std::move(p));

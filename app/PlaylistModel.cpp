@@ -1,6 +1,7 @@
 #include "PlaylistModel.h"
 
 #include <QDateTime>
+#include <QDir>
 #include <QRandomGenerator>
 
 #include <algorithm>
@@ -148,6 +149,49 @@ void PlaylistModel::addSongs(const QString& id, const QStringList& itemIds, int 
   save();
 }
 
+QStringList PlaylistModel::foldersOf(const QString& id) const {
+  QStringList out;
+  const int i = indexOf(id);
+  if (i < 0) return out;
+  for (const std::string& folder : lists_[static_cast<size_t>(i)].folders) out << QString::fromStdString(folder);
+  return out;
+}
+
+void PlaylistModel::addFolders(const QString& id, const QStringList& folders) {
+  const int i = indexOf(id);
+  if (i < 0) return;
+  auto& have = lists_[static_cast<size_t>(i)].folders;
+  bool changed = false;
+  for (const QString& raw : folders) {
+    QString clean = QDir::cleanPath(QDir::fromNativeSeparators(raw.trimmed()));
+    if (clean.isEmpty() || clean == QLatin1String(".")) continue;
+    while (clean.size() > 1 && clean.endsWith(QLatin1Char('/'))) clean.chop(1);
+    const std::string folder = clean.toStdString();
+    if (std::find(have.begin(), have.end(), folder) != have.end()) continue;
+    have.push_back(folder);
+    changed = true;
+  }
+  if (!changed) return;
+  emit dataChanged(index(i), index(i), {SongCountRole});  // also tells the folder watcher to refresh
+  bumpRevision();
+  save();
+}
+
+void PlaylistModel::forgetSongs(const QStringList& itemIds) {
+  const auto ids = toStd(itemIds);
+  if (ids.empty()) return;
+  bool changed = false;
+  for (std::size_t i = 0; i < lists_.size(); ++i) {
+    if (rancha::forgetSongs(lists_[i], ids) == 0) continue;
+    changed = true;
+    emit dataChanged(index(static_cast<int>(i)), index(static_cast<int>(i)), {SongCountRole});
+  }
+  if (!changed) return;
+  if (indexOf(currentId_) >= 0) showCurrent();
+  bumpRevision();
+  save();
+}
+
 bool PlaylistModel::containsSong(const QString& id, const QString& itemId) const {
   const int i = indexOf(id);
   if (i < 0 || itemId.isEmpty()) return false;
@@ -220,9 +264,13 @@ QStringList PlaylistModel::songsOf(const QString& id) const {
 
 QVariantList PlaylistModel::all() const {
   QVariantList out;
-  for (const rancha::Playlist& p : lists_)
+  for (const rancha::Playlist& p : lists_) {
+    QStringList folders;
+    for (const std::string& folder : p.folders) folders << QString::fromStdString(folder);
     out << QVariantMap{{"id", QString::fromStdString(p.id)},
                        {"name", QString::fromStdString(p.name)},
-                       {"count", static_cast<int>(p.items.size())}};
+                       {"count", static_cast<int>(p.items.size())},
+                       {"folders", folders}};
+  }
   return out;
 }

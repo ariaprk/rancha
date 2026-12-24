@@ -12,6 +12,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
+#include <QMetaObject>
 #include <QMimeData>
 #include <QPainter>
 #include <QProcess>
@@ -23,8 +24,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <nlohmann/json.hpp>
 
 #include "LibraryModel.h"
@@ -40,6 +43,7 @@
 #include "VideoPlayer.h"
 #include "SongListModel.h"
 #include "ThemeBridge.h"
+#include "rancha/folder_watch.h"
 #include "rancha/game_options.h"
 #include "rancha/big_picture.h"
 #include "rancha/cover.h"
@@ -148,9 +152,47 @@ bool playAudioItem(const rancha::Item& item) {
   return true;
 }
 
+QStringList cleanFolderList(const QStringList& paths) {
+  QStringList out;
+  for (const QString& raw : paths) {
+    QString clean = QDir::cleanPath(QDir::fromNativeSeparators(raw.trimmed()));
+    if (clean.isEmpty() || clean == QLatin1String(".")) continue;
+    while (clean.size() > 1 && clean.endsWith(QLatin1Char('/'))) clean.chop(1);
+    if (!out.contains(clean)) out << clean;
+  }
+  return out;
+}
+
+void collectMusicLeaves(const std::vector<rancha::ScanNode>& nodes, std::vector<rancha::ImportNode>& out) {
+  for (const auto& node : nodes) {
+    if (node.kind == rancha::ItemKind::Collection) {
+      collectMusicLeaves(node.children, out);
+      continue;
+    }
+    if (node.kind != rancha::ItemKind::Audio || !node.target || node.target->empty()) continue;
+    rancha::ImportNode leaf;
+    leaf.name = node.name;
+    leaf.kind = rancha::ItemKind::Audio;
+    leaf.target = node.target;
+    out.push_back(std::move(leaf));
+  }
+}
+
+// A missing file inside a scanned playlist folder is really gone. One outside all scanned folders is only
+// removed when its parent folder still exists (so songs on an unplugged drive are kept).
+bool missingMusicGone(const std::string& path, const QStringList& scanned) {
+  for (const QString& folder : scanned)
+    if (rancha::isUnderFolder(path, folder.toStdString())) return true;
+  const auto parent = rancha::pathFromUtf8(path).parent_path();
+  if (parent.empty()) return false;
+  std::error_code ec;
+  return std::filesystem::is_directory(parent, ec);
+}
+
 }  // namespace
 
 LibraryModel::~LibraryModel() {
+  musicScanPool_.waitForDone();
   for (const auto& path : std::as_const(tempPictures_)) QFile::remove(path);
   // Pictures chosen in an editor that was then cancelled are not used by any item: they are removed here.
   if (repo_ && covers_) {
@@ -950,12 +992,162 @@ void LibraryModel::addFolders(const QStringList& paths, const QString& content) 
   for (const auto& p : paths)
     if (!p.trimmed().isEmpty()) clean << p;
   if (clean.isEmpty()) return;
+  // A music folder is the playlist's own source: every audio file inside it belongs in the list, so add them
+  // directly in the background instead of opening the tick-box preview (like Tauon's folder rescan).
+  if (content == QLatin1String("music")) {
+    importMusicFolders(clean);
+    return;
+  }
   std::optional<std::string> parentId;
   // Songs live in playlists, never inside a folder that happens to be open on another page.
-  if (content != QLatin1String("music") && viewType_ == rancha::ViewType::Folder && !currentId_.empty() &&
-      find(currentId_))
-    parentId = currentId_;
+  if (viewType_ == rancha::ViewType::Folder && !currentId_.empty() && find(currentId_)) parentId = currentId_;
   folderImport_->start(parentId, nameOrHome(parentId), clean, content);
+}
+
+void LibraryModel::rescanMusicFolders(const QStringList& paths) { startMusicFolders(paths, false); }
+
+void LibraryModel::importMusicFolders(const QStringList& paths) { startMusicFolders(paths, true); }
+
+void LibraryModel::startMusicFolders(const QStringList& paths, bool add) {
+  const QStringList requested = cleanFolderList(paths);
+  if (!repo_) {
+    QVariantMap result;
+    result[QStringLiteral("ok")] = false;
+    result[QStringLiteral("error")] = notOpen();
+    result[QStringLiteral("add")] = add;
+    result[QStringLiteral("folders")] = QVariantList{};
+    result[QStringLiteral("removedIds")] = QVariantList{};
+    result[QStringLiteral("removed")] = 0;
+    result[QStringLiteral("added")] = 0;
+    emit musicFoldersRescanned(result);
+    return;
+  }
+  const int generation = ++musicScanGeneration_;
+  musicScanPool_.start([this, generation, add, requested] {
+    auto nodes = std::make_shared<std::vector<rancha::ImportNode>>();
+    QStringList scanned;
+    QString problem;
+    try {
+      for (const QString& folder : requested) {
+        const std::string path = folder.toStdString();
+        std::error_code ec;
+        if (!std::filesystem::is_directory(rancha::pathFromUtf8(path), ec)) continue;
+        rancha::ScanOptions options;
+        options.content = rancha::ScanContent::Music;
+        options.subfolders = true;
+        const rancha::FolderScan scan = rancha::scanFolder(path, options);
+        scanned << folder;
+        collectMusicLeaves(scan.nodes, *nodes);
+      }
+    } catch (const std::exception& error) {
+      problem = QString::fromUtf8(error.what());
+    }
+    QMetaObject::invokeMethod(
+        this,
+        [this, generation, add, requested, scanned, nodes, problem] {
+          finishMusicFolders(generation, add, requested, scanned, nodes, problem);
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+void LibraryModel::finishMusicFolders(int generation, bool add, const QStringList& requested,
+                                      const QStringList& scanned,
+                                      const std::shared_ptr<std::vector<rancha::ImportNode>>& nodes,
+                                      const QString& problem) {
+  if (generation != musicScanGeneration_ || !repo_) return;
+  auto resultFor = [&](bool ok, const QString& error) {
+    QVariantMap result;
+    result[QStringLiteral("ok")] = ok;
+    result[QStringLiteral("error")] = error;
+    result[QStringLiteral("add")] = add;
+    QVariantList folderList;
+    for (const QString& f : scanned) folderList << f;
+    result[QStringLiteral("folders")] = folderList;
+    result[QStringLiteral("removedIds")] = QVariantList{};
+    result[QStringLiteral("removed")] = 0;
+    result[QStringLiteral("added")] = 0;
+    return result;
+  };
+  if (!problem.isEmpty()) {
+    emit musicFoldersRescanned(resultFor(false, problem));
+    return;
+  }
+  if (add && requested.size() > 0 && scanned.isEmpty()) {
+    emit musicFoldersRescanned(resultFor(false, QStringLiteral("That folder could not be opened.")));
+    return;
+  }
+
+  QStringList removedIds;
+  try {
+    // Files that went missing while their folder is still there (renamed or deleted): the old library entry is
+    // no longer useful, so it is removed everywhere (the new name is imported below as a new song).
+    std::vector<std::string> removeItems;
+    for (const auto& item : repo_->listItems()) {
+      if (item.kind != rancha::ItemKind::Audio || !item.target || item.target->empty()) continue;
+      std::error_code ec;
+      if (std::filesystem::exists(rancha::pathFromUtf8(*item.target), ec)) continue;
+      if (missingMusicGone(*item.target, scanned)) removeItems.push_back(item.id);
+    }
+    if (!removeItems.empty()) {
+      const rancha::DeleteResult deleted = repo_->deleteMany(removeItems);
+      if (covers_)
+        for (const auto& file : deleted.covers) covers_->remove(file);
+      for (const auto& id : removeItems) removedIds << QString::fromStdString(id);
+    }
+  } catch (const std::exception& error) {
+    emit musicFoldersRescanned(resultFor(false, QString::fromUtf8(error.what())));
+    return;
+  }
+
+  int added = 0;
+  if (nodes && !nodes->empty()) {
+    try {
+      const rancha::TreeImportResult imported = repo_->importTree(std::nullopt, *nodes);
+      added = imported.added;
+    } catch (const std::exception& error) {
+      emit musicFoldersRescanned(resultFor(false, QString::fromUtf8(error.what())));
+      return;
+    }
+  }
+
+  if (added > 0 || !removedIds.isEmpty()) {
+    refresh();
+    if (SongListModel* songs = SongListModel::instance()) songs->reload();
+  }
+
+  QVariantMap result = resultFor(true, QString());
+  result[QStringLiteral("added")] = added;
+  QVariantList removedList;
+  for (const QString& id : removedIds) removedList << id;
+  result[QStringLiteral("removedIds")] = removedList;
+  result[QStringLiteral("removed")] = removedList.size();
+  emit musicFoldersRescanned(result);
+}
+
+QStringList LibraryModel::removeMissingAudio() {
+  QStringList removed;
+  if (!repo_) return removed;
+  try {
+    std::vector<std::string> removeItems;
+    for (const auto& item : repo_->listItems()) {
+      if (item.kind != rancha::ItemKind::Audio || !item.target || item.target->empty()) continue;
+      std::error_code ec;
+      if (std::filesystem::exists(rancha::pathFromUtf8(*item.target), ec)) continue;
+      const auto parent = rancha::pathFromUtf8(*item.target).parent_path();
+      if (parent.empty() || !std::filesystem::is_directory(parent, ec)) continue;  // an unplugged drive keeps its songs
+      removeItems.push_back(item.id);
+    }
+    if (removeItems.empty()) return removed;
+    const rancha::DeleteResult deleted = repo_->deleteMany(removeItems);
+    if (covers_)
+      for (const auto& file : deleted.covers) covers_->remove(file);
+    for (const auto& id : removeItems) removed << QString::fromStdString(id);
+    refresh();
+  } catch (const std::exception& error) {
+    qWarning("Could not remove the missing songs: %s", error.what());
+  }
+  return removed;
 }
 
 void LibraryModel::addFiles(const QList<QUrl>& files) {

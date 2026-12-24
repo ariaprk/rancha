@@ -318,6 +318,7 @@ Item {
         isFavorite: lib.songFavorite(gridItem.modelData.itemId)
         isSelected: lib.isSelected(gridItem.modelData.itemId)
         isMissing: gridItem.modelData.missing
+        missingRed: true
         storeNotInstalled: false
         isRunning: false
         onActivated: lib.songActivated(gridItem.index)
@@ -393,7 +394,7 @@ Item {
              ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
              : rowArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
              : "transparent"
-      opacity: modelData.missing ? 0.45 : 1
+      opacity: 1
 
       MouseArea {
         id: rowArea
@@ -492,7 +493,8 @@ Item {
               Layout.fillWidth: true
               elide: Text.ElideRight
               text: songRow.modelData.title || ""
-              color: songRow.playing ? ThemeBridge.tint : ThemeBridge.text
+              color: songRow.playing ? ThemeBridge.tint
+                     : songRow.modelData.missing ? "#ff6b6b" : ThemeBridge.text
               font.family: ThemeBridge.fontBold
               font.weight: Font.DemiBold
               font.pixelSize: 15

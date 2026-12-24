@@ -19,6 +19,15 @@ ApplicationWindow {
     GameStoresBridge.start()
     const known = LibraryModel.syncStoreGames(GameStoresBridge.gamesForLibrary())
     GameStoresBridge.setItemIds(known)
+    // A song whose file is no longer there (renamed or deleted) has no use: remove it from the library, Home's
+    // Recent and every playlist. Songs on an unplugged drive are kept (until the folder is scanned again).
+    Qt.callLater(function () {
+      const removed = LibraryModel.removeMissingAudio()
+      if (removed.length > 0) {
+        PlaylistModel.forgetSongs(removed)
+        SongListModel.reload()
+      }
+    })
   }
   // Warm up the snapshot window for the maximize / restore move once the main window is first shown
   // (empty and transparent, so nothing of it is seen).
@@ -556,7 +565,12 @@ ApplicationWindow {
   }
   Connections {
     target: LibraryModel
-    function onFoldersToScan(paths) { contentDialog.askFor(paths) }
+    function onFoldersToScan(paths) {
+      // Music folders are taken whole: while the Music page is open, dropped folders are imported directly
+      // (no content question, no tick-box preview).
+      if (musicPage.visible) LibraryModel.addFolders(paths, "music")
+      else contentDialog.askFor(paths)
+    }
     function onRevealRow(row) { grid.positionViewAtIndex(row, GridView.Contain); list.positionViewAtIndex(row, ListView.Contain) }
     function onGameScreenRequested(id) { gameScreen.openFor(id) }
   }

@@ -47,6 +47,11 @@ class PlaylistModel : public QAbstractListModel {
   Q_INVOKABLE void remove(const QString& id);
   Q_INVOKABLE void moveTab(int from, int to);
   Q_INVOKABLE void addSongs(const QString& id, const QStringList& itemIds, int at = -1);  // songs already there skipped
+  // Folder roots given to a playlist: Rescan folder and "watch folders" use the roots themselves, so even an
+  // empty playlist still knows where its songs came from.
+  Q_INVOKABLE QStringList foldersOf(const QString& id) const;
+  Q_INVOKABLE void addFolders(const QString& id, const QStringList& folders);
+  Q_INVOKABLE void forgetSongs(const QStringList& itemIds);  // removes these songs from every playlist
   Q_INVOKABLE bool containsSong(const QString& id, const QString& itemId) const;
   Q_INVOKABLE bool hasAll(const QString& id, const QStringList& itemIds) const;  // true when every song is in it
   // The "Add to playlist" menu: all songs there -> remove them; otherwise add the missing ones.

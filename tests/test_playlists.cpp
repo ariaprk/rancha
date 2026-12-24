@@ -10,11 +10,14 @@ void testPlaylists() {
   using rancha::Playlist;
 
   // JSON round trip; a song written twice (an old file) is kept once.
-  std::vector<Playlist> lists = {{"pl-1", "Road trip", {"a", "b"}}, {"pl-2", "Empty", {}}};
+  std::vector<Playlist> lists = {{"pl-1", "Road trip", {"a", "b"}, {"/music/rock", "/music/jazz"}}, {"pl-2", "Empty", {}, {}}};
   CHECK(rancha::playlistsFromJson(rancha::playlistsToJson(lists)) == lists);
-  const auto deduped = rancha::playlistsFromJson(R"({"playlists":[{"id":"p","items":["a","b","a","","b"]}]})");
+  const auto deduped = rancha::playlistsFromJson(R"({"playlists":[{"id":"p","items":["a","b","a","","b"],"folders":[" /m/a ","/m/a","","/m/b"]}]})");
   CHECK(deduped.size() == 1);
-  if (deduped.size() == 1) CHECK((deduped[0].items == std::vector<std::string>{"a", "b"}));
+  if (deduped.size() == 1) {
+    CHECK((deduped[0].items == std::vector<std::string>{"a", "b"}));
+    CHECK((deduped[0].folders == std::vector<std::string>{"/m/a", "/m/b"}));
+  }
 
   // Broken or odd bodies.
   CHECK(rancha::playlistsFromJson("").empty());

@@ -20,6 +20,7 @@ Item {
   required property bool isFavorite
   required property bool isSelected
   required property bool isMissing  // its file or folder was not found
+  property bool missingRed: false  // music: a missing song's name is red (it cannot be played)
   required property bool storeNotInstalled  // owned in a connected store but not installed yet
   required property bool isRunning  // started by Rancha and still running
   property bool compact: false
@@ -303,7 +304,8 @@ Item {
       Text {
         width: parent.width
         text: root.name
-        color: root.isMissing || root.storeNotInstalled ? ThemeBridge.textDim : ThemeBridge.text
+        color: root.isMissing && root.missingRed ? "#ff6b6b"
+               : root.isMissing || root.storeNotInstalled ? ThemeBridge.textDim : ThemeBridge.text
         // as .card-text-wrap in Electron (overflow-wrap: anywhere): break between words, inside a word only when it is too long
         wrapMode: root.compact || root.subtitle !== "" ? Text.NoWrap : Text.WrapAtWordBoundaryOrAnywhere
         maximumLineCount: root.compact || root.subtitle !== "" ? 1 : 2

@@ -47,7 +47,9 @@ RMenu {
       else list.push({ label: LibraryModel.openLabel(item.kind), run: () => root.launchRequested(item.id) })
       if (item.target !== "" && !item.missing && !item.storeNotInstalled) list.push({ label: "Show in file manager", run: () => LibraryModel.revealInFileManager(item.id) })
       if (item.missing) {
-        list.push({ label: "Locate file…", run: () => root.locateRequested(item.id, false) })
+        // A renamed song is a new song when the folder is rescanned; the old entry is removed, so "Locate" is
+        // only offered for the other kinds.
+        if (item.kind !== "audio") list.push({ label: "Locate file…", run: () => root.locateRequested(item.id, false) })
         if (item.kind === "readable") list.push({ label: "Locate folder…", run: () => root.locateRequested(item.id, true) })
       }
     }

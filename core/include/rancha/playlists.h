@@ -1,9 +1,10 @@
 #pragma once
 // PLAYLISTS (R11, Qt app only): the user's playlists of the Music page (the tabs at the top, like Tauon's playlist
 // bar). Kept in the data folder as playlists.json:
-//   {"version": 1, "playlists": [{"id": "pl-…", "name": "Road trip", "items": ["<item id>", …]}]}
-// A playlist holds library item ids in its own order, each song at most once. Songs that were
-// removed from the library are left in the file (the list hides them), so restoring a backup brings them back.
+//   {"version": 1, "playlists": [{"id": "pl-…", "name": "Road trip", "items": ["<item id>", …], "folders": ["/music/…"]}]}
+// A playlist holds library item ids in its own order, each song at most once. "folders" are the folder roots
+// the playlist was given: rescanning them finds added songs (and drops songs whose files are gone).
+// Songs that were removed from the library are left in the file (the list hides them), so restoring a backup brings them back.
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -15,6 +16,7 @@ struct Playlist {
   std::string id;
   std::string name;
   std::vector<std::string> items;
+  std::vector<std::string> folders;  // folder roots this playlist watches (music folders)
   bool operator==(const Playlist&) const = default;
 };
 

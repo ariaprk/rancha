@@ -25,6 +25,7 @@
 #include "rancha/sample_library.h"
 
 LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
+  musicScanPool_.setMaxThreadCount(1);
   FolderImport::Hooks hooks;
   hooks.existingKeys = [this] { return repo_ ? repo_->existingTargets() : std::unordered_set<std::string>{}; };
   hooks.importTree = [this](const std::optional<std::string>& parentId, const std::vector<rancha::ImportNode>& nodes) {

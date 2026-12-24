@@ -206,6 +206,15 @@ Item {
   function isSelected(row) { return page.selection.indexOf(row) >= 0 }
   function selectedSongs() { return SongListModel.songsAt(page.selection.slice().sort((a, b) => a - b)) }
   function selectedIds() { return selectedSongs().map(s => s.itemId) }
+  // Every selected row, missing files included: a missing song must still be removable from the playlist.
+  function selectedRowIds() {
+    const out = []
+    for (const r of page.selection) {
+      const s = SongListModel.songAt(r)
+      if (s && s.itemId) out.push(s.itemId)
+    }
+    return out
+  }
   property int favoriteRevision: 0
   function toggleFavoriteIds(ids) {
     const valid = ids.filter(id => id && String(id).length > 0)
@@ -233,7 +242,12 @@ Item {
   function librarySelectedSongs() { return musicLibraryView ? musicLibraryView.selectedSongs() : [] }
   function playLibrarySong(index) {
     const song = page.librarySongs[index]
-    if (!song || song.missing) return
+    if (!song || !song.itemId) return
+    // Check the file at the moment it is played: if it was renamed or removed, it turns red and does not play.
+    SongListModel.refreshSong(song.itemId)
+    const fresh = SongListModel.songById(song.itemId)
+    page.refreshLibrary()
+    if (!fresh || fresh.missing) return
     const songs = page.librarySongs.filter(s => s && !s.missing)
     let start = 0
     for (let i = 0; i < songs.length; ++i) if (songs[i].itemId === song.itemId) { start = i; break }
@@ -269,8 +283,17 @@ Item {
   // Playing a song from the list (double-click, or Play in the right-click menu) ends the search: the box is
   // cleared and the whole playlist shows again, so the playing song is in the list.
   function playFrom(row) {
+    const song = SongListModel.songAt(row)
+    if (!song || !song.itemId) return
+    // Stat the file again before playing: a song renamed or removed during this session turns red and is not
+    // played (it is removed from the library on the next folder rescan / app start).
+    SongListModel.refreshSong(song.itemId)
+    const fresh = SongListModel.songById(song.itemId)
+    if (!fresh || fresh.missing) return
     const songs = SongListModel.allShown()
-    MusicPlayer.playList(songs, Math.max(0, row))
+    let start = songs.findIndex(s => s.itemId === song.itemId)
+    if (start < 0) start = 0
+    if (songs.length > 0) MusicPlayer.playList(songs, start)
     page.clearSearch()
   }
   function editTags(songs) {
@@ -295,12 +318,30 @@ Item {
   // Songs just added (Add folder, Add songs, files dropped on the window) go into the open playlist;
   // with no playlist yet, one named after the folder is made. Songs already in the library count too.
   // Settings > Music > watch folders: new songs in a playlist's folders join that playlist.
+  // The folders a playlist was given are saved on the playlist (PlaylistModel.foldersOf); older playlists
+  // without saved folders fall back to the folders of their songs and save them on the next rescan.
+  function playlistFolders(id) {
+    if (!id) return []
+    const stored = PlaylistModel.foldersOf(id)
+    if (stored && stored.length > 0) return stored
+    return SongListModel.songFolders(PlaylistModel.songsOf(id))
+  }
+  function allPlaylistFolders() {
+    const dirs = []
+    for (const pl of PlaylistModel.all()) {
+      const stored = PlaylistModel.foldersOf(pl.id)
+      const folders = stored && stored.length > 0 ? stored : SongListModel.songFolders(PlaylistModel.songsOf(pl.id))
+      if (folders.length > 0 && (!stored || stored.length === 0)) PlaylistModel.addFolders(pl.id, folders)
+      for (const f of folders) if (dirs.indexOf(f) < 0) dirs.push(f)
+    }
+    return dirs
+  }
   property var pendingWatch: null  // the playlists the next filesImported belongs to
   function refreshWatch() {
     if (!SettingsBridge.musicWatchFolders) { SongListModel.watchFolders([]); return }
     const dirs = []
     for (const pl of PlaylistModel.all())
-      for (const f of SongListModel.songFolders(PlaylistModel.songsOf(pl.id)))
+      for (const f of page.playlistFolders(pl.id))
         if (dirs.indexOf(f) < 0) dirs.push(f)
     SongListModel.watchFolders(dirs)
   }
@@ -311,7 +352,7 @@ Item {
       if (!SettingsBridge.musicWatchFolders) return
       const targets = []
       for (const pl of PlaylistModel.all()) {
-        const folders = SongListModel.songFolders(PlaylistModel.songsOf(pl.id))
+        const folders = page.playlistFolders(pl.id)
         if (roots.some(r => folders.indexOf(r) >= 0)) targets.push(pl.id)
       }
       if (targets.length === 0) return
@@ -358,16 +399,105 @@ Item {
     page.showPlaylist()
     watchRefresh.restart()
   }
+  // ----- music folders: add them whole, rescan them in the background --------------------------------------
+  property bool musicScanPending: false
+  property bool musicScanSilent: true
+  property bool openedRescan: false
+  function startMusicRescan(folders, silent) {
+    const list = []
+    for (const raw of (folders || [])) {
+      const f = String(raw)
+      if (f !== "" && list.indexOf(f) < 0) list.push(f)
+    }
+    if (list.length === 0) {
+      if (!silent) LibraryModel.showStatus("No folders to rescan")
+      return
+    }
+    page.musicScanSilent = page.musicScanPending ? (page.musicScanSilent && silent) : silent
+    page.musicScanPending = true
+    LibraryModel.rescanMusicFolders(list)
+  }
+  function rescanAllMusic(silent) { page.startMusicRescan(page.allPlaylistFolders(), silent) }
+  function rescanPlaylistMusic(id) {
+    if (!id) { page.rescanAllMusic(false); return }
+    const stored = PlaylistModel.foldersOf(id)
+    const folders = stored && stored.length > 0 ? stored : SongListModel.songFolders(PlaylistModel.songsOf(id))
+    if (folders.length > 0 && (!stored || stored.length === 0)) PlaylistModel.addFolders(id, folders)
+    page.startMusicRescan(folders, false)
+  }
+  function onMusicFoldersRescanned(result) {
+    const wasSilent = page.musicScanSilent
+    page.musicScanPending = false
+    page.musicScanSilent = true
+    if (!result) return
+    if (!result.ok) {
+      if (!wasSilent || result.add) LibraryModel.showStatus(result.error || "Could not scan the music folder.")
+      return
+    }
+    const removed = (result.removedIds || []).map(String)
+    const added = result.added || 0
+    if (removed.length > 0) PlaylistModel.forgetSongs(removed)
+    const changed = added > 0 || removed.length > 0
+    if (changed || result.add) SongListModel.reload()
+    const folders = (result.folders || []).map(String)
+    if (result.add) {
+      let id = PlaylistModel.currentId
+      if (id === "") {
+        const name = folders.length > 0 ? folders[0].replace(/[\\/]+$/, "").split(/[\\/]/).pop() : ""
+        id = PlaylistModel.create(folders.length === 1 ? name : "")
+      }
+      if (id !== "") {
+        PlaylistModel.addFolders(id, folders)
+        const ids = SongListModel.songsUnder(folders)
+        const have = PlaylistModel.songsOf(id)
+        const fresh = ids.filter(i => have.indexOf(i) < 0)
+        if (fresh.length > 0) PlaylistModel.addSongs(id, fresh)
+        PlaylistModel.select(id)
+      }
+      page.showPlaylist()
+    } else if (changed) {
+      for (const pl of PlaylistModel.all()) {
+        const stored = PlaylistModel.foldersOf(pl.id)
+        const plFolders = stored && stored.length > 0 ? stored : SongListModel.songFolders(PlaylistModel.songsOf(pl.id))
+        if (plFolders.length === 0) continue
+        if (!stored || stored.length === 0) PlaylistModel.addFolders(pl.id, plFolders)
+        const ids = SongListModel.songsUnder(plFolders)
+        const have = PlaylistModel.songsOf(pl.id)
+        const fresh = ids.filter(i => have.indexOf(i) < 0)
+        if (fresh.length > 0) PlaylistModel.addSongs(pl.id, fresh)
+      }
+      page.showPlaylist()
+    }
+    if (changed || result.add) {
+      page.selection = page.selection.filter(r => r < SongListModel.count)
+      page.refreshLibrary()
+      watchRefresh.restart()
+    }
+    if (!wasSilent) {
+      const gone = removed.length
+      const parts = []
+      if (added > 0) parts.push(added + (added === 1 ? " new song" : " new songs"))
+      if (gone > 0) parts.push(gone + (gone === 1 ? " missing song removed" : " missing songs removed"))
+      LibraryModel.showStatus(parts.length > 0 ? parts.join(", ") : "Folders are up to date")
+    }
+  }
   Connections {
     target: LibraryModel
     function onFolderImported(folder) { page.addImported([folder]) }
     function onFilesImported(paths) { page.addImported(paths) }
+    function onMusicFoldersRescanned(result) { page.onMusicFoldersRescanned(result) }
   }
   function tabIndex(id) { return PlaylistModel.all().findIndex(p => p.id === id) }
 
   Component.onCompleted: {
     showPlaylist(); LyricsBridge.loadCurrent(); refreshLibrary()
-    if (page.visible) { page.forceActiveFocus(); fitTimer.restart() }
+    if (page.visible) {
+      page.forceActiveFocus(); fitTimer.restart()
+      if (!page.openedRescan) {
+        page.openedRescan = true
+        Qt.callLater(() => { if (page.visible) page.rescanAllMusic(true) })
+      }
+    }
   }
   Connections {
     target: SongListModel
@@ -1084,7 +1214,7 @@ Item {
               height: SettingsBridge.musicRowHeight
               color: page.isSelected(index) ? page.accentSoft : rowArea.containsMouse ? page.tint
                      : SettingsBridge.musicRowStripes && index % 2 ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.025) : "transparent"
-              opacity: missing ? 0.45 : 1
+              opacity: 1
               Row {
                 height: parent.height
                 Repeater {
@@ -1122,6 +1252,7 @@ Item {
                       elide: Text.ElideRight
                       text: cell.modelData
                       color: songRow.playing ? ThemeBridge.tint
+                             : songRow.missing && cell.column === "title" ? "#ff6b6b"
                              : cell.column === "title" ? ThemeBridge.text : ThemeBridge.textDim
                       font.pixelSize: 14
                       font.weight: songRow.playing && cell.column === "title" ? Font.DemiBold : Font.Normal
@@ -1145,7 +1276,15 @@ Item {
                   dragProxy.y = p.y - 15
                 }
                 onClicked: (mouse) => {
-                  if (mouse.button === Qt.MiddleButton) { MusicPlayer.enqueue([SongListModel.songAt(songRow.index)]); return }
+                  if (mouse.button === Qt.MiddleButton) {
+                    const s = SongListModel.songAt(songRow.index)
+                    if (s && s.itemId) {
+                      SongListModel.refreshSong(s.itemId)
+                      const fresh = SongListModel.songById(s.itemId)
+                      if (fresh && !fresh.missing) MusicPlayer.enqueue([fresh])
+                    }
+                    return
+                  }
                   if (mouse.button === Qt.RightButton) {
                     if (!page.isSelected(songRow.index)) page.clickRow(songRow.index, 0)
                     songMenu.popup()
@@ -1243,7 +1382,7 @@ Item {
             text: "Remove from playlist"
             danger: true
             enabled: PlaylistModel.currentId !== ""
-            onTriggered: PlaylistModel.removeSongs(PlaylistModel.currentId, page.selectedIds())
+            onTriggered: PlaylistModel.removeSongs(PlaylistModel.currentId, page.selectedRowIds())
           }
           RMenuSeparator {}
           RMenuItem { text: "Edit tags…"; onTriggered: page.editTags(page.selectedSongs()) }
@@ -1619,7 +1758,7 @@ Item {
   Connections {
     target: page
     function onVisibleChanged() {
-      if (!page.visible) return
+      if (!page.visible) { page.openedRescan = false; return }
       SongListModel.refreshChanged()
       // every time the Music section opens: the keyboard goes to the page (type-to-search) and the columns
       // are fitted to the list width again
@@ -1627,6 +1766,12 @@ Item {
       page.forceActiveFocus()
       fitTimer.restart()
       page.refreshLibrary()
+      // Rescan every playlist folder once when the Music tab opens: new songs are added right away and
+      // songs whose file is gone are removed from the library and the playlists.
+      if (!page.openedRescan) {
+        page.openedRescan = true
+        Qt.callLater(() => { if (page.visible) page.rescanAllMusic(true) })
+      }
     }
   }
 
@@ -1653,16 +1798,13 @@ Item {
     RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Move left"; onTriggered: { const i = page.tabIndex(tabMenu.tabId); PlaylistModel.moveTab(i, i - 1) } }
     RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Move right"; onTriggered: { const i = page.tabIndex(tabMenu.tabId); PlaylistModel.moveTab(i, i + 1) } }
     RMenuSeparator {}
-    // Rescan: the Library means every song, a playlist only its own songs.
+    // Rescan the playlist's folders whole, like Tauon: every song added to the folder joins the list, missing
+    // files are dropped. No picker or preview dialog.
     RMenuItem {
       text: "Rescan folder"
       onTriggered: {
-        const ids = tabMenu.tabId === "" ? [] : PlaylistModel.songsOf(tabMenu.tabId)
-        SongListModel.rescanTags(ids)  // gone files are marked missing
-        const folders = SongListModel.songFolders(ids)
-        PlaylistModel.select(tabMenu.tabId); page.showPlaylist()
-        if (folders.length > 0) LibraryModel.addFolders(folders, "music")  // new files: the import preview
-        else LibraryModel.showStatus("No folders to rescan")
+        if (tabMenu.tabId !== "") { PlaylistModel.select(tabMenu.tabId); page.showPlaylist() }
+        page.rescanPlaylistMusic(tabMenu.tabId)
       }
     }
     RMenuItem {
