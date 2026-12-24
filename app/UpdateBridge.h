@@ -1,36 +1,60 @@
 #pragma once
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
+#include <memory>
+
+#include "rancha/app_update.h"
+
+class QFile;
 class QNetworkAccessManager;
 class QNetworkReply;
+class QThread;
+struct UpdateInstallOutcome;
 
-// Checks GitHub for a newer Rancha release: on start when automatic checks are on or when a previously found
-// update is still remembered, and every 24 hours while the app stays open. A newer version raises updateFound()
-// (the popup in Main.qml); a failed check clears the stale release info, leaves status "failed" and raises
-// checkFailed() (the small red snackbar at the bottom of the window).
+// Checks GitHub for a newer Rancha release and installs it in place (keeping one backup of the
+// previous version). Automatic checks download the matching Linux AppImage / Windows zip; the
+// About page can also start the download by hand. When ready, the user is asked to restart now or
+// later; while waiting, update checks stay off. Linux can replace the running AppImage at once;
+// Windows extracts the new folder and a tiny helper swaps it after the app exits.
 class UpdateBridge : public QObject {
   Q_OBJECT
   QML_ELEMENT
   QML_SINGLETON
 
   Q_PROPERTY(QString currentVersion READ currentVersion CONSTANT)
+  Q_PROPERTY(bool backupCopy READ backupCopy CONSTANT)
+  Q_PROPERTY(bool updatesSupported READ updatesSupported CONSTANT)
   Q_PROPERTY(bool checking READ checking NOTIFY changed)
   Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY changed)
-  Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY changed)  // e.g. "2.0.0" (tag without the leading v)
-  Q_PROPERTY(QString latestTag READ latestTag NOTIFY changed)          // e.g. "v2.0.0"
+  Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY changed)  // e.g. "2.1.0"
+  Q_PROPERTY(QString latestTag READ latestTag NOTIFY changed)          // e.g. "v2.1.0"
   Q_PROPERTY(QString latestName READ latestName NOTIFY changed)
   Q_PROPERTY(QString releaseNotes READ releaseNotes NOTIFY changed)
   Q_PROPERTY(QString releaseUrl READ releaseUrl NOTIFY changed)
-  Q_PROPERTY(QString status READ status NOTIFY changed)  // idle | checking | upToDate | available | failed
+  // idle | checking | upToDate | available | downloading | installing | ready | failed
+  Q_PROPERTY(QString status READ status NOTIFY changed)
+  Q_PROPERTY(bool downloading READ downloading NOTIFY changed)
+  Q_PROPERTY(bool installing READ installing NOTIFY changed)
+  Q_PROPERTY(bool updateReady READ isUpdateReady NOTIFY changed)
+  Q_PROPERTY(double downloadProgress READ downloadProgress NOTIFY changed)
+  Q_PROPERTY(qint64 receivedBytes READ receivedBytes NOTIFY changed)
+  Q_PROPERTY(qint64 totalBytes READ totalBytes NOTIFY changed)
+  Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY changed)
+  Q_PROPERTY(QString backupPath READ backupPath NOTIFY changed)
+  Q_PROPERTY(QString installPath READ installPath NOTIFY changed)
 
  public:
   explicit UpdateBridge(QObject* parent = nullptr);
+  ~UpdateBridge() override;
 
   QString currentVersion() const;
+  bool backupCopy() const { return backupCopy_; }
+  bool updatesSupported() const { return supportsUpdates_; }
   bool checking() const { return checking_; }
   bool updateAvailable() const { return updateAvailable_; }
   QString latestVersion() const { return latestVersion_; }
@@ -39,11 +63,23 @@ class UpdateBridge : public QObject {
   QString releaseNotes() const { return releaseNotes_; }
   QString releaseUrl() const { return releaseUrl_; }
   QString status() const { return status_; }
+  bool downloading() const { return downloading_; }
+  bool installing() const { return installing_; }
+  bool isUpdateReady() const { return updateReady_; }
+  double downloadProgress() const { return downloadProgress_; }
+  qint64 receivedBytes() const { return receivedBytes_; }
+  qint64 totalBytes() const { return totalBytes_; }
+  QString errorMessage() const { return errorMessage_; }
+  QString backupPath() const { return backupPath_; }
+  QString installPath() const { return installPath_; }
 
   // Manual check (Settings > About > Updates > Check now); works even when automatic checks are off.
   Q_INVOKABLE void checkNow();
-  // Opens the Rancha GitHub page (download links for the newest release are in its README).
-  Q_INVOKABLE void openDownloadPage() const;
+  // Starts downloading the newest release asset for this OS (About > Download update).
+  Q_INVOKABLE void downloadUpdate();
+  Q_INVOKABLE void cancelDownload();
+  // Restarts into the downloaded version now (Linux launches the replaced file; Windows starts the helper).
+  Q_INVOKABLE void restartNow();
   // Opens the releases page in the browser.
   Q_INVOKABLE void openReleasesPage() const;
 
@@ -51,29 +87,85 @@ class UpdateBridge : public QObject {
   void changed();
   void updateFound();
   void checkFailed();
+  void downloadFailed();
+  void updateReady();
 
  private:
+  struct PendingUpdate {
+    bool valid = false;
+    QString version;
+    QString state;  // "installed" (Linux target already replaced) | "staged" (Windows payload ready to swap)
+    QString targetFile;
+    QString targetDir;
+    QString backup;
+    QString staging;
+    QString exe;
+    QString helper;
+    QString report;
+  };
+
   void checkOnLaunch();
+  void startCheck(bool autoDownload);
   void fetch();
   void handleReply(QNetworkReply* reply);
   void clearLatest();
-  void savePendingVersion(const QString& version);
-  void saveCheckResult(qint64 ms, const QString& installed, const QString& pending);
+  void saveCheckResult(qint64 ms, const QString& installed);
   bool autoCheckEnabled() const;
   qint64 lastCheckTime() const;
   QString lastCheckVersion() const;
-  QString pendingVersion() const;
+  bool canAutoInstall() const;
+
+  void startDownload();
+  void handleDownloadProgress(qint64 received, qint64 total);
+  void handleDownloadFinished(QNetworkReply* reply);
+  bool verifyDownloadedFile(QString* error) const;
+  void beginInstall();
+  void finishInstall(std::shared_ptr<UpdateInstallOutcome> outcome);
+  void failDownload(const QString& message, bool emitFailure);
+  void resetDownloadState();
+
+  void recoverState();
+  void removeStateAndUpdates();
+  void writeState();
+  void clearPending();
+  QString defaultBackupPath() const;
+  bool spawnHelper(bool launch, QString* error);
+  void quitAppForUpdate();
 
   QNetworkAccessManager* network_ = nullptr;
   QPointer<QNetworkReply> reply_;
+  QPointer<QNetworkReply> downloadReply_;
+  QPointer<QThread> installThread_;
+  QFile* downloadFile_ = nullptr;
   QTimer periodic_;
-  qint64 lastAttemptMs_ = 0;  // in-memory throttle so a failed periodic check is not retried every 15 minutes
+  QElapsedTimer progressEmitTimer_;
+  qint64 lastAttemptMs_ = 0;
+  bool backupCopy_ = false;
+  bool supportsUpdates_ = false;
   bool checking_ = false;
   bool updateAvailable_ = false;
+  bool downloading_ = false;
+  bool installing_ = false;
+  bool updateReady_ = false;
+  bool autoDownloadPending_ = false;
+  bool haveAsset_ = false;
+  bool cancelRequested_ = false;
+  bool helperSpawned_ = false;
+  rancha::UpdateAsset asset_;
   QString latestVersion_;
   QString latestTag_;
   QString latestName_;
   QString releaseNotes_;
   QString releaseUrl_;
   QString status_ = QStringLiteral("idle");
+  QString errorMessage_;
+  QString downloadVersion_;
+  QString downloadPath_;
+  QString downloadError_;
+  QString backupPath_;
+  QString installPath_;
+  qint64 receivedBytes_ = 0;
+  qint64 totalBytes_ = 0;
+  double downloadProgress_ = 0.0;
+  PendingUpdate pending_;
 };

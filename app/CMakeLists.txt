@@ -92,6 +92,8 @@ qt_add_executable(rancha
   PlaylistModel.h
   PlaylistModel.cpp
   UpdateBridge.cpp
+  AppInstall.h
+  AppInstall.cpp
   GameStoresBridge.h
   GameStoresBridge.cpp
   EpicInstaller.h
@@ -259,8 +261,20 @@ qt_add_qml_module(rancha
 
 if(WIN32)
   # winmm: the sounds (waveOut, see SoundBridge.cpp); runtimeobject: Windows Runtime (toast notifications with a picture);
-  # dwmapi: DWM window cloaking for the hidden final-layout capture of the maximize / restore move
-  target_link_libraries(rancha PRIVATE shell32 winmm runtimeobject dwmapi)
+  # dwmapi: DWM window cloaking for the hidden final-layout capture of the maximize / restore move;
+  # ole32/uuid: the Start Menu shortcut (IShellLink) created on first launch.
+  target_link_libraries(rancha PRIVATE shell32 winmm runtimeobject dwmapi ole32 uuid)
+
+  # Tiny standalone helper that swaps the staged update folder after Rancha exits (no Qt, static CRT).
+  add_executable(rancha_updater rancha_updater.cpp ${CMAKE_SOURCE_DIR}/core/src/app_update.cpp)
+  target_include_directories(rancha_updater PRIVATE ${CMAKE_SOURCE_DIR}/core/include)
+  target_compile_features(rancha_updater PRIVATE cxx_std_20)
+  set_target_properties(rancha_updater PROPERTIES WIN32_EXECUTABLE TRUE OUTPUT_NAME "rancha-updater")
+  target_link_libraries(rancha_updater PRIVATE shell32)
+  if(MSVC)
+    target_compile_options(rancha_updater PRIVATE /utf-8)
+    set_property(TARGET rancha_updater PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+  endif()
 endif()
 target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate Qt6::Widgets Qt6::OpenGL rancha_core)
 

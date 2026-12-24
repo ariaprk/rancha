@@ -1754,12 +1754,17 @@ Popup {
               }
               SettingsCard {
                 title: "Updates"
-                note: "Rancha checks GitHub for a newer version when it starts and every 24 hours while it is open. A known available update is checked again on every start."
+                note: !UpdateBridge.updatesSupported
+                      ? (UpdateBridge.backupCopy
+                         ? "You are running the kept backup copy of a previous version. Update checks are disabled for backup copies; open the installed Rancha to get updates."
+                         : "Update checks run only in the installed release build (the Linux AppImage or the Windows release), not in development builds.")
+                      : "Rancha checks GitHub for a newer version when it starts and every 24 hours while it is open. When one is found, the matching build for this system is downloaded and installed after a restart. One backup of the previous version is kept."
                 RowLayout {
                   spacing: 10
                   RButton {
                     text: UpdateBridge.checking ? "Checking…" : "Check now"
-                    enabled: !UpdateBridge.checking
+                    enabled: UpdateBridge.updatesSupported && !UpdateBridge.backupCopy && !UpdateBridge.checking
+                             && !UpdateBridge.downloading && !UpdateBridge.installing && !UpdateBridge.updateReady
                     onClicked: UpdateBridge.checkNow()
                   }
                   RButton {
@@ -1767,14 +1772,51 @@ Popup {
                     onClicked: UpdateBridge.openReleasesPage()
                   }
                 }
-                RowLayout {
-                  spacing: 10
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
                   visible: UpdateBridge.status === "failed" || UpdateBridge.status === "upToDate"
-                           || UpdateBridge.status === "available"
+                           || UpdateBridge.status === "available" || UpdateBridge.status === "downloading"
+                           || UpdateBridge.status === "installing" || UpdateBridge.status === "ready"
+                  RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    visible: UpdateBridge.status === "failed"
+                    Text {
+                      Layout.fillWidth: true
+                      text: UpdateBridge.errorMessage !== "" ? UpdateBridge.errorMessage : "Update check failed."
+                      color: "#ff6b6b"
+                      font.pixelSize: 13
+                      wrapMode: Text.WordWrap
+                    }
+                    RButton {
+                      visible: UpdateBridge.updateAvailable
+                      primary: true
+                      text: "Try again"
+                      onClicked: UpdateBridge.downloadUpdate()
+                    }
+                  }
+                  RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    visible: UpdateBridge.status === "available"
+                    Text {
+                      Layout.fillWidth: true
+                      text: "Version " + UpdateBridge.latestVersion + " is available."
+                      color: ThemeBridge.tint
+                      font.pixelSize: 13
+                      wrapMode: Text.WordWrap
+                    }
+                    RButton {
+                      primary: true
+                      text: "Download update"
+                      onClicked: UpdateBridge.downloadUpdate()
+                    }
+                  }
                   Text {
                     Layout.fillWidth: true
-                    visible: UpdateBridge.status === "failed"
-                    text: "Update check failed."
+                    visible: UpdateBridge.status === "available" && UpdateBridge.errorMessage !== ""
+                    text: UpdateBridge.errorMessage
                     color: "#ff6b6b"
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
@@ -1787,25 +1829,85 @@ Popup {
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
                   }
+                  ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    visible: UpdateBridge.status === "downloading"
+                    ProgressBar {
+                      id: aboutDownloadProgress
+                      Layout.fillWidth: true
+                      Layout.preferredHeight: 8
+                      from: 0
+                      to: 1
+                      value: UpdateBridge.downloadProgress
+                      background: Rectangle {
+                        implicitHeight: 8
+                        radius: 4
+                        color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(0, 0, 0, 0.08)
+                      }
+                      contentItem: Item {
+                        implicitHeight: 8
+                        Rectangle {
+                          width: parent.width * aboutDownloadProgress.visualPosition
+                          height: parent.height
+                          radius: 4
+                          color: ThemeBridge.tint
+                        }
+                      }
+                    }
+                    RowLayout {
+                      Layout.fillWidth: true
+                      spacing: 10
+                      Text {
+                        Layout.fillWidth: true
+                        text: UpdateBridge.totalBytes > 0
+                              ? "Downloading Rancha " + UpdateBridge.latestVersion + "… "
+                                + Math.round(UpdateBridge.downloadProgress * 100) + "%"
+                              : "Downloading Rancha " + UpdateBridge.latestVersion + "…"
+                        color: ThemeBridge.tint
+                        font.pixelSize: 13
+                        wrapMode: Text.WordWrap
+                      }
+                      RButton { text: "Cancel"; onClicked: UpdateBridge.cancelDownload() }
+                    }
+                  }
                   Text {
                     Layout.fillWidth: true
-                    visible: UpdateBridge.status === "available"
-                    text: "Version " + UpdateBridge.latestVersion + " is available."
+                    visible: UpdateBridge.status === "installing"
+                    text: "Installing Rancha " + UpdateBridge.latestVersion + "… Please wait."
                     color: ThemeBridge.tint
                     font.pixelSize: 13
                     wrapMode: Text.WordWrap
                   }
-                  RButton {
-                    visible: UpdateBridge.status === "available"
-                    primary: true
-                    text: "Download update"
-                    onClicked: UpdateBridge.openDownloadPage()
+                  Text {
+                    Layout.fillWidth: true
+                    visible: UpdateBridge.status === "ready"
+                    text: "Rancha " + UpdateBridge.latestVersion + " has been downloaded and is waiting for a restart to apply it. Update checks are paused until you restart."
+                    color: "#3fb950"
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
                   }
+                  RButton {
+                    visible: UpdateBridge.status === "ready"
+                    primary: true
+                    enabled: false
+                    text: "Update downloaded — restart Rancha to apply"
+                  }
+                }
+                Text {
+                  Layout.fillWidth: true
+                  visible: UpdateBridge.backupPath !== ""
+                  text: "A backup of the previous version is kept at: " + UpdateBridge.backupPath
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 12
+                  wrapMode: Text.WordWrap
                 }
                 ToggleRow {
                   name: "Check for updates automatically"
-                  note: "Ask GitHub for the newest release every 24 hours (and at start) and tell you when one is available. A known available update is still checked on every start."
+                  note: "Ask GitHub for the newest release every 24 hours (and at start). When one is found, it downloads in the background; checks pause while an update is waiting for a restart."
                   checked: SettingsBridge.updateAutoCheck
+                  enabled: UpdateBridge.updatesSupported && !UpdateBridge.backupCopy
+                           && !UpdateBridge.downloading && !UpdateBridge.installing && !UpdateBridge.updateReady
                   onToggled: (value) => SettingsBridge.updateAutoCheck = value
                 }
               }

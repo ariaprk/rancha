@@ -1,0 +1,331 @@
+#include "AppInstall.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QtGlobal>
+
+#include "Autostart.h"
+#include "rancha/app_update.h"
+#include "rancha/file_kinds.h"
+
+#ifdef Q_OS_WIN
+#include <objbase.h>
+#include <shlobj.h>
+#include <shobjidl.h>
+#endif
+
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path fsPath(const QString& path) {
+  const QByteArray utf8 = path.toUtf8();
+  return rancha::pathFromUtf8(std::string_view(utf8.constData(), static_cast<std::size_t>(utf8.size())));
+}
+
+QString linuxDataHome() {
+  const QString xdg = qEnvironmentVariable("XDG_DATA_HOME");
+  if (!xdg.isEmpty()) return QDir::cleanPath(xdg);
+  return QDir::homePath() + QStringLiteral("/.local/share");
+}
+
+bool writeTextIfChanged(const QString& path, const QByteArray& contents, QString* error) {
+  QFile existing(path);
+  if (existing.open(QIODevice::ReadOnly)) {
+    if (existing.readAll() == contents) return true;
+    existing.close();
+  }
+  const QString folder = QFileInfo(path).absolutePath();
+  if (!QDir().mkpath(folder)) {
+    if (error) *error = QStringLiteral("Could not create folder %1").arg(folder);
+    return false;
+  }
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    if (error) *error = QStringLiteral("Could not write %1").arg(path);
+    return false;
+  }
+  if (file.write(contents) != contents.size() || !file.commit()) {
+    if (error) *error = QStringLiteral("Could not save %1").arg(path);
+    return false;
+  }
+  return true;
+}
+
+bool copyResourceIfChanged(const QString& resource, const QString& target, QString* error) {
+  QFile source(resource);
+  if (!source.open(QIODevice::ReadOnly)) {
+    if (error) *error = QStringLiteral("Missing bundled icon %1").arg(resource);
+    return false;
+  }
+  const QByteArray bytes = source.readAll();
+  if (bytes.isEmpty()) {
+    if (error) *error = QStringLiteral("Empty bundled icon %1").arg(resource);
+    return false;
+  }
+  return writeTextIfChanged(target, bytes, error);
+}
+
+QString backupMarkerPath(const QString& folder) {
+  return QDir(folder).filePath(QStringLiteral("rancha-backup.json"));
+}
+
+#ifdef Q_OS_WIN
+bool launchDetached(const QString& exe, const QString& workingDir) {
+  const QStringList args = QCoreApplication::arguments().mid(1);
+  return QProcess::startDetached(exe, args, workingDir);
+}
+#endif
+
+}  // namespace
+
+QString AppInstall::programPath() {
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+  const QString image = qEnvironmentVariable("APPIMAGE");
+  if (!image.isEmpty() && QFileInfo::exists(image)) return QFileInfo(image).absoluteFilePath();
+#endif
+  return QCoreApplication::applicationFilePath();
+}
+
+QString AppInstall::linuxBackupPath() {
+  return programPath() + QStringLiteral(".backup");
+}
+
+QString AppInstall::windowsInstallDir() {
+  QString base = qEnvironmentVariable("LOCALAPPDATA");
+  if (base.isEmpty()) base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+  if (base.isEmpty()) base = QDir::homePath() + QStringLiteral("/AppData/Local");
+  return QDir(base).filePath(QStringLiteral("Programs/Rancha"));
+}
+
+QString AppInstall::windowsBackupDir() {
+  return windowsInstallDir() + QStringLiteral("-backup");
+}
+
+QString AppInstall::windowsInstalledExe() {
+  return QDir(windowsInstallDir()).filePath(QStringLiteral("rancha.exe"));
+}
+
+bool AppInstall::isBackupCopy() {
+#ifdef Q_OS_WIN
+  const QString exeDir = QDir::cleanPath(QFileInfo(QCoreApplication::applicationFilePath()).absolutePath());
+  if (exeDir.compare(QDir::cleanPath(windowsBackupDir()), Qt::CaseInsensitive) == 0) return true;
+  if (QFileInfo::exists(backupMarkerPath(exeDir))) return true;
+  return false;
+#else
+  const QString path = programPath();
+  return path.endsWith(QStringLiteral(".backup"), Qt::CaseInsensitive) ||
+         QFileInfo(QCoreApplication::applicationFilePath()).fileName().endsWith(QStringLiteral(".backup"),
+                                                                                 Qt::CaseInsensitive);
+#endif
+}
+
+QString AppInstall::readBundleVersion(const QString& markerPath) {
+  QFile file(markerPath);
+  if (!file.open(QIODevice::ReadOnly)) return {};
+  const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+  if (!doc.isObject()) return {};
+  const QString version = doc.object().value(QStringLiteral("version")).toString();
+  if (!rancha::isValidVersion(version.toStdString())) return {};
+  return QString::fromStdString(rancha::normalizedVersion(version.toStdString()));
+}
+
+bool AppInstall::writeBackupMarker(const QString& folder, const QString& version, QString* error) {
+  QJsonObject obj;
+  obj.insert(QStringLiteral("backup"), true);
+  obj.insert(QStringLiteral("note"), QStringLiteral("Previous Rancha version kept by the updater."));
+  if (!version.isEmpty()) obj.insert(QStringLiteral("version"), version);
+  const QByteArray json = QJsonDocument(obj).toJson(QJsonDocument::Indented);
+  return writeTextIfChanged(backupMarkerPath(folder), json, error);
+}
+
+bool AppInstall::ensureWindowsShortcut(const QString& exePath, const QString& workDir, QString* error) {
+#ifdef Q_OS_WIN
+  if (!QFileInfo::exists(exePath)) {
+    if (error) *error = QStringLiteral("The installed executable is missing");
+    return false;
+  }
+  QString programs = qEnvironmentVariable("APPDATA");
+  if (!programs.isEmpty()) {
+    programs += QStringLiteral("/Microsoft/Windows/Start Menu/Programs");
+  } else {
+    programs = QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation);
+  }
+  if (programs.isEmpty()) {
+    if (error) *error = QStringLiteral("The Start Menu folder was not found");
+    return false;
+  }
+  if (!QDir().mkpath(programs)) {
+    if (error) *error = QStringLiteral("Could not create the Start Menu folder");
+    return false;
+  }
+  const QString linkPath = QDir(programs).filePath(QStringLiteral("Rancha.lnk"));
+
+  const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  const bool shouldUninit = SUCCEEDED(init);
+  if (FAILED(init) && init != RPC_E_CHANGED_MODE) {
+    if (error) *error = QStringLiteral("Could not initialize the shortcut API");
+    return false;
+  }
+  IShellLinkW* link = nullptr;
+  HRESULT hr = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+                                reinterpret_cast<void**>(&link));
+  if (FAILED(hr) || !link) {
+    if (shouldUninit) CoUninitialize();
+    if (error) *error = QStringLiteral("Could not create the Start Menu shortcut");
+    return false;
+  }
+
+  const QString nativeExe = QDir::toNativeSeparators(exePath);
+  const QString nativeWork = QDir::toNativeSeparators(workDir);
+  const QString nativeLink = QDir::toNativeSeparators(linkPath);
+  link->SetPath(reinterpret_cast<const wchar_t*>(nativeExe.utf16()));
+  link->SetWorkingDirectory(reinterpret_cast<const wchar_t*>(nativeWork.utf16()));
+  link->SetDescription(L"Rancha");
+  link->SetIconLocation(reinterpret_cast<const wchar_t*>(nativeExe.utf16()), 0);
+
+  IPersistFile* persist = nullptr;
+  hr = link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&persist));
+  bool ok = false;
+  if (SUCCEEDED(hr) && persist) {
+    hr = persist->Save(reinterpret_cast<const wchar_t*>(nativeLink.utf16()), TRUE);
+    ok = SUCCEEDED(hr);
+    persist->Release();
+  }
+  link->Release();
+  if (shouldUninit) CoUninitialize();
+  if (!ok) {
+    if (error) *error = QStringLiteral("Could not save the Start Menu shortcut");
+    return false;
+  }
+  return true;
+#else
+  Q_UNUSED(exePath);
+  Q_UNUSED(workDir);
+  if (error) *error = QStringLiteral("Start Menu shortcuts are Windows only");
+  return false;
+#endif
+}
+
+bool AppInstall::ensureLinuxDesktopEntry(QString* error) {
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+  const QString dataHome = linuxDataHome();
+  if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha.png"),
+                             dataHome + QStringLiteral("/icons/hicolor/1024x1024/apps/rancha.png"), error)) {
+    return false;
+  }
+  if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png"),
+                             dataHome + QStringLiteral("/icons/hicolor/256x256/apps/rancha.png"), error)) {
+    return false;
+  }
+  const QString exec = Autostart::desktopExecQuote(programPath());
+  const QString contents = QStringLiteral(
+      "[Desktop Entry]\n"
+      "Type=Application\n"
+      "Name=Rancha\n"
+      "Comment=Games, comics and music in one place\n"
+      "Exec=%1\n"
+      "Icon=rancha\n"
+      "Terminal=false\n"
+      "Categories=Game;AudioVideo;\n"
+      "StartupNotify=false\n"
+      "StartupWMClass=rancha\n")
+                               .arg(exec);
+  return writeTextIfChanged(dataHome + QStringLiteral("/applications/rancha.desktop"), contents.toUtf8(), error);
+#else
+  if (error) *error = QStringLiteral("Desktop entries are Linux only");
+  return false;
+#endif
+}
+
+bool AppInstall::setupOnLaunch() {
+#ifdef Q_OS_WIN
+  const QString exePath = QFileInfo(QCoreApplication::applicationFilePath()).absoluteFilePath();
+  const QString exeDir = QFileInfo(exePath).absolutePath();
+  if (isBackupCopy()) return false;
+
+  const QString installDir = windowsInstallDir();
+  const QString installedExe = windowsInstalledExe();
+  const QString installedMarker = QDir(installDir).filePath(QStringLiteral("rancha-bundle.json"));
+  const bool runningInstalled =
+      QDir::cleanPath(exeDir).compare(QDir::cleanPath(installDir), Qt::CaseInsensitive) == 0;
+
+  if (runningInstalled) {
+    QString shortcutError;
+    if (!ensureWindowsShortcut(installedExe, installDir, &shortcutError)) {
+      qWarning("Rancha: %s", qPrintable(shortcutError));
+    }
+    return false;
+  }
+
+  const QString sourceMarker = QDir(exeDir).filePath(QStringLiteral("rancha-bundle.json"));
+  if (!QFileInfo::exists(sourceMarker)) return false;  // A development/manual copy: leave it alone.
+
+  // Never downgrade or reinstall over a same-or-newer installed version; just open what is installed.
+  if (QFileInfo::exists(installedExe) && QFileInfo::exists(installedMarker)) {
+    const QString installedVersion = readBundleVersion(installedMarker);
+    const QString sourceVersion = readBundleVersion(sourceMarker);
+    if (!installedVersion.isEmpty() &&
+        (sourceVersion.isEmpty() || rancha::compareVersions(installedVersion.toStdString(),
+                                                           sourceVersion.toStdString()) >= 0)) {
+      QString ignored;
+      ensureWindowsShortcut(installedExe, installDir, &ignored);
+      if (launchDetached(installedExe, installDir)) return true;
+      qWarning("Rancha: could not launch the installed copy at %s", qPrintable(installedExe));
+      return false;
+    }
+  }
+
+  // Copy the extracted release somewhere safe first, then swap it into place with a single backup.
+  const QString stagingDir = installDir + QStringLiteral("-installing");
+  std::string fsError;
+  if (!rancha::removePathRecursive(fsPath(stagingDir), &fsError)) {
+    qWarning("Rancha: could not clear the install staging folder: %s", fsError.c_str());
+  }
+  if (!rancha::copyDirectoryRecursive(fsPath(exeDir), fsPath(stagingDir), &fsError)) {
+    qWarning("Rancha: could not prepare the installed copy: %s", fsError.c_str());
+    rancha::removePathRecursive(fsPath(stagingDir));
+    QString shortcutError;
+    ensureWindowsShortcut(exePath, exeDir, &shortcutError);  // At least make the portable copy reachable.
+    return false;
+  }
+  const bool hadInstalled = QFileInfo::exists(installedExe) || QFileInfo::exists(installDir);
+  if (!rancha::replaceDirectoryWithBackup(fsPath(stagingDir), fsPath(installDir), fsPath(windowsBackupDir()),
+                                          &fsError)) {
+    qWarning("Rancha: could not install to %s: %s", qPrintable(installDir), fsError.c_str());
+    rancha::removePathRecursive(fsPath(stagingDir));
+    QString shortcutError;
+    ensureWindowsShortcut(exePath, exeDir, &shortcutError);
+    return false;
+  }
+  if (hadInstalled && QDir(windowsBackupDir()).exists()) {
+    const QString oldVersion = readBundleVersion(QDir(windowsBackupDir()).filePath(QStringLiteral("rancha-bundle.json")));
+    QString markerError;
+    if (!writeBackupMarker(windowsBackupDir(), oldVersion, &markerError)) {
+      qWarning("Rancha: %s", qPrintable(markerError));
+    }
+  }
+  QString shortcutError;
+  if (!ensureWindowsShortcut(installedExe, installDir, &shortcutError)) {
+    qWarning("Rancha: %s", qPrintable(shortcutError));
+  }
+  if (launchDetached(installedExe, installDir)) return true;
+  qWarning("Rancha: installed to %s but could not relaunch it", qPrintable(installDir));
+  return false;
+#else
+  if (isBackupCopy()) return false;
+  const QString image = qEnvironmentVariable("APPIMAGE");
+  if (!image.isEmpty() && QFileInfo::exists(image)) {
+    QString error;
+    if (!ensureLinuxDesktopEntry(&error)) qWarning("Rancha: %s", qPrintable(error));
+  }
+  return false;
+#endif
+}

@@ -16,6 +16,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 
+#include "AppInstall.h"
 #include "AutoCoverProvider.h"
 #include "ClickFocusFilter.h"
 #include "CoreInfo.h"
@@ -130,6 +131,10 @@ int main(int argc, char* argv[]) {
   // The desktop entry / Wayland app id, the same as the Electron app's (APP_ID "rancha").
   // The data folder is NOT taken from Qt (see rancha/data_paths.h).
   QGuiApplication::setDesktopFileName(QStringLiteral("rancha"));
+  // Installer-free setup: a Windows zip installs itself and adds a Start Menu shortcut; an AppImage
+  // adds a desktop entry and icons. A portable exe that just copied itself launches the installed
+  // copy and lets this process exit.
+  if (AppInstall::setupOnLaunch()) return 0;
   // Poppins (bundled: Regular 400, Medium 500, Bold 700 - the same font and weights as the Electron app, see
   // assets/fonts/README-Poppins.txt). All three files carry the family name "Poppins", so font.weight picks the file
   // on Linux and Windows alike. Poppins has no 600: DemiBold draws the Bold file. Inter (assets/fonts/inter-*.ttf)

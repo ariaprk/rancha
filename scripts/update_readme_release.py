@@ -2,6 +2,9 @@
 """Put the download links of the newest release into README.md (between the LATEST-RELEASE markers).
 
     update_readme_release.py README.md <owner/repo> <tag> <true|false> <folder with the release files>
+
+A release has exactly one Linux AppImage and one Windows zip (the installer-free builds: the
+Windows zip installs itself and creates a Start Menu shortcut; the AppImage adds a desktop entry).
 """
 import os
 import sys
@@ -14,26 +17,30 @@ files = sorted(f for f in os.listdir(files_dir) if os.path.isfile(os.path.join(f
 if not files:
     sys.exit("no release files in " + files_dir)
 
-notes = {
-    ".zip": "Portable: unzip it and run `rancha.exe`.",
-    ".AppImage": "`chmod +x` it, then run it.",
-    ".pkg.tar.zst": "`sudo pacman -U Rancha-*.pkg.tar.zst`.",
-}
-rows = []
+entries = {"linux": [], "windows": []}
+unknown = []
 for name in files:
     low = name.lower()
-    if low.endswith(".exe"):
-        system, note = "Windows 10/11", "Setup installer (no admin needed)."
+    if low.endswith(".appimage"):
+        entries["linux"].append((name, "Linux (x86_64)",
+                                 "`chmod +x` it, then run it. It adds a launcher to your applications list and updates itself."))
     elif low.endswith(".zip"):
-        system, note = "Windows 10/11", notes[".zip"]
-    elif low.endswith(".appimage"):
-        system, note = "Linux (x86_64)", notes[".AppImage"]
-    elif low.endswith(".pkg.tar.zst"):
-        system, note = "Arch Linux (x86_64)", notes[".pkg.tar.zst"]
+        entries["windows"].append((name, "Windows 10/11",
+                                   "Unzip it and run `rancha.exe`. It installs itself, adds a Start Menu shortcut and updates itself."))
     else:
-        system, note = "", ""
-    url = f"https://github.com/{repo}/releases/download/{quote(tag)}/{quote(name)}"
-    rows.append(f"| {system} | [{name}]({url}) | {note} |")
+        unknown.append(name)
+
+if unknown:
+    sys.exit("unexpected release files: " + ", ".join(unknown))
+for platform in ("linux", "windows"):
+    if len(entries[platform]) != 1:
+        sys.exit(f"expected exactly one {platform} release file, found {len(entries[platform])}")
+
+rows = []
+for platform in ("linux", "windows"):
+    for name, system, note in entries[platform]:
+        url = f"https://github.com/{repo}/releases/download/{quote(tag)}/{quote(name)}"
+        rows.append(f"| {system} | [{name}]({url}) | {note} |")
 
 release_url = f"https://github.com/{repo}/releases/tag/{quote(tag)}"
 lines = [

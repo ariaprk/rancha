@@ -1,8 +1,17 @@
 cmake_minimum_required(VERSION 3.21)
 project(RanchaQt VERSION 2.1.0 LANGUAGES CXX)
 # The version the app shows and checks against GitHub. Release workflow builds from a tag pass e.g.
-# -DRANCHA_APP_VERSION=2.0.0-beta.1 (project version stays the numeric base, 2.0.0).
-set(RANCHA_APP_VERSION "${PROJECT_VERSION}" CACHE STRING "App version string (may carry a -prerelease suffix)")
+# -DRANCHA_APP_VERSION=2.1.0-beta.1 (project version stays the numeric base, 2.1.0). The cached value
+# can otherwise stay on an older project version after a version bump in an existing build folder.
+string(REPLACE "." "\\." _rancha_project_version_regex "${PROJECT_VERSION}")
+if(DEFINED RANCHA_APP_VERSION)
+  if(NOT RANCHA_APP_VERSION MATCHES "^${_rancha_project_version_regex}(-.*)?$")
+    message(STATUS "Rancha: RANCHA_APP_VERSION=${RANCHA_APP_VERSION} is stale; using project version ${PROJECT_VERSION}")
+    set(RANCHA_APP_VERSION "${PROJECT_VERSION}" CACHE STRING "App version string (may carry a -prerelease suffix)" FORCE)
+  endif()
+else()
+  set(RANCHA_APP_VERSION "${PROJECT_VERSION}" CACHE STRING "App version string (may carry a -prerelease suffix)")
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

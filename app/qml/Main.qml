@@ -381,10 +381,13 @@ ApplicationWindow {
 
   ContentTypeDialog { id: contentDialog }  // "What are you adding?", then the folder picker
   UpdateDialog { id: updateDialog }
-  // A newer release on GitHub: the popup. A failed check: the small red snackbar at the bottom.
+  // A newer release on GitHub, a finished download, or a failed download: the popup. A failed
+  // check: the small red snackbar at the bottom.
   Connections {
     target: UpdateBridge
     function onUpdateFound() { updateDialog.open() }
+    function onUpdateReady() { updateDialog.open() }
+    function onDownloadFailed() { if (!updateDialog.opened) updateDialog.open() }
     function onCheckFailed() {
       updateSnackbar.opacity = 1
       updateSnackbarTimer.restart()
@@ -408,7 +411,7 @@ ApplicationWindow {
       id: updateSnackbarText
       anchors.centerIn: parent
       width: parent.width - 28
-      text: "Update check failed."
+      text: UpdateBridge.errorMessage !== "" ? UpdateBridge.errorMessage : "Update check failed."
       color: "white"
       font.pixelSize: 12
       horizontalAlignment: Text.AlignHCenter

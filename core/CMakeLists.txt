@@ -67,6 +67,7 @@ add_library(rancha_core STATIC
   src/sha1.cpp
   src/epic_manifest.cpp
   src/auto_covers.cpp
+  src/app_update.cpp
 )
 target_include_directories(rancha_core PUBLIC include)
 target_compile_features(rancha_core PUBLIC cxx_std_20)

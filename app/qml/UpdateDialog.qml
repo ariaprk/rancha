@@ -3,8 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// The "Update available" popup (raised by UpdateBridge.updateFound): the version you have, the newest one on
-// GitHub and its release notes. Download update opens the Rancha GitHub page, whose README links the new builds.
+// The update popup: release notes and the Download button, live download/install progress, and the
+// restart prompt after the new version has been downloaded and installed/backed up.
 Popup {
   id: root
   onAboutToShow: SoundBridge.play("open")
@@ -16,6 +16,40 @@ Popup {
   width: Math.min(680, Overlay.overlay ? Overlay.overlay.width - 40 : 680)
   height: Math.min(620, Overlay.overlay ? Overlay.overlay.height - 40 : 620)
   padding: 26
+
+  readonly property bool ready: UpdateBridge.status === "ready"
+  readonly property bool downloading: UpdateBridge.status === "downloading"
+  readonly property bool installing: UpdateBridge.status === "installing"
+  readonly property bool failed: UpdateBridge.status === "failed"
+  readonly property bool available: UpdateBridge.status === "available"
+  readonly property bool hasError: UpdateBridge.errorMessage !== ""
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return "0 MB"
+    if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB"
+    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB"
+    if (bytes >= 1024) return Math.round(bytes / 1024) + " KB"
+    return bytes + " B"
+  }
+  function titleText() {
+    if (ready) return "Update ready"
+    if (installing) return "Installing update"
+    if (downloading) return "Downloading update"
+    if (failed) return "Update failed"
+    return "Update available"
+  }
+  function summaryText() {
+    if (ready) return "Rancha " + UpdateBridge.latestVersion + " has been downloaded and is ready to install."
+    if (installing) return "Installing Rancha " + UpdateBridge.latestVersion + "…"
+    if (downloading) return "Downloading Rancha " + UpdateBridge.latestVersion + " for this system…"
+    if (failed) {
+      return UpdateBridge.latestVersion !== ""
+          ? "Rancha " + UpdateBridge.latestVersion + " could not be downloaded or installed."
+          : "The update could not be completed."
+    }
+    return "You have Rancha " + UpdateBridge.currentVersion + ". The latest version is "
+        + UpdateBridge.latestVersion + "."
+  }
 
   background: Rectangle {
     radius: ThemeBridge.radius
@@ -46,7 +80,7 @@ Popup {
         spacing: 5
         Text {
           Layout.fillWidth: true
-          text: "Update available"
+          text: root.titleText()
           color: ThemeBridge.text
           font.family: ThemeBridge.fontBold
           font.weight: Font.Bold
@@ -54,15 +88,14 @@ Popup {
         }
         Text {
           Layout.fillWidth: true
-          text: "You have Rancha " + UpdateBridge.currentVersion + ". The latest version is "
-                + UpdateBridge.latestVersion + "."
+          text: root.summaryText()
           color: ThemeBridge.text
           font.pixelSize: 14
           wrapMode: Text.WordWrap
         }
         Text {
           Layout.fillWidth: true
-          visible: UpdateBridge.latestName !== "" && UpdateBridge.latestName !== UpdateBridge.latestTag
+          visible: !root.ready && UpdateBridge.latestName !== "" && UpdateBridge.latestName !== UpdateBridge.latestTag
           text: UpdateBridge.latestName
           color: ThemeBridge.textDim
           font.pixelSize: 12
@@ -72,7 +105,7 @@ Popup {
     }
 
     Rectangle {
-      visible: UpdateBridge.releaseNotes.trim() !== ""
+      visible: (root.available || root.downloading || root.installing) && UpdateBridge.releaseNotes.trim() !== ""
       Layout.fillWidth: true
       Layout.fillHeight: true
       radius: ThemeBridge.radiusSmall
@@ -98,26 +131,158 @@ Popup {
         }
       }
     }
-    Item { Layout.fillHeight: true; visible: UpdateBridge.releaseNotes.trim() === "" }
+    Item {
+      Layout.fillHeight: true
+      visible: !(root.available || root.downloading || root.installing) || UpdateBridge.releaseNotes.trim() === ""
+    }
+
+    ColumnLayout {
+      visible: root.downloading
+      Layout.fillWidth: true
+      spacing: 8
+      ProgressBar {
+        id: downloadProgress
+        Layout.fillWidth: true
+        Layout.preferredHeight: 8
+        from: 0
+        to: 1
+        value: UpdateBridge.downloadProgress
+        background: Rectangle {
+          implicitHeight: 8
+          radius: 4
+          color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(0, 0, 0, 0.08)
+        }
+        contentItem: Item {
+          implicitHeight: 8
+          Rectangle {
+            width: parent.width * downloadProgress.visualPosition
+            height: parent.height
+            radius: 4
+            color: ThemeBridge.tint
+          }
+        }
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+        Text {
+          Layout.fillWidth: true
+          text: UpdateBridge.totalBytes > 0
+              ? root.formatBytes(UpdateBridge.receivedBytes) + " of " + root.formatBytes(UpdateBridge.totalBytes)
+              : root.formatBytes(UpdateBridge.receivedBytes) + " downloaded"
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+          elide: Text.ElideRight
+        }
+        Text {
+          text: UpdateBridge.totalBytes > 0 ? Math.round(UpdateBridge.downloadProgress * 100) + "%" : ""
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+        }
+      }
+    }
+
+    ColumnLayout {
+      visible: root.installing
+      Layout.fillWidth: true
+      spacing: 8
+      Text {
+        Layout.fillWidth: true
+        text: "Preparing the new version. This may take a moment."
+        color: ThemeBridge.textDim
+        font.pixelSize: 13
+        wrapMode: Text.WordWrap
+      }
+    }
+
+    ColumnLayout {
+      visible: root.ready
+      Layout.fillWidth: true
+      spacing: 10
+      Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: readyText.implicitHeight + 28
+        radius: ThemeBridge.radiusSmall
+        color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.035)
+        border.color: ThemeBridge.border
+        Text {
+          id: readyText
+          x: 14
+          y: 14
+          width: parent.width - 28
+          text: "Restart Rancha now to start using Rancha " + UpdateBridge.latestVersion
+              + ", or choose Later. If you choose Later, the update is applied the next time you open Rancha; "
+              + "update checks stay paused until then."
+          color: ThemeBridge.text
+          font.pixelSize: 13
+          lineHeight: 1.25
+          wrapMode: Text.WordWrap
+        }
+      }
+      Text {
+        Layout.fillWidth: true
+        visible: UpdateBridge.backupPath !== ""
+        text: "A backup of the previous version is kept at:\n" + UpdateBridge.backupPath
+            + "\nIf the new version has a problem, you can run that backup manually."
+        color: ThemeBridge.textDim
+        font.pixelSize: 12
+        lineHeight: 1.3
+        wrapMode: Text.WordWrap
+      }
+    }
+
+    Text {
+      Layout.fillWidth: true
+      visible: root.hasError && (root.failed || root.available || root.ready)
+      text: UpdateBridge.errorMessage
+      color: "#ff6b6b"
+      font.pixelSize: 13
+      wrapMode: Text.WordWrap
+    }
 
     RowLayout {
       Layout.fillWidth: true
       spacing: 10
       Text {
         Layout.fillWidth: true
-        text: "The release notes come from GitHub."
+        text: root.ready
+              ? "Your library and settings are kept."
+              : (root.failed ? "Check your connection and try again." : "Updates come from GitHub and are checked before use.")
         color: ThemeBridge.textDim
         font.pixelSize: 12
         elide: Text.ElideRight
       }
-      RButton { text: "Close"; onClicked: root.close() }
+      // Ready: ask whether to restart now or later.
+      RButton { visible: root.ready; text: "Later"; onClicked: root.close() }
       RButton {
+        visible: root.ready
+        primary: true
+        text: "Restart now"
+        onClicked: UpdateBridge.restartNow()
+      }
+      // Failed: retry when a release is still known.
+      RButton { visible: root.failed; text: "Close"; onClicked: root.close() }
+      RButton {
+        visible: root.failed && UpdateBridge.updateAvailable
+        primary: true
+        text: "Try again"
+        onClicked: UpdateBridge.downloadUpdate()
+      }
+      // Available: start the download without leaving the app.
+      RButton { visible: root.available; text: "Close"; onClicked: root.close() }
+      RButton {
+        visible: root.available
         primary: true
         text: "Download update"
-        onClicked: {
-          UpdateBridge.openDownloadPage()
-          root.close()
-        }
+        onClicked: UpdateBridge.downloadUpdate()
+      }
+      // Downloading keeps running if the popup is hidden; the About page shows its progress.
+      RButton { visible: root.downloading; text: "Cancel download"; onClicked: UpdateBridge.cancelDownload() }
+      RButton { visible: root.downloading || root.installing; primary: true; text: "Hide"; onClicked: root.close() }
+      RButton {
+        visible: !root.ready && !root.failed && !root.available && !root.downloading && !root.installing
+        text: "Close"
+        onClicked: root.close()
       }
     }
   }

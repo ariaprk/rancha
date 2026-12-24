@@ -1,8 +1,5 @@
 # Rancha (Qt)
 
-**Most parts are not tested yet! You may experience weird behavior! We appreciate your bug reports.
-Do not import games from steam! We're on it and it will be fixed soon**
-
 A native rewrite of Rancha in **C++20 and Qt 6 (Qt Quick / QML)**. It lives next to the Electron app (which keeps working
 as it is) and will, step by step, get the same features: library, launcher, readers, music, Big Picture, and a video player
 with libmpv inside the window. Windows and Linux are built together from the start.
@@ -23,6 +20,10 @@ Latest release: **[v2.1.0](https://github.com/ariaprk/rancha/releases/tag/v2.1.0
 
 All releases and older versions: [Releases page](https://github.com/ariaprk/rancha/releases).
 <!-- LATEST-RELEASE:END -->
+
+Starting with the next release there is one Windows zip and one Linux AppImage, with no separate installer: the
+Windows build installs itself and creates a Start Menu shortcut, the Linux AppImage adds an entry to your applications
+list, and both update themselves while keeping one backup of the previous version.
 
 ## Layout
 
