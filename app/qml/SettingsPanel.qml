@@ -1758,7 +1758,7 @@ Popup {
                       ? (UpdateBridge.backupCopy
                          ? "You are running the kept backup copy of a previous version. Update checks are disabled for backup copies; open the installed Rancha to get updates."
                          : "Update checks run only in the installed release build (the Linux AppImage or the Windows release), not in development builds.")
-                      : "Rancha checks GitHub for a newer version when it starts and every 24 hours while it is open. When one is found, the matching build for this system is downloaded and installed after a restart. One backup of the previous version is kept."
+                      : "Rancha checks GitHub for a newer version when it starts and every 24 hours while it is open. When one is found, Rancha tells you; clicking Download update downloads and installs the matching build for this system after a restart. One backup of the previous version is kept."
                 RowLayout {
                   spacing: 10
                   RButton {
@@ -1904,11 +1904,32 @@ Popup {
                 }
                 ToggleRow {
                   name: "Check for updates automatically"
-                  note: "Ask GitHub for the newest release every 24 hours (and at start). When one is found, it downloads in the background; checks pause while an update is waiting for a restart."
+                  note: "Ask GitHub for the newest release every 24 hours (and at start). When one is found, Rancha tells you and waits for you to click Download update; checks pause while an update is waiting for a restart."
                   checked: SettingsBridge.updateAutoCheck
                   enabled: UpdateBridge.updatesSupported && !UpdateBridge.backupCopy
                            && !UpdateBridge.downloading && !UpdateBridge.installing && !UpdateBridge.updateReady
                   onToggled: (value) => SettingsBridge.updateAutoCheck = value
+                }
+              }
+              SettingsCard {
+                title: "Uninstall"
+                note: UninstallBridge.backupCopy
+                      ? "You are running the kept backup copy of a previous version. Open the installed Rancha and use its Uninstall button to remove Rancha."
+                      : (!UninstallBridge.supported
+                         ? "Uninstall is available in the installed release build (the Linux AppImage or the Windows release), not in development builds."
+                         : "Remove Rancha from this computer. Only the program, its launcher/backup and temporary update files are removed. Your games, manga, music, videos, saves, library and settings are NOT touched.")
+                RowLayout {
+                  spacing: 10
+                  RButton {
+                    danger: true
+                    text: UninstallBridge.busy ? "Uninstalling…" : "Uninstall Rancha…"
+                    enabled: UninstallBridge.supported && !UninstallBridge.busy
+                             && !UpdateBridge.downloading && !UpdateBridge.installing && !UpdateBridge.updateReady
+                    onClicked: {
+                      UninstallBridge.resetError()
+                      uninstallConfirm.open()
+                    }
+                  }
                 }
               }
               SettingsCard {
@@ -1956,6 +1977,80 @@ Popup {
       spacing: 14
       Text { id: restoreError; Layout.fillWidth: true; color: ThemeBridge.text; wrapMode: Text.WordWrap; font.pixelSize: 13 }
       RButton { Layout.alignment: Qt.AlignRight; primary: true; text: "OK"; onClicked: restoreErrorPopup.close() }
+    }
+  }
+
+  Popup {
+    id: uninstallConfirm
+    modal: true
+    focus: true
+    closePolicy: Popup.CloseOnEscape
+    anchors.centerIn: Overlay.overlay
+    width: Math.min(500, Overlay.overlay ? Overlay.overlay.width - 40 : 500)
+    padding: 22
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
+    contentItem: ColumnLayout {
+      spacing: 12
+      Text {
+        text: "Uninstall Rancha?"
+        color: ThemeBridge.text
+        font.family: ThemeBridge.fontBold
+        font.weight: Font.Bold
+        font.pixelSize: 17
+      }
+      Text {
+        Layout.fillWidth: true
+        color: ThemeBridge.text
+        font.pixelSize: 13
+        wrapMode: Text.WordWrap
+        text: "Rancha will close and its installed program will be removed from this computer. This also removes the backup copy of the previous version, the Start Menu / applications-list launcher and temporary update files."
+      }
+      Text {
+        Layout.fillWidth: true
+        color: ThemeBridge.text
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+        wrapMode: Text.WordWrap
+        text: "Your personal files are not touched. Games, manga, music, videos, saves, covers, your library and settings stay exactly where they are."
+      }
+      Text {
+        Layout.fillWidth: true
+        color: ThemeBridge.textDim
+        font.pixelSize: 12
+        lineHeight: 1.3
+        wrapMode: Text.WrapAnywhere
+        text: "Program: " + UninstallBridge.installPath
+              + (UninstallBridge.backupPath !== "" ? "\nBackup: " + UninstallBridge.backupPath : "")
+              + (UninstallBridge.dataPath !== "" ? "\nKept: " + UninstallBridge.dataPath : "")
+      }
+      Text {
+        Layout.fillWidth: true
+        visible: UninstallBridge.errorMessage !== ""
+        text: UninstallBridge.errorMessage
+        color: "#ff6b6b"
+        font.pixelSize: 13
+        wrapMode: Text.WordWrap
+      }
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: 4
+        spacing: 8
+        Item { Layout.fillWidth: true }
+        RButton {
+          text: "Cancel"
+          enabled: !UninstallBridge.busy
+          onClicked: uninstallConfirm.close()
+        }
+        RButton {
+          danger: true
+          text: UninstallBridge.busy ? "Uninstalling…" : "Uninstall Rancha"
+          enabled: !UninstallBridge.busy
+          onClicked: {
+            if (UninstallBridge.uninstall()) uninstallConfirm.close()
+          }
+        }
+      }
     }
   }
 

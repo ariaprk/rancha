@@ -11,8 +11,12 @@
 #include <QStandardPaths>
 #include <QtGlobal>
 
+#include <exception>
+#include <string>
+
 #include "Autostart.h"
 #include "rancha/app_update.h"
+#include "rancha/data_paths.h"
 #include "rancha/file_kinds.h"
 
 #ifdef Q_OS_WIN
@@ -113,6 +117,33 @@ QString AppInstall::windowsInstalledExe() {
   return QDir(windowsInstallDir()).filePath(QStringLiteral("rancha.exe"));
 }
 
+QString AppInstall::windowsInstallStagingDir() {
+  return windowsInstallDir() + QStringLiteral("-installing");
+}
+
+QString AppInstall::windowsShortcutPath() {
+  QString programs = qEnvironmentVariable("APPDATA");
+  if (!programs.isEmpty()) {
+    programs += QStringLiteral("/Microsoft/Windows/Start Menu/Programs");
+  } else {
+    programs = QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation);
+  }
+  if (programs.isEmpty()) return {};
+  return QDir(programs).filePath(QStringLiteral("Rancha.lnk"));
+}
+
+QString AppInstall::linuxDesktopEntryPath() {
+  return linuxDataHome() + QStringLiteral("/applications/rancha.desktop");
+}
+
+QStringList AppInstall::linuxIconPaths() {
+  const QString dataHome = linuxDataHome();
+  return {
+      dataHome + QStringLiteral("/icons/hicolor/1024x1024/apps/rancha.png"),
+      dataHome + QStringLiteral("/icons/hicolor/256x256/apps/rancha.png"),
+  };
+}
+
 bool AppInstall::isBackupCopy() {
 #ifdef Q_OS_WIN
   const QString exeDir = QDir::cleanPath(QFileInfo(QCoreApplication::applicationFilePath()).absolutePath());
@@ -124,6 +155,50 @@ bool AppInstall::isBackupCopy() {
   return path.endsWith(QStringLiteral(".backup"), Qt::CaseInsensitive) ||
          QFileInfo(QCoreApplication::applicationFilePath()).fileName().endsWith(QStringLiteral(".backup"),
                                                                                  Qt::CaseInsensitive);
+#endif
+}
+
+bool AppInstall::removeLinuxInstall(QString* error) {
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+  const QString target = programPath();
+  const QString backup = linuxBackupPath();
+  const QString temp = target + QStringLiteral(".rancha-new");
+  std::string fsError;
+
+  // Delete the installed AppImage first. If that fails (for example in a read-only folder),
+  // keep everything else so the user can fix the folder and try again.
+  if (!rancha::removePathRecursive(fsPath(target), &fsError)) {
+    if (error) {
+      *error = QStringLiteral("Could not remove %1: %2").arg(target, QString::fromStdString(fsError));
+    }
+    return false;
+  }
+
+  QStringList failed;
+  auto removePath = [&failed](const QString& path) {
+    if (path.isEmpty()) return;
+    std::string removeError;
+    if (!rancha::removePathRecursive(fsPath(path), &removeError)) failed << path;
+  };
+  removePath(backup);
+  removePath(temp);
+  removePath(linuxDesktopEntryPath());
+  for (const QString& icon : linuxIconPaths()) removePath(icon);
+  try {
+    const fs::path updates = rancha::dataPaths().updates();
+    const std::u8string utf8 = updates.u8string();
+    removePath(QString::fromUtf8(reinterpret_cast<const char*>(utf8.data()), static_cast<qsizetype>(utf8.size())));
+  } catch (const std::exception&) {
+  }
+  if (!Autostart::apply(false, false) && !Autostart::entryPath().isEmpty()) failed << Autostart::entryPath();
+  if (!failed.isEmpty()) {
+    if (error) *error = QStringLiteral("Rancha was removed, but these leftovers could not be deleted: %1").arg(failed.join(", "));
+    return false;
+  }
+  return true;
+#else
+  Q_UNUSED(error);
+  return false;
 #endif
 }
 
@@ -152,21 +227,15 @@ bool AppInstall::ensureWindowsShortcut(const QString& exePath, const QString& wo
     if (error) *error = QStringLiteral("The installed executable is missing");
     return false;
   }
-  QString programs = qEnvironmentVariable("APPDATA");
-  if (!programs.isEmpty()) {
-    programs += QStringLiteral("/Microsoft/Windows/Start Menu/Programs");
-  } else {
-    programs = QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation);
-  }
-  if (programs.isEmpty()) {
+  const QString linkPath = windowsShortcutPath();
+  if (linkPath.isEmpty()) {
     if (error) *error = QStringLiteral("The Start Menu folder was not found");
     return false;
   }
-  if (!QDir().mkpath(programs)) {
+  if (!QDir().mkpath(QFileInfo(linkPath).absolutePath())) {
     if (error) *error = QStringLiteral("Could not create the Start Menu folder");
     return false;
   }
-  const QString linkPath = QDir(programs).filePath(QStringLiteral("Rancha.lnk"));
 
   const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   const bool shouldUninit = SUCCEEDED(init);
@@ -216,13 +285,12 @@ bool AppInstall::ensureWindowsShortcut(const QString& exePath, const QString& wo
 
 bool AppInstall::ensureLinuxDesktopEntry(QString* error) {
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
-  const QString dataHome = linuxDataHome();
-  if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha.png"),
-                             dataHome + QStringLiteral("/icons/hicolor/1024x1024/apps/rancha.png"), error)) {
+  const QStringList icons = linuxIconPaths();
+  if (icons.size() < 2) return false;
+  if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha.png"), icons[0], error)) {
     return false;
   }
-  if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png"),
-                             dataHome + QStringLiteral("/icons/hicolor/256x256/apps/rancha.png"), error)) {
+  if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png"), icons[1], error)) {
     return false;
   }
   const QString exec = Autostart::desktopExecQuote(programPath());
@@ -238,7 +306,7 @@ bool AppInstall::ensureLinuxDesktopEntry(QString* error) {
       "StartupNotify=false\n"
       "StartupWMClass=rancha\n")
                                .arg(exec);
-  return writeTextIfChanged(dataHome + QStringLiteral("/applications/rancha.desktop"), contents.toUtf8(), error);
+  return writeTextIfChanged(linuxDesktopEntryPath(), contents.toUtf8(), error);
 #else
   if (error) *error = QStringLiteral("Desktop entries are Linux only");
   return false;

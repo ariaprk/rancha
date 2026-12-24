@@ -16,11 +16,11 @@ class QNetworkReply;
 class QThread;
 struct UpdateInstallOutcome;
 
-// Checks GitHub for a newer Rancha release and installs it in place (keeping one backup of the
-// previous version). Automatic checks download the matching Linux AppImage / Windows zip; the
-// About page can also start the download by hand. When ready, the user is asked to restart now or
-// later; while waiting, update checks stay off. Linux can replace the running AppImage at once;
-// Windows extracts the new folder and a tiny helper swaps it after the app exits.
+// Checks GitHub for a newer Rancha release and tells the user. It downloads/installs the matching
+// Linux AppImage or Windows zip only when the user clicks Download update (keeping one backup of
+// the previous version). When ready, the user is asked to restart now or later; while waiting,
+// update checks stay off. Linux can replace the running AppImage at once; Windows extracts the new
+// folder and a tiny helper swaps it after the app exits.
 class UpdateBridge : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -105,7 +105,7 @@ class UpdateBridge : public QObject {
   };
 
   void checkOnLaunch();
-  void startCheck(bool autoDownload);
+  void startCheck();
   void fetch();
   void handleReply(QNetworkReply* reply);
   void clearLatest();
@@ -147,7 +147,6 @@ class UpdateBridge : public QObject {
   bool downloading_ = false;
   bool installing_ = false;
   bool updateReady_ = false;
-  bool autoDownloadPending_ = false;
   bool haveAsset_ = false;
   bool cancelRequested_ = false;
   bool helperSpawned_ = false;

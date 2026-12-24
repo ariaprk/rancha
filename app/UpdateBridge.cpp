@@ -125,7 +125,7 @@ UpdateBridge::UpdateBridge(QObject* parent) : QObject(parent), network_(new QNet
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (lastAttemptMs_ != 0 && now - lastAttemptMs_ < kDayMs) return;
     const qint64 last = lastCheckTime();
-    if (last == 0 || lastCheckVersion() != currentVersion() || now - last >= kDayMs) startCheck(true);
+    if (last == 0 || lastCheckVersion() != currentVersion() || now - last >= kDayMs) startCheck();
   });
   periodic_.start();
   // If a staged update was left ready by an earlier session (for example the app was killed
@@ -397,17 +397,16 @@ void UpdateBridge::checkOnLaunch() {
   const qint64 last = lastCheckTime();
   const bool due = last == 0 || lastCheckVersion() != installed ||
                    QDateTime::currentMSecsSinceEpoch() - last >= kDayMs;
-  if (due) startCheck(true);
+  if (due) startCheck();
 }
 
 void UpdateBridge::checkNow() {
   if (!supportsUpdates_ || backupCopy_ || checking_ || downloading_ || installing_ || updateReady_) return;
-  startCheck(false);
+  startCheck();
 }
 
-void UpdateBridge::startCheck(bool autoDownload) {
+void UpdateBridge::startCheck() {
   if (!supportsUpdates_ || checking_ || downloading_ || installing_ || updateReady_ || backupCopy_) return;
-  autoDownloadPending_ = autoDownload;
   checking_ = true;
   errorMessage_.clear();
   status_ = QStringLiteral("checking");
@@ -431,7 +430,6 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
     if (reply_ == reply) reply_ = nullptr;
     reply->deleteLater();
     checking_ = false;
-    autoDownloadPending_ = false;
     lastAttemptMs_ = QDateTime::currentMSecsSinceEpoch();
     // A newer release may exist that we do not know of, so never keep showing stale release details.
     clearLatest();
@@ -486,7 +484,6 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
     clearLatest();
     updateAvailable_ = false;
     errorMessage_.clear();
-    autoDownloadPending_ = false;
     status_ = QStringLiteral("upToDate");
     saveCheckResult(now, current);
     emit changed();
@@ -520,18 +517,11 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
     haveAsset_ = !asset_.url.empty();
   }
 
-  const bool shouldAutoDownload = autoDownloadPending_;
-  autoDownloadPending_ = false;
   saveCheckResult(now, current);
-
-  const bool canAuto = canAutoInstall();
-  if (shouldAutoDownload && !haveAsset_) {
-    errorMessage_ = QStringLiteral("This release has no download for this system yet. Try again later.");
-  }
+  errorMessage_.clear();
   status_ = QStringLiteral("available");
   emit changed();
   emit updateFound();
-  if (shouldAutoDownload && haveAsset_ && canAuto) startDownload();
 }
 
 void UpdateBridge::openReleasesPage() const {

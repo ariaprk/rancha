@@ -23,7 +23,9 @@ All releases and older versions: [Releases page](https://github.com/ariaprk/ranc
 
 Starting with the next release there is one Windows zip and one Linux AppImage, with no separate installer: the
 Windows build installs itself and creates a Start Menu shortcut, the Linux AppImage adds an entry to your applications
-list, and both update themselves while keeping one backup of the previous version.
+list, and both let you download and install an update from inside the app while keeping one backup of the previous
+version. To uninstall, use **Settings → About → Uninstall Rancha…**; your library, games, manga, music, videos and
+settings are kept.
 
 ## Layout
 

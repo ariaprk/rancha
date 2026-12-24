@@ -92,6 +92,8 @@ qt_add_executable(rancha
   PlaylistModel.h
   PlaylistModel.cpp
   UpdateBridge.cpp
+  UninstallBridge.h
+  UninstallBridge.cpp
   AppInstall.h
   AppInstall.cpp
   GameStoresBridge.h
@@ -270,7 +272,7 @@ if(WIN32)
   target_include_directories(rancha_updater PRIVATE ${CMAKE_SOURCE_DIR}/core/include)
   target_compile_features(rancha_updater PRIVATE cxx_std_20)
   set_target_properties(rancha_updater PROPERTIES WIN32_EXECUTABLE TRUE OUTPUT_NAME "rancha-updater")
-  target_link_libraries(rancha_updater PRIVATE shell32)
+  target_link_libraries(rancha_updater PRIVATE shell32 user32)
   if(MSVC)
     target_compile_options(rancha_updater PRIVATE /utf-8)
     set_property(TARGET rancha_updater PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")

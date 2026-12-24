@@ -68,8 +68,9 @@ folder must contain `rancha-bundle.json`. A local developer build is left alone 
 When a newer stable release is found:
 
 1. The asset for this OS is selected (`Rancha-<version>-linux-x86_64.AppImage` or
-   `Rancha-<version>-windows-x86_64.zip`; older releases with the portable zip name still match). An automatic check
-   starts the download in the background; the popup or **About → Download update** does the same.
+   `Rancha-<version>-windows-x86_64.zip`; older releases with the portable zip name still match). Rancha only
+   notifies the user (popup and About); the download starts only when the user clicks **Download update** in the popup
+   or **About**.
 2. The file is saved under `<data folder>/updates/<version>/` and checked against the API-reported size and, when
    GitHub supplies it, the `sha256:` asset digest. Linux expects an ELF file; Windows expects a zip. Unsafe links
    (anything other than HTTPS or a local test server) and unsafe file names are rejected.
@@ -98,3 +99,24 @@ When a newer stable release is found:
 The Windows helper and self-install/shortcut code (`app/rancha_updater.cpp`, `app/AppInstall.cpp`) are Windows-only and
 cannot be compiled or run on the Linux development machine; they must be checked on Windows (CI build + a manual
 download test) before relying on them.
+
+## Uninstall (keeps user data)
+
+**Settings → About → Uninstall → Uninstall Rancha…** removes an installed release only; development builds and backup
+copies show the button disabled with an explanation. The confirmation dialog lists the program and backup paths and
+states that personal files are kept. `app/UninstallBridge.cpp` runs the removal:
+
+- **Linux (AppImage):** deletes the AppImage itself, `<AppImage>.backup`, any `.rancha-new` staging file,
+  `$XDG_DATA_HOME/applications/rancha.desktop`, the two Rancha hicolor icons, the XDG autostart entry and
+  `<data folder>/updates` (temporary update workspace). It does **not** delete the data/config folder (library
+  database, `settings.json`, `video-progress.json`, covers, subtitles, connected stores, backups) or any games, manga,
+  music or video files.
+- **Windows (installed release):** copies `rancha-updater.exe` to `%TEMP%` as a temporary helper and starts it with
+  `--uninstall --wait-pid <pid> --target ... --backup ... --staging ... --shortcut ... --updates ...`; removes the
+  autostart Run entry, then closes Rancha. The helper waits for Rancha to exit, deletes
+  `%LOCALAPPDATA%\Programs\Rancha`, `%LOCALAPPDATA%\Programs\Rancha-backup`,
+  `%LOCALAPPDATA%\Programs\Rancha-installing`, the Start Menu `Rancha.lnk`, and `<data folder>\updates`, then
+  schedules deletion of its own temporary copy. The helper only accepts the exact folder/file names Rancha creates
+  (so a bad argument cannot point deletion at user folders) and shows a message box if removal fails. The data folder
+  under `%APPDATA%\rancha` (library database, settings, covers, saves, store connections, etc.) and all games, manga,
+  music and video files are left untouched.
