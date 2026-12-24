@@ -986,8 +986,10 @@ QString LibraryModel::saveItem(const QVariantMap& data) {
       covers_->remove(removedWallpaper);
     }
     lastSavedId_ = QString::fromStdString(savedId);
-    refresh();
-    if (!quiet) {
+    if (quiet) {
+      refreshKeepingView();
+    } else {
+      refresh();
       const int row = rowOf(lastSavedId_);
       if (row >= 0) emit revealRow(row);
     }

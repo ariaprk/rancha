@@ -318,6 +318,7 @@ class LibraryModel : public QAbstractListModel {
   void reindex();  // ids, counts of the items inside every folder, the tag list, done ids
   void closeLibrary();
   void refresh();  // reads the library again and keeps the place, the search and the history
+  void refreshKeepingView();  // background field updates: refresh without resetting the view/scroll position
   void setStatus(const QString& text);
   void showItems(std::vector<rancha::Item> items);
   bool loadHidden();                       // reads hidden-games.json; false on a broken/unreadable file

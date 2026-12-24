@@ -606,6 +606,38 @@ void LibraryModel::refresh() {
   emit locationChanged();  // counts and names on the path may have changed
 }
 
+void LibraryModel::refreshKeepingView() {
+  if (!repo_) return;
+  if (view_.empty()) {
+    refresh();
+    return;
+  }
+  // Keep the displayed rows by id. A background update (metadata, tags, cover) changes fields only, so the view
+  // does not need a model reset; emitting dataChanged repaints the cards and keeps the scroll position.
+  std::vector<std::string> shownIds;
+  shownIds.reserve(view_.size());
+  for (const std::size_t at : view_) shownIds.push_back(items_[at].id);
+  try {
+    items_ = withoutHidden(repo_->listItems());
+  } catch (const std::exception& error) {
+    qWarning("Could not read the library again: %s", error.what());
+    return;
+  }
+  reindex();
+  std::vector<std::size_t> kept;
+  kept.reserve(shownIds.size());
+  for (const std::string& id : shownIds) {
+    const auto found = byId_.find(id);
+    if (found == byId_.end()) {
+      refresh();  // something disappeared under us: fall back to a full rebuild
+      return;
+    }
+    kept.push_back(found->second);
+  }
+  view_ = std::move(kept);
+  emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1));
+}
+
 void LibraryModel::closeLibrary() {
   covers_.reset();
   repo_.reset();

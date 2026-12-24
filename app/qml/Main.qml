@@ -124,7 +124,7 @@ ApplicationWindow {
     interval: 600
     repeat: false
     onTriggered: {
-      if (!window.inGamesSection()) return
+      // Once entering Games started the check it keeps going in the background, even on another page.
       GameStoresBridge.retryMissingCovers()
       autoMetadata.checkGames()
     }

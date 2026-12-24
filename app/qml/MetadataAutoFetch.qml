@@ -28,6 +28,11 @@ Item {
   property string currentStore: ""
   property string currentStoreId: ""
   property var currentNeeds: ({})
+  property bool needDescription: false
+  property bool needTags: false
+  property bool needCover: false
+  property bool needWallpaper: false
+  property var triedLookupKeys: ({})
   property string lookupSource: ""
   property string lookupId: ""
 
@@ -90,6 +95,18 @@ Item {
 
   function hasMissing(needs) {
     return needs.wantText || needs.wantCover || needs.wantWallpaper
+  }
+
+  function hasRemaining() {
+    return (root.needDescription && root.gotDescription === "")
+        || (root.needTags && root.gotTags.length === 0)
+        || (root.needCover && root.gotCoverFile === "")
+        || (root.needWallpaper && root.gotWallpaperFile === "")
+  }
+
+  function hasAnyGot() {
+    return root.gotDescription !== "" || root.gotTags.length > 0
+        || root.gotCoverFile !== "" || root.gotWallpaperFile !== ""
   }
 
   function isScheduled(id, mode) {
@@ -189,6 +206,11 @@ Item {
     root.directSteamTried = false
     root.fromDirectSteam = false
     root.searched = false
+    root.triedLookupKeys = ({})
+    root.needDescription = false
+    root.needTags = false
+    root.needCover = false
+    root.needWallpaper = false
     root.lookupSource = ""
     root.lookupId = ""
     root.disarmWatchdog()
@@ -217,8 +239,12 @@ Item {
     root.currentName = String(item.name || "").trim()
     root.currentStore = String(item.store || "")
     root.currentStoreId = String(item.storeId || "")
-    root.currentNeeds = needs
     root.resetItemState()
+    root.currentNeeds = needs
+    root.needDescription = root.currentEntry.mode === "explicit" ? true : !String(item.description || "").trim()
+    root.needTags = root.currentEntry.mode === "explicit" ? true : !(item.tags && item.tags.length > 0)
+    root.needCover = needs.wantCover
+    root.needWallpaper = needs.wantWallpaper
     if (root.currentName === "") {
       root.finishItem(false, "This game has no name to search for.")
       return
@@ -257,6 +283,7 @@ Item {
     if (!root.running) return
     root.lookupSource = String(source || "")
     root.lookupId = String(id || "")
+    root.triedLookupKeys[root.lookupSource + "|" + root.lookupId] = true
     root.details = null
     root.phase = "details"
     root.ticket = MetadataBridge.details(root.lookupSource, root.lookupId)
@@ -270,8 +297,10 @@ Item {
     return text
   }
 
-  function rankCandidates(found, term, needs) {
+  function rankCandidates(found, term) {
     const wanted = root.normalizeName(term)
+    const wantsText = root.needDescription || root.needTags
+    const wantsArt = root.needCover || root.needWallpaper
     const wantedTokens = wanted.split(" ").filter(Boolean)
     const scored = []
     for (let i = 0; i < found.length; ++i) {
@@ -287,8 +316,10 @@ Item {
         for (const token of wantedTokens) if (nameTokens.indexOf(token) >= 0) ++shared
         score += Math.round(180 * shared / wantedTokens.length)
       }
-      if (needs.wantText && candidate.source === "steam") score += 60
-      if (needs.wantText && candidate.source === "steamgriddb") score -= 5
+      if (wantsText && candidate.source === "steam") score += 60
+      if (wantsText && candidate.source === "steamgriddb") score -= 5
+      if (wantsArt && candidate.source === "steamgriddb") score += 30
+      if (wantsArt && candidate.source === "steam") score += 10
       scored.push({ candidate: candidate, score: score, index: i })
     }
     scored.sort((a, b) => b.score - a.score || a.index - b.index)
@@ -296,16 +327,49 @@ Item {
   }
 
   function tryNextCandidate() {
+    if (!root.running) return false
+    const limit = Math.min(root.candidates.length, 6)
+    while (root.candidateIndex < limit) {
+      const candidate = root.candidates[root.candidateIndex]
+      root.candidateIndex += 1
+      if (!candidate || !candidate.source || !candidate.id) continue
+      const key = String(candidate.source) + "|" + String(candidate.id)
+      if (root.triedLookupKeys[key]) continue
+      root.fromDirectSteam = false
+      root.startDetails(candidate.source, candidate.id)
+      return true
+    }
+    return false
+  }
+
+  function finishCandidate() {
     if (!root.running) return
-    const limit = Math.min(root.candidates.length, 3)
-    if (root.candidateIndex >= limit) {
+    if (root.hasRemaining()) {
+      // The direct Steam answer may lack an artwork that exists (a few old games have no 600x900 library
+      // cover); fall back to searching the other databases for the missing parts.
+      if (root.fromDirectSteam && !root.searched) {
+        root.fromDirectSteam = false
+        root.startSearch()
+        return
+      }
+      if (root.searched && root.tryNextCandidate()) return
+      if (root.hasAnyGot()) {
+        root.applyAndFinish()
+        return
+      }
       root.finishItem(false, root.lastError !== "" ? root.lastError : "No metadata was found for this game.")
       return
     }
-    const candidate = root.candidates[root.candidateIndex]
-    root.candidateIndex += 1
-    root.fromDirectSteam = false
-    root.startDetails(candidate.source, candidate.id)
+    root.applyAndFinish()
+  }
+
+  function finishLookupFailure(message) {
+    root.lastError = message !== "" ? message : root.lastError
+    if (root.hasAnyGot()) {
+      root.applyAndFinish()
+      return
+    }
+    root.finishItem(false, root.lastError !== "" ? root.lastError : "No metadata was found for this game.")
   }
 
   function handleSearchDone(ticket, found, message) {
@@ -313,12 +377,13 @@ Item {
     root.ticket = -1
     root.disarmWatchdog()
     if (message !== "" || !found || found.length === 0) {
-      root.finishItem(false, message !== "" ? message : "No matches were found for this game.")
+      root.finishLookupFailure(message !== "" ? message : "No matches were found for this game.")
       return
     }
-    root.candidates = root.rankCandidates(found, root.currentName, root.currentNeeds)
+    root.candidates = root.rankCandidates(found, root.currentName)
     root.candidateIndex = 0
-    root.tryNextCandidate()
+    if (!root.tryNextCandidate())
+      root.finishLookupFailure("No metadata was found for this game.")
   }
 
   function handleDetailsFailure(message) {
@@ -328,11 +393,8 @@ Item {
       root.startSearch()
       return
     }
-    if (root.searched && root.candidateIndex < Math.min(root.candidates.length, 3)) {
-      root.tryNextCandidate()
-      return
-    }
-    root.finishItem(false, root.lastError)
+    if (root.searched && root.tryNextCandidate()) return
+    root.finishLookupFailure(root.lastError)
   }
 
   function handleDetailsDone(ticket, map, message) {
@@ -372,38 +434,22 @@ Item {
   }
 
   function receiveDetails(map) {
-    const needs = root.currentNeeds
-    let useful = false
-    if (needs.wantText) {
+    if (root.needDescription) {
       const description = String(map.description || "").trim()
-      if (description !== "") { root.gotDescription = description; useful = true }
-      if (map.tags && map.tags.length > 0) { root.gotTags = map.tags.slice(0); useful = true }
+      if (description !== "" && root.gotDescription === "") root.gotDescription = description
     }
-    const covers = needs.wantCover ? root.pickCovers(map.covers || []) : []
-    const wallpapers = needs.wantWallpaper ? root.pickWallpapers(map.wallpapers || []) : []
-    if (covers.length > 0 || wallpapers.length > 0) useful = true
-    if (!useful) {
-      if (root.fromDirectSteam && !root.searched) {
-        root.fromDirectSteam = false
-        root.startSearch()
-        return
-      }
-      if (root.searched && root.candidateIndex < Math.min(root.candidates.length, 3)) {
-        root.lastError = "No matching metadata was found for this game."
-        root.tryNextCandidate()
-        return
-      }
-      root.finishItem(false, root.lastError !== "" ? root.lastError : "No matching metadata was found for this game.")
-      return
-    }
-    root.coverQueue = covers
-    root.wallpaperQueue = wallpapers
+    if (root.needTags && root.gotTags.length === 0 && map.tags && map.tags.length > 0)
+      root.gotTags = map.tags.slice(0)
+    root.coverQueue = root.needCover ? root.pickCovers(map.covers || []) : []
+    root.wallpaperQueue = root.needWallpaper ? root.pickWallpapers(map.wallpapers || []) : []
+    root.coverIndex = 0
+    root.wallpaperIndex = 0
     root.startCoverDownloads()
   }
 
   function startCoverDownloads() {
     if (!root.running) return
-    if (!root.currentNeeds.wantCover) {
+    if (!root.needCover || root.gotCoverFile !== "") {
       root.startWallpaperDownloads()
       return
     }
@@ -422,8 +468,8 @@ Item {
 
   function startWallpaperDownloads() {
     if (!root.running) return
-    if (!root.currentNeeds.wantWallpaper) {
-      root.applyAndFinish()
+    if (!root.needWallpaper || root.gotWallpaperFile !== "") {
+      root.finishCandidate()
       return
     }
     const limit = Math.min(root.wallpaperQueue.length, 3)
@@ -436,7 +482,7 @@ Item {
       root.armWatchdog()
       return
     }
-    root.applyAndFinish()
+    root.finishCandidate()
   }
 
   function storeCroppedPicture(url, shape) {
@@ -458,6 +504,7 @@ Item {
         if (saved) {
           root.gotCoverFile = saved.file
           root.gotCoverUrl = saved.url
+          root.needCover = false
           root.startWallpaperDownloads()
           return
         }
@@ -472,12 +519,13 @@ Item {
         if (saved) {
           root.gotWallpaperFile = saved.file
           root.gotWallpaperUrl = saved.url
-          root.applyAndFinish()
+          root.needWallpaper = false
+          root.finishCandidate()
           return
         }
       }
       if (root.wallpaperIndex < Math.min(root.wallpaperQueue.length, 3)) root.startWallpaperDownloads()
-      else root.applyAndFinish()
+      else root.finishCandidate()
     }
   }
 
@@ -594,7 +642,7 @@ Item {
     root.ticket = -1
     root.lastError = "The metadata request took too long."
     if (root.phase === "search") {
-      root.finishItem(false, root.lastError)
+      root.finishLookupFailure(root.lastError)
       return
     }
     if (root.phase === "details") {
@@ -608,7 +656,7 @@ Item {
     }
     if (root.phase === "wallpaper") {
       if (root.wallpaperIndex < Math.min(root.wallpaperQueue.length, 3)) root.startWallpaperDownloads()
-      else root.applyAndFinish()
+      else root.finishCandidate()
     }
   }
 
