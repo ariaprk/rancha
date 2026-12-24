@@ -1,5 +1,6 @@
 #include "SubtitleBridge.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -304,6 +305,78 @@ QString cleanName(const QString& name) {
   return base;
 }
 
+// Downloaded subtitles are kept in one folder per video so the Subtitles panel can show just this video's files.
+QString cacheFolderForVideo(const QString& videoPath) {
+  const QString cleanPath = QDir::cleanPath(QFileInfo(videoPath).absoluteFilePath());
+  QString base = QFileInfo(cleanPath).completeBaseName();
+  base.replace(QRegularExpression(QStringLiteral(R"([\\/:*?"<>|%\x00-\x1f])")), QStringLiteral("_"));
+  base = base.trimmed();
+  while (base.endsWith(QLatin1Char('.')) || base.endsWith(QLatin1Char(' '))) base.chop(1);
+  if (base.isEmpty()) base = QStringLiteral("video");
+  if (base.size() > 60) base = base.left(60);
+  const QString hash = QString::fromLatin1(
+      QCryptographicHash::hash(cleanPath.toUtf8(), QCryptographicHash::Sha1).toHex().left(10));
+  return base + QLatin1Char('-') + hash;
+}
+
+QString compactNameKey(const QString& text) {
+  QString out;
+  out.reserve(text.size());
+  for (const QChar ch : text) {
+    if (ch.isLetterOrNumber()) out.append(ch.toLower());
+  }
+  return out;
+}
+
+QString cleanMediaStem(const QString& name) {
+  QString base = QFileInfo(name).completeBaseName();
+  base.remove(QRegularExpression(QStringLiteral(R"(\[[^\]]*\])")));
+  base.remove(QRegularExpression(QStringLiteral(R"(\([^)]*\))")));
+  base.remove(QRegularExpression(QStringLiteral(
+      "(?i)[._ -](?:2160p|1080p|720p|480p|bluray|brrip|webrip|web-dl|webdl|hdtv|dvdrip|x264|x265|hevc|avc|10bit|aac|dts|remux|proper|repack).*$")));
+  base.replace(QLatin1Char('.'), QLatin1Char(' '));
+  base.replace(QLatin1Char('_'), QLatin1Char(' '));
+  return compactNameKey(base.simplified());
+}
+
+QString episodeTitleKey(const QString& name) {
+  QString base = QFileInfo(name).completeBaseName();
+  base.remove(QRegularExpression(QStringLiteral(R"(\[[^\]]*\])")));
+  base.remove(QRegularExpression(QStringLiteral(R"(\([^)]*\))")));
+  const QRegularExpressionMatch match = episodeRegex().match(base);
+  if (match.hasMatch()) base = base.left(match.capturedStart());
+  return compactNameKey(base);
+}
+
+// A legacy cache file belongs to the video in the initial list only when its name matches the video name.
+bool subtitleMatchesVideoName(const QString& subtitleName, const QString& videoName) {
+  const QString subBase = QFileInfo(subtitleName).completeBaseName().toLower();
+  const QString videoBase = QFileInfo(videoName).completeBaseName().toLower();
+  if (subBase.isEmpty() || videoBase.isEmpty()) return false;
+  if (subBase.startsWith(videoBase) || videoBase.startsWith(subBase)) return true;
+  const QString subKey = cleanMediaStem(subtitleName);
+  const QString videoKey = cleanMediaStem(videoName);
+  if (subKey.size() >= 3 && videoKey.size() >= 3 &&
+      (subKey.startsWith(videoKey) || videoKey.startsWith(subKey)))
+    return true;
+  int s1 = 0, e1 = 0, s2 = 0, e2 = 0;
+  if (parseEpisodeTag(subtitleName, s1, e1) && parseEpisodeTag(videoName, s2, e2) && s1 == s2 && e1 == e2) {
+    const QString subTitle = episodeTitleKey(subtitleName);
+    const QString videoTitle = episodeTitleKey(videoName);
+    if (subTitle.size() >= 3 && videoTitle.size() >= 3 &&
+        (subTitle.startsWith(videoTitle) || videoTitle.startsWith(subTitle)))
+      return true;
+  }
+  return false;
+}
+
+QString folderVideoLabel(const QString& folderName) {
+  static const QRegularExpression hashSuffix(QStringLiteral("-[0-9a-fA-F]{10}$"));
+  QString label = folderName;
+  label.remove(hashSuffix);
+  return label.isEmpty() ? folderName : label;
+}
+
 QString stripApiKeyParam(QString link) {
   const int q = link.indexOf(QLatin1Char('?'));
   if (q < 0) return link;
@@ -369,20 +442,22 @@ void SubtitleBridge::refreshLocal() {
   QSet<QString> seen;
   VideoPlayer* player = VideoPlayer::instance();
   const QString videoPath = player ? player->currentPath() : QString();
-  auto addFiles = [&](const QString& dirPath, bool filterForVideo) {
+  QString root;
+  try {
+    root = QString::fromStdU16String(rancha::dataPaths().subtitles().u16string());
+  } catch (const std::exception&) {
+  }
+
+  auto addFiles = [&](const QString& dirPath, bool filterForVideo, const QString& source) {
     if (dirPath.isEmpty()) return;
     QDir dir(dirPath);
     if (!dir.exists()) return;
     const QFileInfoList files = dir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name);
-    const QString videoBase = QFileInfo(videoPath).completeBaseName().toLower();
     for (const QFileInfo& info : files) {
       if (!isSubtitleFile(info.fileName())) continue;
-      if (filterForVideo && !videoBase.isEmpty()) {
-        const QString subBase = info.completeBaseName().toLower();
-        // Same name or starts with the video name (Show.S01E01.en.srt / Show.S01E01.fa.srt).
-        if (!subBase.startsWith(videoBase) && !videoBase.startsWith(subBase)) continue;
-      }
-      const QString absolute = info.absoluteFilePath();
+      if (filterForVideo && !videoPath.isEmpty() && !subtitleMatchesVideoName(info.fileName(), videoPath))
+        continue;
+      const QString absolute = QDir::cleanPath(info.absoluteFilePath());
       if (seen.contains(absolute)) continue;
       seen.insert(absolute);
       QVariantMap map;
@@ -391,17 +466,66 @@ void SubtitleBridge::refreshLocal() {
       const QString lang = guessLanguage(info.fileName());
       map[QStringLiteral("language")] = lang;
       map[QStringLiteral("langLabel")] = lang;
-      map[QStringLiteral("source")] = QStringLiteral("local");
+      map[QStringLiteral("source")] = source;
+      map[QStringLiteral("canDelete")] = source != QLatin1String("sidecar");
       list.append(map);
       if (list.size() >= 60) break;
     }
   };
-  if (!videoPath.isEmpty()) addFiles(QFileInfo(videoPath).absolutePath(), true);
-  try {
-    addFiles(QString::fromStdU16String(rancha::dataPaths().subtitles().u16string()), false);
-  } catch (const std::exception&) {
+
+  if (!videoPath.isEmpty()) {
+    addFiles(QDir(root).filePath(cacheFolderForVideo(videoPath)), false, QStringLiteral("downloaded"));
+    addFiles(QFileInfo(videoPath).absolutePath(), true, QStringLiteral("sidecar"));
+    // Older downloads kept directly in the subtitles folder are listed for this video only when the name matches.
+    addFiles(root, true, QStringLiteral("cache"));
   }
   localResults_ = list;
+
+  // Every subtitle downloaded or cached in the data folder, for the Cached tab in Find subtitles.
+  QVariantList cached;
+  if (!root.isEmpty()) {
+    struct CachedFile {
+      QFileInfo info;
+      QString source;
+      QString video;
+    };
+    QVector<CachedFile> found;
+    QDir rootDir(root);
+    if (rootDir.exists()) {
+      const QFileInfoList topFiles = rootDir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name);
+      for (const QFileInfo& info : topFiles) {
+        if (!isSubtitleFile(info.fileName())) continue;
+        found.append({info, QStringLiteral("cache"), QString()});
+      }
+      const QFileInfoList folders = rootDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+      for (const QFileInfo& folder : folders) {
+        const QDir dir(folder.absoluteFilePath());
+        const QString label = folderVideoLabel(folder.fileName());
+        const QFileInfoList files = dir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name);
+        for (const QFileInfo& info : files) {
+          if (!isSubtitleFile(info.fileName())) continue;
+          found.append({info, QStringLiteral("downloaded"), label});
+        }
+      }
+    }
+    std::sort(found.begin(), found.end(), [](const CachedFile& a, const CachedFile& b) {
+      return a.info.lastModified() > b.info.lastModified();
+    });
+    for (const CachedFile& entry : found) {
+      QVariantMap map;
+      map[QStringLiteral("path")] = QDir::cleanPath(entry.info.absoluteFilePath());
+      map[QStringLiteral("name")] = entry.info.fileName();
+      const QString lang = guessLanguage(entry.info.fileName());
+      map[QStringLiteral("language")] = lang;
+      map[QStringLiteral("langLabel")] = lang;
+      map[QStringLiteral("source")] = entry.source;
+      map[QStringLiteral("video")] = entry.video;
+      map[QStringLiteral("canDelete")] = true;
+      cached.append(map);
+      if (cached.size() >= 500) break;
+    }
+  }
+  cachedResults_ = cached;
   emit localChanged();
 }
 
@@ -640,6 +764,57 @@ bool SubtitleBridge::loadLocal(int index, bool asSecondary) {
   return player->addSubtitleFile(localResults_.at(index).toMap().value(QStringLiteral("path")).toString(), asSecondary);
 }
 
+bool SubtitleBridge::loadCached(int index, bool asSecondary) {
+  if (index < 0 || index >= cachedResults_.size()) return false;
+  VideoPlayer* player = VideoPlayer::instance();
+  if (!player) return false;
+  return player->addSubtitleFile(cachedResults_.at(index).toMap().value(QStringLiteral("path")).toString(), asSecondary);
+}
+
+bool SubtitleBridge::removeLocal(int index) {
+  if (index < 0 || index >= localResults_.size()) return false;
+  const QVariantMap row = localResults_.at(index).toMap();
+  if (row.value(QStringLiteral("source")).toString() == QLatin1String("sidecar")) return false;
+  return removeCachedPath(row.value(QStringLiteral("path")).toString());
+}
+
+bool SubtitleBridge::removeCached(int index) {
+  if (index < 0 || index >= cachedResults_.size()) return false;
+  return removeCachedPath(cachedResults_.at(index).toMap().value(QStringLiteral("path")).toString());
+}
+
+bool SubtitleBridge::removeCachedPath(const QString& path) {
+  if (path.isEmpty()) return false;
+  QString root;
+  try {
+    root = QString::fromStdU16String(rancha::dataPaths().subtitles().u16string());
+  } catch (const std::exception&) {
+    return false;
+  }
+  const QString cleanRoot = QDir::cleanPath(QFileInfo(root).absoluteFilePath());
+  const QString cleanPath = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+  if (!cleanPath.startsWith(cleanRoot + QLatin1Char('/'))) return false;
+  if (!isSubtitleFile(cleanPath)) return false;
+  const QFileInfo info(cleanPath);
+  if (!info.exists() || !info.isFile()) return false;
+  if (VideoPlayer* player = VideoPlayer::instance()) {
+    for (const QVariant& entry : player->subtitleTracks()) {
+      const QVariantMap map = entry.toMap();
+      const QString file = map.value(QStringLiteral("externalFile")).toString();
+      if (file.isEmpty()) continue;
+      if (QDir::cleanPath(QFileInfo(file).absoluteFilePath()) == cleanPath)
+        player->removeSubtitleTrack(map.value(QStringLiteral("id")).toInt());
+    }
+  }
+  if (!QFile::remove(cleanPath)) return false;
+  const QFileInfo parentInfo(cleanPath);
+  const QString parentPath = QDir::cleanPath(parentInfo.absoluteDir().absolutePath());
+  if (parentPath != cleanRoot) QDir().rmdir(parentPath);
+  refreshLocal();
+  emit notice(tr("Removed cached subtitle: %1").arg(info.fileName()));
+  return true;
+}
+
 void SubtitleBridge::download(int index, bool asSecondary) {
   downloadSubDl(index, asSecondary);
 }
@@ -689,6 +864,7 @@ void SubtitleBridge::downloadSubDl(int index, bool asSecondary) {
     if (!query.hasQueryItem(QStringLiteral("api_key"))) query.addQueryItem(QStringLiteral("api_key"), key);
     url.setQuery(query);
   }
+  const QString videoPath = player->currentPath();
   downloadStatus_ = QStringLiteral("downloading");
   downloadError_.clear();
   emit downloadChanged();
@@ -700,7 +876,7 @@ void SubtitleBridge::downloadSubDl(int index, bool asSecondary) {
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   request.setTransferTimeout(60000);
   QNetworkReply* reply = net_->get(request);
-  connect(reply, &QNetworkReply::finished, this, [this, reply, row, asSecondary] {
+  connect(reply, &QNetworkReply::finished, this, [this, reply, row, asSecondary, videoPath] {
     reply->deleteLater();
     const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QByteArray bytes = reply->readAll();
@@ -771,7 +947,7 @@ void SubtitleBridge::downloadSubDl(int index, bool asSecondary) {
     QString fileName = base;
     if (!lang.isEmpty()) fileName += QLatin1Char('.') + lang;
     fileName += QLatin1Char('.') + ext;
-    saveSubtitleBytes(subtitleBytes, fileName, asSecondary);
+    saveSubtitleBytes(subtitleBytes, fileName, asSecondary, videoPath);
   });
 }
 
@@ -860,14 +1036,17 @@ bool SubtitleBridge::extractSubtitleArchive(const QByteArray& bytes, const QVari
   }
 }
 
-bool SubtitleBridge::saveSubtitleBytes(const QByteArray& bytes, const QString& fileName, bool asSecondary) {
+bool SubtitleBridge::saveSubtitleBytes(const QByteArray& bytes, const QString& fileName, bool asSecondary,
+                                       const QString& videoPath) {
   if (bytes.isEmpty() || bytes.size() > kMaxSubtitleBytes) {
     finishDownloadError(tr("The subtitle file was empty or too large."));
     return false;
   }
+  VideoPlayer* player = VideoPlayer::instance();
   QString directory;
   try {
-    directory = QString::fromStdU16String(rancha::dataPaths().subtitles().u16string());
+    const QString root = QString::fromStdU16String(rancha::dataPaths().subtitles().u16string());
+    directory = videoPath.isEmpty() ? root : QDir(root).filePath(cacheFolderForVideo(videoPath));
   } catch (const std::exception&) {
     finishDownloadError(tr("Could not find the data folder for subtitles."));
     return false;
@@ -888,7 +1067,7 @@ bool SubtitleBridge::saveSubtitleBytes(const QByteArray& bytes, const QString& f
     finishDownloadError(tr("Could not save the subtitle file."));
     return false;
   }
-  VideoPlayer* player = VideoPlayer::instance();
+  refreshLocal();
   if (!player || !player->addSubtitleFile(path, asSecondary)) {
     finishDownloadError(tr("The subtitle was saved but could not be loaded into the player."));
     return false;

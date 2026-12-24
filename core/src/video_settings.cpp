@@ -85,6 +85,12 @@ VideoSettings sanitizeVideoSettings(const json& raw, const VideoSettings& base) 
   out.subBackground = whole(field(raw, "subBackground"), 0, 100, base.subBackground);
   out.subOutline = std::round(number(field(raw, "subOutline"), 0.0, 8.0, base.subOutline) * 10.0) / 10.0;
   out.forceSubStyle = flag(field(raw, "forceSubStyle"), base.forceSubStyle);
+  out.sub2Scale = std::round(number(field(raw, "sub2Scale"), 0.5, 2.5, base.sub2Scale) * 100.0) / 100.0;
+  out.sub2Pos = std::round(number(field(raw, "sub2Pos"), 0.0, 150.0, base.sub2Pos));
+  out.sub2FontSize = std::round(number(field(raw, "sub2FontSize"), 20.0, 90.0, base.sub2FontSize));
+  out.sub2Bold = flag(field(raw, "sub2Bold"), base.sub2Bold);
+  out.sub2Color = colorHex(field(raw, "sub2Color"), base.sub2Color);
+  out.sub2Background = whole(field(raw, "sub2Background"), 0, 100, base.sub2Background);
   out.toneMapping = oneOf(field(raw, "toneMapping"),
                           {"auto", "clip", "mobius", "reinhard", "hable", "bt.2390", "bt.2446a", "spline", "no"},
                           base.toneMapping);
@@ -140,6 +146,12 @@ ordered_json videoSettingsToJson(const VideoSettings& settings) {
   out["subBackground"] = settings.subBackground;
   out["subOutline"] = settings.subOutline;
   out["forceSubStyle"] = settings.forceSubStyle;
+  out["sub2Scale"] = settings.sub2Scale;
+  out["sub2Pos"] = settings.sub2Pos;
+  out["sub2FontSize"] = settings.sub2FontSize;
+  out["sub2Bold"] = settings.sub2Bold;
+  out["sub2Color"] = settings.sub2Color;
+  out["sub2Background"] = settings.sub2Background;
   out["toneMapping"] = settings.toneMapping;
   out["targetPeak"] = settings.targetPeak;
   out["hdrComputePeak"] = settings.hdrComputePeak;

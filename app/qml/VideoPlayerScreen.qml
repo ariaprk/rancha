@@ -342,6 +342,14 @@ Item {
     VideoPlayer.subBold = false;
     VideoPlayer.forceSubStyle = false;
   }
+  function resetSecondSubtitleLook() {
+    VideoPlayer.sub2FontSize = 38;
+    VideoPlayer.sub2Pos = 0;
+    VideoPlayer.sub2Scale = 1;
+    VideoPlayer.sub2Background = 0;
+    VideoPlayer.sub2Color = "#FFFFFF";
+    VideoPlayer.sub2Bold = false;
+  }
   function loopStatus() {
     if (VideoPlayer.abLoopActive)
       return "Looping " + VideoPlayer.formatTime(VideoPlayer.loopA) + " – " + VideoPlayer.formatTime(VideoPlayer.loopB);
@@ -514,8 +522,10 @@ Item {
     property bool danger: false
     property string tip: ""
     property int boxHeight: 28
+    property int fontSize: 12
+    property int hPadding: 18
     signal clicked
-    implicitWidth: Math.max(34, mbText.implicitWidth + 18)
+    implicitWidth: Math.max(34, mbText.implicitWidth + hPadding)
     implicitHeight: boxHeight
     radius: ThemeBridge.radiusSmall
     opacity: enabled ? 1 : 0.4
@@ -530,7 +540,7 @@ Item {
       anchors.centerIn: parent
       text: mb.label
       color: mb.selected ? ThemeBridge.tintInk : mb.danger ? "#ff7b7b" : ThemeBridge.text
-      font.pixelSize: 12
+      font.pixelSize: mb.fontSize
       font.family: ThemeBridge.fontMedium
       font.weight: Font.Medium
     }
@@ -554,7 +564,7 @@ Item {
     property string display: ""
     signal moved(real value)
     Layout.fillWidth: true
-    spacing: 0
+    spacing: 3
     RowLayout {
       Layout.fillWidth: true
       spacing: 8
@@ -562,18 +572,19 @@ Item {
         Layout.fillWidth: true
         text: ts.label
         color: ThemeBridge.text
-        font.pixelSize: 12
+        font.pixelSize: 13
         elide: Text.ElideRight
       }
       Text {
         text: ts.display
         color: ThemeBridge.textDim
-        font.pixelSize: 11
+        font.pixelSize: 12
       }
     }
     RSlider {
       id: tsSlider
       Layout.fillWidth: true
+      implicitHeight: 32
       from: ts.from
       to: ts.to
       stepSize: ts.stepSize
@@ -613,6 +624,49 @@ Item {
       Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: root.width * 0.7; text: "Audio only"; color: "white"; font.family: ThemeBridge.fontBold; font.pixelSize: 18 }
       Text { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: root.width * 0.7; text: VideoPlayer.title; color: Qt.rgba(1, 1, 1, 0.6); font.pixelSize: 13; elide: Text.ElideRight }
       Text { Layout.alignment: Qt.AlignHCenter; text: "The video picture is off. Toggle audio-only from the player bar."; color: Qt.rgba(1, 1, 1, 0.4); font.pixelSize: 11 }
+    }
+  }
+
+  // The second (dual) subtitle is drawn here with its own style. mpv still decodes the selected secondary track
+  // (secondary-sub-visibility is off) and reports its current line through secondarySubtitleText.
+  Item {
+    id: secondarySubtitleLayer
+    anchors.fill: parent
+    z: 2
+    visible: VideoPlayer.loaded && !VideoPlayer.audioOnly && VideoPlayer.secondarySubtitleTrack > 0
+             && VideoPlayer.secondarySubtitleText !== ""
+    TextMetrics {
+      id: secondarySubtitleMetrics
+      font.family: secondarySubtitleTextItem.font.family
+      font.pixelSize: secondarySubtitleTextItem.font.pixelSize
+      font.bold: secondarySubtitleTextItem.font.bold
+      text: VideoPlayer.secondarySubtitleText
+    }
+    Rectangle {
+      id: secondarySubtitleBox
+      anchors.horizontalCenter: parent.horizontalCenter
+      width: Math.min(secondarySubtitleLayer.width * 0.86, secondarySubtitleMetrics.width + 28)
+      height: secondarySubtitleTextItem.implicitHeight + 14
+      radius: 6
+      color: VideoPlayer.sub2Background > 0 ? Qt.rgba(0, 0, 0, VideoPlayer.sub2Background / 100) : "transparent"
+      y: {
+        const margin = 12;
+        const track = Math.max(0, secondarySubtitleLayer.height - height - margin * 2);
+        return margin + Math.min(1, Math.max(0, VideoPlayer.sub2Pos / 100)) * track;
+      }
+      Text {
+        id: secondarySubtitleTextItem
+        anchors.centerIn: parent
+        width: Math.min(secondarySubtitleBox.width - 20, secondarySubtitleMetrics.width)
+        horizontalAlignment: Text.AlignHCenter
+        text: VideoPlayer.secondarySubtitleText
+        color: VideoPlayer.sub2Color
+        wrapMode: Text.Wrap
+        font.pixelSize: Math.max(10, VideoPlayer.sub2FontSize * (secondarySubtitleLayer.height / 720) * VideoPlayer.sub2Scale)
+        font.bold: VideoPlayer.sub2Bold
+        style: VideoPlayer.sub2Background > 0 ? Text.Normal : Text.Outline
+        styleColor: "#000000"
+      }
     }
   }
 
@@ -1388,7 +1442,7 @@ Item {
     anchors.rightMargin: 16
     anchors.bottom: bottomBar.top
     anchors.bottomMargin: 10
-    width: Math.min(390, Math.max(300, root.width * 0.34))
+    width: Math.min(500, Math.max(390, root.width * 0.42))
     z: 12
     radius: 16
     color: ThemeBridge.surface
@@ -1402,17 +1456,17 @@ Item {
 
     ColumnLayout {
       anchors.fill: parent
-      anchors.margins: 12
-      spacing: 10
+      anchors.margins: 16
+      spacing: 14
       RowLayout {
         Layout.fillWidth: true
-        spacing: 6
-        MiniButton { label: "Playlist"; boxHeight: 30; selected: root.panel === "playlist"; onClicked: root.panel = "playlist" }
-        MiniButton { label: "Subtitles"; boxHeight: 30; selected: root.panel === "subtitles"; onClicked: root.panel = "subtitles" }
-        MiniButton { label: "Tracks"; boxHeight: 30; selected: root.panel === "tracks"; onClicked: root.panel = "tracks" }
-        MiniButton { label: "Video"; boxHeight: 30; selected: root.panel === "video"; onClicked: root.panel = "video" }
+        spacing: 8
+        MiniButton { label: "Playlist"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.panel === "playlist"; onClicked: root.panel = "playlist" }
+        MiniButton { label: "Subtitles"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.panel === "subtitles"; onClicked: root.panel = "subtitles" }
+        MiniButton { label: "Tracks"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.panel === "tracks"; onClicked: root.panel = "tracks" }
+        MiniButton { label: "Video"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.panel === "video"; onClicked: root.panel = "video" }
         Item { Layout.fillWidth: true }
-        MiniButton { label: "Done"; boxHeight: 30; onClicked: root.panel = "" }
+        MiniButton { label: "Done"; boxHeight: 38; fontSize: 14; hPadding: 14; onClicked: root.panel = "" }
       }
 
       RScrollView {
@@ -1425,13 +1479,13 @@ Item {
 
         ColumnLayout {
           width: panelScroll.availableWidth
-          spacing: 8
+          spacing: 12
 
           // ------------------------------ playlist ------------------------------
           ColumnLayout {
             visible: root.panel === "playlist"
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 12
             RowLayout {
               Layout.fillWidth: true
               spacing: 6
@@ -1439,17 +1493,17 @@ Item {
                 Layout.fillWidth: true
                 text: VideoPlayer.playlistCount === 1 ? "1 video" : VideoPlayer.playlistCount + " videos"
                 color: ThemeBridge.textDim
-                font.pixelSize: 12
+                font.pixelSize: 13
               }
-              MiniButton { label: "Add…"; onClicked: { openDialog.addMode = true; openDialog.open(); } }
-              MiniButton { visible: VideoPlayer.playlistCount > 0; label: "Clear"; danger: true; onClicked: VideoPlayer.clearPlaylist() }
+              MiniButton { label: "Add…"; boxHeight: 32; onClicked: { openDialog.addMode = true; openDialog.open(); } }
+              MiniButton { visible: VideoPlayer.playlistCount > 0; label: "Clear"; boxHeight: 32; danger: true; onClicked: VideoPlayer.clearPlaylist() }
             }
             Text {
               visible: VideoPlayer.playlistCount === 0
               Layout.fillWidth: true
               text: "The playlist is empty. Add videos here, or open a folder from the start screen."
               color: ThemeBridge.textDim
-              font.pixelSize: 12
+              font.pixelSize: 13
               wrapMode: Text.WordWrap
             }
             Repeater {
@@ -1461,7 +1515,7 @@ Item {
                 readonly property bool current: modelData.current === true
                 readonly property var libItem: modelData.itemId ? LibraryModel.itemById(modelData.itemId) : null
                 Layout.fillWidth: true
-                Layout.preferredHeight: 56
+                Layout.preferredHeight: 64
                 radius: ThemeBridge.radiusSmall
                 color: current ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                      : plMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
@@ -1474,12 +1528,12 @@ Item {
                 }
                 RowLayout {
                   anchors.fill: parent
-                  anchors.leftMargin: 8
-                  anchors.rightMargin: 4
-                  spacing: 6
+                  anchors.leftMargin: 10
+                  anchors.rightMargin: 6
+                  spacing: 8
                   Item {
-                    Layout.preferredWidth: 30
-                    Layout.preferredHeight: 42
+                    Layout.preferredWidth: 34
+                    Layout.preferredHeight: 48
                     Rectangle {
                       anchors.fill: parent
                       radius: 4
@@ -1534,7 +1588,7 @@ Item {
                       text: plRow.modelData.title
                       color: plRow.current ? ThemeBridge.text : ThemeBridge.textDim
                       elide: Text.ElideRight
-                      font.pixelSize: 13
+                      font.pixelSize: 14
                       font.weight: plRow.current ? Font.DemiBold : Font.Normal
                     }
                     Text {
@@ -1542,13 +1596,13 @@ Item {
                       visible: plRow.libItem && plRow.libItem.year ? true : false
                       text: plRow.libItem && plRow.libItem.year ? String(plRow.libItem.year) + (plRow.libItem.kindLabel ? " · " + String(plRow.libItem.kindLabel) : "") : ""
                       color: ThemeBridge.textDim
-                      font.pixelSize: 10
+                      font.pixelSize: 11
                       elide: Text.ElideRight
                     }
                   }
-                  MiniButton { visible: plMouse.containsMouse && plRow.index > 0; label: "↑"; boxHeight: 24; tip: "Move up"; onClicked: VideoPlayer.moveEntry(plRow.index, plRow.index - 1) }
-                  MiniButton { visible: plMouse.containsMouse && plRow.index < VideoPlayer.playlistCount - 1; label: "↓"; boxHeight: 24; tip: "Move down"; onClicked: VideoPlayer.moveEntry(plRow.index, plRow.index + 1) }
-                  MiniButton { visible: plMouse.containsMouse; label: "×"; boxHeight: 24; danger: true; tip: "Remove from playlist"; onClicked: VideoPlayer.removeAt(plRow.index) }
+                  MiniButton { visible: plMouse.containsMouse && plRow.index > 0; label: "↑"; boxHeight: 30; tip: "Move up"; onClicked: VideoPlayer.moveEntry(plRow.index, plRow.index - 1) }
+                  MiniButton { visible: plMouse.containsMouse && plRow.index < VideoPlayer.playlistCount - 1; label: "↓"; boxHeight: 30; tip: "Move down"; onClicked: VideoPlayer.moveEntry(plRow.index, plRow.index + 1) }
+                  MiniButton { visible: plMouse.containsMouse; label: "×"; boxHeight: 30; danger: true; tip: "Remove from playlist"; onClicked: VideoPlayer.removeAt(plRow.index) }
                 }
               }
             }
@@ -1558,16 +1612,16 @@ Item {
           ColumnLayout {
             visible: root.panel === "subtitles"
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 12
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
+              spacing: 10
               Text {
                 Layout.fillWidth: true
                 text: "Subtitles"
                 color: ThemeBridge.text
                 font.family: ThemeBridge.fontMedium
-                font.pixelSize: 13
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
               }
               RSwitch {
@@ -1582,26 +1636,26 @@ Item {
             Text {
               visible: VideoPlayer.subtitleTracks.length === 0
               Layout.fillWidth: true
-              text: "No subtitles in this video. Load an external .srt, .ass or .vtt file below."
+              text: "No embedded subtitles in this video. Load an external .srt, .ass or .vtt file below."
               color: ThemeBridge.textDim
-              font.pixelSize: 12
+              font.pixelSize: 13
               wrapMode: Text.WordWrap
             }
             Rectangle {
               visible: VideoPlayer.subtitleTracks.length > 0
               Layout.fillWidth: true
-              Layout.preferredHeight: 40
+              Layout.preferredHeight: 48
               radius: ThemeBridge.radiusSmall
               color: VideoPlayer.subtitleTrack === 0 ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18) : "transparent"
               border.width: 1
               border.color: VideoPlayer.subtitleTrack === 0 ? ThemeBridge.tint : "transparent"
               RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 8
-                Icon { visible: VideoPlayer.subtitleTrack === 0; name: "check"; size: 14; color: ThemeBridge.tint }
-                Text { Layout.fillWidth: true; text: "Off"; color: ThemeBridge.text; font.pixelSize: 13 }
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                spacing: 10
+                Icon { visible: VideoPlayer.subtitleTrack === 0; name: "check"; size: 16; color: ThemeBridge.tint }
+                Text { Layout.fillWidth: true; text: "Off"; color: ThemeBridge.text; font.pixelSize: 14 }
               }
               MouseArea {
                 anchors.fill: parent
@@ -1616,7 +1670,7 @@ Item {
                 required property var modelData
                 readonly property bool selected: VideoPlayer.subtitleTrack === modelData.id
                 Layout.fillWidth: true
-                Layout.preferredHeight: 42
+                Layout.preferredHeight: 48
                 radius: ThemeBridge.radiusSmall
                 color: selected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                      : subMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
@@ -1631,32 +1685,41 @@ Item {
                 }
                 RowLayout {
                   anchors.fill: parent
-                  anchors.leftMargin: 10
-                  anchors.rightMargin: 10
-                  spacing: 8
-                  Icon { visible: subRow.selected; name: "check"; size: 14; color: ThemeBridge.tint }
+                  anchors.leftMargin: 12
+                  anchors.rightMargin: 12
+                  spacing: 10
+                  Icon { visible: subRow.selected; name: "check"; size: 16; color: ThemeBridge.tint }
                   Text {
                     Layout.fillWidth: true
                     text: subRow.modelData.label
                     color: ThemeBridge.text
                     elide: Text.ElideRight
-                    font.pixelSize: 13
+                    font.pixelSize: 14
                     font.weight: subRow.selected ? Font.DemiBold : Font.Normal
                   }
                   Text {
                     visible: subRow.modelData.default === true
                     text: "default"
                     color: ThemeBridge.textDim
-                    font.pixelSize: 10
+                    font.pixelSize: 11
+                  }
+                  MiniButton {
+                    visible: subRow.modelData.external === true
+                    label: "×"
+                    danger: true
+                    boxHeight: 30
+                    hPadding: 10
+                    tip: "Remove this loaded subtitle track"
+                    onClicked: VideoPlayer.removeSubtitleTrack(subRow.modelData.id)
                   }
                 }
               }
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 6
-              RButton { text: "Load subtitle…"; icon: "folder"; small: true; onClicked: subtitleDialog.open() }
-              RButton { text: "Next track"; icon: "next"; small: true; enabled: VideoPlayer.subtitleTracks.length > 0; onClicked: VideoPlayer.cycleSubtitleTrack() }
+              spacing: 8
+              RButton { Layout.fillWidth: true; text: "Load subtitle…"; icon: "folder"; onClicked: subtitleDialog.open() }
+              RButton { text: "Next"; icon: "next"; enabled: VideoPlayer.subtitleTracks.length > 0; tip: "Switch to the next subtitle track"; onClicked: VideoPlayer.cycleSubtitleTrack() }
             }
 
             // ---- subtitle search: local files and SubDL (opens in its own popup) -----------------------
@@ -1664,17 +1727,18 @@ Item {
               Layout.fillWidth: true
               text: SubtitleBridge.searching ? "Searching subtitles…" : "Find subtitles…"
               icon: "search"
-              small: true
               onClicked: subtitleSearchPopup.open()
             }
 
             ColumnLayout {
               Layout.fillWidth: true
-              spacing: 3
-              Text { text: "Second subtitle (dual subtitles)"; color: ThemeBridge.textDim; font.pixelSize: 11 }
+              spacing: 5
+              Text { text: "Second subtitle (dual subtitles)"; color: ThemeBridge.textDim; font.pixelSize: 13 }
               RComboBox {
                 id: secondaryCombo
                 Layout.fillWidth: true
+                implicitHeight: 38
+                font.pixelSize: 14
                 textRole: "text"
                 valueRole: "value"
                 model: root.secondaryOptions
@@ -1692,57 +1756,133 @@ Item {
               }
             }
 
-            RowLayout {
+            // ---- subtitles found next to this video or already downloaded for it ----------------------
+            Text {
               Layout.fillWidth: true
-              spacing: 8
-              Text { text: "Subtitle delay"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
-              Item { Layout.fillWidth: true }
-              Text { text: root.delayText(VideoPlayer.subDelay); color: ThemeBridge.textDim; font.pixelSize: 12 }
+              Layout.topMargin: 4
+              text: "Available subtitles for this video"
+              color: ThemeBridge.text
+              font.family: ThemeBridge.fontMedium
+              font.pixelSize: 14
+              font.weight: Font.DemiBold
             }
-            RowLayout {
+            Text {
               Layout.fillWidth: true
-              spacing: 5
-              MiniButton { label: "-1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay - 1) }
-              MiniButton { label: "-0.1s"; onClicked: VideoPlayer.nudgeSubDelay(-100) }
-              MiniButton { label: "-0.05"; onClicked: VideoPlayer.nudgeSubDelay(-50) }
-              MiniButton { label: "Reset"; onClicked: VideoPlayer.setSubDelay(0) }
-              MiniButton { label: "+0.05"; onClicked: VideoPlayer.nudgeSubDelay(50) }
-              MiniButton { label: "+0.1s"; onClicked: VideoPlayer.nudgeSubDelay(100) }
-              MiniButton { label: "+1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay + 1) }
+              visible: SubtitleBridge.localResults.length === 0
+              text: "No subtitle files next to this video or downloaded for it yet. Use Find subtitles… to search online."
+              color: ThemeBridge.textDim
+              font.pixelSize: 12
+              wrapMode: Text.WordWrap
+            }
+            Repeater {
+              model: SubtitleBridge.localResults
+              delegate: Rectangle {
+                id: localSubRowCard
+                required property var modelData
+                required property int index
+                readonly property string sourceLabel: modelData.source === "downloaded" ? "Downloaded"
+                                                       : modelData.source === "sidecar" ? "Next to video" : "Cached"
+                Layout.fillWidth: true
+                Layout.preferredHeight: localSubRowLayout.implicitHeight + 22
+                radius: ThemeBridge.radiusSmall
+                color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.045)
+                border.width: 1
+                border.color: ThemeBridge.border
+                RowLayout {
+                  id: localSubRowLayout
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  anchors.leftMargin: 12
+                  anchors.rightMargin: 10
+                  spacing: 10
+                  Icon { name: "subtitles"; size: 17; color: ThemeBridge.textDim }
+                  ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text {
+                      Layout.fillWidth: true
+                      text: localSubRowCard.modelData.name
+                      color: ThemeBridge.text
+                      font.pixelSize: 13
+                      elide: Text.ElideMiddle
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      text: String(localSubRowCard.modelData.language || "Unknown") + " · " + localSubRowCard.sourceLabel
+                      color: ThemeBridge.textDim
+                      font.pixelSize: 11
+                      elide: Text.ElideRight
+                    }
+                  }
+                  RButton { text: "Main"; tip: "Use as the main subtitle"; onClicked: SubtitleBridge.loadLocal(localSubRowCard.index, false) }
+                  RButton { text: "Second"; tip: "Use as the second subtitle (dual subtitles)"; onClicked: SubtitleBridge.loadLocal(localSubRowCard.index, true) }
+                  MiniButton {
+                    visible: localSubRowCard.modelData.source !== "sidecar"
+                    label: "×"
+                    danger: true
+                    boxHeight: 30
+                    hPadding: 10
+                    tip: "Delete this subtitle from the cache"
+                    onClicked: SubtitleBridge.removeLocal(localSubRowCard.index)
+                  }
+                }
+              }
             }
 
             RowLayout {
               Layout.fillWidth: true
-              Layout.topMargin: 4
+              spacing: 10
+              Text { text: "Subtitle delay"; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+              Item { Layout.fillWidth: true }
+              Text { text: root.delayText(VideoPlayer.subDelay); color: ThemeBridge.textDim; font.pixelSize: 13 }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+              MiniButton { boxHeight: 34; hPadding: 12; label: "-1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay - 1) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "-0.1s"; onClicked: VideoPlayer.nudgeSubDelay(-100) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "-0.05"; onClicked: VideoPlayer.nudgeSubDelay(-50) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "Reset"; onClicked: VideoPlayer.setSubDelay(0) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "+0.05"; onClicked: VideoPlayer.nudgeSubDelay(50) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "+0.1s"; onClicked: VideoPlayer.nudgeSubDelay(100) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "+1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay + 1) }
+            }
+
+            // ---- main subtitle appearance ------------------------------------------------------------
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 6
+              spacing: 10
               Text {
                 Layout.fillWidth: true
-                text: "Subtitle appearance"
+                text: "Main subtitle appearance"
                 color: ThemeBridge.text
                 font.family: ThemeBridge.fontMedium
-                font.pixelSize: 13
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
               }
-              MiniButton { label: "Reset"; onClicked: root.resetSubtitleLook() }
+              MiniButton { label: "Reset"; boxHeight: 32; fontSize: 13; onClicked: root.resetSubtitleLook() }
             }
             TuneSlider { label: "Text size"; from: 20; to: 90; stepSize: 1; current: VideoPlayer.subFontSize; display: Math.round(VideoPlayer.subFontSize) + " px"; onMoved: (v) => VideoPlayer.subFontSize = Math.round(v) }
-            TuneSlider { label: "Position from bottom"; from: 0; to: 150; stepSize: 1; current: VideoPlayer.subPos; display: Math.round(VideoPlayer.subPos) + "%"; onMoved: (v) => VideoPlayer.subPos = Math.round(v) }
+            TuneSlider { label: "Vertical position (0 = top, 100 = bottom)"; from: 0; to: 150; stepSize: 1; current: VideoPlayer.subPos; display: Math.round(VideoPlayer.subPos) + "%"; onMoved: (v) => VideoPlayer.subPos = Math.round(v) }
             TuneSlider { label: "Scale"; from: 0.5; to: 2.5; stepSize: 0.05; current: VideoPlayer.subScale; display: Number(VideoPlayer.subScale).toFixed(2) + "×"; onMoved: (v) => VideoPlayer.subScale = Math.round(v * 100) / 100 }
             TuneSlider { label: "Outline"; from: 0; to: 8; stepSize: 0.5; current: VideoPlayer.subOutline; display: Number(VideoPlayer.subOutline).toFixed(1); onMoved: (v) => VideoPlayer.subOutline = v }
             TuneSlider { label: "Background box"; from: 0; to: 100; stepSize: 1; current: VideoPlayer.subBackground; display: VideoPlayer.subBackground + "%"; onMoved: (v) => VideoPlayer.subBackground = Math.round(v) }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { text: "Text color"; color: ThemeBridge.text; font.pixelSize: 12 }
+              spacing: 10
+              Text { text: "Text color"; color: ThemeBridge.text; font.pixelSize: 13 }
               Item { Layout.fillWidth: true }
               Row {
-                spacing: 6
+                spacing: 8
                 Repeater {
                   model: ["#FFFFFF", "#FFE066", "#66E0FF", "#7CFF8A", "#FF8AD8", "#FFB347"]
                   delegate: Rectangle {
                     required property string modelData
-                    width: 24
-                    height: 24
-                    radius: 12
+                    width: 28
+                    height: 28
+                    radius: 14
                     color: modelData
                     border.width: VideoPlayer.subColor.toUpperCase() === modelData ? 3 : 1
                     border.color: VideoPlayer.subColor.toUpperCase() === modelData ? ThemeBridge.tint : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.25)
@@ -1761,21 +1901,84 @@ Item {
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Bold"; color: ThemeBridge.text; font.pixelSize: 12 }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Bold"; color: ThemeBridge.text; font.pixelSize: 13 }
               RSwitch { checked: VideoPlayer.subBold; onToggled: (v) => VideoPlayer.subBold = v }
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Override ASS/SSA styling"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Override ASS/SSA styling (main subtitle)"; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
               RSwitch { checked: VideoPlayer.forceSubStyle; onToggled: (v) => VideoPlayer.forceSubStyle = v }
             }
             Text {
               Layout.fillWidth: true
-              text: "Off keeps the subtitle's own ASS design (with your scale). On forces your font, color and outline on anime subtitles too."
+              text: "Off keeps the main subtitle's own ASS design (with your scale). On forces your font, color and outline on anime subtitles too."
               color: ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
+              wrapMode: Text.WordWrap
+            }
+
+            // ---- second subtitle appearance ----------------------------------------------------------
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 6
+              spacing: 10
+              Text {
+                Layout.fillWidth: true
+                text: "Second subtitle appearance"
+                color: ThemeBridge.text
+                font.family: ThemeBridge.fontMedium
+                font.pixelSize: 15
+                font.weight: Font.DemiBold
+              }
+              MiniButton { label: "Reset"; boxHeight: 32; fontSize: 13; onClicked: root.resetSecondSubtitleLook() }
+            }
+            TuneSlider { label: "Text size"; from: 20; to: 90; stepSize: 1; current: VideoPlayer.sub2FontSize; display: Math.round(VideoPlayer.sub2FontSize) + " px"; onMoved: (v) => VideoPlayer.sub2FontSize = Math.round(v) }
+            TuneSlider { label: "Vertical position (0 = top, 100 = bottom)"; from: 0; to: 100; stepSize: 1; current: VideoPlayer.sub2Pos; display: Math.round(VideoPlayer.sub2Pos) + "%"; onMoved: (v) => VideoPlayer.sub2Pos = Math.round(v) }
+            TuneSlider { label: "Scale"; from: 0.5; to: 2.5; stepSize: 0.05; current: VideoPlayer.sub2Scale; display: Number(VideoPlayer.sub2Scale).toFixed(2) + "×"; onMoved: (v) => VideoPlayer.sub2Scale = Math.round(v * 100) / 100 }
+            TuneSlider { label: "Background box"; from: 0; to: 100; stepSize: 1; current: VideoPlayer.sub2Background; display: VideoPlayer.sub2Background + "%"; onMoved: (v) => VideoPlayer.sub2Background = Math.round(v) }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 10
+              Text { text: "Text color"; color: ThemeBridge.text; font.pixelSize: 13 }
+              Item { Layout.fillWidth: true }
+              Row {
+                spacing: 8
+                Repeater {
+                  model: ["#FFFFFF", "#FFE066", "#66E0FF", "#7CFF8A", "#FF8AD8", "#FFB347"]
+                  delegate: Rectangle {
+                    required property string modelData
+                    width: 28
+                    height: 28
+                    radius: 14
+                    color: modelData
+                    border.width: VideoPlayer.sub2Color.toUpperCase() === modelData ? 3 : 1
+                    border.color: VideoPlayer.sub2Color.toUpperCase() === modelData ? ThemeBridge.tint : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.25)
+                    scale: sw2Mouse.containsMouse ? 1.12 : 1
+                    Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
+                    MouseArea {
+                      id: sw2Mouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: VideoPlayer.sub2Color = modelData
+                    }
+                  }
+                }
+              }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Bold"; color: ThemeBridge.text; font.pixelSize: 13 }
+              RSwitch { checked: VideoPlayer.sub2Bold; onToggled: (v) => VideoPlayer.sub2Bold = v }
+            }
+            Text {
+              Layout.fillWidth: true
+              text: "The second subtitle is drawn over the picture with its own style, so its color, size, bold and position stay independent from the main subtitle."
+              color: ThemeBridge.textDim
+              font.pixelSize: 12
               wrapMode: Text.WordWrap
             }
           }
@@ -1784,9 +1987,9 @@ Item {
           ColumnLayout {
             visible: root.panel === "tracks"
             Layout.fillWidth: true
-            spacing: 8
-            Text { text: "Audio"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
-            Text { visible: VideoPlayer.audioTracks.length === 0; text: "No audio tracks"; color: ThemeBridge.textDim; font.pixelSize: 12 }
+            spacing: 10
+            Text { text: "Audio"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 15; font.weight: Font.DemiBold }
+            Text { visible: VideoPlayer.audioTracks.length === 0; text: "No audio tracks"; color: ThemeBridge.textDim; font.pixelSize: 13 }
             Repeater {
               model: VideoPlayer.audioTracks
               delegate: Rectangle {
@@ -1794,7 +1997,7 @@ Item {
                 required property var modelData
                 readonly property bool selected: VideoPlayer.audioTrack === modelData.id
                 Layout.fillWidth: true
-                Layout.preferredHeight: 40
+                Layout.preferredHeight: 48
                 radius: ThemeBridge.radiusSmall
                 color: selected ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
                      : audMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
@@ -1809,16 +2012,16 @@ Item {
                 }
                 RowLayout {
                   anchors.fill: parent
-                  anchors.leftMargin: 10
-                  anchors.rightMargin: 10
-                  spacing: 8
+                  anchors.leftMargin: 12
+                  anchors.rightMargin: 12
+                  spacing: 10
                   Icon { visible: audRow.selected; name: "check"; size: 14; color: ThemeBridge.tint }
                   Text {
                     Layout.fillWidth: true
                     text: audRow.modelData.label
                     color: ThemeBridge.text
                     elide: Text.ElideRight
-                    font.pixelSize: 13
+                    font.pixelSize: 14
                     font.weight: audRow.selected ? Font.DemiBold : Font.Normal
                   }
                 }
@@ -1826,25 +2029,25 @@ Item {
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { text: "Audio delay"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+              spacing: 10
+              Text { text: "Audio delay"; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold }
               Item { Layout.fillWidth: true }
-              Text { text: root.delayText(VideoPlayer.audioDelay); color: ThemeBridge.textDim; font.pixelSize: 12 }
+              Text { text: root.delayText(VideoPlayer.audioDelay); color: ThemeBridge.textDim; font.pixelSize: 13 }
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 5
-              MiniButton { label: "-1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay - 1) }
-              MiniButton { label: "-0.1s"; onClicked: VideoPlayer.nudgeAudioDelay(-100) }
-              MiniButton { label: "-0.05"; onClicked: VideoPlayer.nudgeAudioDelay(-50) }
-              MiniButton { label: "Reset"; onClicked: VideoPlayer.setAudioDelay(0) }
-              MiniButton { label: "+0.05"; onClicked: VideoPlayer.nudgeAudioDelay(50) }
-              MiniButton { label: "+0.1s"; onClicked: VideoPlayer.nudgeAudioDelay(100) }
-              MiniButton { label: "+1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay + 1) }
+              spacing: 7
+              MiniButton { boxHeight: 32; hPadding: 12; label: "-1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay - 1) }
+              MiniButton { boxHeight: 32; hPadding: 12; label: "-0.1s"; onClicked: VideoPlayer.nudgeAudioDelay(-100) }
+              MiniButton { boxHeight: 32; hPadding: 12; label: "-0.05"; onClicked: VideoPlayer.nudgeAudioDelay(-50) }
+              MiniButton { boxHeight: 32; hPadding: 12; label: "Reset"; onClicked: VideoPlayer.setAudioDelay(0) }
+              MiniButton { boxHeight: 32; hPadding: 12; label: "+0.05"; onClicked: VideoPlayer.nudgeAudioDelay(50) }
+              MiniButton { boxHeight: 32; hPadding: 12; label: "+0.1s"; onClicked: VideoPlayer.nudgeAudioDelay(100) }
+              MiniButton { boxHeight: 32; hPadding: 12; label: "+1s"; onClicked: VideoPlayer.setAudioDelay(VideoPlayer.audioDelay + 1) }
             }
 
-            Text { Layout.topMargin: 4; text: "Chapters"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
-            Text { visible: VideoPlayer.chapters.length === 0; text: "This video has no chapters."; color: ThemeBridge.textDim; font.pixelSize: 12 }
+            Text { Layout.topMargin: 4; text: "Chapters"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 15; font.weight: Font.DemiBold }
+            Text { visible: VideoPlayer.chapters.length === 0; text: "This video has no chapters."; color: ThemeBridge.textDim; font.pixelSize: 13 }
             Repeater {
               model: VideoPlayer.chapters
               delegate: Rectangle {
@@ -1853,7 +2056,7 @@ Item {
                 required property int index
                 readonly property bool current: VideoPlayer.currentChapter === chRow.index
                 Layout.fillWidth: true
-                Layout.preferredHeight: 36
+                Layout.preferredHeight: 44
                 radius: ThemeBridge.radiusSmall
                 color: current ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.2)
                      : chMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07) : "transparent"
@@ -1866,45 +2069,45 @@ Item {
                 }
                 RowLayout {
                   anchors.fill: parent
-                  anchors.leftMargin: 10
-                  anchors.rightMargin: 10
-                  spacing: 8
+                  anchors.leftMargin: 12
+                  anchors.rightMargin: 12
+                  spacing: 10
                   Text {
                     Layout.preferredWidth: 54
                     text: VideoPlayer.formatTime(chRow.modelData.time)
                     color: chRow.current ? ThemeBridge.tint : ThemeBridge.textDim
-                    font.pixelSize: 11
+                    font.pixelSize: 12
                   }
                   Text {
                     Layout.fillWidth: true
                     text: chRow.modelData.title
                     color: ThemeBridge.text
                     elide: Text.ElideRight
-                    font.pixelSize: 12
+                    font.pixelSize: 13
                     font.weight: chRow.current ? Font.DemiBold : Font.Normal
                   }
                 }
               }
             }
 
-            Text { Layout.topMargin: 4; text: "Media info"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
+            Text { Layout.topMargin: 4; text: "Media info"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 15; font.weight: Font.DemiBold }
             Repeater {
               model: root.infoRows
               delegate: RowLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
                 Text {
                   Layout.preferredWidth: 102
                   text: modelData.label
                   color: ThemeBridge.textDim
-                  font.pixelSize: 12
+                  font.pixelSize: 13
                 }
                 Text {
                   Layout.fillWidth: true
                   text: modelData.value
                   color: ThemeBridge.text
-                  font.pixelSize: 12
+                  font.pixelSize: 13
                   wrapMode: Text.WordWrap
                 }
               }
@@ -1913,7 +2116,7 @@ Item {
               visible: root.infoRows.length === 0 && VideoPlayer.loaded
               text: "No media details reported by mpv."
               color: ThemeBridge.textDim
-              font.pixelSize: 12
+              font.pixelSize: 13
             }
           }
 
@@ -1921,15 +2124,17 @@ Item {
           ColumnLayout {
             visible: root.panel === "video"
             Layout.fillWidth: true
-            spacing: 8
-            Text { text: "Playback"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 13; font.weight: Font.DemiBold }
+            spacing: 10
+            Text { text: "Playback"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 15; font.weight: Font.DemiBold }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Hardware decoding"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Hardware decoding"; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
               RComboBox {
                 id: hwCombo
-                Layout.preferredWidth: 170
+                implicitHeight: 38
+                font.pixelSize: 14
+                Layout.preferredWidth: 190
                 textRole: "text"
                 valueRole: "value"
                 model: root.hwdecOptions
@@ -1948,15 +2153,15 @@ Item {
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Fall back to software if hardware decoding fails"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Fall back to software if hardware decoding fails"; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
               RSwitch { checked: VideoPlayer.hwdecFallback; onToggled: (v) => VideoPlayer.hwdecFallback = v }
             }
             Text {
               Layout.fillWidth: true
               text: "Hardware decoding lets the graphics card decode the video instead of the CPU: lower CPU use, less heat and fan noise, smoother 4K. The picture is the same — no quality is lost. Auto (safe) only enables a GPU path that is reliable for that codec and falls back to software by itself. A different choice applies to the next video opened; software is always available."
               color: ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
               wrapMode: Text.WordWrap
             }
             RowLayout {
@@ -1976,7 +2181,7 @@ Item {
               Layout.fillWidth: true
               text: root.hwReport && root.hwReport.detail ? String(root.hwReport.detail) : ""
               color: ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
               wrapMode: Text.WordWrap
             }
             Text {
@@ -1984,7 +2189,7 @@ Item {
               Layout.fillWidth: true
               text: root.hwReport && root.hwReport.testMessage ? String(root.hwReport.testMessage) : ""
               color: root.hwReport && root.hwReport.testHardware === true ? ThemeBridge.tint : ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
               wrapMode: Text.WordWrap
             }
             Text {
@@ -1992,30 +2197,30 @@ Item {
               Layout.fillWidth: true
               text: root.hwReport && root.hwReport.active ? "Currently decoding with: " + String(root.hwReport.active) : ""
               color: ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
               wrapMode: Text.WordWrap
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Auto-play next video"; color: ThemeBridge.text; font.pixelSize: 12 }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Auto-play next video"; color: ThemeBridge.text; font.pixelSize: 13 }
               RSwitch { checked: VideoPlayer.autoPlayNext; onToggled: (v) => VideoPlayer.autoPlayNext = v }
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Resume where I left off"; color: ThemeBridge.text; font.pixelSize: 12 }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Resume where I left off"; color: ThemeBridge.text; font.pixelSize: 13 }
               RSwitch { checked: VideoPlayer.resumePlayback; onToggled: (v) => VideoPlayer.resumePlayback = v }
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Shuffle playlist"; color: ThemeBridge.text; font.pixelSize: 12 }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Shuffle playlist"; color: ThemeBridge.text; font.pixelSize: 13 }
               RSwitch { checked: VideoPlayer.shuffle; onToggled: (v) => VideoPlayer.shuffle = v }
             }
-            Text { text: "Repeat mode"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Text { text: "Repeat mode"; color: ThemeBridge.text; font.pixelSize: 13 }
             Row {
-              spacing: 5
+              spacing: 7
               Repeater {
                 model: [{ label: "Off", value: "off" }, { label: "All", value: "all" }, { label: "One", value: "one" }]
                 delegate: MiniButton {
@@ -2041,7 +2246,7 @@ Item {
                 text: "Picture"
                 color: ThemeBridge.text
                 font.family: ThemeBridge.fontMedium
-                font.pixelSize: 13
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
               }
               MiniButton { label: "Reset"; tip: "Reset zoom, rotation, aspect and colors"; onClicked: VideoPlayer.resetVideoAdjustments() }
@@ -2052,9 +2257,9 @@ Item {
             TuneSlider { label: "Gamma"; from: -100; to: 100; stepSize: 1; current: VideoPlayer.gamma; display: "" + Math.round(VideoPlayer.gamma); onMoved: (v) => VideoPlayer.gamma = Math.round(v) }
             TuneSlider { label: "Hue"; from: -100; to: 100; stepSize: 1; current: VideoPlayer.hue; display: "" + Math.round(VideoPlayer.hue); onMoved: (v) => VideoPlayer.hue = Math.round(v) }
 
-            Text { Layout.topMargin: 4; text: "Aspect ratio"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Text { Layout.topMargin: 4; text: "Aspect ratio"; color: ThemeBridge.text; font.pixelSize: 13 }
             Row {
-              spacing: 5
+              spacing: 7
               Repeater {
                 model: ["auto", "16:9", "4:3", "21:9", "1:1"]
                 delegate: MiniButton {
@@ -2065,9 +2270,9 @@ Item {
                 }
               }
             }
-            Text { Layout.topMargin: 4; text: "Rotation"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Text { Layout.topMargin: 4; text: "Rotation"; color: ThemeBridge.text; font.pixelSize: 13 }
             Row {
-              spacing: 5
+              spacing: 7
               Repeater {
                 model: [0, 90, 180, 270]
                 delegate: MiniButton {
@@ -2081,21 +2286,21 @@ Item {
             RowLayout {
               Layout.fillWidth: true
               spacing: 6
-              Text { Layout.fillWidth: true; text: "Zoom"; color: ThemeBridge.text; font.pixelSize: 12 }
+              Text { Layout.fillWidth: true; text: "Zoom"; color: ThemeBridge.text; font.pixelSize: 13 }
               MiniButton { label: "−"; tip: "Zoom out"; onClicked: VideoPlayer.setVideoZoom(VideoPlayer.videoZoom - 0.1) }
               Text {
                 Layout.preferredWidth: 48
                 horizontalAlignment: Text.AlignHCenter
                 text: Math.round(Math.pow(2, VideoPlayer.videoZoom) * 100) + "%"
                 color: ThemeBridge.text
-                font.pixelSize: 12
+                font.pixelSize: 13
               }
               MiniButton { label: "+"; tip: "Zoom in"; onClicked: VideoPlayer.setVideoZoom(VideoPlayer.videoZoom + 0.1) }
               MiniButton { label: "100%"; tip: "Reset zoom"; onClicked: VideoPlayer.setVideoZoom(0) }
             }
-            Text { Layout.topMargin: 4; text: "Deinterlacing"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Text { Layout.topMargin: 4; text: "Deinterlacing"; color: ThemeBridge.text; font.pixelSize: 13 }
             Row {
-              spacing: 5
+              spacing: 7
               Repeater {
                 model: [{ label: "Off", value: "no" }, { label: "Auto", value: "auto" }, { label: "On", value: "yes" }]
                 delegate: MiniButton {
@@ -2115,17 +2320,19 @@ Item {
                 text: "HDR & tone mapping"
                 color: ThemeBridge.text
                 font.family: ThemeBridge.fontMedium
-                font.pixelSize: 13
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
               }
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "HDR to SDR curve"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "HDR to SDR curve"; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
               RComboBox {
                 id: toneCombo
-                Layout.preferredWidth: 170
+                implicitHeight: 38
+                font.pixelSize: 14
+                Layout.preferredWidth: 190
                 textRole: "text"
                 valueRole: "value"
                 model: root.toneMappingOptions
@@ -2153,15 +2360,15 @@ Item {
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Measure scene brightness while playing"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Measure scene brightness while playing"; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
               RSwitch { checked: VideoPlayer.hdrComputePeak; onToggled: (v) => VideoPlayer.hdrComputePeak = v }
             }
             Text {
               Layout.fillWidth: true
               text: "Only matters for HDR or wide-color (10-bit) files: mpv maps bright highlights and colors onto your SDR screen with the chosen curve. Auto picks the best curve for the file and leaves normal 8-bit video untouched."
               color: ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
               wrapMode: Text.WordWrap
             }
 
@@ -2173,13 +2380,15 @@ Item {
                 text: "Audio output & effects"
                 color: ThemeBridge.text
                 font.family: ThemeBridge.fontMedium
-                font.pixelSize: 13
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
               }
             }
-            Text { text: "Output device"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Text { text: "Output device"; color: ThemeBridge.text; font.pixelSize: 13 }
             RComboBox {
               id: audioDeviceCombo
+              implicitHeight: 38
+              font.pixelSize: 14
               Layout.fillWidth: true
               textRole: "label"
               valueRole: "id"
@@ -2196,9 +2405,11 @@ Item {
               when: !audioDeviceCombo.popup.visible
               restoreMode: Binding.RestoreBindingOrValue
             }
-            Text { Layout.topMargin: 2; text: "Sound effect"; color: ThemeBridge.text; font.pixelSize: 12 }
+            Text { Layout.topMargin: 2; text: "Sound effect"; color: ThemeBridge.text; font.pixelSize: 13 }
             RComboBox {
               id: audioEffectCombo
+              implicitHeight: 38
+              font.pixelSize: 14
               Layout.fillWidth: true
               textRole: "text"
               valueRole: "value"
@@ -2219,20 +2430,20 @@ Item {
               Layout.fillWidth: true
               text: "Night mode even-outs quiet dialogue and loud explosions so you can listen at low volume. Normalize lifts quiet tracks; Loudness targets EBU R128."
               color: ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
               wrapMode: Text.WordWrap
             }
             RowLayout {
               Layout.fillWidth: true
               Layout.topMargin: 2
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Equalizer"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Equalizer"; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold }
               RSwitch { checked: VideoPlayer.equalizerOn; onToggled: (v) => VideoPlayer.equalizerOn = v }
             }
             RowLayout {
               visible: VideoPlayer.equalizerOn
               Layout.fillWidth: true
-              spacing: 5
+              spacing: 7
               Repeater {
                 model: root.eqPresets
                 delegate: MiniButton {
@@ -2270,42 +2481,42 @@ Item {
                 text: "Series & anime"
                 color: ThemeBridge.text
                 font.family: ThemeBridge.fontMedium
-                font.pixelSize: 13
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
               }
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Skip intro chapters automatically"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Skip intro chapters automatically"; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
               RSwitch { checked: VideoPlayer.skipIntroAuto; onToggled: (v) => VideoPlayer.skipIntroAuto = v }
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Skip ending / credits automatically"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Skip ending / credits automatically"; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
               RSwitch { checked: VideoPlayer.skipOutroAuto; onToggled: (v) => VideoPlayer.skipOutroAuto = v }
             }
             Text {
               Layout.fillWidth: true
               text: "Save the opening and ending points once at their start and end while watching; they are kept per file. Chapter names such as Intro / Opening / Ending / Credits are detected too. Buttons appear over the video whenever a jump is available."
               color: ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
               wrapMode: Text.WordWrap
             }
-            Text { Layout.topMargin: 2; text: "Intro"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+            Text { Layout.topMargin: 2; text: "Intro"; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 5
+              spacing: 7
               MiniButton { label: "Set start"; tip: "Save the current position as intro start"; onClicked: VideoPlayer.setSkipPoint("introStart") }
               MiniButton { label: "Set end"; tip: "Save the current position as intro end"; onClicked: VideoPlayer.setSkipPoint("introEnd") }
               MiniButton { label: "Skip"; tip: "Jump past the intro now"; onClicked: VideoPlayer.skipIntro() }
               MiniButton { label: "Clear"; danger: true; tip: "Forget the saved intro range"; onClicked: VideoPlayer.clearSkipRange("intro") }
             }
-            Text { Layout.topMargin: 2; text: "Outro"; color: ThemeBridge.text; font.pixelSize: 12; font.weight: Font.DemiBold }
+            Text { Layout.topMargin: 2; text: "Outro"; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 5
+              spacing: 7
               MiniButton { label: "Set start"; tip: "Save the current position as outro start"; onClicked: VideoPlayer.setSkipPoint("outroStart") }
               MiniButton { label: "Set end"; tip: "Save the current position as outro end"; onClicked: VideoPlayer.setSkipPoint("outroEnd") }
               MiniButton { label: "Skip"; tip: "Jump past the ending now"; onClicked: VideoPlayer.skipOutro() }
@@ -2313,8 +2524,8 @@ Item {
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Remember chosen subtitle / audio language per show"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Remember chosen subtitle / audio language per show"; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
               RSwitch { checked: VideoPlayer.rememberTracks; onToggled: (v) => VideoPlayer.rememberTracks = v }
             }
 
@@ -2326,14 +2537,14 @@ Item {
                 text: "Diagnostics"
                 color: ThemeBridge.text
                 font.family: ThemeBridge.fontMedium
-                font.pixelSize: 13
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
               }
             }
             RowLayout {
               Layout.fillWidth: true
-              spacing: 8
-              Text { Layout.fillWidth: true; text: "Write mpv diagnostic log"; color: ThemeBridge.text; font.pixelSize: 12; wrapMode: Text.WordWrap }
+              spacing: 10
+              Text { Layout.fillWidth: true; text: "Write mpv diagnostic log"; color: ThemeBridge.text; font.pixelSize: 13; wrapMode: Text.WordWrap }
               RSwitch { checked: VideoPlayer.mpvLog; onToggled: (v) => VideoPlayer.mpvLog = v }
             }
             Text {
@@ -2341,7 +2552,7 @@ Item {
               Layout.fillWidth: true
               text: "Log file: " + VideoPlayer.logPath
               color: ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
               wrapMode: Text.WrapAnywhere
             }
 
@@ -2353,7 +2564,7 @@ Item {
                 text: "A-B loop"
                 color: ThemeBridge.text
                 font.family: ThemeBridge.fontMedium
-                font.pixelSize: 13
+                font.pixelSize: 15
                 font.weight: Font.DemiBold
               }
               MiniButton { visible: VideoPlayer.abLoopActive; label: "Clear"; onClicked: VideoPlayer.clearLoopAB() }
@@ -2362,7 +2573,7 @@ Item {
               Layout.fillWidth: true
               text: root.loopStatus()
               color: ThemeBridge.textDim
-              font.pixelSize: 11
+              font.pixelSize: 12
               wrapMode: Text.WordWrap
             }
             RowLayout {
@@ -2375,13 +2586,13 @@ Item {
             RowLayout {
               Layout.fillWidth: true
               Layout.topMargin: 4
-              spacing: 8
+              spacing: 10
               RButton { text: "Save screenshot"; icon: "camera"; small: true; onClicked: VideoPlayer.takeScreenshot() }
               Text {
                 Layout.fillWidth: true
                 text: "Saved to Pictures/Rancha"
                 color: ThemeBridge.textDim
-                font.pixelSize: 11
+                font.pixelSize: 12
                 wrapMode: Text.WordWrap
               }
             }
@@ -2603,9 +2814,32 @@ Item {
     padding: 20
     closePolicy: Popup.CloseOnEscape
     anchors.centerIn: Overlay.overlay
-    width: Math.min(780, (Overlay.overlay ? Overlay.overlay.width : 940) - 48)
-    height: Math.min(680, (Overlay.overlay ? Overlay.overlay.height : 760) - 48)
+    width: Math.min(820, (Overlay.overlay ? Overlay.overlay.width : 940) - 48)
+    height: Math.min(720, (Overlay.overlay ? Overlay.overlay.height : 760) - 48)
+    property string activeTab: "download"
     property string filterText: subPopupFilter.text
+    property string cachedFilterText: subCachedSearch.text
+    property var filteredCached: {
+      const all = SubtitleBridge.cachedResults || [];
+      const query = cachedFilterText.trim().toLowerCase();
+      const words = query === "" ? [] : query.split(/\s+/);
+      const out = [];
+      for (let i = 0; i < all.length; ++i) {
+        const r = all[i];
+        if (words.length > 0) {
+          const hay = [r.name, r.video, r.language, r.langLabel,
+                       r.source === "downloaded" ? "downloaded" : "cached earlier"]
+                        .filter(function(x) { return x !== undefined && x !== null; })
+                        .join(" ").toLowerCase();
+          let matched = true;
+          for (let w = 0; w < words.length; ++w)
+            if (hay.indexOf(words[w]) < 0) { matched = false; break; }
+          if (!matched) continue;
+        }
+        out.push({ row: r, originalIndex: i });
+      }
+      return out;
+    }
     property var filteredResults: {
       const all = SubtitleBridge.results || [];
       const query = filterText.trim().toLowerCase();
@@ -2637,8 +2871,10 @@ Item {
       SubtitleBridge.search(subPopupSearch.text, root.subSearchLang);
     }
     onOpened: {
+      SubtitleBridge.refreshLocal();
       if (subPopupSearch.text.trim() === "") subPopupSearch.text = SubtitleBridge.suggestedQuery();
       subPopupFilter.text = "";
+      subCachedSearch.text = "";
       subPopupSearch.forceActiveFocus();
     }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
@@ -2668,223 +2904,322 @@ Item {
       RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        RTextField {
-          id: subPopupSearch
-          Layout.fillWidth: true
-          placeholderText: "Film or show name (e.g. Show S01E01 or Show S1 Ep01)"
-          onAccepted: subtitleSearchPopup.runSearch()
+        MiniButton {
+          label: "Cached (" + SubtitleBridge.cachedResults.length + ")"
+          boxHeight: 36
+          fontSize: 13
+          hPadding: 16
+          selected: subtitleSearchPopup.activeTab === "cached"
+          onClicked: {
+            subtitleSearchPopup.activeTab = "cached";
+            subCachedSearch.forceActiveFocus();
+          }
         }
+        MiniButton {
+          label: "New download"
+          boxHeight: 36
+          fontSize: 13
+          hPadding: 16
+          selected: subtitleSearchPopup.activeTab === "download"
+          onClicked: {
+            subtitleSearchPopup.activeTab = "download";
+            subPopupSearch.forceActiveFocus();
+          }
+        }
+        Item { Layout.fillWidth: true }
         RButton {
-          text: SubtitleBridge.searching ? "Searching…" : "Search"
-          icon: "search"
-          primary: true
-          enabled: !SubtitleBridge.searching && subPopupSearch.text.trim() !== ""
-          onClicked: subtitleSearchPopup.runSearch()
+          visible: subtitleSearchPopup.activeTab === "cached"
+          text: "Refresh"
+          small: true
+          onClicked: SubtitleBridge.refreshLocal()
         }
       }
-      Text {
-        text: "Language"
-        color: ThemeBridge.textDim
-        font.pixelSize: 12
-      }
-      Flow {
+
+      // ---- cached tab: every subtitle downloaded/cached in the data folder, searchable and removable --------
+      ColumnLayout {
+        visible: subtitleSearchPopup.activeTab === "cached"
         Layout.fillWidth: true
-        spacing: 6
-        Repeater {
-          model: [
-            { label: "English", value: "en" }, { label: "فارسی", value: "fa" },
-            { label: "English + فارسی", value: "en,fa" }, { label: "العربية", value: "ar" },
-            { label: "Türkçe", value: "tr" }, { label: "Français", value: "fr" },
-            { label: "Español", value: "es" }, { label: "Deutsch", value: "de" },
-            { label: "Русский", value: "ru" }, { label: "日本語", value: "ja" },
-            { label: "한국어", value: "ko" }, { label: "中文", value: "zh" }
-          ]
-          delegate: Chip {
-            required property var modelData
-            label: modelData.label
-            selected: root.subSearchLang === modelData.value
-            onClicked: root.subSearchLang = modelData.value
+        Layout.fillHeight: true
+        spacing: 10
+        RTextField {
+          id: subCachedSearch
+          Layout.fillWidth: true
+          placeholderText: "Search cached subtitles (name, video, episode, language…)"
+        }
+        Text {
+          Layout.fillWidth: true
+          text: "Downloaded subtitles are grouped by video. Older cache files appear here too; delete what you no longer need."
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+          wrapMode: Text.WordWrap
+        }
+        Text {
+          visible: SubtitleBridge.cachedResults.length === 0
+          Layout.fillWidth: true
+          text: "No cached subtitles yet. Use New download to search online."
+          color: ThemeBridge.textDim
+          font.pixelSize: 13
+          wrapMode: Text.WordWrap
+        }
+        Text {
+          visible: SubtitleBridge.cachedResults.length > 0 && subtitleSearchPopup.filteredCached.length === 0
+          Layout.fillWidth: true
+          text: "No cached subtitles match your search."
+          color: ThemeBridge.textDim
+          font.pixelSize: 13
+        }
+        RScrollView {
+          id: subCachedScroll
+          visible: SubtitleBridge.cachedResults.length > 0
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+          ColumnLayout {
+            width: Math.max(0, subCachedScroll.availableWidth)
+            spacing: 8
+            Repeater {
+              model: subtitleSearchPopup.filteredCached
+              delegate: Rectangle {
+                id: cachedSubCard
+                required property var modelData
+                readonly property var row: modelData.row
+                Layout.fillWidth: true
+                implicitHeight: cachedSubRow.implicitHeight + 20
+                radius: ThemeBridge.radiusSmall
+                color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.045)
+                border.width: 1
+                border.color: ThemeBridge.border
+                RowLayout {
+                  id: cachedSubRow
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  anchors.leftMargin: 12
+                  anchors.rightMargin: 10
+                  spacing: 10
+                  Icon { name: "subtitles"; size: 16; color: ThemeBridge.textDim }
+                  ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text {
+                      Layout.fillWidth: true
+                      text: cachedSubCard.row.name
+                      color: ThemeBridge.text
+                      font.pixelSize: 13
+                      elide: Text.ElideMiddle
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      text: String(cachedSubCard.row.language || "Unknown") + " · " +
+                            (cachedSubCard.row.source === "downloaded"
+                             ? ("Downloaded" + (cachedSubCard.row.video ? " · " + cachedSubCard.row.video : ""))
+                             : "Earlier cache")
+                      color: ThemeBridge.textDim
+                      font.pixelSize: 11
+                      elide: Text.ElideRight
+                    }
+                  }
+                  RButton { text: "Main"; small: true; tip: "Load as the main subtitle"; onClicked: SubtitleBridge.loadCached(cachedSubCard.modelData.originalIndex, false) }
+                  RButton { text: "Second"; small: true; tip: "Load as the second subtitle"; onClicked: SubtitleBridge.loadCached(cachedSubCard.modelData.originalIndex, true) }
+                  MiniButton {
+                    label: "×"
+                    danger: true
+                    boxHeight: 30
+                    hPadding: 10
+                    tip: "Delete this subtitle from the cache"
+                    onClicked: SubtitleBridge.removeCached(cachedSubCard.modelData.originalIndex)
+                  }
+                }
+              }
+            }
           }
         }
       }
-      RowLayout {
+
+      // ---- new download tab: SubDL online search -----------------------------------------------------------
+      ColumnLayout {
+        visible: subtitleSearchPopup.activeTab === "download"
         Layout.fillWidth: true
-        spacing: 8
+        Layout.fillHeight: true
+        spacing: 10
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: 8
+          RTextField {
+            id: subPopupSearch
+            Layout.fillWidth: true
+            placeholderText: "Film or show name (e.g. Show S01E01 or Show S1 Ep01)"
+            onAccepted: subtitleSearchPopup.runSearch()
+          }
+          RButton {
+            text: SubtitleBridge.searching ? "Searching…" : "Search"
+            icon: "search"
+            primary: true
+            enabled: !SubtitleBridge.searching && subPopupSearch.text.trim() !== ""
+            onClicked: subtitleSearchPopup.runSearch()
+          }
+        }
+        Text {
+          text: "Language"
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+        }
+        Flow {
+          Layout.fillWidth: true
+          spacing: 6
+          Repeater {
+            model: [
+              { label: "English", value: "en" }, { label: "فارسی", value: "fa" },
+              { label: "English + فارسی", value: "en,fa" }, { label: "العربية", value: "ar" },
+              { label: "Türkçe", value: "tr" }, { label: "Français", value: "fr" },
+              { label: "Español", value: "es" }, { label: "Deutsch", value: "de" },
+              { label: "Русский", value: "ru" }, { label: "日本語", value: "ja" },
+              { label: "한국어", value: "ko" }, { label: "中文", value: "zh" }
+            ]
+            delegate: Chip {
+              required property var modelData
+              label: modelData.label
+              selected: root.subSearchLang === modelData.value
+              onClicked: root.subSearchLang = modelData.value
+            }
+          }
+        }
         RTextField {
           id: subPopupFilter
           Layout.fillWidth: true
           enabled: SubtitleBridge.results.length > 0
           placeholderText: "Filter results (episode, language, release…)"
         }
-        RButton { text: "Refresh local files"; small: true; onClicked: SubtitleBridge.refreshLocal() }
-      }
-      Text {
-        visible: SettingsBridge.subdlApiKey.trim() === ""
-        Layout.fillWidth: true
-        text: "Online search is not configured yet: add your SubDL API key in Settings > Video player. Local subtitle files still work."
-        color: ThemeBridge.textDim
-        font.pixelSize: 12
-        wrapMode: Text.WordWrap
-      }
-      Text {
-        visible: SubtitleBridge.error !== ""
-        Layout.fillWidth: true
-        text: SubtitleBridge.error
-        color: SubtitleBridge.status === "error" ? "#ff8a8a" : ThemeBridge.textDim
-        font.pixelSize: 12
-        wrapMode: Text.WordWrap
-      }
-      Text {
-        visible: SubtitleBridge.downloadError !== ""
-        Layout.fillWidth: true
-        text: SubtitleBridge.downloadError
-        color: "#ff8a8a"
-        font.pixelSize: 12
-        wrapMode: Text.WordWrap
-      }
-      RowLayout {
-        Layout.fillWidth: true
-        visible: SubtitleBridge.results.length > 0
-        spacing: 8
         Text {
+          visible: SettingsBridge.subdlApiKey.trim() === ""
           Layout.fillWidth: true
-          text: "Results: " + subtitleSearchPopup.filteredResults.length + " of " + SubtitleBridge.results.length
+          text: "Online search is not configured yet: add your SubDL API key in Settings > Video player. Cached and local subtitle files still work."
           color: ThemeBridge.textDim
           font.pixelSize: 12
+          wrapMode: Text.WordWrap
         }
         Text {
-          visible: SubtitleBridge.searching
-          text: "Searching…"
-          color: ThemeBridge.textDim
+          visible: SubtitleBridge.error !== ""
+          Layout.fillWidth: true
+          text: SubtitleBridge.error
+          color: SubtitleBridge.status === "error" ? "#ff8a8a" : ThemeBridge.textDim
           font.pixelSize: 12
+          wrapMode: Text.WordWrap
         }
-      }
-      RScrollView {
-        id: subResultsScroll
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        clip: true
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-        ColumnLayout {
-          width: Math.max(0, subResultsScroll.availableWidth)
+        Text {
+          visible: SubtitleBridge.downloadError !== ""
+          Layout.fillWidth: true
+          text: SubtitleBridge.downloadError
+          color: "#ff8a8a"
+          font.pixelSize: 12
+          wrapMode: Text.WordWrap
+        }
+        RowLayout {
+          Layout.fillWidth: true
+          visible: SubtitleBridge.results.length > 0
           spacing: 8
           Text {
-            visible: SubtitleBridge.results.length > 0 && subtitleSearchPopup.filteredResults.length === 0
             Layout.fillWidth: true
-            text: "No results match the filter."
+            text: "Results: " + subtitleSearchPopup.filteredResults.length + " of " + SubtitleBridge.results.length
             color: ThemeBridge.textDim
             font.pixelSize: 12
-          }
-          Repeater {
-            model: subtitleSearchPopup.filteredResults
-            delegate: Rectangle {
-              id: subPopupResult
-              required property var modelData
-              readonly property var row: modelData.row
-              Layout.fillWidth: true
-              implicitHeight: subPopupResultColumn.implicitHeight + 24
-              radius: ThemeBridge.radiusSmall
-              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.045)
-              border.width: 1
-              border.color: ThemeBridge.border
-              ColumnLayout {
-                id: subPopupResultColumn
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
-                spacing: 7
-                Text {
-                  Layout.fillWidth: true
-                  text: (subPopupResult.row.title ? subPopupResult.row.title + (subPopupResult.row.year ? " (" + subPopupResult.row.year + ")" : "") + " · " : "") + String(subPopupResult.row.release || "")
-                  color: ThemeBridge.text
-                  font.pixelSize: 13
-                  font.weight: Font.Medium
-                  elide: Text.ElideRight
-                }
-                RowLayout {
-                  Layout.fillWidth: true
-                  spacing: 8
-                  Rectangle {
-                    implicitWidth: langBadge.implicitWidth + 14
-                    implicitHeight: 22
-                    radius: ThemeBridge.radiusSmall
-                    color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
-                    Text {
-                      id: langBadge
-                      anchors.centerIn: parent
-                      text: String(subPopupResult.row.langLabel || subPopupResult.row.language || "?")
-                      color: ThemeBridge.tint
-                      font.pixelSize: 11
-                      font.weight: Font.Medium
-                    }
-                  }
-                  Text {
-                    Layout.fillWidth: true
-                    text: [
-                      subPopupResult.row.season > 0 ? "S" + (subPopupResult.row.season < 10 ? "0" : "") + subPopupResult.row.season : "",
-                      subPopupResult.row.episode > 0 ? "E" + (subPopupResult.row.episode < 10 ? "0" : "") + subPopupResult.row.episode : "",
-                      String(subPopupResult.row.format || ""),
-                      (subPopupResult.row.downloads || 0) > 0 ? subPopupResult.row.downloads + " downloads" : "",
-                      subPopupResult.row.hearingImpaired ? "HI" : ""
-                    ].filter(function(x) { return x !== ""; }).join(" · ")
-                    color: ThemeBridge.textDim
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                  }
-                  RButton {
-                    text: SubtitleBridge.downloadStatus === "downloading" ? "…" : "Main"
-                    small: true
-                    tip: "Download and use as the main subtitle"
-                    onClicked: SubtitleBridge.download(subPopupResult.modelData.originalIndex, false)
-                  }
-                  RButton {
-                    text: "Second"
-                    small: true
-                    tip: "Download and use as the second subtitle (dual subtitles)"
-                    onClicked: SubtitleBridge.download(subPopupResult.modelData.originalIndex, true)
-                  }
-                }
-              }
-            }
           }
           Text {
-            visible: SubtitleBridge.localResults.length > 0
-            Layout.fillWidth: true
-            Layout.topMargin: 6
-            text: "Subtitle files found on this computer"
+            visible: SubtitleBridge.searching
+            text: "Searching…"
             color: ThemeBridge.textDim
             font.pixelSize: 12
           }
-          Repeater {
-            model: SubtitleBridge.localResults
-            delegate: Rectangle {
-              id: localSubCard
-              required property var modelData
-              required property int index
+        }
+        RScrollView {
+          id: subResultsScroll
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          clip: true
+          ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+          ColumnLayout {
+            width: Math.max(0, subResultsScroll.availableWidth)
+            spacing: 8
+            Text {
+              visible: SubtitleBridge.results.length > 0 && subtitleSearchPopup.filteredResults.length === 0
               Layout.fillWidth: true
-              implicitHeight: localSubRow.implicitHeight + 20
-              radius: ThemeBridge.radiusSmall
-              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.045)
-              border.width: 1
-              border.color: ThemeBridge.border
-              RowLayout {
-                id: localSubRow
-                anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 12
-                spacing: 8
-                Icon { name: "subtitles"; size: 15; color: ThemeBridge.textDim }
-                Text {
-                  Layout.fillWidth: true
-                  text: localSubCard.modelData.name + " · " + String(localSubCard.modelData.language || "")
-                  color: ThemeBridge.text
-                  font.pixelSize: 13
-                  elide: Text.ElideMiddle
+              text: "No results match the filter."
+              color: ThemeBridge.textDim
+              font.pixelSize: 12
+            }
+            Repeater {
+              model: subtitleSearchPopup.filteredResults
+              delegate: Rectangle {
+                id: subPopupResult
+                required property var modelData
+                readonly property var row: modelData.row
+                Layout.fillWidth: true
+                implicitHeight: subPopupResultColumn.implicitHeight + 24
+                radius: ThemeBridge.radiusSmall
+                color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.045)
+                border.width: 1
+                border.color: ThemeBridge.border
+                ColumnLayout {
+                  id: subPopupResultColumn
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  anchors.leftMargin: 12
+                  anchors.rightMargin: 12
+                  spacing: 7
+                  Text {
+                    Layout.fillWidth: true
+                    text: (subPopupResult.row.title ? subPopupResult.row.title + (subPopupResult.row.year ? " (" + subPopupResult.row.year + ")" : "") + " · " : "") + String(subPopupResult.row.release || "")
+                    color: ThemeBridge.text
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                  }
+                  RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Rectangle {
+                      implicitWidth: langBadge.implicitWidth + 14
+                      implicitHeight: 22
+                      radius: ThemeBridge.radiusSmall
+                      color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
+                      Text {
+                        id: langBadge
+                        anchors.centerIn: parent
+                        text: String(subPopupResult.row.langLabel || subPopupResult.row.language || "?")
+                        color: ThemeBridge.tint
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                      }
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      text: [
+                        subPopupResult.row.season > 0 ? "S" + (subPopupResult.row.season < 10 ? "0" : "") + subPopupResult.row.season : "",
+                        subPopupResult.row.episode > 0 ? "E" + (subPopupResult.row.episode < 10 ? "0" : "") + subPopupResult.row.episode : "",
+                        String(subPopupResult.row.format || ""),
+                        (subPopupResult.row.downloads || 0) > 0 ? subPopupResult.row.downloads + " downloads" : "",
+                        subPopupResult.row.hearingImpaired ? "HI" : ""
+                      ].filter(function(x) { return x !== ""; }).join(" · ")
+                      color: ThemeBridge.textDim
+                      font.pixelSize: 11
+                      elide: Text.ElideRight
+                    }
+                    RButton {
+                      text: SubtitleBridge.downloadStatus === "downloading" ? "…" : "Main"
+                      small: true
+                      tip: "Download and use as the main subtitle"
+                      onClicked: SubtitleBridge.download(subPopupResult.modelData.originalIndex, false)
+                    }
+                    RButton {
+                      text: "Second"
+                      small: true
+                      tip: "Download and use as the second subtitle (dual subtitles)"
+                      onClicked: SubtitleBridge.download(subPopupResult.modelData.originalIndex, true)
+                    }
+                  }
                 }
-                RButton { text: "Main"; small: true; tip: "Load as the main subtitle"; onClicked: SubtitleBridge.loadLocal(localSubCard.index, false) }
-                RButton { text: "Second"; small: true; tip: "Load as the second subtitle"; onClicked: SubtitleBridge.loadLocal(localSubCard.index, true) }
               }
             }
           }
@@ -2997,7 +3332,12 @@ Item {
       root.resumeBannerVisible = true;
       resumeTimer.restart();
     }
-    function onCurrentChanged() { root.resumeBannerVisible = false; root.previewPath = ""; seekBar.previewBucket = -1; }
+    function onCurrentChanged() {
+      root.resumeBannerVisible = false;
+      root.previewPath = "";
+      seekBar.previewBucket = -1;
+      SubtitleBridge.refreshLocal();
+    }
     function onPreviewReady(seconds, fileUrl) {
       if (seekBar.hovered || seekBar.dragging) root.previewPath = fileUrl;
     }
@@ -3005,8 +3345,10 @@ Item {
   }
   onPanelChanged: {
     root.showChrome();
-    if (panel === "subtitles" && subPopupSearch.text === "")
-      subPopupSearch.text = SubtitleBridge.suggestedQuery();
+    if (panel === "subtitles") {
+      SubtitleBridge.refreshLocal();
+      if (subPopupSearch.text === "") subPopupSearch.text = SubtitleBridge.suggestedQuery();
+    }
   }
   onSeekDraggingChanged: root.scheduleHide()
   onDropActiveChanged: root.scheduleHide()

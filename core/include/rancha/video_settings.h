@@ -27,6 +27,13 @@ struct VideoSettings {
   int subBackground = 0;       // 0..100 % opacity of the box behind subtitles (0 = outline/shadow only)
   double subOutline = 3.0;     // 0..8 px outline
   bool forceSubStyle = false;  // apply the style above to ASS/SSA subtitles too (mpv sub-ass-override=force)
+  // Second (dual) subtitle track. It is drawn by the player itself, so it has its own style.
+  double sub2Scale = 1.0;          // 0.5..2.5
+  double sub2Pos = 0.0;            // 0..150 (0 = top, 100 = bottom)
+  double sub2FontSize = 38.0;      // 20..90
+  bool sub2Bold = false;
+  std::string sub2Color = "#FFFFFF";  // "#RRGGBB"
+  int sub2Background = 0;          // 0..100 % opacity of the box behind the second subtitle
   // HDR / 10-bit output. mpv's libplacebo tone-maps HDR to the SDR screen; "auto" picks the best curve for the file.
   std::string toneMapping = "auto";  // auto | clip | mobius | reinhard | hable | bt.2390 | bt.2446a | spline | no
   int targetPeak = 0;                // nits; 0 = let mpv detect/use its default, otherwise 100..4000

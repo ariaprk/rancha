@@ -84,6 +84,14 @@ class VideoPlayer : public QObject {
   Q_PROPERTY(int subBackground READ subBackground WRITE setSubBackground NOTIFY subtitleStyleChanged)
   Q_PROPERTY(double subOutline READ subOutline WRITE setSubOutline NOTIFY subtitleStyleChanged)
   Q_PROPERTY(bool forceSubStyle READ forceSubStyle WRITE setForceSubStyle NOTIFY subtitleStyleChanged)
+  // Second (dual) subtitle style. It is drawn by the player, not mpv, so it can use its own color and size.
+  Q_PROPERTY(double sub2Scale READ sub2Scale WRITE setSub2Scale NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(double sub2Pos READ sub2Pos WRITE setSub2Pos NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(double sub2FontSize READ sub2FontSize WRITE setSub2FontSize NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(bool sub2Bold READ sub2Bold WRITE setSub2Bold NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(QString sub2Color READ sub2Color WRITE setSub2Color NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(int sub2Background READ sub2Background WRITE setSub2Background NOTIFY subtitleStyleChanged)
+  Q_PROPERTY(QString secondarySubtitleText READ secondarySubtitleText NOTIFY secondarySubtitleTextChanged)
 
   // Per-file subtitle / audio timing and tracks.
   Q_PROPERTY(double subDelay READ subDelay WRITE setSubDelay NOTIFY delayChanged)  // seconds
@@ -191,6 +199,13 @@ class VideoPlayer : public QObject {
   int subBackground() const { return settings_.subBackground; }
   double subOutline() const { return settings_.subOutline; }
   bool forceSubStyle() const { return settings_.forceSubStyle; }
+  double sub2Scale() const { return settings_.sub2Scale; }
+  double sub2Pos() const { return settings_.sub2Pos; }
+  double sub2FontSize() const { return settings_.sub2FontSize; }
+  bool sub2Bold() const { return settings_.sub2Bold; }
+  QString sub2Color() const { return QString::fromStdString(settings_.sub2Color); }
+  int sub2Background() const { return settings_.sub2Background; }
+  QString secondarySubtitleText() const { return secondarySubtitleText_; }
 
   double subDelay() const { return subDelay_; }
   double audioDelay() const { return audioDelay_; }
@@ -258,6 +273,12 @@ class VideoPlayer : public QObject {
   void setSubBackground(int value);
   void setSubOutline(double value);
   void setForceSubStyle(bool value);
+  void setSub2Scale(double value);
+  void setSub2Pos(double value);
+  void setSub2FontSize(double value);
+  void setSub2Bold(bool value);
+  void setSub2Color(const QString& value);
+  void setSub2Background(int value);
 
   void setSubDelay(double value);
   void setAudioDelay(double value);
@@ -304,7 +325,10 @@ class VideoPlayer : public QObject {
   Q_INVOKABLE void setSecondarySubtitleTrack(int id);
   Q_INVOKABLE void setAudioTrack(int id);
   // secondary = true loads it as the second subtitle track (dual subtitles) without replacing the main one.
+  // Loading the same file again reuses its existing track instead of adding a duplicate entry.
   Q_INVOKABLE bool addSubtitleFile(const QString& pathOrUrl, bool secondary = false);
+  // Removes an external (loaded) subtitle track from the player's list. Embedded tracks cannot be removed.
+  Q_INVOKABLE bool removeSubtitleTrack(int id);
   Q_INVOKABLE void toggleSubtitles();
   Q_INVOKABLE void cycleSubtitleTrack();
   Q_INVOKABLE void nudgeSubDelay(int milliseconds);
@@ -338,6 +362,7 @@ class VideoPlayer : public QObject {
   void modeChanged();
   void settingsChanged();
   void subtitleStyleChanged();
+  void secondarySubtitleTextChanged();
   void delayChanged();
   void tracksChanged();
   void adjustmentsChanged();
@@ -508,6 +533,8 @@ class VideoPlayer : public QObject {
   QStringList hwdecQueue_;
   int hwdecQueueIndex_ = 0;
   QString pendingSecondaryPath_;
+  QString pendingMainPath_;
+  QString secondarySubtitleText_;
   QVariantList audioDevices_;
   QVariantMap hwdecReport_;
   bool hwdecTestRunning_ = false;

@@ -489,11 +489,13 @@ mpv_handle* VideoPlayer::createHandle() {
   if (settings_.mpvLog) mpv_request_log_messages(h, "info");
   static constexpr const char* kObserved[] = {
       "time-pos", "duration", "pause", "paused-for-cache", "eof-reached",
-      "track-list", "chapter-list", "chapter", "sid", "aid", "secondary-sid", "hwdec-current",
+      "track-list", "chapter-list", "chapter", "sid", "aid", "secondary-sid", "secondary-sub-text",
+      "hwdec-current",
   };
   for (const char* name : kObserved) {
     const bool text = std::string_view(name) == "sid" || std::string_view(name) == "aid" ||
-                      std::string_view(name) == "secondary-sid" || std::string_view(name) == "hwdec-current";
+                      std::string_view(name) == "secondary-sid" || std::string_view(name) == "hwdec-current" ||
+                      std::string_view(name) == "secondary-sub-text";
     const bool none = std::string_view(name) == "track-list" || std::string_view(name) == "chapter-list";
     const bool flag = std::string_view(name) == "pause" || std::string_view(name) == "paused-for-cache" ||
                       std::string_view(name) == "eof-reached";
@@ -587,11 +589,15 @@ void VideoPlayer::applySubtitleStyle() {
   setDouble("sub-pos", settings_.subPos);
   setFlag("sub-bold", settings_.subBold);
   setString("sub-ass-override", settings_.forceSubStyle ? QStringLiteral("force") : QStringLiteral("scale"));
+  // The second subtitle has its own style controls in QML, so mpv only decodes its track and supplies the text.
+  setFlag("secondary-sub-visibility", false);
+  setString("secondary-sub-ass-override", QStringLiteral("no"));
 }
 
 void VideoPlayer::applySubtitleTiming() {
   if (!handle_) return;
   setDouble("sub-delay", subDelay_);
+  setDouble("secondary-sub-delay", subDelay_);
   setDouble("audio-delay", audioDelay_);
 }
 
@@ -905,6 +911,13 @@ void VideoPlayer::handleProperty(const char* name, int format, void* data) {
     if (value == secondaryTrack_) return;
     secondaryTrack_ = value;
     emit tracksChanged();
+  } else if (n == "secondary-sub-text") {
+    if (!loaded_ || loading_) return;
+    const char* text = format == MPV_FORMAT_STRING && data ? *static_cast<char* const*>(data) : nullptr;
+    const QString value = QString::fromUtf8(text ? text : "");
+    if (value == secondarySubtitleText_) return;
+    secondarySubtitleText_ = value;
+    emit secondarySubtitleTextChanged();
   } else if (n == "hwdec-current") {
     if (!loaded_) return;
     requestSnapshot();
@@ -1205,6 +1218,15 @@ void VideoPlayer::applySnapshot(const Snapshot& snap, bool resumeAfterLoad) {
     emit audioDevicesChanged();
   }
   if (resumeAfterLoad) applyRememberedTracks();
+  if (!pendingMainPath_.isEmpty()) {
+    for (const QVariant& entry : subtitleTracks_) {
+      const QVariantMap map = entry.toMap();
+      if (map.value(QStringLiteral("externalFile")).toString() == pendingMainPath_) {
+        pendingMainPath_.clear();
+        break;
+      }
+    }
+  }
   // A downloaded second subtitle was added without selecting it; now that its track id is known, hook it up.
   if (!pendingSecondaryPath_.isEmpty()) {
     for (const QVariant& entry : subtitleTracks_) {
@@ -1225,6 +1247,11 @@ void VideoPlayer::applySnapshot(const Snapshot& snap, bool resumeAfterLoad) {
 void VideoPlayer::resetPerFileState() {
   invalidateSnapshot();
   pendingSecondaryPath_.clear();
+  pendingMainPath_.clear();
+  if (!secondarySubtitleText_.isEmpty()) {
+    secondarySubtitleText_.clear();
+    emit secondarySubtitleTextChanged();
+  }
   autoSkippedIntro_ = false;
   autoSkippedOutro_ = false;
   hwdecQueue_.clear();
@@ -1847,6 +1874,10 @@ void VideoPlayer::setSecondarySubtitleTrack(int id) {
   invalidateSnapshot();
   if (loaded_ && !loading_) setString("secondary-sid", id <= 0 ? QStringLiteral("no") : QString::number(id));
   secondaryTrack_ = id;
+  if (!secondarySubtitleText_.isEmpty()) {
+    secondarySubtitleText_.clear();
+    emit secondarySubtitleTextChanged();
+  }
   if (!applyingPrefs_) rememberTrackLanguage(QStringLiteral("secondLang"), id, subtitleTracks_);
   emit tracksChanged();
 }
@@ -1876,6 +1907,33 @@ bool VideoPlayer::addSubtitleFile(const QString& pathOrUrl, bool secondary) {
     emit notice(tr("Open a video first, then load its subtitle."));
     return false;
   }
+  // Reuse the existing track when this file was already loaded, so the track list does not grow duplicates.
+  const QString wanted = QDir::cleanPath(info.absoluteFilePath());
+  for (const QVariant& entry : subtitleTracks_) {
+    const QVariantMap map = entry.toMap();
+    const QString file = map.value(QStringLiteral("externalFile")).toString();
+    if (file.isEmpty()) continue;
+    if (QDir::cleanPath(QFileInfo(file).absoluteFilePath()) != wanted) continue;
+    const int id = map.value(QStringLiteral("id")).toInt();
+    if (id <= 0) continue;
+    if (secondary) {
+      pendingSecondaryPath_.clear();
+      setSecondarySubtitleTrack(id);
+      emit notice(tr("Using existing second subtitle track: %1").arg(info.fileName()));
+    } else {
+      setSubtitleTrack(id);
+      emit notice(tr("Using existing subtitle track: %1").arg(info.fileName()));
+    }
+    return true;
+  }
+  if (secondary && !pendingSecondaryPath_.isEmpty() &&
+      QDir::cleanPath(QFileInfo(pendingSecondaryPath_).absoluteFilePath()) == wanted) {
+    return true;  // Already adding this file as the second subtitle.
+  }
+  if (!secondary && !pendingMainPath_.isEmpty() &&
+      QDir::cleanPath(QFileInfo(pendingMainPath_).absoluteFilePath()) == wanted) {
+    return true;  // Already adding this file as the main subtitle.
+  }
   if (secondary) {
     // Added without selecting it, then hooked up as the second subtitle once the snapshot reports its track id.
     const int rc = command({QStringLiteral("sub-add"), info.absoluteFilePath(), QStringLiteral("cached")});
@@ -1893,8 +1951,58 @@ bool VideoPlayer::addSubtitleFile(const QString& pathOrUrl, bool secondary) {
     emit notice(tr("Could not load the subtitle: %1").arg(mpvErrorText(rc)));
     return false;
   }
+  pendingMainPath_ = info.absoluteFilePath();
   requestSnapshot();
   emit notice(tr("Subtitle loaded: %1").arg(info.fileName()));
+  return true;
+}
+
+bool VideoPlayer::removeSubtitleTrack(int id) {
+  if (id <= 0) return false;
+  if (!loaded_ || loading_) return false;
+  bool external = false;
+  QString externalFile;
+  for (const QVariant& entry : subtitleTracks_) {
+    const QVariantMap map = entry.toMap();
+    if (map.value(QStringLiteral("id")).toInt() != id) continue;
+    external = map.value(QStringLiteral("external")).toBool();
+    externalFile = map.value(QStringLiteral("externalFile")).toString();
+    break;
+  }
+  if (!external) {
+    emit notice(tr("Embedded subtitle tracks cannot be removed."));
+    return false;
+  }
+  const int rc = command({QStringLiteral("sub-remove"), QString::number(id)});
+  if (rc < 0) {
+    emit notice(tr("Could not remove the subtitle track: %1").arg(mpvErrorText(rc)));
+    return false;
+  }
+  if (!externalFile.isEmpty()) {
+    const QString removedFile = QDir::cleanPath(QFileInfo(externalFile).absoluteFilePath());
+    if (!pendingSecondaryPath_.isEmpty() &&
+        removedFile == QDir::cleanPath(QFileInfo(pendingSecondaryPath_).absoluteFilePath()))
+      pendingSecondaryPath_.clear();
+    if (!pendingMainPath_.isEmpty() &&
+        removedFile == QDir::cleanPath(QFileInfo(pendingMainPath_).absoluteFilePath()))
+      pendingMainPath_.clear();
+  }
+  if (subtitleTrack_ == id) {
+    subtitleTrack_ = 0;
+    if (lastSubtitleTrack_ == id) lastSubtitleTrack_ = 0;
+    emit tracksChanged();
+  }
+  if (secondaryTrack_ == id) {
+    secondaryTrack_ = 0;
+    if (!secondarySubtitleText_.isEmpty()) {
+      secondarySubtitleText_.clear();
+      emit secondarySubtitleTextChanged();
+    }
+    emit tracksChanged();
+  }
+  invalidateSnapshot();
+  requestSnapshot();
+  emit notice(tr("Subtitle track removed."));
   return true;
 }
 
@@ -2383,6 +2491,58 @@ void VideoPlayer::setForceSubStyle(bool value) {
   if (value == settings_.forceSubStyle) return;
   settings_.forceSubStyle = value;
   applySubtitleStyle();
+  scheduleSettingsSave();
+  emit subtitleStyleChanged();
+}
+
+void VideoPlayer::setSub2Scale(double value) {
+  if (!std::isfinite(value)) return;
+  const double clean = std::round(std::clamp(value, 0.5, 2.5) * 100.0) / 100.0;
+  if (std::abs(clean - settings_.sub2Scale) < 0.0005) return;
+  settings_.sub2Scale = clean;
+  scheduleSettingsSave();
+  emit subtitleStyleChanged();
+}
+
+void VideoPlayer::setSub2Pos(double value) {
+  if (!std::isfinite(value)) return;
+  const double clean = std::round(std::clamp(value, 0.0, 150.0));
+  if (std::abs(clean - settings_.sub2Pos) < 0.0005) return;
+  settings_.sub2Pos = clean;
+  scheduleSettingsSave();
+  emit subtitleStyleChanged();
+}
+
+void VideoPlayer::setSub2FontSize(double value) {
+  if (!std::isfinite(value)) return;
+  const double clean = std::round(std::clamp(value, 20.0, 90.0));
+  if (std::abs(clean - settings_.sub2FontSize) < 0.0005) return;
+  settings_.sub2FontSize = clean;
+  scheduleSettingsSave();
+  emit subtitleStyleChanged();
+}
+
+void VideoPlayer::setSub2Bold(bool value) {
+  if (value == settings_.sub2Bold) return;
+  settings_.sub2Bold = value;
+  scheduleSettingsSave();
+  emit subtitleStyleChanged();
+}
+
+void VideoPlayer::setSub2Color(const QString& value) {
+  const QString clean = normalizeHexColor(value);
+  if (clean.isEmpty()) return;
+  const std::string next = clean.toStdString();
+  if (next == settings_.sub2Color) return;
+  settings_.sub2Color = next;
+  scheduleSettingsSave();
+  emit subtitleStyleChanged();
+}
+
+void VideoPlayer::setSub2Background(int value) {
+  const int clean = std::clamp(value, 0, 100);
+  if (clean == settings_.sub2Background) return;
+  settings_.sub2Background = clean;
   scheduleSettingsSave();
   emit subtitleStyleChanged();
 }

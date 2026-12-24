@@ -30,6 +30,12 @@ void testVideoSettings() {
   custom.subBackground = 45;
   custom.subOutline = 4.5;
   custom.forceSubStyle = true;
+  custom.sub2Scale = 0.8;
+  custom.sub2Pos = 12;
+  custom.sub2FontSize = 32;
+  custom.sub2Bold = true;
+  custom.sub2Color = "#66E0FF";
+  custom.sub2Background = 30;
   CHECK(sanitizeVideoSettings(videoSettingsToJson(custom)) == custom);
   CHECK(videoSettingsToJson(custom).dump() == videoSettingsToJson(custom).dump());
   CHECK(videoSettingsToJson(defaults)["repeat"] == "off");
@@ -39,6 +45,8 @@ void testVideoSettings() {
   const nlohmann::json bad{{"volume", 1000}, {"repeat", "sometimes"}, {"hwdec", "vulkan"},
                            {"speed", -4}, {"subScale", 99}, {"subPos", 999}, {"subFontSize", 1},
                            {"subColor", "red"}, {"subBackground", -5}, {"subOutline", 100},
+                           {"sub2Scale", 99}, {"sub2Pos", 999}, {"sub2FontSize", 1},
+                           {"sub2Color", "red"}, {"sub2Background", -5},
                            {"muted", "yes"}, {"shuffle", 1}};
   const VideoSettings fixed = sanitizeVideoSettings(bad);
   CHECK(fixed.volume == 100);
@@ -51,11 +59,18 @@ void testVideoSettings() {
   CHECK(fixed.subColor == "#FFFFFF");
   CHECK(fixed.subBackground == 0);
   CHECK(fixed.subOutline == 8.0);
+  CHECK(fixed.sub2Scale == 2.5);
+  CHECK(fixed.sub2Pos == 150.0);
+  CHECK(fixed.sub2FontSize == 20.0);
+  CHECK(fixed.sub2Color == "#FFFFFF");
+  CHECK(fixed.sub2Background == 0);
   CHECK(fixed.muted == false);
   CHECK(fixed.shuffle == false);
 
   CHECK(sanitizeVideoSettings(nlohmann::json{{"subColor", "#a1b2c3"}}).subColor == "#A1B2C3");
   CHECK(sanitizeVideoSettings(nlohmann::json{{"subColor", "#12345"}}).subColor == "#FFFFFF");
+  CHECK(sanitizeVideoSettings(nlohmann::json{{"sub2Color", "#a1b2c3"}}).sub2Color == "#A1B2C3");
+  CHECK(sanitizeVideoSettings(nlohmann::json{{"sub2Color", "#12345"}}).sub2Color == "#FFFFFF");
   CHECK(sanitizeVideoSettings(nlohmann::json{{"volume", 12.6}}).volume == 13);
   CHECK(sanitizeVideoSettings(nlohmann::json{{"speed", 1.2345}}).speed == 1.23);
   // A partial object keeps the base for everything it leaves out.
@@ -65,6 +80,7 @@ void testVideoSettings() {
   const VideoSettings partly = sanitizeVideoSettings(nlohmann::json{{"speed", 2.0}}, base);
   CHECK(partly.volume == 60);
   CHECK(partly.subColor == "#00FF00");
+  CHECK(partly.sub2Color == "#FFFFFF");
   CHECK(partly.speed == 2.0);
 
   // New player preferences: HDR, audio, equalizer, series helpers and the mpv log.
