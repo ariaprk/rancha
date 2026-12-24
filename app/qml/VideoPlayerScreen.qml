@@ -1849,6 +1849,26 @@ Item {
               MiniButton { boxHeight: 34; hPadding: 12; label: "+1s"; onClicked: VideoPlayer.setSubDelay(VideoPlayer.subDelay + 1) }
             }
 
+            RowLayout {
+              Layout.fillWidth: true
+              Layout.topMargin: 4
+              spacing: 10
+              Text { text: "Second subtitle delay"; color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold }
+              Item { Layout.fillWidth: true }
+              Text { text: root.delayText(VideoPlayer.sub2Delay); color: ThemeBridge.textDim; font.pixelSize: 13 }
+            }
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 6
+              MiniButton { boxHeight: 34; hPadding: 12; label: "-1s"; onClicked: VideoPlayer.setSub2Delay(VideoPlayer.sub2Delay - 1) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "-0.1s"; onClicked: VideoPlayer.nudgeSub2Delay(-100) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "-0.05"; onClicked: VideoPlayer.nudgeSub2Delay(-50) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "Reset"; onClicked: VideoPlayer.setSub2Delay(0) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "+0.05"; onClicked: VideoPlayer.nudgeSub2Delay(50) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "+0.1s"; onClicked: VideoPlayer.nudgeSub2Delay(100) }
+              MiniButton { boxHeight: 34; hPadding: 12; label: "+1s"; onClicked: VideoPlayer.setSub2Delay(VideoPlayer.sub2Delay + 1) }
+            }
+
             // ---- main subtitle appearance ------------------------------------------------------------
             RowLayout {
               Layout.fillWidth: true
@@ -2872,9 +2892,11 @@ Item {
     }
     onOpened: {
       SubtitleBridge.refreshLocal();
-      if (subPopupSearch.text.trim() === "") subPopupSearch.text = SubtitleBridge.suggestedQuery();
+      subtitleSearchPopup.activeTab = "download";
       subPopupFilter.text = "";
       subCachedSearch.text = "";
+      // Always start from the open video's full name with its episode, not the previous search text.
+      subPopupSearch.text = SubtitleBridge.suggestedQuery();
       subPopupSearch.forceActiveFocus();
     }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }

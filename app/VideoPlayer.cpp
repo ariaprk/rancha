@@ -597,7 +597,7 @@ void VideoPlayer::applySubtitleStyle() {
 void VideoPlayer::applySubtitleTiming() {
   if (!handle_) return;
   setDouble("sub-delay", subDelay_);
-  setDouble("secondary-sub-delay", subDelay_);
+  setDouble("secondary-sub-delay", sub2Delay_);
   setDouble("audio-delay", audioDelay_);
 }
 
@@ -1260,6 +1260,7 @@ void VideoPlayer::resetPerFileState() {
   skipOutroAvailable_ = false;
   emit skipChanged();
   subDelay_ = 0.0;
+  sub2Delay_ = 0.0;
   audioDelay_ = 0.0;
   subtitleTrack_ = 0;
   secondaryTrack_ = 0;
@@ -2007,6 +2008,7 @@ bool VideoPlayer::removeSubtitleTrack(int id) {
 }
 
 void VideoPlayer::nudgeSubDelay(int milliseconds) { setSubDelay(subDelay_ + static_cast<double>(milliseconds) / 1000.0); }
+void VideoPlayer::nudgeSub2Delay(int milliseconds) { setSub2Delay(sub2Delay_ + static_cast<double>(milliseconds) / 1000.0); }
 void VideoPlayer::nudgeAudioDelay(int milliseconds) { setAudioDelay(audioDelay_ + static_cast<double>(milliseconds) / 1000.0); }
 
 void VideoPlayer::toggleSubtitles() {
@@ -2061,6 +2063,15 @@ void VideoPlayer::setSubDelay(double value) {
   if (std::abs(value - subDelay_) < 0.0005) return;
   subDelay_ = value;
   setDouble("sub-delay", subDelay_);
+  emit delayChanged();
+}
+
+void VideoPlayer::setSub2Delay(double value) {
+  if (!std::isfinite(value)) return;
+  value = std::round(std::clamp(value, -60.0, 60.0) * 100.0) / 100.0;
+  if (std::abs(value - sub2Delay_) < 0.0005) return;
+  sub2Delay_ = value;
+  setDouble("secondary-sub-delay", sub2Delay_);
   emit delayChanged();
 }
 

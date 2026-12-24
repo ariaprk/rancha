@@ -95,6 +95,7 @@ class VideoPlayer : public QObject {
 
   // Per-file subtitle / audio timing and tracks.
   Q_PROPERTY(double subDelay READ subDelay WRITE setSubDelay NOTIFY delayChanged)  // seconds
+  Q_PROPERTY(double sub2Delay READ sub2Delay WRITE setSub2Delay NOTIFY delayChanged)  // seconds, second subtitle
   Q_PROPERTY(double audioDelay READ audioDelay WRITE setAudioDelay NOTIFY delayChanged)  // seconds
   Q_PROPERTY(QVariantList subtitleTracks READ subtitleTracks NOTIFY tracksChanged)
   Q_PROPERTY(QVariantList audioTracks READ audioTracks NOTIFY tracksChanged)
@@ -208,6 +209,7 @@ class VideoPlayer : public QObject {
   QString secondarySubtitleText() const { return secondarySubtitleText_; }
 
   double subDelay() const { return subDelay_; }
+  double sub2Delay() const { return sub2Delay_; }
   double audioDelay() const { return audioDelay_; }
   QVariantList subtitleTracks() const { return subtitleTracks_; }
   QVariantList audioTracks() const { return audioTracks_; }
@@ -281,6 +283,7 @@ class VideoPlayer : public QObject {
   void setSub2Background(int value);
 
   void setSubDelay(double value);
+  void setSub2Delay(double value);
   void setAudioDelay(double value);
   void setVideoZoom(double value);
   void setVideoPanX(double value);
@@ -332,6 +335,7 @@ class VideoPlayer : public QObject {
   Q_INVOKABLE void toggleSubtitles();
   Q_INVOKABLE void cycleSubtitleTrack();
   Q_INVOKABLE void nudgeSubDelay(int milliseconds);
+  Q_INVOKABLE void nudgeSub2Delay(int milliseconds);
   Q_INVOKABLE void nudgeAudioDelay(int milliseconds);
 
   // Anime / series helpers: skip detected or saved intro/outro, save points, probe hardware decoding.
@@ -483,6 +487,7 @@ class VideoPlayer : public QObject {
   double duration_ = 0.0;
 
   double subDelay_ = 0.0;
+  double sub2Delay_ = 0.0;
   double audioDelay_ = 0.0;
   QVariantList subtitleTracks_;
   QVariantList audioTracks_;
