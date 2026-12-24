@@ -255,6 +255,7 @@ Item {
     // SmoothWheel clamps with originY, so a view with a header (the playlists) can scroll up to its top.
     SmoothWheel {
       flickable: libGrid
+      notchPixels: Math.min(2.5 * libGrid.cellHeight, 0.5 * libGrid.height)
     }
     header: Item {
       width: libGrid.width
@@ -337,6 +338,7 @@ Item {
     ScrollBar.vertical: RScrollBar {}
     SmoothWheel {
       flickable: libList
+      notchPixels: 2.5 * (52 + libList.spacing)
     }
     header: Item {
       width: libList.width

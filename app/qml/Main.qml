@@ -1494,6 +1494,7 @@ ApplicationWindow {
           ScrollBar.vertical: RScrollBar {}
           SmoothWheel {
             flickable: grid
+            notchPixels: Math.min(2.5 * grid.cellHeight, 0.5 * grid.height)
           }
           delegate: CoverCard {
             id: cardDelegate
@@ -1538,6 +1539,7 @@ ApplicationWindow {
           ScrollBar.vertical: RScrollBar {}
           SmoothWheel {
             flickable: list
+            notchPixels: 2.5 * (52 + list.spacing)
           }
           delegate: Rectangle {
             id: rowDelegate

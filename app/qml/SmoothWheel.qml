@@ -3,8 +3,8 @@ import Rancha
 
 // Smooth, momentum-based wheel scrolling for a Flickable (Flickable, ListView, GridView or a
 // ScrollView's contentItem). Mouse wheel notches follow the OS "wheel scroll lines" setting and
-// push a velocity that glides out under friction; touchpads / precise devices feed a short
-// exponential buffer so their small pixel deltas arrive smoothly without adding inertia.
+// push a velocity that glides out under friction; true pixel-only touchpad deltas (no angleDelta)
+// feed a short exponential buffer so they arrive smoothly without adding inertia.
 // The feel is inspired by Tauon Music Box's scroll physics (original implementation).
 WheelHandler {
   id: root
@@ -12,6 +12,9 @@ WheelHandler {
   property var flickable: null
   property bool verticalEnabled: true
   property bool horizontalEnabled: true
+  // Optional page-specific distance for one wheel notch (for example 2.5 cards in a grid). The OS
+  // wheel-lines setting still scales it relative to its default of 3 lines.
+  property real notchPixels: 0
   // List the wheel-capable pointing devices explicitly: Qt's default filter dropped the Wayland wheel events
   // this app receives (touchpad-typed devices), so scrolling never reached the handler.
   acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -19,13 +22,14 @@ WheelHandler {
   // Only plain and Shift+wheel reach this handler (Shift turns a vertical wheel sideways). Ctrl/Alt
   // combinations are left alone for handlers such as the reader's Ctrl+wheel zoom.
 
-  // Motion constants (logical pixels and seconds). One mouse notch glides roughly `wheelLines * 96` px;
-  // friction `WHEEL_DECAY` sets how long that glide takes. Precise input is smoothed with `PRECISE_TAU`.
+  // Motion constants (logical pixels and seconds). One mouse notch glides roughly `wheelLines * 88` px, or
+  // `notchPixels` when a view sets it; friction `WHEEL_DECAY` sets how long that glide takes. Precise input
+  // is smoothed with `PRECISE_TAU`.
   readonly property real wheelLines: {
     const raw = Qt.styleHints ? Qt.styleHints.wheelScrollLines : 3
     return Math.max(1, Math.min(12, raw > 0 ? raw : 3))
   }
-  readonly property real pxPerNotch: wheelLines * 96
+  readonly property real pxPerNotch: notchPixels > 0 ? notchPixels * (wheelLines / 3) : wheelLines * 88
   readonly property real pxPerAngleUnit: pxPerNotch / 120
   readonly property real maxVelocity: Math.max(3200, pxPerNotch * 6.0 * 5)
 
@@ -126,11 +130,12 @@ WheelHandler {
     if (!horizontalEnabled) { dxAngle = 0; dxPix = 0 }
     if (dxAngle === 0 && dyAngle === 0 && dxPix === 0 && dyPix === 0) return false
 
-    const device = event.device
-    const pointerType = device ? device.pointerType : PointerDevice.Unknown
-    const touchpad = pointerType === PointerDevice.Finger || pointerType === PointerDevice.TouchPad
-    const pixelOnly = (dxPix !== 0 || dyPix !== 0) && dxAngle === 0 && dyAngle === 0
-    const precise = touchpad || pixelOnly
+    // angleDelta is the canonical wheel-notch signal. Some Linux/Wayland mice send pixelDelta too (and may be
+    // typed as a finger/touchpad device), so pixelDelta must never override angleDelta: otherwise notch
+    // distance, wheelScrollLines and the view's notchPixels would all be bypassed. Only true pixel-only
+    // input (touchpad / trackpad gestures) takes the smoothed, inertia-free path below.
+    const hasAngle = dxAngle !== 0 || dyAngle !== 0
+    const precise = !hasAngle && (dxPix !== 0 || dyPix !== 0)
 
     // Content deltas for this event (positive moves content down / right).
     let contentDx = 0
@@ -138,14 +143,8 @@ WheelHandler {
     let boost = 1
 
     if (precise) {
-      if (dxPix !== 0 || dyPix !== 0) {
-        contentDx = -dxPix * 2.0
-        contentDy = -dyPix * 2.0
-      } else {
-        // Touchpads that only report angle deltas: use the same line scale, through the smooth buffer.
-        contentDx = -dxAngle * pxPerAngleUnit
-        contentDy = -dyAngle * pxPerAngleUnit
-      }
+      contentDx = -dxPix * 2.0
+      contentDy = -dyPix * 2.0
       const still = ThemeBridge.fastMs <= 0
       if (still) {
         _applyDirect(view, contentDx, contentDy)
