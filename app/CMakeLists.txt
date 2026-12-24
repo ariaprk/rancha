@@ -94,6 +94,8 @@ qt_add_executable(rancha
   UpdateBridge.cpp
   GameStoresBridge.h
   GameStoresBridge.cpp
+  EpicInstaller.h
+  EpicInstaller.cpp
   StoreBridge.h
   StoreBridge.cpp
 )

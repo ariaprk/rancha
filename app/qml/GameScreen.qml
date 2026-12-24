@@ -48,6 +48,8 @@ Item {
     if (storeRevision < 0) return false
     return GameStoresBridge.isNotInstalled(item.target || '')
   }
+  readonly property bool installing: GameStoresBridge.installBusy &&
+                                     GameStoresBridge.installTarget === (item.target || '')
   readonly property string storeLabel: {
     if (storeRevision < 0) return ''
     return GameStoresBridge.storeName(item.target || '')
@@ -82,9 +84,10 @@ Item {
     if (busy || leaving || itemId === '') return
     if (running) { stop(); return }
     if (storeNotInstalled) {
+      if (installing) { GameStoresBridge.cancelInstall(); return }
       const message = GameStoresBridge.installGame(item.target || '')
       if (message !== '') root.problem = message
-      else root.problem = ''
+      else { root.problem = ''; root.phase = 'idle' }
       return
     }
     busy = true
@@ -179,6 +182,16 @@ Item {
     border.color: ThemeBridge.tint
   }
 
+  Connections {
+    target: GameStoresBridge
+    function onInstallChanged() {
+      if (root.itemId === '') return
+      if (!GameStoresBridge.installBusy && GameStoresBridge.installError !== '' &&
+          GameStoresBridge.installTarget === (root.item.target || ''))
+        root.problem = GameStoresBridge.installError
+      else if (root.installing) root.problem = ''
+    }
+  }
   Connections {
     target: GameStoresBridge
     function onGamesChanged() {
@@ -477,7 +490,7 @@ Item {
               }
               Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.running ? 'Close' : root.storeNotInstalled ? 'Install' : 'Play'
+                text: root.running ? 'Close' : root.installing ? 'Cancel' : root.storeNotInstalled ? 'Install' : 'Play'
                 color: '#0b0c10'
                 font.family: ThemeBridge.fontBold
                 font.weight: Font.Bold
@@ -519,13 +532,34 @@ Item {
           }
         }
 
-        Text {
+        Column {
           visible: root.storeNotInstalled
           width: Math.min(640, parent.width)
-          text: "Not installed — owned in " + (root.storeLabel !== '' ? root.storeLabel : 'your store') + ". Press Install to add it."
-          color: Qt.rgba(1, 1, 1, 0.78)
-          font.pixelSize: 14
-          wrapMode: Text.WordWrap
+          spacing: 8
+          Text {
+            width: parent.width
+            text: root.installing
+                  ? "Installing — " + (GameStoresBridge.installStage !== '' ? GameStoresBridge.installStage : '…') + "  " + GameStoresBridge.installProgress + "%"
+                  : (root.storeLabel === 'Epic Games'
+                     ? "Not installed — owned in Epic Games. Press Install to download and install it directly with Rancha (no Epic Launcher needed)."
+                     : "Not installed — owned in " + (root.storeLabel !== '' ? root.storeLabel : 'your store') + ". Press Install to add it.")
+            color: Qt.rgba(1, 1, 1, 0.78)
+            font.pixelSize: 14
+            wrapMode: Text.WordWrap
+          }
+          Rectangle {
+            visible: root.installing
+            width: parent.width
+            height: 6
+            radius: 3
+            color: Qt.rgba(1, 1, 1, 0.18)
+            Rectangle {
+              height: parent.height
+              radius: parent.radius
+              width: parent.width * Math.max(0, Math.min(100, GameStoresBridge.installProgress)) / 100
+              color: ThemeBridge.tint
+            }
+          }
         }
 
         Rectangle {  // why it could not be started

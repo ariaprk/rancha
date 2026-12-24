@@ -44,7 +44,8 @@ RMenu {
         }
       })
       if (item.isRunning) list.push({ label: "Close", run: () => LibraryModel.stop(item.id) })
-      else list.push({ label: LibraryModel.openLabel(item.kind), run: () => root.launchRequested(item.id) })
+      else if (!item.storeNotInstalled)
+        list.push({ label: LibraryModel.openLabel(item.kind), run: () => root.launchRequested(item.id) })
       if (item.target !== "" && !item.missing && !item.storeNotInstalled) list.push({ label: "Show in file manager", run: () => LibraryModel.revealInFileManager(item.id) })
       if (item.missing) {
         // A renamed song is a new song when the folder is rescanned; the old entry is removed, so "Locate" is

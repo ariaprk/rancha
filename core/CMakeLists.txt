@@ -65,6 +65,7 @@ add_library(rancha_core STATIC
   src/online_art.cpp
   src/metadata.cpp
   src/sha1.cpp
+  src/epic_manifest.cpp
   src/auto_covers.cpp
 )
 target_include_directories(rancha_core PUBLIC include)

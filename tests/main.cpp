@@ -64,6 +64,7 @@ void testGraphicsTools();
 void testGameImports();
 void testVideoSettings();
 void testVideoProgress();
+void testEpicManifest();
 
 int main() {
   testNaturalCompare();
@@ -128,6 +129,7 @@ int main() {
   testGameImports();
   testVideoSettings();
   testVideoProgress();
+  testEpicManifest();
   std::printf("%d checks, %d failed\n", testing::checks(), testing::failures());
   return testing::failures() == 0 ? 0 : 1;
 }

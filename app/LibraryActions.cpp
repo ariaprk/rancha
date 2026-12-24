@@ -1650,7 +1650,13 @@ bool LibraryModel::updateMissing() {
   std::unordered_set<std::string> found;
   if (repo_) {  // the sample library's paths are made up: nothing there is "missing"
     const auto exists = [](const std::string& path) { return QFileInfo::exists(QString::fromStdString(path)); };
-    for (auto& id : rancha::findMissing(items_, exists)) found.insert(std::move(id));
+    for (auto& id : rancha::findMissing(items_, exists)) {
+      // An owned store game that is not installed yet uses a store link (epic://...) instead of a file path;
+      // it is "Not installed", not a missing file.
+      const auto it = byId_.find(id);
+      if (it != byId_.end() && storeStateFor(items_[it->second]).notInstalled) continue;
+      found.insert(std::move(id));
+    }
   }
   if (found == missingIds_) return false;
   missingIds_ = std::move(found);
@@ -1956,13 +1962,23 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
     }
     auto applyPrefix = [&](const std::string& id) {
       const QString prefix = map.value(QStringLiteral("prefix")).toString().trimmed();
-      if (prefix.isEmpty()) return;
+      const QString launchArgs = map.value(QStringLiteral("launchArgs")).toString().trimmed();
+      if (prefix.isEmpty() && launchArgs.isEmpty()) return;
       if (rancha::GamingStore* store = sharedGamingStoreOrNull()) {
         rancha::GameGaming game = rancha::gameGaming(store->get(), id);
-        if (game.prefix != prefix.toStdString()) {
+        bool update = false;
+        if (!prefix.isEmpty() && game.prefix != prefix.toStdString()) {
           game.prefix = prefix.toStdString();
-          store->setGame(id, game);
+          update = true;
         }
+        // Epic's manifest carries launch arguments (for example -epicportal). They are added as the defaults
+        // unless the game already has its own arguments.
+        if (!launchArgs.isEmpty() && game.options.args.empty() && game.start.args.empty()) {
+          game.options.args = launchArgs.toStdString();
+          game.start.args = launchArgs.toStdString();
+          update = true;
+        }
+        if (update) store->setGame(id, game);
       }
     };
     auto patchExisting = [&](const rancha::Item& item) {
@@ -2082,6 +2098,8 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
     emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1),
                      {StoreRole, StoreNotInstalledRole, CoverUrlRole});
   }
+  if (updateMissing() && !view_.empty())
+    emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1), {MissingRole});
   if (!problem.isEmpty()) setStatus(problem);
   return itemIds;
 }

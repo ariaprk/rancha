@@ -99,7 +99,8 @@ Popup {
   property bool startTouched: false
   readonly property bool startShown: kind === "launchable" && !rom && emulator === ""
   readonly property bool wineShown: GamingBridge.available && kind === "launchable" && !rom && emulator === ""
-                                    && GamingBridge.runsWithWine(target)
+                                    && (GamingBridge.runsWithWine(target) ||
+                                        (original !== null && original.storeNotInstalled === true))
   onWineShownChanged: if (wineShown) GamingBridge.ensureScanned()
   // "Default (…)" first, then every build found, then this game's build when it is not installed any more.
   readonly property var wineBuildChoices: [{

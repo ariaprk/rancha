@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -26,6 +27,7 @@
 #include <functional>
 #include <memory>
 
+#include "EpicInstaller.h"
 #include "rancha/data_paths.h"
 #include "rancha/wine.h"
 #include "rancha/steam_library.h"
@@ -65,8 +67,15 @@ QString epicArt(const QJsonObject& item) {
   return {};
 }
 
-QString normalizeFile(QString path) {
-  return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+QString normalizeFile(QString path) { return QDir::cleanPath(QFileInfo(path).absoluteFilePath()); }
+
+QString defaultInstallFolder() { return QDir::homePath() + QStringLiteral("/Games/Rancha"); }
+
+QString steamToken(const QString& accountId) { return QStringLiteral("steam:") + accountId; }
+QString epicToken(const QString& accountId) { return QStringLiteral("epic:") + accountId; }
+
+void addOwner(QStringList& owners, const QString& token) {
+  if (!owners.contains(token)) owners.append(token);
 }
 
 }  // namespace
@@ -78,13 +87,80 @@ GameStoresBridge::GameStoresBridge(QObject* parent) : QObject(parent) {
 }
 
 GameStoresBridge::~GameStoresBridge() {
+  if (installer_) {
+    installer_->cancel();
+    delete installer_;
+    installer_ = nullptr;
+  }
   for (QNetworkReply* reply : activeReplies_) {
     if (reply) reply->abort();
   }
 }
 
-QString GameStoresBridge::keyFor(const QString& store, const QString& storeId) {
-  return store + QLatin1Char(':') + storeId;
+QString GameStoresBridge::keyFor(const QString& store, const QString& storeId) { return store + QLatin1Char(':') + storeId; }
+
+QString GameStoresBridge::ownerToken(const QString& store, const QString& accountId) {
+  return store + QLatin1Char(':') + accountId;
+}
+
+bool GameStoresBridge::hasOwner(const Game& game, const QString& store, const QString& accountId) {
+  return game.owners.contains(ownerToken(store, accountId));
+}
+
+int GameStoresBridge::steamAccountIndex(const QString& id) const {
+  for (int i = 0; i < steamAccounts_.size(); ++i)
+    if (steamAccounts_[i].id == id) return i;
+  return -1;
+}
+
+int GameStoresBridge::epicAccountIndex(const QString& id) const {
+  for (int i = 0; i < epicAccounts_.size(); ++i)
+    if (epicAccounts_[i].id == id || epicAccounts_[i].accountId == id) return i;
+  return -1;
+}
+
+QVariantList GameStoresBridge::steamAccounts() const {
+  QVariantList out;
+  for (const SteamAccount& account : steamAccounts_) {
+    int games = 0;
+    for (auto it = games_.constBegin(); it != games_.constEnd(); ++it)
+      if (it->store == QLatin1String("steam") && hasOwner(it.value(), QStringLiteral("steam"), account.id)) ++games;
+    out.append(QVariantMap{{QStringLiteral("id"), account.id},
+                           {QStringLiteral("steamId"), account.steamId},
+                           {QStringLiteral("label"), account.displayName.isEmpty() ? account.steamId : account.displayName},
+                           {QStringLiteral("games"), games},
+                           {QStringLiteral("error"), account.error}});
+  }
+  return out;
+}
+
+QVariantList GameStoresBridge::epicAccounts() const {
+  QVariantList out;
+  for (const EpicAccount& account : epicAccounts_) {
+    int games = 0;
+    for (auto it = games_.constBegin(); it != games_.constEnd(); ++it)
+      if (it->store == QLatin1String("epic") && hasOwner(it.value(), QStringLiteral("epic"), account.id)) ++games;
+    const QString label = !account.displayName.isEmpty()
+                              ? account.displayName
+                              : (!account.accountId.isEmpty() ? account.accountId : account.id);
+    out.append(QVariantMap{{QStringLiteral("id"), account.id},
+                           {QStringLiteral("accountId"), account.accountId},
+                           {QStringLiteral("displayName"), account.displayName},
+                           {QStringLiteral("label"), label},
+                           {QStringLiteral("games"), games},
+                           {QStringLiteral("error"), account.error}});
+  }
+  return out;
+}
+
+QString GameStoresBridge::installFolder() const { return installFolder_.isEmpty() ? defaultInstallFolder() : installFolder_; }
+
+void GameStoresBridge::setInstallFolder(const QString& folder) {
+  const QString cleaned = folder.trimmed();
+  if (installFolder_ == cleaned) return;
+  installFolder_ = cleaned;
+  save();
+  emit changed();
 }
 
 int GameStoresBridge::installedCount() const {
@@ -107,26 +183,65 @@ void GameStoresBridge::setStatus(const QString& text) {
 
 void GameStoresBridge::load() {
   games_.clear();
-  steamApiKey_.clear();
-  steamId_.clear();
-  epicRefreshToken_.clear();
-  epicAccessToken_.clear();
-  epicAccountId_.clear();
-  epicAccountName_.clear();
+  steamAccounts_.clear();
+  epicAccounts_.clear();
   lastRefresh_.clear();
+  installFolder_.clear();
   try {
     const auto path = rancha::dataPaths().gameStores();
     QFile file(QString::fromStdString(path.string()));
     if (!file.open(QIODevice::ReadOnly)) return;
     const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
-    const QJsonObject s = root.value(QStringLiteral("steam")).toObject();
-    steamApiKey_ = s.value(QStringLiteral("apiKey")).toString();
-    steamId_ = s.value(QStringLiteral("steamId")).toString();
-    const QJsonObject e = root.value(QStringLiteral("epic")).toObject();
-    epicRefreshToken_ = e.value(QStringLiteral("refreshToken")).toString();
-    epicAccessToken_ = e.value(QStringLiteral("accessToken")).toString();
-    epicAccountId_ = e.value(QStringLiteral("accountId")).toString();
-    epicAccountName_ = e.value(QStringLiteral("displayName")).toString();
+    installFolder_ = root.value(QStringLiteral("installFolder")).toString().trimmed();
+    if (root.value(QStringLiteral("steamAccounts")).isArray()) {
+      for (const QJsonValue& value : root.value(QStringLiteral("steamAccounts")).toArray()) {
+        const QJsonObject o = value.toObject();
+        SteamAccount account;
+        account.apiKey = o.value(QStringLiteral("apiKey")).toString();
+        account.steamId = o.value(QStringLiteral("steamId")).toString();
+        account.id = account.steamId;
+        account.displayName = o.value(QStringLiteral("displayName")).toString();
+        if (account.apiKey.isEmpty() || account.steamId.isEmpty()) continue;
+        if (steamAccountIndex(account.id) >= 0) continue;
+        steamAccounts_.append(account);
+      }
+    } else {
+      // Old single-account file: move its Steam login into the account list.
+      const QJsonObject s = root.value(QStringLiteral("steam")).toObject();
+      const QString apiKey = s.value(QStringLiteral("apiKey")).toString();
+      const QString steamId = s.value(QStringLiteral("steamId")).toString();
+      if (!apiKey.isEmpty() && !steamId.isEmpty()) {
+        steamAccounts_.append(SteamAccount{steamId, steamId, apiKey, {}, {}});
+      }
+    }
+    if (root.value(QStringLiteral("epicAccounts")).isArray()) {
+      for (const QJsonValue& value : root.value(QStringLiteral("epicAccounts")).toArray()) {
+        const QJsonObject o = value.toObject();
+        EpicAccount account;
+        account.accountId = o.value(QStringLiteral("accountId")).toString();
+        account.id = o.value(QStringLiteral("id")).toString();
+        if (account.id.isEmpty()) account.id = account.accountId;
+        account.displayName = o.value(QStringLiteral("displayName")).toString();
+        account.refreshToken = o.value(QStringLiteral("refreshToken")).toString();
+        account.accessToken = o.value(QStringLiteral("accessToken")).toString();
+        if (account.refreshToken.isEmpty()) continue;
+        if (account.id.isEmpty()) account.id = QStringLiteral("epic-%1").arg(epicAccounts_.size() + 1);
+        if (epicAccountIndex(account.id) >= 0) continue;
+        epicAccounts_.append(account);
+      }
+    } else {
+      const QJsonObject e = root.value(QStringLiteral("epic")).toObject();
+      const QString refreshToken = e.value(QStringLiteral("refreshToken")).toString();
+      if (!refreshToken.isEmpty()) {
+        EpicAccount account;
+        account.accountId = e.value(QStringLiteral("accountId")).toString();
+        account.id = account.accountId.isEmpty() ? QStringLiteral("epic-main") : account.accountId;
+        account.displayName = e.value(QStringLiteral("displayName")).toString();
+        account.refreshToken = refreshToken;
+        account.accessToken = e.value(QStringLiteral("accessToken")).toString();
+        epicAccounts_.append(account);
+      }
+    }
     lastRefresh_ = root.value(QStringLiteral("lastRefresh")).toString();
     for (const QJsonValue& value : root.value(QStringLiteral("games")).toArray()) {
       const QJsonObject o = value.toObject();
@@ -145,8 +260,34 @@ void GameStoresBridge::load() {
       game.localCover = o.value(QStringLiteral("localCover")).toString();
       game.catalogItemId = o.value(QStringLiteral("catalogItemId")).toString();
       game.itemId = o.value(QStringLiteral("itemId")).toString();
+      game.buildVersion = o.value(QStringLiteral("buildVersion")).toString();
+      game.assetId = o.value(QStringLiteral("assetId")).toString();
+      game.labelName = o.value(QStringLiteral("labelName")).toString();
+      game.installPath = o.value(QStringLiteral("installPath")).toString();
+      game.launchArgs = o.value(QStringLiteral("launchArgs")).toString();
+      for (const QJsonValue& owner : o.value(QStringLiteral("owners")).toArray())
+        addOwner(game.owners, owner.toString());
       game.owned = o.value(QStringLiteral("owned")).toBool();
       game.installed = o.value(QStringLiteral("installed")).toBool();
+      if (game.owned && game.owners.isEmpty()) {
+        // Old file without owners: attribute owned games to the first connected account of that store.
+        if (game.store == QLatin1String("steam") && !steamAccounts_.isEmpty())
+          game.owners.append(steamToken(steamAccounts_.first().id));
+        else if (game.store == QLatin1String("epic") && !epicAccounts_.isEmpty())
+          game.owners.append(epicToken(epicAccounts_.first().id));
+      }
+      QStringList validOwners;
+      for (const QString& token : game.owners) {
+        if (token.startsWith(QStringLiteral("steam:")) && game.store == QLatin1String("steam") &&
+            steamAccountIndex(token.mid(6)) >= 0)
+          addOwner(validOwners, token);
+        else if (token.startsWith(QStringLiteral("epic:")) && game.store == QLatin1String("epic") &&
+                 epicAccountIndex(token.mid(5)) >= 0)
+          addOwner(validOwners, token);
+      }
+      game.owners = validOwners;
+      game.owned = !game.owners.isEmpty();
+      if (!game.owned && !game.installed) continue;
       updateTarget(game);
       games_.insert(game.key, game);
     }
@@ -160,16 +301,28 @@ void GameStoresBridge::save() const {
     const auto paths = rancha::dataPaths();
     QDir().mkpath(QString::fromStdString(paths.root.string()));
     QJsonObject root;
-    QJsonObject s;
-    s[QStringLiteral("apiKey")] = steamApiKey_;
-    s[QStringLiteral("steamId")] = steamId_;
-    root[QStringLiteral("steam")] = s;
-    QJsonObject e;
-    e[QStringLiteral("refreshToken")] = epicRefreshToken_;
-    e[QStringLiteral("accessToken")] = epicAccessToken_;
-    e[QStringLiteral("accountId")] = epicAccountId_;
-    e[QStringLiteral("displayName")] = epicAccountName_;
-    root[QStringLiteral("epic")] = e;
+    root[QStringLiteral("version")] = 2;
+    if (!installFolder_.isEmpty()) root[QStringLiteral("installFolder")] = installFolder_;
+    QJsonArray steamList;
+    for (const SteamAccount& account : steamAccounts_) {
+      QJsonObject o;
+      o[QStringLiteral("apiKey")] = account.apiKey;
+      o[QStringLiteral("steamId")] = account.steamId;
+      o[QStringLiteral("displayName")] = account.displayName;
+      steamList.append(o);
+    }
+    root[QStringLiteral("steamAccounts")] = steamList;
+    QJsonArray epicList;
+    for (const EpicAccount& account : epicAccounts_) {
+      QJsonObject o;
+      o[QStringLiteral("id")] = account.id;
+      o[QStringLiteral("accountId")] = account.accountId;
+      o[QStringLiteral("displayName")] = account.displayName;
+      o[QStringLiteral("refreshToken")] = account.refreshToken;
+      o[QStringLiteral("accessToken")] = account.accessToken;
+      epicList.append(o);
+    }
+    root[QStringLiteral("epicAccounts")] = epicList;
     root[QStringLiteral("lastRefresh")] = lastRefresh_;
     QJsonArray list;
     for (const Game& game : games_) {
@@ -186,6 +339,14 @@ void GameStoresBridge::save() const {
       o[QStringLiteral("localCover")] = game.localCover;
       o[QStringLiteral("catalogItemId")] = game.catalogItemId;
       o[QStringLiteral("itemId")] = game.itemId;
+      o[QStringLiteral("buildVersion")] = game.buildVersion;
+      o[QStringLiteral("assetId")] = game.assetId;
+      o[QStringLiteral("labelName")] = game.labelName;
+      o[QStringLiteral("installPath")] = game.installPath;
+      o[QStringLiteral("launchArgs")] = game.launchArgs;
+      QJsonArray owners;
+      for (const QString& owner : game.owners) owners.append(owner);
+      o[QStringLiteral("owners")] = owners;
       o[QStringLiteral("owned")] = game.owned;
       o[QStringLiteral("installed")] = game.installed;
       list.append(o);
@@ -280,7 +441,7 @@ void GameStoresBridge::scanLocal() {
   for (auto it = games_.begin(); it != games_.end();) {
     Game& game = it.value();
     updateTarget(game);
-    if (!game.owned && !game.installed && game.store == QLatin1String("steam")) {
+    if (!game.owned && !game.installed) {
       it = games_.erase(it);
     } else {
       ++it;
@@ -373,9 +534,21 @@ void GameStoresBridge::scanLocalEpic(const QString& home) {
       if (game.name.isEmpty()) game.name = name;
       game.installed = true;
       game.exePath = normalizeFile(exe);
+      if (!installPath.isEmpty()) game.installPath = normalizeFile(installPath);
       QString prefix = info.value(QStringLiteral("wine_prefix")).toString();
       if (prefix.isEmpty()) prefix = info.value(QStringLiteral("prefix")).toString();
       if (!prefix.isEmpty()) game.prefix = prefix;
+      updateTarget(game);
+    }
+  }
+  // Rancha's own direct Epic installs (marker + remembered install path / executable).
+  for (auto it = games_.begin(); it != games_.end(); ++it) {
+    Game& game = it.value();
+    if (game.store != QLatin1String("epic")) continue;
+    if (game.installPath.isEmpty() || game.exePath.isEmpty()) continue;
+    if (QFileInfo::exists(game.exePath) && QDir(game.installPath).exists()) {
+      game.installed = true;
+      installedApps.insert(game.storeId);
       updateTarget(game);
     }
   }
@@ -393,10 +566,10 @@ void GameStoresBridge::scanLocalEpic(const QString& home) {
 }
 
 void GameStoresBridge::refreshRemote() {
-  if (steamLinked()) fetchSteam();
-  else { steamBusy_ = false; }
-  if (epicLinked()) fetchEpicAssets();
-  else { epicBusy_ = false; }
+  if (steamLinked()) fetchSteamAll();
+  else { ++steamGen_; steamBusy_ = false; }
+  if (epicLinked()) fetchEpicAll();
+  else { ++epicGen_; epicBusy_ = false; }
   bump();
 }
 
@@ -405,123 +578,230 @@ void GameStoresBridge::connectSteam(const QString& apiKey, const QString& steamI
   const QString id = steamId.trimmed();
   if (key.isEmpty()) { steamError_ = tr("Paste your Steam Web API key first."); bump(); return; }
   if (id.isEmpty() || id.toULongLong() == 0) { steamError_ = tr("Enter your 64-bit Steam ID."); bump(); return; }
-  steamApiKey_ = key;
-  steamId_ = id;
   steamError_.clear();
+  int index = steamAccountIndex(id);
+  if (index >= 0) {
+    steamAccounts_[index].apiKey = key;
+    steamAccounts_[index].steamId = id;
+    steamAccounts_[index].error.clear();
+  } else {
+    steamAccounts_.append(SteamAccount{id, id, key, {}, {}});
+  }
   save();
   bump();
-  fetchSteam();
+  fetchSteamAll();
 }
 
 void GameStoresBridge::disconnectSteam() {
   ++steamGen_;
-  steamApiKey_.clear();
-  steamId_.clear();
+  steamAccounts_.clear();
   steamError_.clear();
   steamBusy_ = false;
   for (auto it = games_.begin(); it != games_.end();) {
-    if (it->store == QLatin1String("steam") && !it->installed) it = games_.erase(it);
-    else ++it;
+    if (it->store == QLatin1String("steam")) {
+      it->owners.clear();
+      it->owned = false;
+      if (!it->installed) { it = games_.erase(it); continue; }
+    }
+    ++it;
   }
   save();
   emit gamesChanged();
   bump();
 }
 
-void GameStoresBridge::fetchSteam() {
-  if (!steamLinked()) return;
-  ++steamGen_;
-  const int generation = steamGen_;
+void GameStoresBridge::removeSteamAccount(const QString& id) {
+  const int index = steamAccountIndex(id);
+  if (index < 0) return;
+  const QString token = steamToken(steamAccounts_[index].id);
+  steamAccounts_.removeAt(index);
+  steamError_.clear();
+  for (auto it = games_.begin(); it != games_.end();) {
+    if (it->store == QLatin1String("steam")) {
+      it->owners.removeAll(token);
+      it->owned = !it->owners.isEmpty();
+      if (!it->owned && !it->installed) { it = games_.erase(it); continue; }
+    }
+    ++it;
+  }
+  save();
+  emit gamesChanged();
+  bump();
+  if (steamLinked()) fetchSteamAll();
+  else { ++steamGen_; steamBusy_ = false; bump(); }
+}
+
+void GameStoresBridge::fetchSteamAll() {
+  const int generation = ++steamGen_;
   steamBusy_ = true;
   steamError_.clear();
   bump();
-  QUrl url(QStringLiteral("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"));
-  QUrlQuery query;
-  query.addQueryItem(QStringLiteral("key"), steamApiKey_);  // never logged
-  query.addQueryItem(QStringLiteral("steamid"), steamId_);
-  query.addQueryItem(QStringLiteral("include_appinfo"), QStringLiteral("1"));
-  query.addQueryItem(QStringLiteral("include_played_free_games"), QStringLiteral("1"));
-  query.addQueryItem(QStringLiteral("include_extended_appinfo"), QStringLiteral("1"));
-  query.addQueryItem(QStringLiteral("skip_unvetted_apps"), QStringLiteral("0"));
-  query.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
-  url.setQuery(query);
-  QNetworkRequest request(url);
-  request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
-  QNetworkReply* reply = network_->get(request);
-  activeReplies_.append(reply);
-  connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
-    activeReplies_.removeAll(reply);
-    const QByteArray body = reply->readAll();
-    const QNetworkReply::NetworkError error = reply->error();
-    const QString errorText = reply->errorString();
-    reply->deleteLater();
+  if (steamAccounts_.isEmpty()) {
+    steamBusy_ = false;
+    bump();
+    return;
+  }
+  struct SteamResult {
+    bool ok = false;
+    QString error;
+    QVector<Game> games;
+  };
+  auto results = std::make_shared<QHash<QString, SteamResult>>();
+  auto pending = std::make_shared<int>(steamAccounts_.size());
+  auto finishAll = std::make_shared<std::function<void()>>();
+  *finishAll = [this, generation, results] {
     if (generation != steamGen_) return;
-    if (error != QNetworkReply::NoError) {
-      finishSteam({}, tr("Could not reach Steam: %1").arg(errorText));
-      return;
-    }
-    const QJsonObject root = QJsonDocument::fromJson(body).object();
-    const QJsonObject response = root.value(QStringLiteral("response")).toObject();
-    if (!response.contains(QStringLiteral("games"))) {
-      finishSteam({}, tr("Steam did not return any games. Check the API key and Steam ID."));
-      return;
-    }
-    QVector<Game> owned;
-    for (const QJsonValue& value : response.value(QStringLiteral("games")).toArray()) {
-      const QJsonObject o = value.toObject();
-      const QString appId = QString::number(o.value(QStringLiteral("appid")).toVariant().toLongLong());
-      if (appId.isEmpty() || appId == QLatin1String("0")) continue;
-      QString name = o.value(QStringLiteral("name")).toString().trimmed();
-      if (name.isEmpty()) continue;
-      Game g;
-      g.store = QStringLiteral("steam");
-      g.storeId = appId;
-      g.key = keyFor(g.store, appId);
-      g.name = name;
-      g.owned = true;
-      g.coverUrl = steamCoverUrl(appId);
-      updateTarget(g);
-      owned.append(g);
-    }
-    finishSteam(owned, {});
-  });
-}
-
-void GameStoresBridge::finishSteam(const QVector<Game>& owned, const QString& error) {
-  steamBusy_ = false;
-  if (!error.isEmpty()) steamError_ = error;
-  if (error.isEmpty()) {
-    QSet<QString> seen;
-    for (const Game& incoming : owned) {
-      seen.insert(incoming.key);
-      Game& game = games_[incoming.key];
-      const bool wasInstalled = game.installed;
-      const QString localCover = game.localCover;
-      const QString coverPath = game.coverPath;
-      const QString itemId = game.itemId;
-      game = incoming;
-      game.installed = wasInstalled;
-      game.localCover = localCover;
-      game.coverPath = coverPath;
-      game.itemId = itemId;
-      updateTarget(game);
-    }
-    for (auto it = games_.begin(); it != games_.end();) {
-      if (it->store == QLatin1String("steam") && !seen.contains(it->key)) {
-        if (!it->installed) { it = games_.erase(it); continue; }
-        it->owned = false;
+    steamBusy_ = false;
+    bool anyOk = false;
+    for (SteamAccount& account : steamAccounts_) {
+      const auto it = results->constFind(account.id);
+      if (it == results->constEnd()) continue;
+      if (it->ok) {
+        account.error.clear();
+        anyOk = true;
+      } else if (!it->error.isEmpty()) {
+        account.error = it->error;
       }
-      ++it;
     }
-    lastRefresh_ = QDateTime::currentDateTime().toString(Qt::ISODate);
+    // Owners preserved for accounts whose fetch failed (or that are no longer present are dropped).
+    QHash<QString, QStringList> ownersByKey;
+    for (const Game& old : games_) {
+      if (old.store != QLatin1String("steam")) continue;
+      for (const QString& token : old.owners) {
+        if (!token.startsWith(QStringLiteral("steam:"))) continue;
+        const QString accountId = token.mid(6);
+        const int idx = steamAccountIndex(accountId);
+        if (idx < 0) continue;
+        const auto r = results->constFind(accountId);
+        if (r == results->constEnd() || !r->ok) ownersByKey[old.key].append(token);
+      }
+    }
+    QHash<QString, Game> incomingByKey;
+    for (const SteamAccount& account : steamAccounts_) {
+      const auto r = results->constFind(account.id);
+      if (r == results->constEnd() || !r->ok) continue;
+      const QString token = steamToken(account.id);
+      for (const Game& game : r->games) {
+        QStringList& owners = ownersByKey[game.key];
+        addOwner(owners, token);
+        if (!incomingByKey.contains(game.key)) {
+          incomingByKey.insert(game.key, game);
+        } else {
+          Game& dst = incomingByKey[game.key];
+          if (dst.name.isEmpty()) dst.name = game.name;
+          if (dst.coverUrl.isEmpty()) dst.coverUrl = game.coverUrl;
+        }
+      }
+    }
+    QHash<QString, Game> next;
+    for (auto it = games_.constBegin(); it != games_.constEnd(); ++it) {
+      const Game& old = it.value();
+      if (old.store != QLatin1String("steam")) {
+        next.insert(old.key, old);
+        continue;
+      }
+      const QStringList owners = ownersByKey.value(old.key);
+      const bool hasIncoming = incomingByKey.contains(old.key);
+      if (hasIncoming) {
+        Game game = incomingByKey.value(old.key);
+        game.installed = old.installed;
+        game.exePath = old.exePath;
+        game.prefix = old.prefix;
+        game.localCover = old.localCover;
+        game.coverPath = old.coverPath;
+        game.itemId = old.itemId;
+        game.coverUrl = game.coverUrl.isEmpty() ? old.coverUrl : game.coverUrl;
+        game.name = game.name.isEmpty() ? old.name : game.name;
+        game.owners = owners;
+        game.owned = !owners.isEmpty();
+        updateTarget(game);
+        next.insert(game.key, game);
+      } else {
+        Game game = old;
+        game.owners = owners;
+        game.owned = !owners.isEmpty();
+        if (!game.owned && !game.installed) continue;
+        updateTarget(game);
+        next.insert(game.key, game);
+      }
+    }
+    for (auto it = incomingByKey.constBegin(); it != incomingByKey.constEnd(); ++it) {
+      if (next.contains(it.key())) continue;
+      const QStringList owners = ownersByKey.value(it.key());
+      if (owners.isEmpty()) continue;
+      Game game = it.value();
+      game.owners = owners;
+      game.owned = true;
+      updateTarget(game);
+      next.insert(game.key, game);
+    }
+    games_ = next;
+    if (anyOk) lastRefresh_ = QDateTime::currentDateTime().toString(Qt::ISODate);
+    for (Game& game : games_) {
+      if (game.store == QLatin1String("steam") && game.coverPath.isEmpty() && !game.coverUrl.isEmpty())
+        requestCover(game);
+    }
+    save();
+    emit gamesChanged();
+    bump();
+  };
+  for (const SteamAccount& accountRef : steamAccounts_) {
+    const QString accountId = accountRef.id;
+    const QString apiKey = accountRef.apiKey;
+    const QString steamId = accountRef.steamId;
+    QUrl url(QStringLiteral("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("key"), apiKey);  // never logged
+    query.addQueryItem(QStringLiteral("steamid"), steamId);
+    query.addQueryItem(QStringLiteral("include_appinfo"), QStringLiteral("1"));
+    query.addQueryItem(QStringLiteral("include_played_free_games"), QStringLiteral("1"));
+    query.addQueryItem(QStringLiteral("include_extended_appinfo"), QStringLiteral("1"));
+    query.addQueryItem(QStringLiteral("skip_unvetted_apps"), QStringLiteral("0"));
+    query.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    url.setQuery(query);
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
+    QNetworkReply* reply = network_->get(request);
+    activeReplies_.append(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, accountId, results, pending, finishAll] {
+      activeReplies_.removeAll(reply);
+      const QByteArray body = reply->readAll();
+      const QNetworkReply::NetworkError error = reply->error();
+      const QString errorText = reply->errorString();
+      reply->deleteLater();
+      if (generation != steamGen_) return;
+      SteamResult result;
+      if (error != QNetworkReply::NoError) {
+        result.error = tr("Could not reach Steam: %1").arg(errorText);
+      } else {
+        const QJsonObject root = QJsonDocument::fromJson(body).object();
+        const QJsonObject response = root.value(QStringLiteral("response")).toObject();
+        if (!response.contains(QStringLiteral("games"))) {
+          result.error = tr("Steam did not return any games. Check the API key and Steam ID.");
+        } else {
+          result.ok = true;
+          for (const QJsonValue& value : response.value(QStringLiteral("games")).toArray()) {
+            const QJsonObject o = value.toObject();
+            const QString appId = QString::number(o.value(QStringLiteral("appid")).toVariant().toLongLong());
+            if (appId.isEmpty() || appId == QLatin1String("0")) continue;
+            QString name = o.value(QStringLiteral("name")).toString().trimmed();
+            if (name.isEmpty()) continue;
+            Game g;
+            g.store = QStringLiteral("steam");
+            g.storeId = appId;
+            g.key = keyFor(g.store, appId);
+            g.name = name;
+            g.owned = true;
+            g.coverUrl = steamCoverUrl(appId);
+            updateTarget(g);
+            result.games.append(g);
+          }
+        }
+      }
+      results->insert(accountId, result);
+      if (--*pending == 0) (*finishAll)();
+    });
   }
-  for (Game& game : games_) {
-    if (game.store == QLatin1String("steam") && game.coverPath.isEmpty() && !game.coverUrl.isEmpty())
-      requestCover(game);
-  }
-  save();
-  emit gamesChanged();
-  bump();
 }
 
 void GameStoresBridge::connectEpic(const QString& pasted) {
@@ -562,303 +842,390 @@ void GameStoresBridge::connectEpic(const QString& pasted) {
       return;
     }
     const QJsonObject o = QJsonDocument::fromJson(raw).object();
-    const QString token = o.value(QStringLiteral("refresh_token")).toString();
-    if (token.isEmpty()) {
+    const QString refresh = o.value(QStringLiteral("refresh_token")).toString();
+    if (refresh.isEmpty()) {
       epicBusy_ = false;
       epicError_ = tr("Epic did not accept that code. Sign in again and copy a fresh code.");
       bump();
       return;
     }
-    epicRefreshToken_ = token;
-    epicAccessToken_ = o.value(QStringLiteral("access_token")).toString();
-    epicAccountId_ = o.value(QStringLiteral("account_id")).toString();
-    epicAccountName_ = o.value(QStringLiteral("displayName")).toString();
+    EpicAccount account;
+    account.accountId = o.value(QStringLiteral("account_id")).toString();
+    account.id = account.accountId.isEmpty() ? QStringLiteral("epic-%1").arg(epicAccounts_.size() + 1) : account.accountId;
+    account.displayName = o.value(QStringLiteral("displayName")).toString();
+    account.refreshToken = refresh;
+    account.accessToken = o.value(QStringLiteral("access_token")).toString();
+    const int existing = epicAccountIndex(account.id);
+    if (existing >= 0) {
+      EpicAccount& old = epicAccounts_[existing];
+      old.refreshToken = account.refreshToken;
+      if (!account.accessToken.isEmpty()) old.accessToken = account.accessToken;
+      if (!account.displayName.isEmpty()) old.displayName = account.displayName;
+      if (!account.accountId.isEmpty()) old.accountId = account.accountId;
+      old.error.clear();
+    } else {
+      epicAccounts_.append(account);
+    }
     save();
     epicBusy_ = false;
     bump();
-    fetchEpicAssets();
+    fetchEpicAll();
   });
 }
 
 void GameStoresBridge::disconnectEpic() {
   ++epicGen_;
-  epicRefreshToken_.clear();
-  epicAccessToken_.clear();
-  epicAccountId_.clear();
-  epicAccountName_.clear();
+  epicAccounts_.clear();
   epicError_.clear();
   epicBusy_ = false;
   for (auto it = games_.begin(); it != games_.end();) {
-    if (it->store == QLatin1String("epic") && !it->installed) it = games_.erase(it);
-    else ++it;
+    if (it->store == QLatin1String("epic")) {
+      it->owners.clear();
+      it->owned = false;
+      if (!it->installed) { it = games_.erase(it); continue; }
+    }
+    ++it;
   }
   save();
   emit gamesChanged();
   bump();
 }
 
-void GameStoresBridge::openSteamKeyPage() const {
-  QDesktopServices::openUrl(QUrl(QString::fromLatin1(kSteamKeyUrl)));
+void GameStoresBridge::removeEpicAccount(const QString& id) {
+  const int index = epicAccountIndex(id);
+  if (index < 0) return;
+  const QString token = epicToken(epicAccounts_[index].id);
+  epicAccounts_.removeAt(index);
+  epicError_.clear();
+  for (auto it = games_.begin(); it != games_.end();) {
+    if (it->store == QLatin1String("epic")) {
+      it->owners.removeAll(token);
+      it->owned = !it->owners.isEmpty();
+      if (!it->owned && !it->installed) { it = games_.erase(it); continue; }
+    }
+    ++it;
+  }
+  save();
+  emit gamesChanged();
+  bump();
+  if (epicLinked()) fetchEpicAll();
+  else { ++epicGen_; epicBusy_ = false; bump(); }
 }
 
-void GameStoresBridge::openEpicLoginPage() const {
-  QDesktopServices::openUrl(QUrl(QString::fromLatin1(kEpicLoginUrl)));
-}
+void GameStoresBridge::openSteamKeyPage() const { QDesktopServices::openUrl(QUrl(QString::fromLatin1(kSteamKeyUrl))); }
 
-void GameStoresBridge::fetchEpicAssets() {
+void GameStoresBridge::openEpicLoginPage() const { QDesktopServices::openUrl(QUrl(QString::fromLatin1(kEpicLoginUrl))); }
+
+void GameStoresBridge::fetchEpicAll() {
   const int generation = ++epicGen_;
   epicBusy_ = true;
   epicError_.clear();
   bump();
-  auto requestWithToken = [this, generation](const QUrl& url, const QString& token, auto onBody, auto onError) {
-    QNetworkRequest request(url);
-    request.setRawHeader("Authorization", "Bearer " + token.toLatin1());
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
-    QNetworkReply* reply = network_->get(request);
-    activeReplies_.append(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, onBody, onError]() mutable {
-      activeReplies_.removeAll(reply);
-      const QByteArray body = reply->readAll();
-      const QNetworkReply::NetworkError error = reply->error();
-      const QString errorText = reply->errorString();
-      reply->deleteLater();
-      if (generation != epicGen_) return;
-      if (error != QNetworkReply::NoError) { onError(errorText); return; }
-      onBody(body);
-    });
-  };
-  auto fetchAssets = [this, generation, requestWithToken](const QString& token) {
-    requestWithToken(
-        QUrl(QString::fromLatin1(kEpicAssetsUrl)), token,
-        [this, generation, token](const QByteArray& body) {
-          QVector<Game> assets;
-          for (const QJsonValue& value : QJsonDocument::fromJson(body).array()) {
-            const QJsonObject o = value.toObject();
-            const QString appName = o.value(QStringLiteral("appName")).toString();
-            const QString namespaceId = o.value(QStringLiteral("namespace")).toString();
-            const QString catalogItemId = o.value(QStringLiteral("catalogItemId")).toString();
-            if (appName.isEmpty() || namespaceId == QLatin1String("ue")) continue;
-            const QString key = keyFor(QStringLiteral("epic"), appName);
-            if (std::any_of(assets.begin(), assets.end(), [&](const Game& g) { return g.key == key; })) continue;
-            Game g;
-            g.key = key;
-            g.store = QStringLiteral("epic");
-            g.storeId = appName;
-            g.namespaceId = namespaceId;
-            g.catalogItemId = catalogItemId;
-            g.owned = true;
-            assets.append(g);
-          }
-          if (generation != epicGen_) return;
-          fetchEpicCatalogs(assets, token);
-        },
-        [this, generation](const QString& errorText) {
-          if (generation != epicGen_) return;
-          epicBusy_ = false;
-          epicError_ = tr("Could not reach Epic Games: %1").arg(errorText);
-          bump();
-        });
-  };
-  // Refresh the access token first (it is short lived); a stored refresh token is enough.
-  QNetworkRequest request{QUrl(QString::fromLatin1(kEpicTokenUrl))};
-  request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
-  request.setRawHeader("Authorization", "Basic " + QByteArray(QByteArray(kEpicClientId) + ":" + kEpicClientSecret).toBase64());
-  request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
-  const QByteArray body = QByteArray("grant_type=refresh_token&token_type=eg1&refresh_token=") +
-                          QUrl::toPercentEncoding(epicRefreshToken_);
-  QNetworkReply* reply = network_->post(request, body);
-  activeReplies_.append(reply);
-  connect(reply, &QNetworkReply::finished, this, [this, reply, generation, fetchAssets] {
-    activeReplies_.removeAll(reply);
-    const QByteArray raw = reply->readAll();
-    const QNetworkReply::NetworkError error = reply->error();
-    const QString errorText = reply->errorString();
-    reply->deleteLater();
-    if (generation != epicGen_) return;
-    if (error != QNetworkReply::NoError) {
-      epicBusy_ = false;
-      epicError_ = tr("Epic session expired or Epic could not be reached: %1").arg(errorText);
-      bump();
-      return;
-    }
-    const QJsonObject o = QJsonDocument::fromJson(raw).object();
-    const QString token = o.value(QStringLiteral("access_token")).toString();
-    if (token.isEmpty()) {
-      epicBusy_ = false;
-      epicError_ = tr("Epic sign-in expired. Connect Epic Games again.");
-      bump();
-      return;
-    }
-    epicAccessToken_ = token;
-    const QString refresh = o.value(QStringLiteral("refresh_token")).toString();
-    if (!refresh.isEmpty()) epicRefreshToken_ = refresh;
-    if (o.contains(QStringLiteral("account_id"))) epicAccountId_ = o.value(QStringLiteral("account_id")).toString();
-    if (o.contains(QStringLiteral("displayName"))) epicAccountName_ = o.value(QStringLiteral("displayName")).toString();
-    save();
-    fetchAssets(token);
-  });
-}
-
-void GameStoresBridge::fetchEpicCatalogs(const QVector<Game>& assets, const QString& token) {
-  const int generation = epicGen_;
-  if (assets.isEmpty()) {
+  if (epicAccounts_.isEmpty()) {
     epicBusy_ = false;
-    epicError_.clear();
-    lastRefresh_ = QDateTime::currentDateTime().toString(Qt::ISODate);
-    save();
-    emit gamesChanged();
     bump();
     return;
   }
-  struct State {
-    QVector<Game> results;
-    QHash<QString, Game> byKey;
-    int next = 0;
-    int active = 0;
+  struct EpicResult {
+    bool ok = false;
+    QString error;
+    QVector<Game> games;
   };
-  auto state = std::make_shared<State>();
-  for (const Game& asset : assets) {
-    const Game* cached = games_.contains(asset.key) ? &games_[asset.key] : nullptr;
-    if (cached && cached->catalogItemId == asset.catalogItemId && !cached->name.isEmpty()) {
-      Game g = asset;
-      g.name = cached->name;
-      g.coverUrl = cached->coverUrl;
-      g.coverPath = cached->coverPath;
-      g.itemId = cached->itemId;
-      g.exePath = cached->exePath;
-      g.prefix = cached->prefix;
-      g.installed = cached->installed;
-      state->results.append(g);
-      state->byKey.insert(g.key, g);
-    } else {
-      state->results.append(asset);  // placeholder until its catalog entry arrives
-      state->byKey.insert(asset.key, asset);
-    }
-  }
-  struct Pending {
-    QString key;
-  };
-  QVector<QString> needCatalog;
-  for (const Game& asset : assets) {
-    const Game* cached = games_.contains(asset.key) ? &games_[asset.key] : nullptr;
-    if (!(cached && cached->catalogItemId == asset.catalogItemId && !cached->name.isEmpty())) needCatalog.append(asset.key);
-  }
-  auto startNext = std::make_shared<std::function<void()>>();
-  *startNext = [this, generation, token, state, needCatalog, startNext] {
+  auto results = std::make_shared<QHash<QString, EpicResult>>();
+  auto pending = std::make_shared<int>(epicAccounts_.size());
+  auto finishAll = std::make_shared<std::function<void()>>();
+  *finishAll = [this, generation, results] {
     if (generation != epicGen_) return;
-    while (state->active < 4 && state->next < needCatalog.size()) {
-      const QString key = needCatalog.at(state->next++);
-      const Game asset = [&] {
-        for (const Game& g : state->results)
-          if (g.key == key) return g;
-        return Game{};
-      }();
-      ++state->active;
-      QUrl url(QString::fromLatin1(kEpicCatalogBase) + asset.namespaceId + QStringLiteral("/bulk/items"));
-      QUrlQuery query;
-      query.addQueryItem(QStringLiteral("id"), asset.catalogItemId);
-      query.addQueryItem(QStringLiteral("includeDLCDetails"), QStringLiteral("true"));
-      query.addQueryItem(QStringLiteral("includeMainGameDetails"), QStringLiteral("true"));
-      query.addQueryItem(QStringLiteral("country"), QStringLiteral("US"));
-      query.addQueryItem(QStringLiteral("locale"), QStringLiteral("en-US"));
-      url.setQuery(query);
-      QNetworkRequest request(url);
-      request.setRawHeader("Authorization", "Bearer " + token.toLatin1());
-      request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
-      QNetworkReply* reply = network_->get(request);
-      activeReplies_.append(reply);
-      connect(reply, &QNetworkReply::finished, this, [this, reply, generation, state, key, startNext, needCatalog] {
-        activeReplies_.removeAll(reply);
-        const QByteArray body = reply->readAll();
-        const QNetworkReply::NetworkError error = reply->error();
-        reply->deleteLater();
-        if (generation != epicGen_) { *startNext = nullptr; return; }
-        --state->active;
-        for (Game& g : state->results) {
-          if (g.key != key) continue;
-          if (error == QNetworkReply::NoError) {
-            const QJsonObject root = QJsonDocument::fromJson(body).object();
-            const QJsonObject item = root.value(g.catalogItemId).toObject();
-            if (item.isEmpty()) {
-              const auto first = root.begin();
-              if (first != root.end() && first.value().isObject()) {
-                const QJsonObject candidate = first.value().toObject();
-                const QString title = candidate.value(QStringLiteral("title")).toString();
-                if (!title.isEmpty()) {
-                  g.name = title;
-                  g.coverUrl = epicArt(candidate);
-                }
-              }
-            } else {
-              const QString title = item.value(QStringLiteral("title")).toString();
-              if (!title.isEmpty()) g.name = title;
-              const QString art = epicArt(item);
-              if (!art.isEmpty()) g.coverUrl = art;
-            }
-          }
-          if (g.name.isEmpty()) g.name = g.storeId;
-          state->byKey.insert(g.key, g);
-          break;
-        }
-        if (state->next < needCatalog.size() || state->active > 0) {
-          (*startNext)();
-        } else {
-          QVector<Game> finalList;
-          for (Game& g : state->results) {
-            if (state->byKey.contains(g.key)) g = state->byKey.value(g.key);
-            if (g.name.isEmpty()) g.name = g.storeId;
-            finalList.append(g);
-          }
-          state->results = finalList;
-          *startNext = nullptr;
-          // A new catalog list for this account: merge and save.
-          QSet<QString> seen;
-          for (const Game& incoming : finalList) {
-            seen.insert(incoming.key);
-            Game& game = games_[incoming.key];
-            const bool installed = game.installed;
-            const QString exe = game.exePath;
-            const QString prefix = game.prefix;
-            const QString localCover = game.localCover;
-            const QString itemId = game.itemId;
-            const QString coverPath = game.coverPath;
-            game = incoming;
-            game.installed = installed;
-            if (!installed) {
-              game.exePath.clear();
-              game.owned = true;
-            }
-            if (exe.isEmpty()) game.exePath = exe;
-            if (prefix.isEmpty()) game.prefix = prefix;
-            game.localCover = localCover;
-            game.itemId = itemId;
-            if (game.coverPath.isEmpty() && !coverPath.isEmpty() && QFileInfo::exists(coverPath))
-              game.coverPath = coverPath;
-            if (game.coverUrl.isEmpty()) game.coverUrl = incoming.coverUrl;
-            updateTarget(game);
-          }
-          for (auto it = games_.begin(); it != games_.end();) {
-            if (it->store == QLatin1String("epic") && !seen.contains(it->key)) {
-              if (!it->installed) { it = games_.erase(it); continue; }
-              it->owned = false;
-            }
-            ++it;
-          }
-          epicBusy_ = false;
-          epicError_.clear();
-          lastRefresh_ = QDateTime::currentDateTime().toString(Qt::ISODate);
-          for (Game& game : games_) {
-            if (game.store == QLatin1String("epic") && game.coverPath.isEmpty() && !game.coverUrl.isEmpty())
-              requestCover(game);
-          }
-          save();
-          emit gamesChanged();
-          bump();
-        }
-      });
+    epicBusy_ = false;
+    bool anyOk = false;
+    for (EpicAccount& account : epicAccounts_) {
+      const auto it = results->constFind(account.id);
+      if (it == results->constEnd()) continue;
+      if (it->ok) {
+        account.error.clear();
+        anyOk = true;
+      } else if (!it->error.isEmpty()) {
+        account.error = it->error;
+      }
     }
+    QHash<QString, QStringList> ownersByKey;
+    for (const Game& old : games_) {
+      if (old.store != QLatin1String("epic")) continue;
+      for (const QString& token : old.owners) {
+        if (!token.startsWith(QStringLiteral("epic:"))) continue;
+        const QString accountId = token.mid(5);
+        const int idx = epicAccountIndex(accountId);
+        if (idx < 0) continue;
+        const auto r = results->constFind(epicAccounts_[idx].id);
+        if (r == results->constEnd() || !r->ok) ownersByKey[old.key].append(token);
+      }
+    }
+    QHash<QString, Game> incomingByKey;
+    for (const EpicAccount& account : epicAccounts_) {
+      const auto r = results->constFind(account.id);
+      if (r == results->constEnd() || !r->ok) continue;
+      const QString token = epicToken(account.id);
+      for (const Game& game : r->games) {
+        QStringList& owners = ownersByKey[game.key];
+        addOwner(owners, token);
+        if (!incomingByKey.contains(game.key)) {
+          incomingByKey.insert(game.key, game);
+        } else {
+          Game& dst = incomingByKey[game.key];
+          if (dst.name.isEmpty()) dst.name = game.name;
+          if (dst.namespaceId.isEmpty()) dst.namespaceId = game.namespaceId;
+          if (dst.catalogItemId.isEmpty()) dst.catalogItemId = game.catalogItemId;
+          if (dst.buildVersion.isEmpty()) dst.buildVersion = game.buildVersion;
+          if (dst.assetId.isEmpty()) dst.assetId = game.assetId;
+          if (dst.labelName.isEmpty()) dst.labelName = game.labelName;
+          if (dst.coverUrl.isEmpty()) dst.coverUrl = game.coverUrl;
+        }
+      }
+    }
+    QHash<QString, Game> next;
+    for (auto it = games_.constBegin(); it != games_.constEnd(); ++it) {
+      const Game& old = it.value();
+      if (old.store != QLatin1String("epic")) {
+        next.insert(old.key, old);
+        continue;
+      }
+      const QStringList owners = ownersByKey.value(old.key);
+      const bool hasIncoming = incomingByKey.contains(old.key);
+      if (hasIncoming) {
+        Game game = incomingByKey.value(old.key);
+        game.installed = old.installed;
+        game.exePath = old.exePath;
+        game.prefix = old.prefix;
+        game.localCover = old.localCover;
+        game.coverPath = old.coverPath;
+        game.itemId = old.itemId;
+        game.installPath = old.installPath;
+        game.launchArgs = old.launchArgs;
+        game.coverUrl = game.coverUrl.isEmpty() ? old.coverUrl : game.coverUrl;
+        game.name = game.name.isEmpty() ? old.name : game.name;
+        game.owners = owners;
+        game.owned = !owners.isEmpty();
+        updateTarget(game);
+        next.insert(game.key, game);
+      } else {
+        Game game = old;
+        game.owners = owners;
+        game.owned = !owners.isEmpty();
+        if (!game.owned && !game.installed) continue;
+        updateTarget(game);
+        next.insert(game.key, game);
+      }
+    }
+    for (auto it = incomingByKey.constBegin(); it != incomingByKey.constEnd(); ++it) {
+      if (next.contains(it.key())) continue;
+      const QStringList owners = ownersByKey.value(it.key());
+      if (owners.isEmpty()) continue;
+      Game game = it.value();
+      game.owners = owners;
+      game.owned = true;
+      updateTarget(game);
+      next.insert(game.key, game);
+    }
+    games_ = next;
+    if (anyOk) lastRefresh_ = QDateTime::currentDateTime().toString(Qt::ISODate);
+    for (Game& game : games_) {
+      if (game.store == QLatin1String("epic") && game.coverPath.isEmpty() && !game.coverUrl.isEmpty())
+        requestCover(game);
+    }
+    save();
+    emit gamesChanged();
+    bump();
   };
-  (*startNext)();
+
+  for (const EpicAccount& accountRef : epicAccounts_) {
+    const QString accountId = accountRef.id;
+    const QString refreshToken = accountRef.refreshToken;
+    const QString storedAccountId = accountRef.accountId;
+    auto complete = [this, generation, results, pending, finishAll](const QString& id, bool ok, const QString& error,
+                                                                   QVector<Game> games) {
+      if (generation != epicGen_) return;
+      EpicResult r;
+      r.ok = ok;
+      r.error = error;
+      r.games = std::move(games);
+      results->insert(id, r);
+      if (--*pending == 0) (*finishAll)();
+    };
+    // Refresh the short-lived access token first (the stored refresh token is enough, even offline until expiry).
+    QNetworkRequest tokenRequest{QUrl(QString::fromLatin1(kEpicTokenUrl))};
+    tokenRequest.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+    tokenRequest.setRawHeader("Authorization", "Basic " + QByteArray(QByteArray(kEpicClientId) + ":" + kEpicClientSecret).toBase64());
+    tokenRequest.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
+    const QByteArray tokenBody = QByteArray("grant_type=refresh_token&token_type=eg1&refresh_token=") +
+                                 QUrl::toPercentEncoding(refreshToken);
+    QNetworkReply* tokenReply = network_->post(tokenRequest, tokenBody);
+    activeReplies_.append(tokenReply);
+    connect(tokenReply, &QNetworkReply::finished, this,
+            [this, tokenReply, generation, accountId, storedAccountId, complete]() mutable {
+              activeReplies_.removeAll(tokenReply);
+              const QByteArray raw = tokenReply->readAll();
+              const QNetworkReply::NetworkError error = tokenReply->error();
+              const QString errorText = tokenReply->errorString();
+              tokenReply->deleteLater();
+              if (generation != epicGen_) return;
+              if (error != QNetworkReply::NoError) {
+                complete(accountId, false, tr("Epic session expired or Epic could not be reached: %1").arg(errorText), {});
+                return;
+              }
+              const QJsonObject o = QJsonDocument::fromJson(raw).object();
+              const QString accessToken = o.value(QStringLiteral("access_token")).toString();
+              if (accessToken.isEmpty()) {
+                complete(accountId, false, tr("Epic sign-in expired. Connect the Epic account again."), {});
+                return;
+              }
+              const int idx = epicAccountIndex(accountId);
+              QString effectiveAccountId = storedAccountId;
+              if (o.contains(QStringLiteral("account_id"))) effectiveAccountId = o.value(QStringLiteral("account_id")).toString();
+              if (idx >= 0) {
+                EpicAccount& account = epicAccounts_[idx];
+                account.accessToken = accessToken;
+                const QString refresh = o.value(QStringLiteral("refresh_token")).toString();
+                if (!refresh.isEmpty()) account.refreshToken = refresh;
+                if (!effectiveAccountId.isEmpty()) account.accountId = effectiveAccountId;
+                if (o.contains(QStringLiteral("displayName")) && !o.value(QStringLiteral("displayName")).toString().isEmpty())
+                  account.displayName = o.value(QStringLiteral("displayName")).toString();
+                save();
+              }
+              // Fetch the account's downloadable builds.
+              QNetworkRequest assetsRequest{QUrl(QString::fromLatin1(kEpicAssetsUrl))};
+              assetsRequest.setRawHeader("Authorization", "Bearer " + accessToken.toLatin1());
+              assetsRequest.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
+              QNetworkReply* assetsReply = network_->get(assetsRequest);
+              activeReplies_.append(assetsReply);
+              connect(assetsReply, &QNetworkReply::finished, this,
+                      [this, assetsReply, generation, accountId, accessToken, complete]() mutable {
+                        activeReplies_.removeAll(assetsReply);
+                        const QByteArray assetsBody = assetsReply->readAll();
+                        const QNetworkReply::NetworkError assetsError = assetsReply->error();
+                        const QString assetsErrorText = assetsReply->errorString();
+                        assetsReply->deleteLater();
+                        if (generation != epicGen_) return;
+                        if (assetsError != QNetworkReply::NoError) {
+                          complete(accountId, false, tr("Could not reach Epic Games: %1").arg(assetsErrorText), {});
+                          return;
+                        }
+                        QVector<Game> assets;
+                        for (const QJsonValue& value : QJsonDocument::fromJson(assetsBody).array()) {
+                          const QJsonObject o = value.toObject();
+                          const QString appName = o.value(QStringLiteral("appName")).toString();
+                          const QString namespaceId = o.value(QStringLiteral("namespace")).toString();
+                          const QString catalogItemId = o.value(QStringLiteral("catalogItemId")).toString();
+                          if (appName.isEmpty() || namespaceId == QLatin1String("ue")) continue;
+                          const QString key = keyFor(QStringLiteral("epic"), appName);
+                          if (std::any_of(assets.begin(), assets.end(), [&](const Game& g) { return g.key == key; })) continue;
+                          Game g;
+                          g.key = key;
+                          g.store = QStringLiteral("epic");
+                          g.storeId = appName;
+                          g.namespaceId = namespaceId;
+                          g.catalogItemId = catalogItemId;
+                          g.buildVersion = o.value(QStringLiteral("buildVersion")).toString();
+                          g.assetId = o.value(QStringLiteral("assetId")).toString();
+                          g.labelName = o.value(QStringLiteral("labelName")).toString();
+                          g.owned = true;
+                          const Game* cached = games_.contains(key) ? &games_[key] : nullptr;
+                          if (cached && cached->catalogItemId == catalogItemId && !cached->name.isEmpty()) {
+                            g.name = cached->name;
+                            g.coverUrl = cached->coverUrl;
+                            g.coverPath = cached->coverPath;
+                          }
+                          assets.append(g);
+                        }
+                        QVector<int> needCatalog;
+                        for (int i = 0; i < assets.size(); ++i) {
+                          const Game& g = assets[i];
+                          const Game* cached = games_.contains(g.key) ? &games_[g.key] : nullptr;
+                          if (!(cached && cached->catalogItemId == g.catalogItemId && !cached->name.isEmpty()))
+                            needCatalog.append(i);
+                        }
+                        struct CatalogState {
+                          QVector<Game> results;
+                          QVector<int> need;
+                          int next = 0;
+                          int active = 0;
+                          bool done = false;
+                          std::function<void()> startNext;
+                        };
+                        auto state = std::make_shared<CatalogState>();
+                        state->results = assets;
+                        state->need = needCatalog;
+                        CatalogState* raw = state.get();
+                        auto finishState = [this, generation, accountId, state, complete]() {
+                          if (state->done || generation != epicGen_) return;
+                          state->done = true;
+                          for (Game& item : state->results)
+                            if (item.name.isEmpty()) item.name = item.storeId;
+                          complete(accountId, true, {}, state->results);
+                        };
+                        state->startNext = [this, generation, accountId, accessToken, raw, finishState] {
+                          if (generation != epicGen_ || raw->done) return;
+                          while (raw->active < 4 && raw->next < raw->need.size()) {
+                            const int index = raw->need.at(raw->next++);
+                            const Game asset = raw->results.at(index);
+                            if (asset.catalogItemId.isEmpty()) continue;
+                            ++raw->active;
+                            QUrl url(QString::fromLatin1(kEpicCatalogBase) + asset.namespaceId + QStringLiteral("/bulk/items"));
+                            QUrlQuery query;
+                            query.addQueryItem(QStringLiteral("id"), asset.catalogItemId);
+                            query.addQueryItem(QStringLiteral("includeDLCDetails"), QStringLiteral("true"));
+                            query.addQueryItem(QStringLiteral("includeMainGameDetails"), QStringLiteral("true"));
+                            query.addQueryItem(QStringLiteral("country"), QStringLiteral("US"));
+                            query.addQueryItem(QStringLiteral("locale"), QStringLiteral("en-US"));
+                            url.setQuery(query);
+                            QNetworkRequest request(url);
+                            request.setRawHeader("Authorization", "Bearer " + accessToken.toLatin1());
+                            request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
+                            QNetworkReply* reply = network_->get(request);
+                            activeReplies_.append(reply);
+                            connect(reply, &QNetworkReply::finished, this,
+                                    [this, reply, generation, raw, finishState, index]() mutable {
+                                      activeReplies_.removeAll(reply);
+                                      const QByteArray body = reply->readAll();
+                                      const QNetworkReply::NetworkError error = reply->error();
+                                      reply->deleteLater();
+                                      if (generation != epicGen_) return;
+                                      --raw->active;
+                                      Game& g = raw->results[index];
+                                      if (error == QNetworkReply::NoError) {
+                                        const QJsonObject root = QJsonDocument::fromJson(body).object();
+                                        const QJsonObject item = root.value(g.catalogItemId).toObject();
+                                        if (item.isEmpty()) {
+                                          const auto first = root.begin();
+                                          if (first != root.end() && first.value().isObject()) {
+                                            const QJsonObject candidate = first.value().toObject();
+                                            const QString title = candidate.value(QStringLiteral("title")).toString();
+                                            if (!title.isEmpty()) {
+                                              g.name = title;
+                                              g.coverUrl = epicArt(candidate);
+                                            }
+                                          }
+                                        } else {
+                                          const QString title = item.value(QStringLiteral("title")).toString();
+                                          if (!title.isEmpty()) g.name = title;
+                                          const QString art = epicArt(item);
+                                          if (!art.isEmpty()) g.coverUrl = art;
+                                        }
+                                      }
+                                      if (g.name.isEmpty()) g.name = g.storeId;
+                                      if (raw->next < raw->need.size() || raw->active > 0) {
+                                        raw->startNext();
+                                      } else {
+                                        finishState();
+                                      }
+                                    });
+                          }
+                          if ((raw->need.empty() || (raw->active == 0 && raw->next >= raw->need.size())) && !raw->done)
+                            finishState();
+                        };
+                        state->startNext();
+                      });
+            });
+  }
 }
 
 void GameStoresBridge::downloadCover(const QString& key, const QString& url) {
@@ -905,36 +1272,143 @@ void GameStoresBridge::requestCover(Game& game) {
 
 void GameStoresBridge::finishCovers() {}
 
+QString GameStoresBridge::startEpicInstall(const QString& target, const Game& game) {
+  if (installBusy_) {
+    setStatus(tr("Another Epic install is already running."));
+    return tr("Another Epic install is already running.");
+  }
+  const EpicAccount* chosen = nullptr;
+  for (const EpicAccount& account : epicAccounts_) {
+    if (hasOwner(game, QStringLiteral("epic"), account.id) && !account.refreshToken.isEmpty()) {
+      chosen = &account;
+      break;
+    }
+  }
+  if (!chosen && game.owners.isEmpty()) {
+    for (const EpicAccount& account : epicAccounts_) {
+      if (!account.refreshToken.isEmpty()) {
+        chosen = &account;
+        break;
+      }
+    }
+  }
+  if (!chosen) {
+    const QString message = tr("Connect an Epic account that owns “%1” before installing it.").arg(game.name);
+    setStatus(message);
+    return message;
+  }
+  EpicInstaller::Request request;
+  request.appName = game.storeId;
+  request.namespaceId = game.namespaceId;
+  request.catalogItemId = game.catalogItemId;
+  request.buildVersion = game.buildVersion;
+  request.assetId = game.assetId;
+  request.labelName = game.labelName;
+  request.accountId = chosen->accountId.isEmpty() ? chosen->id : chosen->accountId;
+  request.accessToken = chosen->accessToken;
+  request.refreshToken = chosen->refreshToken;
+  request.installBase = installFolder();
+  request.title = game.name;
+  installKey_ = game.key;
+  installAccountKey_ = chosen->id;
+  installTarget_ = target;
+  installName_ = game.name;
+  installStage_ = tr("Starting…");
+  installProgress_ = 0;
+  installError_.clear();
+  installBusy_ = true;
+  installer_ = new EpicInstaller(this);
+  connect(installer_, &EpicInstaller::progress, this, &GameStoresBridge::onInstallProgress);
+  connect(installer_, &EpicInstaller::sessionRefreshed, this, &GameStoresBridge::onSessionRefreshed);
+  connect(installer_, &EpicInstaller::finished, this, &GameStoresBridge::onInstallFinished);
+  emit installChanged();
+  bump();
+  installer_->start(request);
+  return {};
+}
+
+void GameStoresBridge::onInstallProgress(int percent, const QString& stage) {
+  if (!installBusy_) return;
+  installProgress_ = std::clamp(percent, 0, 100);
+  installStage_ = stage;
+  emit installChanged();
+}
+
+void GameStoresBridge::onSessionRefreshed(const QString& accountId, const QString& accessToken, const QString& refreshToken) {
+  int index = epicAccountIndex(accountId);
+  if (index < 0 && !installAccountKey_.isEmpty()) {
+    // The refreshed response may use the real account id while the stored slot was a local fallback.
+    const int byInstall = epicAccountIndex(installAccountKey_);
+    if (byInstall >= 0) index = byInstall;
+  }
+  if (index < 0 && epicAccounts_.size() == 1) index = 0;
+  if (index < 0) return;
+  EpicAccount& account = epicAccounts_[index];
+  if (account.accountId.isEmpty() && !accountId.isEmpty()) account.accountId = accountId;
+  if (!accessToken.isEmpty()) account.accessToken = accessToken;
+  if (!refreshToken.isEmpty()) account.refreshToken = refreshToken;
+  save();
+}
+
+void GameStoresBridge::onInstallFinished(bool ok, const QString& error, const QString& installPath, const QString& exePath,
+                                         const QString& launchArgs, const QString& buildVersion) {
+  installBusy_ = false;
+  if (installer_) {
+    installer_->deleteLater();
+    installer_ = nullptr;
+  }
+  if (ok) {
+    Game* game = games_.contains(installKey_) ? &games_[installKey_] : nullptr;
+    if (game) {
+      game->installed = true;
+      game->installPath = normalizeFile(installPath);
+      game->exePath = normalizeFile(exePath);
+      if (!launchArgs.isEmpty()) game->launchArgs = launchArgs;
+      if (!buildVersion.isEmpty()) game->buildVersion = buildVersion;
+      updateTarget(*game);
+      setStatus(tr("Installed “%1”.").arg(game->name));
+      requestCover(*game);
+      save();
+      emit gamesChanged();
+    }
+    installProgress_ = 100;
+    installStage_ = tr("Installed");
+    installError_.clear();
+  } else {
+    installProgress_ = 0;
+    installStage_.clear();
+    installError_ = error;
+    if (!error.isEmpty()) setStatus(error);
+  }
+  emit installChanged();
+  bump();
+}
+
 QString GameStoresBridge::installGame(const QString& target) {
   const Game* game = findByTarget(target);
   if (!game) return tr("This game is not from a connected store.");
   if (game->installed) return {};
   if (game->store == QLatin1String("steam")) {
     const QUrl link(QStringLiteral("steam://install/%1").arg(game->storeId));
-    if (!QDesktopServices::openUrl(link))
-      return tr("Could not open Steam to install “%1”.").arg(game->name);
+    if (!QDesktopServices::openUrl(link)) return tr("Could not open Steam to install “%1”.").arg(game->name);
     setStatus(tr("Asked Steam to install “%1”. Refresh after it finishes.").arg(game->name));
     return {};
   }
   if (game->store == QLatin1String("epic")) {
-    const QString legendary = QStandardPaths::findExecutable(QStringLiteral("legendary"));
-    if (!legendary.isEmpty()) {
-      if (QProcess::startDetached(legendary, {QStringLiteral("-y"), QStringLiteral("install"), game->storeId})) {
-        setStatus(tr("Installing “%1” with Legendary… Refresh when it finishes.").arg(game->name));
-        return {};
-      }
-    }
-    // No Legendary on this PC: ask the Epic Games Launcher (or a launcher registered for its links) to install it.
-    const QString link = QStringLiteral("com.epicgames.launcher://apps/") + game->namespaceId +
-                         QStringLiteral("%3A") + game->storeId + QStringLiteral("%3A") + game->storeId +
-                         QStringLiteral("?action=install");
-    if (!game->namespaceId.isEmpty() && QDesktopServices::openUrl(QUrl(link))) {
-      setStatus(tr("Asked the Epic Games Launcher to install “%1”. Refresh after it finishes.").arg(game->name));
-      return {};
-    }
-    return tr("Epic games install with Legendary or Heroic. Install it there, then press Refresh.");
+    if (installBusy_) return tr("Another Epic install is already running.");
+    const Game copy = *game;
+    return startEpicInstall(target, copy);
   }
   return tr("No installer is known for this game.");
+}
+
+QString GameStoresBridge::cancelInstall() {
+  if (installer_ && installBusy_) {
+    installer_->cancel();
+    installStage_ = tr("Cancelling…");
+    emit installChanged();
+  }
+  return {};
 }
 
 bool GameStoresBridge::isStoreGame(const QString& target) const { return findByTarget(target) != nullptr; }
@@ -947,6 +1421,10 @@ bool GameStoresBridge::isNotInstalled(const QString& target) const {
 bool GameStoresBridge::isInstalled(const QString& target) const {
   const Game* game = findByTarget(target);
   return game && game->installed;
+}
+
+bool GameStoresBridge::isInstalling(const QString& target) const {
+  return installBusy_ && !installTarget_.isEmpty() && installTarget_ == target;
 }
 
 QString GameStoresBridge::coverForTarget(const QString& target) const {
@@ -968,7 +1446,7 @@ QString GameStoresBridge::storeName(const QString& target) const {
 const GameStoresBridge::Game* GameStoresBridge::findByTarget(const QString& target) const {
   if (target.isEmpty()) return nullptr;
   const QString key = QDir::cleanPath(target);
-  for (auto it = games_.begin(); it != games_.end(); ++it) {
+  for (auto it = games_.constBegin(); it != games_.constEnd(); ++it) {
     if (it->target == target) return &it.value();
     if (it->installed && !it->exePath.isEmpty() && normalizeFile(it->exePath) == key) return &it.value();
   }
@@ -982,7 +1460,7 @@ GameStoresBridge::Game* GameStoresBridge::findByTarget(const QString& target) {
 
 QVariantList GameStoresBridge::gamesForLibrary() const {
   QVector<const Game*> list;
-  for (auto it = games_.begin(); it != games_.end(); ++it) {
+  for (auto it = games_.constBegin(); it != games_.constEnd(); ++it) {
     if (it->name.isEmpty()) continue;
     list.append(&it.value());
   }
@@ -1005,6 +1483,7 @@ QVariantList GameStoresBridge::gamesForLibrary() const {
                            {QStringLiteral("store"), game->store},
                            {QStringLiteral("storeId"), game->storeId},
                            {QStringLiteral("itemId"), game->itemId},
+                           {QStringLiteral("launchArgs"), game->launchArgs},
                            {QStringLiteral("cover"), cover}});
   }
   return out;
