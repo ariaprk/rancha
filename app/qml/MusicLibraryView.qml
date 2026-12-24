@@ -104,13 +104,6 @@ Item {
     const item = LibraryModel.itemById(itemId)
     LibraryModel.setFavorites([itemId], !(item && item.isFavorite))
   }
-  function scrollBy(view, dy) {
-    // A view with a header (the playlists) puts the header above its first item, so its top is originY
-    // (negative by the header height), not 0. Clamping at 0 used to skip the playlists forever once scrolled.
-    const minY = Math.min(0, view.originY)
-    const maxY = Math.max(minY, view.contentHeight - view.height + minY)
-    view.contentY = Math.max(minY, Math.min(maxY, view.contentY - dy))
-  }
   function marqueeApply(rect, baseIds) {
     const view = lib.viewMode === "list" ? libList : libGrid
     if (!view) return
@@ -259,13 +252,9 @@ Item {
     cellHeight: (cellWidth - 2 * lib.cardInsetX) * (compactView ? 1.0 : 1.5)
                 + 2 * lib.cardInsetY + 10 + (compactView ? 20 : 40)
     ScrollBar.vertical: RScrollBar {}
-    WheelHandler {
-      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: (event) => {
-        const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2 : event.angleDelta.y
-        lib.scrollBy(libGrid, dy)
-        event.accepted = true
-      }
+    // SmoothWheel clamps with originY, so a view with a header (the playlists) can scroll up to its top.
+    SmoothWheel {
+      flickable: libGrid
     }
     header: Item {
       width: libGrid.width
@@ -346,13 +335,8 @@ Item {
     boundsBehavior: Flickable.StopAtBounds
     model: lib.songs
     ScrollBar.vertical: RScrollBar {}
-    WheelHandler {
-      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: (event) => {
-        const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2 : event.angleDelta.y
-        lib.scrollBy(libList, dy)
-        event.accepted = true
-      }
+    SmoothWheel {
+      flickable: libList
     }
     header: Item {
       width: libList.width

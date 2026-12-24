@@ -104,6 +104,8 @@ qt_add_executable(rancha
   StoreBridge.cpp
 )
 
+set_source_files_properties(qml/SmoothScroll.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 qt_add_qml_module(rancha
   URI Rancha
   VERSION 1.0
@@ -152,6 +154,8 @@ qt_add_qml_module(rancha
     qml/RTextField.qml
     qml/RScrollBar.qml
     qml/RScrollView.qml
+    qml/SmoothScroll.qml
+    qml/SmoothWheel.qml
     qml/RToolTip.qml
     qml/OptionLabel.qml
     qml/SettingsCard.qml

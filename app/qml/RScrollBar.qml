@@ -14,7 +14,7 @@ ScrollBar {
   padding: 4
   minimumSize: orientation === Qt.Horizontal ? height / width : width / height
 
-  // The library views scroll with a WheelHandler that sets contentY directly and have interactive: false,
+  // The library views scroll with SmoothWheel, which sets contentY directly and have interactive: false,
   // so the attached flickable never reports moving and ScrollBar.active stayed false. Watching `position`
   // instead shows the pill for a moment after every wheel step or scrollbar drag.
   property bool scrolling: false

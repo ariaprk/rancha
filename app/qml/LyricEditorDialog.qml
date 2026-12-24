@@ -290,6 +290,7 @@ Popup {
           anchors.margins: 8
           clip: true
           model: root.parsed.lines || []
+          SmoothWheel { flickable: preview }
           currentIndex: root.previewLine
           highlightFollowsCurrentItem: false
           onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Center)

@@ -1473,12 +1473,7 @@ ApplicationWindow {
         readonly property bool marqueeEnabled: true
         property bool marqueeActive: false
         property rect marqueeRect: Qt.rect(0, 0, 0, 0)
-        // Mouse-wheel / touchpad scrolling; the views are not draggable with the mouse (that gesture selects).
-        function scrollBy(view, dy) {
-          const maxY = Math.max(0, view.contentHeight - view.height)
-          view.contentY = Math.max(0, Math.min(maxY, view.contentY - dy))
-        }
-
+        // Smooth wheel/touchpad scrolling; the views are not draggable with the mouse (that gesture selects).
         GridView {
           id: grid
           anchors.fill: parent
@@ -1497,13 +1492,8 @@ ApplicationWindow {
           // cover (2:3, or square when compact) + 10 px + the text block (40 px; compact 20) + the gaps around the card
           cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 20 : 40)
           ScrollBar.vertical: RScrollBar {}
-          WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: (event) => {
-              const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2 : event.angleDelta.y
-              libraryArea.scrollBy(grid, dy)
-              event.accepted = true
-            }
+          SmoothWheel {
+            flickable: grid
           }
           delegate: CoverCard {
             id: cardDelegate
@@ -1546,13 +1536,8 @@ ApplicationWindow {
           boundsBehavior: Flickable.StopAtBounds
           model: LibraryModel
           ScrollBar.vertical: RScrollBar {}
-          WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: (event) => {
-              const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2 : event.angleDelta.y
-              libraryArea.scrollBy(list, dy)
-              event.accepted = true
-            }
+          SmoothWheel {
+            flickable: list
           }
           delegate: Rectangle {
             id: rowDelegate

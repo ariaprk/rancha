@@ -119,6 +119,7 @@ Popup {
         contentHeight: notesText.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        SmoothWheel { flickable: notesFlick }
         Text {
           id: notesText
           width: notesFlick.width

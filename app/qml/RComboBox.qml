@@ -78,12 +78,14 @@ ComboBox {
     height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding, 340)
     padding: 4
     contentItem: ListView {
+      id: popupList
       clip: true
       implicitHeight: contentHeight
       model: root.popup.visible ? root.delegateModel : null
       currentIndex: root.highlightedIndex
       boundsBehavior: Flickable.StopAtBounds
       ScrollIndicator.vertical: ScrollIndicator {}
+      SmoothWheel { flickable: popupList }
     }
     background: Rectangle {
       radius: ThemeBridge.radiusSmall

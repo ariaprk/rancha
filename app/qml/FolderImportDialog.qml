@@ -199,6 +199,7 @@ Popup {
         boundsBehavior: Flickable.StopAtBounds
         model: root.fi
         ScrollBar.vertical: RScrollBar {}
+        SmoothWheel { flickable: rows }
         delegate: Rectangle {
           required property int index
           required property string name

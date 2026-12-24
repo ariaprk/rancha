@@ -110,6 +110,7 @@ Popup {
         model: root.si
         spacing: 2
         ScrollBar.vertical: RScrollBar {}
+        SmoothWheel { flickable: rows }
         delegate: Rectangle {
           id: row
           required property int index

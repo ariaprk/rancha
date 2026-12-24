@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Rancha
 
 // The app's ScrollView: the view itself plus the app's scrollbars with their geometry. Overriding
 // ScrollBar.vertical on a plain ScrollView drops the style's geometry bindings, leaving the bar at its
@@ -7,9 +8,14 @@ import QtQuick.Controls
 ScrollView {
   id: control
 
+  // Keep a gutter on the right for the vertical pill so it never sits on top of the content (settings,
+  // the video player's panel, dialogs). `availableWidth` and the content's "width: availableWidth" both
+  // follow it automatically.
+  rightPadding: 20
+
   ScrollBar.vertical: RScrollBar {
     parent: control
-    x: control.mirrored ? 8 : control.width - width - 8
+    x: control.mirrored ? 8 : control.width - width - 4
     y: control.topPadding
     height: control.availableHeight
     active: control.ScrollBar.horizontal.active
@@ -22,16 +28,8 @@ ScrollView {
     active: control.ScrollBar.vertical.active
   }
 
-  // The wheel scrolls faster than Qt's default (about 43 px per notch): 120 px per notch, smooth for touchpads.
-  WheelHandler {
-    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-    onWheel: (event) => {
-      const flick = control.contentItem
-      if (!flick) return
-      const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * 2 : event.angleDelta.y
-      const maxY = Math.max(0, flick.contentHeight - flick.height)
-      flick.contentY = Math.max(0, Math.min(maxY, flick.contentY - dy))
-      event.accepted = true
-    }
+  // Smooth wheel/touchpad scrolling with Tauon-like momentum, respecting the OS wheel-scroll setting.
+  SmoothWheel {
+    flickable: control.contentItem
   }
 }

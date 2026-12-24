@@ -670,11 +670,13 @@ ColumnLayout {
       border.color: ThemeBridge.border
     }
     contentItem: Flickable {
+      id: dialogFlick
       clip: true
       contentWidth: width
       contentHeight: dialogColumn.implicitHeight
       boundsBehavior: Flickable.StopAtBounds
       ScrollBar.vertical: RScrollBar {}
+      SmoothWheel { flickable: dialogFlick }
 
       ColumnLayout {
         id: dialogColumn

@@ -23,6 +23,7 @@ Item {
   readonly property bool transportKeys: shortcutsActive && panel === ""
 
   property string panel: ""            // "", "playlist", "subtitles", "tracks", "video"
+  property string shownPanel: ""       // last tab, kept on screen while the drawer slides out
   property bool chromeVisible: true
   property bool seekDragging: false
   property bool dropActive: false
@@ -1459,25 +1460,32 @@ Item {
 
   // ---- side panel: playlist, subtitles, tracks, picture ------------------------------------------------------
 
+  // A right-hand drawer that slides in from the screen edge and runs the full height, so the settings get
+  // more room and read like a page of their own. The scroll area keeps a gutter for its pill (RScrollView's
+  // rightPadding); its AlwaysOn bar and the bottom fade make it clear when more settings are below.
   Rectangle {
     id: sidePanel
-    anchors.top: topBar.bottom
-    anchors.topMargin: 4
+    readonly property bool open: root.panel !== ""
+    // 0 when docked at the right edge; width + 16 when fully off-screen. Anchoring right means a window
+    // resize moves the open drawer with the edge instead of fighting the slide animation.
+    property real slideOffset: open ? 0 : width + 16
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
     anchors.right: parent.right
-    anchors.rightMargin: 16
-    anchors.bottom: bottomBar.top
-    anchors.bottomMargin: 10
-    width: Math.min(500, Math.max(390, root.width * 0.42))
+    anchors.rightMargin: -slideOffset
+    width: Math.min(600, Math.max(460, root.width * 0.42))
     z: 12
-    radius: 16
     color: ThemeBridge.surface
     border.width: 1
     border.color: ThemeBridge.border
-    opacity: root.panel !== "" ? 1 : 0
-    visible: opacity > 0.01
-    enabled: root.panel !== ""
+    topLeftRadius: 18
+    bottomLeftRadius: 18
+    visible: open || slideOffset < width + 15.5
+    enabled: open
     clip: true
-    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+    Behavior on slideOffset {
+      NumberAnimation { duration: ThemeBridge.fastMs > 0 ? 220 : 0; easing.type: Easing.OutCubic }
+    }
 
     ColumnLayout {
       anchors.fill: parent
@@ -1486,29 +1494,34 @@ Item {
       RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        MiniButton { label: "Playlist"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.panel === "playlist"; onClicked: root.panel = "playlist" }
-        MiniButton { label: "Subtitles"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.panel === "subtitles"; onClicked: root.panel = "subtitles" }
-        MiniButton { label: "Tracks"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.panel === "tracks"; onClicked: root.panel = "tracks" }
-        MiniButton { label: "Video"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.panel === "video"; onClicked: root.panel = "video" }
+        MiniButton { label: "Playlist"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.shownPanel === "playlist"; onClicked: root.panel = "playlist" }
+        MiniButton { label: "Subtitles"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.shownPanel === "subtitles"; onClicked: root.panel = "subtitles" }
+        MiniButton { label: "Tracks"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.shownPanel === "tracks"; onClicked: root.panel = "tracks" }
+        MiniButton { label: "Video"; boxHeight: 38; fontSize: 14; hPadding: 16; selected: root.shownPanel === "video"; onClicked: root.panel = "video" }
         Item { Layout.fillWidth: true }
         MiniButton { label: "Done"; boxHeight: 38; fontSize: 14; hPadding: 14; onClicked: root.panel = "" }
       }
 
-      RScrollView {
-        id: panelScroll
+      Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
-        contentWidth: availableWidth
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
-        ColumnLayout {
-          width: panelScroll.availableWidth
-          spacing: 12
+        RScrollView {
+          id: panelScroll
+          anchors.fill: parent
+          clip: true
+          contentWidth: availableWidth
+          ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+          ScrollBar.vertical.policy: ScrollBar.AlwaysOn
+
+          ColumnLayout {
+            width: panelScroll.availableWidth
+            spacing: 12
 
           // ------------------------------ playlist ------------------------------
           ColumnLayout {
-            visible: root.panel === "playlist"
+            visible: root.shownPanel === "playlist"
             Layout.fillWidth: true
             spacing: 12
             RowLayout {
@@ -1635,7 +1648,7 @@ Item {
 
           // ------------------------------ subtitles -----------------------------
           ColumnLayout {
-            visible: root.panel === "subtitles"
+            visible: root.shownPanel === "subtitles"
             Layout.fillWidth: true
             spacing: 12
             RowLayout {
@@ -2037,7 +2050,7 @@ Item {
 
           // ------------------------------ tracks, chapters, info ----------------
           ColumnLayout {
-            visible: root.panel === "tracks"
+            visible: root.shownPanel === "tracks"
             Layout.fillWidth: true
             spacing: 10
             Text { text: "Audio"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 15; font.weight: Font.DemiBold }
@@ -2174,7 +2187,7 @@ Item {
 
           // ------------------------------ video settings ------------------------
           ColumnLayout {
-            visible: root.panel === "video"
+            visible: root.shownPanel === "video"
             Layout.fillWidth: true
             spacing: 10
             Text { text: "Playback"; color: ThemeBridge.text; font.family: ThemeBridge.fontMedium; font.pixelSize: 15; font.weight: Font.DemiBold }
@@ -2652,7 +2665,36 @@ Item {
           }
         }
       }
+
+        // Fades the last lines under the panel edge while more content is below; hidden at the bottom.
+        Rectangle {
+          id: panelScrollFade
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.rightMargin: 20
+          anchors.bottom: parent.bottom
+          height: 30
+          enabled: false
+          visible: opacity > 0.01
+          opacity: {
+            const f = panelScroll.contentItem
+            if (!f || f.contentHeight <= f.height + 1) return 0
+            return f.contentY < f.contentHeight - f.height - 2 ? 1 : 0
+          }
+          Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+          gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(ThemeBridge.surface.r, ThemeBridge.surface.g, ThemeBridge.surface.b, 0.0) }
+            GradientStop { position: 1.0; color: ThemeBridge.surface }
+          }
+        }
+      }
     }
+  }
+
+  Timer {
+    id: panelCloseTimer
+    interval: ThemeBridge.fastMs > 0 ? 220 : 0
+    onTriggered: if (root.panel === "") root.shownPanel = ""
   }
 
   // ---- resume banner and toasts ------------------------------------------------------------------------------
@@ -3399,6 +3441,14 @@ Item {
   }
   onPanelChanged: {
     root.showChrome();
+    if (panel !== "") {
+      root.shownPanel = panel;
+      panelCloseTimer.stop();
+      // Every tab starts at its top, so a short tab does not inherit a long tab's scroll position.
+      if (panelScroll.contentItem) panelScroll.contentItem.contentY = 0;
+    } else {
+      panelCloseTimer.restart();
+    }
     if (panel === "subtitles") {
       SubtitleBridge.refreshLocal();
       if (subPopupSearch.text === "") subPopupSearch.text = SubtitleBridge.suggestedQuery();

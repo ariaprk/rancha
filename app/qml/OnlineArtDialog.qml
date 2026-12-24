@@ -335,6 +335,7 @@ Popup {
         cellWidth: Math.floor(width / Math.max(1, Math.floor(width / (thumbWidth + 10))))
         cellHeight: thumbHeight + 10
         model: root.images || []
+        SmoothWheel { flickable: grid }
         delegate: Item {
           id: thumb
           required property var modelData

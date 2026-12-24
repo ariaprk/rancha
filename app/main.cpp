@@ -103,10 +103,6 @@ int main(int argc, char* argv[]) {
   // The app icon (the same artwork the Electron app used): taskbar, window switcher and dialogs.
   const QIcon appIcon(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png"));
   QGuiApplication::setWindowIcon(appIcon);
-  // Mouse wheel scrolling: Qt Quick Flickables move by the platform's "wheel scroll lines" per notch
-  // (3 by default, about 72 px), which feels slow. 6 lines (about 144 px) scrolls better in every list
-  // and grid of the app; wheel events themselves stay untouched, so delivery and focus behave as usual.
-  QGuiApplication::styleHints()->setWheelScrollLines(6);
 #ifdef Q_OS_WIN
   // The title bars move the window through the system (see WindowDrag.h).
   WindowDragFilter windowDragFilter;

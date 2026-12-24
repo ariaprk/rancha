@@ -1163,8 +1163,14 @@ Item {
       }
 
       WheelHandler {
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         acceptedModifiers: Qt.ControlModifier
         onWheel: (event) => root.setZoom(root.zoom * Math.exp(-event.angleDelta.y * 0.0022))
+      }
+      // Plain wheel/Shift+wheel scrolls smoothly; Ctrl+wheel stays with the zoom handler above.
+      SmoothWheel {
+        flickable: flick
+        enabled: flick.interactive
       }
 
       // Clicking the left/right third turns the page; pressing and dragging turns the leaf by hand.
@@ -1221,6 +1227,7 @@ Item {
           syncingScroll = false
         }
       }
+      SmoothWheel { flickable: strip }
     }
   }
 

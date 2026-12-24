@@ -82,6 +82,7 @@ Popup {
       font.pixelSize: 13
     }
     ListView {
+      id: gamesList
       Layout.fillWidth: true
       Layout.fillHeight: true
       Layout.minimumHeight: 120
@@ -91,6 +92,7 @@ Popup {
       model: root.games
       spacing: 4
       ScrollBar.vertical: RScrollBar {}
+      SmoothWheel { flickable: gamesList }
       delegate: Rectangle {
         id: row
         required property var modelData

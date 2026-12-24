@@ -65,6 +65,7 @@ Popup {
       boundsBehavior: Flickable.StopAtBounds
       model: root.targets
       ScrollBar.vertical: RScrollBar {}
+      SmoothWheel { flickable: list }
       delegate: Rectangle {
         required property var modelData
         width: list.width - 10

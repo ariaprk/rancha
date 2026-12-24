@@ -377,6 +377,7 @@ Popup {
           spacing: 2
           model: root.tagMatches || []
           ScrollBar.vertical: RScrollBar {}
+          SmoothWheel { flickable: tagList }
           delegate: Rectangle {
             required property var modelData
             width: tagList.width

@@ -462,6 +462,7 @@ Item {
               model: SongListModel
               boundsBehavior: Flickable.StopAtBounds
               ScrollBar.vertical: RScrollBar {}
+              SmoothWheel { flickable: songList }
 
               delegate: Rectangle {
                 id: songItem

@@ -206,12 +206,8 @@ Item {
     contentHeight: body.height + 44
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: RScrollBar {}
-    WheelHandler {
-      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-      onWheel: (event) => {
-        const max = Math.max(0, scroll.contentHeight - scroll.height)
-        scroll.contentY = Math.max(0, Math.min(max, scroll.contentY - event.angleDelta.y * 0.6))
-      }
+    SmoothWheel {
+      flickable: scroll
     }
 
     Column {

@@ -690,12 +690,17 @@ Item {
       spacing: 6
 
       Flickable {
+        id: tabFlick
         Layout.fillWidth: true
         implicitHeight: 34
         contentWidth: tabRow.implicitWidth
         clip: true
         flickableDirection: Flickable.HorizontalFlick
         boundsBehavior: Flickable.StopAtBounds
+        SmoothWheel {
+          flickable: tabFlick
+          verticalEnabled: false
+        }
         Row {
           id: tabRow
           spacing: 6
@@ -798,6 +803,7 @@ Item {
             property int dropAt: -1  // while a queued song is dragged: the row it lands on
             model: MusicPlayer.queue
             ScrollBar.vertical: RScrollBar {}
+            SmoothWheel { flickable: queueView }
             delegate: Rectangle {
               id: qRow
               required property var modelData
@@ -1089,6 +1095,7 @@ Item {
             headerPositioning: ListView.OverlayHeader
             ScrollBar.vertical: RScrollBar {}
             ScrollBar.horizontal: RScrollBar {}
+            SmoothWheel { flickable: songView }
             // the list got its width (first show, window or pane resize): share the width between the columns
             onWidthChanged: if (width > 0) fitWidthTimer.restart()
 
