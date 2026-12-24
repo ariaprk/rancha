@@ -19,6 +19,9 @@ Popup {
   height: Math.min(820, Overlay.overlay ? Overlay.overlay.height - 40 : 820)
   padding: 22
 
+  signal itemSaved(string id, bool metadataApplied)
+  property bool metadataApplied: false
+
   // ---- the item being edited (a copy of LibraryModel.itemById / newItemDefaults)
   property var original: null       // null = a new item
   property string kind: "collection"
@@ -186,6 +189,7 @@ Popup {
     error = ""
     missing = ""
     busy = false
+    metadataApplied = false
     loading = false
     refreshCores()
     loadWine()
@@ -260,7 +264,9 @@ Popup {
       }
     }
     busy = false
+    const savedId = original ? original.id : LibraryModel.lastSavedId()
     close()
+    if (savedId !== "") root.itemSaved(savedId, root.metadataApplied)
   }
 
   // ---- pictures: chosen, pasted or dropped, then cropped
@@ -293,6 +299,7 @@ Popup {
   MetadataFetchDialog {
     id: metadataFetch
     onApplied: (result) => {
+      root.metadataApplied = true
       if (result.name !== undefined) root.itemName = result.name
       if (result.description !== undefined) root.description = result.description
       if (result.tags !== undefined) root.tagsText = result.tags.join(", ")

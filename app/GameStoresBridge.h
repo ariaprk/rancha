@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -103,6 +104,8 @@ class GameStoresBridge : public QObject {
   Q_INVOKABLE bool isInstalled(const QString& target) const;
   Q_INVOKABLE bool isInstalling(const QString& target) const;
   Q_INVOKABLE QString coverForTarget(const QString& target) const;
+  // One attempt for every store cover that is still missing; called when entering the Games page.
+  Q_INVOKABLE void retryMissingCovers();
   Q_INVOKABLE QString storeName(const QString& target) const;
 
   // [{key, name, target, prefix, installed, store, storeId, itemId, cover}] for LibraryModel::syncStoreGames().
@@ -209,6 +212,7 @@ class GameStoresBridge : public QObject {
   int epicGen_ = 0;
   int revision_ = 0;
   int coversInFlight_ = 0;
+  QSet<QString> coverInFlightKeys_;
   EpicInstaller* installer_ = nullptr;
   QVector<QNetworkReply*> activeReplies_;
 };

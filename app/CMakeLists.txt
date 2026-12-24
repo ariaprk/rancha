@@ -142,6 +142,7 @@ qt_add_qml_module(rancha
     qml/BpCover.qml
     qml/OnlineArtDialog.qml
     qml/MetadataFetchDialog.qml
+    qml/MetadataAutoFetch.qml
     qml/RButton.qml
     qml/RCheckBox.qml
     qml/RRadioButton.qml

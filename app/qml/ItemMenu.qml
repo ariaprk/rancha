@@ -15,6 +15,7 @@ RMenu {
   signal launchRequested(string id)
   signal hideRequested(var ids)
   signal locateRequested(string id, bool folder)  // a missing item: choose its new place
+  signal fetchMetadataRequested(var ids)
 
   property var entries: []  // [{label, hint, run, separator, danger}]
 
@@ -56,6 +57,8 @@ RMenu {
     }
     if (LibraryModel.flat) list.push({ label: "Show in its folder", run: () => LibraryModel.showInFolder(item.id) })
     list.push({ label: "Edit…", run: () => root.editRequested(item.id) })
+    if (!item.isFolder && MetadataBridge.sources(String(item.kind || "")).length > 0)
+      list.push({ label: "Fetch metadata", run: () => root.fetchMetadataRequested([item.id]) })
     list.push({
       label: item.isFavorite ? "Remove from favorites" : "Add to favorites",
       run: () => LibraryModel.setFavorites([item.id], !item.isFavorite)
@@ -84,15 +87,23 @@ RMenu {
       const item = LibraryModel.itemById(id)
       return !item.protected && !item.isFolder && item.kind === "launchable" && (item.target || "") !== ""
     })
+    const fetchable = ids.filter(id => {
+      const item = LibraryModel.itemById(id)
+      return item.id && !item.isFolder && MetadataBridge.sources(String(item.kind || "")).length > 0
+    })
     const list = [
       { label: info.everyFavorite ? "Remove from favorites" : "Add to favorites", run: () => LibraryModel.setFavorites(ids, !info.everyFavorite) },
       { label: info.everyDone ? "Mark as not done" : "Mark as done", run: () => LibraryModel.setDone(ids, !info.everyDone) },
       { label: "Add a tag…", run: () => root.tagRequested(ids, "add") },
-      { label: "Remove a tag…", run: () => root.tagRequested(ids, "remove") },
+      { label: "Remove a tag…", run: () => root.tagRequested(ids, "remove") }
+    ]
+    if (fetchable.length > 0)
+      list.push({ label: "Fetch metadata", run: () => root.fetchMetadataRequested(fetchable) })
+    list.push(
       { label: "Move to…", run: () => root.moveRequested(ids) },
       { label: "Copy to…", run: () => root.copyRequested(ids) },
       separator
-    ]
+    )
     if (hideable.length > 0)
       list.push({ label: hideable.length === 1 ? "Hide" : "Hide " + hideable.length + " games", run: () => root.hideRequested(hideable) })
     if (info.deletable.length > 0) list.push({ label: "Delete…", danger: true, run: () => root.deleteRequested(info.deletable) })

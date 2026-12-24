@@ -1,0 +1,621 @@
+import QtQuick
+import Rancha
+
+// Automatic metadata fill for games (store-imported and custom ones), without any dialog.
+//
+// Only the parts that are still empty are fetched and written; anything the user (or the store) already has
+// stays untouched. The explicit multi-selection "Fetch metadata" action is the only mode that overwrites
+// existing details/artwork, matching the item editor's manual Fetch metadata dialog.
+//
+// One item is processed at a time and every request is asynchronous, so a slow or blocked site never freezes
+// the app. A run stops after a few consecutive failures instead of hammering a filtered host; the next time the
+// user enters the Games page another attempt is made.
+Item {
+  id: root
+  visible: false
+  width: 0
+  height: 0
+
+  signal finished(int updated, int failed, int total, bool explicitRun)
+
+  property bool running: false
+  property var queue: []
+  property var attempted: ({})
+  property var currentEntry: null
+  property string currentId: ""
+  property string currentKind: ""
+  property string currentName: ""
+  property string currentStore: ""
+  property string currentStoreId: ""
+  property var currentNeeds: ({})
+  property string lookupSource: ""
+  property string lookupId: ""
+
+  property bool directSteamTried: false
+  property bool fromDirectSteam: false
+  property bool searched: false
+  property var candidates: []
+  property int candidateIndex: 0
+  property var details: null
+  property var coverQueue: []
+  property int coverIndex: 0
+  property var wallpaperQueue: []
+  property int wallpaperIndex: 0
+  property string gotCoverFile: ""
+  property string gotCoverUrl: ""
+  property string gotWallpaperFile: ""
+  property string gotWallpaperUrl: ""
+  property string gotDescription: ""
+  property var gotTags: []
+  property string lastError: ""
+  property int ticket: -1
+  property string phase: ""
+
+  property int updatedCount: 0
+  property int failedCount: 0
+  property int doneCount: 0
+  property int totalCount: 0
+  property int consecutiveFailures: 0
+  property bool explicitRun: false
+
+  function hasSources(kind) {
+    return MetadataBridge.sources(String(kind || "")).length > 0
+  }
+
+  function activeSourceIds() {
+    const out = []
+    for (const source of MetadataBridge.sources(root.currentKind)) {
+      if (!source.needsKey || source.hasKey) out.push(source.id)
+    }
+    return out
+  }
+
+  function missingParts(item) {
+    const hasDescription = String(item.description || "").trim() !== ""
+    const hasTags = item.tags && item.tags.length > 0
+    const hasCover = String(item.coverUrl || "").trim() !== ""
+    const hasWallpaper = LibraryModel.hasWallpaper(String(item.kind || ""), String(item.parentId || ""))
+    const hasFullScreen = !hasWallpaper || String(item.wallpaperUrl || "").trim() !== ""
+    return {
+      wantText: !hasDescription || !hasTags,
+      wantCover: !hasCover,
+      wantWallpaper: hasWallpaper && !hasFullScreen
+    }
+  }
+
+  function explicitNeeds(item) {
+    const hasWallpaper = LibraryModel.hasWallpaper(String(item.kind || ""), String(item.parentId || ""))
+    return { wantText: true, wantCover: true, wantWallpaper: hasWallpaper }
+  }
+
+  function hasMissing(needs) {
+    return needs.wantText || needs.wantCover || needs.wantWallpaper
+  }
+
+  function isScheduled(id, mode) {
+    if (root.currentEntry && root.currentEntry.id === id && root.currentEntry.mode === mode) return true
+    for (const entry of root.queue) {
+      if (entry.id === id && entry.mode === mode) return true
+    }
+    if (root.running && root.attempted[id + ":" + mode]) return true
+    return false
+  }
+
+  function enqueue(entries, report) {
+    let added = 0
+    for (const entry of entries) {
+      if (!entry || !entry.id) continue
+      const item = LibraryModel.itemById(entry.id)
+      if (!item.id || !root.hasSources(item.kind)) continue
+      if (entry.mode === "missing") {
+        const needs = root.missingParts(item)
+        if (!root.hasMissing(needs)) continue
+      }
+      if (root.isScheduled(entry.id, entry.mode)) continue
+      const entryReport = entry.report === true || report === true
+      root.queue.push({ id: entry.id, mode: entry.mode, report: entryReport })
+      if (root.running) {
+        root.totalCount += 1
+        if (entryReport) root.explicitRun = true
+      }
+      ++added
+    }
+    if (added > 0 && !root.running) root.startRun()
+    return added
+  }
+
+  // One attempt for every game in the library whose metadata or artwork is not complete yet.
+  function checkGames() {
+    const items = []
+    const seen = {}
+    for (const item of LibraryModel.gameMetadataItems()) {
+      if (!item || !item.id || seen[item.id]) continue
+      seen[item.id] = true
+      const needs = root.missingParts(item)
+      if (root.hasMissing(needs)) items.push({ id: item.id, mode: "missing", report: false })
+    }
+    return root.enqueue(items, false)
+  }
+
+  // Immediate check after a custom game is saved (only fills what is empty; a manual Fetch metadata result is kept).
+  function checkGame(id) {
+    if (!id) return 0
+    return root.enqueue([{ id: id, mode: "missing", report: false }], false)
+  }
+
+  // Explicit user action for a multi-selection: the best match replaces details/artwork.
+  function fetchForItems(ids) {
+    const items = []
+    const seen = {}
+    for (const id of (ids || [])) {
+      if (!id || seen[id]) continue
+      seen[id] = true
+      items.push({ id: id, mode: "explicit", report: true })
+    }
+    return root.enqueue(items, true)
+  }
+
+  function startRun() {
+    if (root.running) return
+    root.attempted = ({})
+    root.updatedCount = 0
+    root.failedCount = 0
+    root.doneCount = 0
+    root.totalCount = root.queue.length
+    root.consecutiveFailures = 0
+    root.explicitRun = false
+    for (const entry of root.queue) if (entry.report) root.explicitRun = true
+    root.running = true
+    root.nextItem()
+  }
+
+  function resetItemState() {
+    root.ticket = -1
+    root.phase = ""
+    root.candidates = []
+    root.candidateIndex = 0
+    root.details = null
+    root.coverQueue = []
+    root.coverIndex = 0
+    root.wallpaperQueue = []
+    root.wallpaperIndex = 0
+    root.gotCoverFile = ""
+    root.gotCoverUrl = ""
+    root.gotWallpaperFile = ""
+    root.gotWallpaperUrl = ""
+    root.gotDescription = ""
+    root.gotTags = []
+    root.lastError = ""
+    root.directSteamTried = false
+    root.fromDirectSteam = false
+    root.searched = false
+    root.lookupSource = ""
+    root.lookupId = ""
+    root.disarmWatchdog()
+  }
+
+  function nextItem() {
+    if (!root.running) return
+    if (root.queue.length === 0) {
+      root.finishRun()
+      return
+    }
+    root.currentEntry = root.queue.shift()
+    root.currentId = root.currentEntry.id
+    root.attempted[root.currentId + ":" + root.currentEntry.mode] = true
+    const item = LibraryModel.itemById(root.currentId)
+    if (!item.id || !root.hasSources(item.kind)) {
+      root.finishItem(false, "No metadata database is available for this item.", true)
+      return
+    }
+    const needs = root.currentEntry.mode === "explicit" ? root.explicitNeeds(item) : root.missingParts(item)
+    if (root.currentEntry.mode !== "explicit" && !root.hasMissing(needs)) {
+      root.finishItem(false, "", true)
+      return
+    }
+    root.currentKind = String(item.kind || "")
+    root.currentName = String(item.name || "").trim()
+    root.currentStore = String(item.store || "")
+    root.currentStoreId = String(item.storeId || "")
+    root.currentNeeds = needs
+    root.resetItemState()
+    if (root.currentName === "") {
+      root.finishItem(false, "This game has no name to search for.")
+      return
+    }
+    root.startLookup()
+  }
+
+  function startLookup() {
+    if (!root.running || root.currentId === "") return
+    if (!root.directSteamTried && root.currentStore === "Steam" && /^\d+$/.test(root.currentStoreId)) {
+      root.directSteamTried = true
+      root.fromDirectSteam = true
+      root.lookupSource = "steam"
+      root.lookupId = root.currentStoreId
+      root.startDetails("steam", root.currentStoreId)
+      return
+    }
+    root.startSearch()
+  }
+
+  function startSearch() {
+    if (!root.running) return
+    const sourceIds = root.activeSourceIds()
+    if (sourceIds.length === 0) {
+      root.finishItem(false, "No metadata database is available for this game.")
+      return
+    }
+    root.searched = true
+    root.fromDirectSteam = false
+    root.phase = "search"
+    root.ticket = MetadataBridge.search(root.currentName, sourceIds)
+    root.armWatchdog()
+  }
+
+  function startDetails(source, id) {
+    if (!root.running) return
+    root.lookupSource = String(source || "")
+    root.lookupId = String(id || "")
+    root.details = null
+    root.phase = "details"
+    root.ticket = MetadataBridge.details(root.lookupSource, root.lookupId)
+    root.armWatchdog()
+  }
+
+  function normalizeName(value) {
+    let text = String(value || "").toLowerCase()
+    text = text.replace(/[™®©]/g, "").replace(/['’`]/g, "").replace(/&/g, " and ")
+    text = text.replace(/[^a-z0-9\u00c0-\u024f\u0600-\u06ff]+/g, " ").trim()
+    return text
+  }
+
+  function rankCandidates(found, term, needs) {
+    const wanted = root.normalizeName(term)
+    const wantedTokens = wanted.split(" ").filter(Boolean)
+    const scored = []
+    for (let i = 0; i < found.length; ++i) {
+      const candidate = found[i]
+      const name = root.normalizeName(candidate.name)
+      let score = 0
+      if (wanted !== "" && name !== "" && name === wanted) score += 1000
+      else if (wanted !== "" && name !== "" && (name.indexOf(wanted) === 0 || wanted.indexOf(name) === 0)) score += 450
+      else if (wanted !== "" && name !== "" && (name.indexOf(wanted) >= 0 || wanted.indexOf(name) >= 0)) score += 320
+      else if (wantedTokens.length > 0) {
+        const nameTokens = name.split(" ").filter(Boolean)
+        let shared = 0
+        for (const token of wantedTokens) if (nameTokens.indexOf(token) >= 0) ++shared
+        score += Math.round(180 * shared / wantedTokens.length)
+      }
+      if (needs.wantText && candidate.source === "steam") score += 60
+      if (needs.wantText && candidate.source === "steamgriddb") score -= 5
+      scored.push({ candidate: candidate, score: score, index: i })
+    }
+    scored.sort((a, b) => b.score - a.score || a.index - b.index)
+    return scored.map(entry => entry.candidate)
+  }
+
+  function tryNextCandidate() {
+    if (!root.running) return
+    const limit = Math.min(root.candidates.length, 3)
+    if (root.candidateIndex >= limit) {
+      root.finishItem(false, root.lastError !== "" ? root.lastError : "No metadata was found for this game.")
+      return
+    }
+    const candidate = root.candidates[root.candidateIndex]
+    root.candidateIndex += 1
+    root.fromDirectSteam = false
+    root.startDetails(candidate.source, candidate.id)
+  }
+
+  function handleSearchDone(ticket, found, message) {
+    if (!root.running || ticket !== root.ticket) return
+    root.ticket = -1
+    root.disarmWatchdog()
+    if (message !== "" || !found || found.length === 0) {
+      root.finishItem(false, message !== "" ? message : "No matches were found for this game.")
+      return
+    }
+    root.candidates = root.rankCandidates(found, root.currentName, root.currentNeeds)
+    root.candidateIndex = 0
+    root.tryNextCandidate()
+  }
+
+  function handleDetailsFailure(message) {
+    root.lastError = message !== "" ? message : "No metadata was found for this game."
+    if (root.fromDirectSteam && !root.searched) {
+      root.fromDirectSteam = false
+      root.startSearch()
+      return
+    }
+    if (root.searched && root.candidateIndex < Math.min(root.candidates.length, 3)) {
+      root.tryNextCandidate()
+      return
+    }
+    root.finishItem(false, root.lastError)
+  }
+
+  function handleDetailsDone(ticket, map, message) {
+    if (!root.running || ticket !== root.ticket) return
+    root.ticket = -1
+    root.disarmWatchdog()
+    if (message !== "" || !map) {
+      root.handleDetailsFailure(message)
+      return
+    }
+    const hasAnything = String(map.title || "") !== "" || String(map.description || "") !== ""
+                       || (map.tags && map.tags.length > 0)
+                       || (map.covers && map.covers.length > 0)
+                       || (map.wallpapers && map.wallpapers.length > 0)
+    if (!hasAnything) {
+      root.handleDetailsFailure("No metadata was found for this game.")
+      return
+    }
+    root.details = map
+    root.receiveDetails(map)
+  }
+
+  function pickCovers(list) {
+    const valid = (list || []).filter(art => art && art.url)
+    const portrait = valid.filter(art => !art.width || !art.height || art.height >= art.width)
+    const rest = valid.filter(art => art.width > 0 && art.height > 0 && art.height < art.width)
+    return portrait.concat(rest)
+  }
+
+  function pickWallpapers(list) {
+    const valid = (list || []).filter(art => art && art.url)
+    const wide = valid.filter(art => !art.width || !art.height || art.width >= art.height)
+    const rest = valid.filter(art => art.width > 0 && art.height > 0 && art.width < art.height)
+    const heroes = wide.filter(art => String(art.style || "") === "hero")
+    const others = wide.filter(art => String(art.style || "") !== "hero")
+    return heroes.concat(others, rest)
+  }
+
+  function receiveDetails(map) {
+    const needs = root.currentNeeds
+    let useful = false
+    if (needs.wantText) {
+      const description = String(map.description || "").trim()
+      if (description !== "") { root.gotDescription = description; useful = true }
+      if (map.tags && map.tags.length > 0) { root.gotTags = map.tags.slice(0); useful = true }
+    }
+    const covers = needs.wantCover ? root.pickCovers(map.covers || []) : []
+    const wallpapers = needs.wantWallpaper ? root.pickWallpapers(map.wallpapers || []) : []
+    if (covers.length > 0 || wallpapers.length > 0) useful = true
+    if (!useful) {
+      if (root.fromDirectSteam && !root.searched) {
+        root.fromDirectSteam = false
+        root.startSearch()
+        return
+      }
+      if (root.searched && root.candidateIndex < Math.min(root.candidates.length, 3)) {
+        root.lastError = "No matching metadata was found for this game."
+        root.tryNextCandidate()
+        return
+      }
+      root.finishItem(false, root.lastError !== "" ? root.lastError : "No matching metadata was found for this game.")
+      return
+    }
+    root.coverQueue = covers
+    root.wallpaperQueue = wallpapers
+    root.startCoverDownloads()
+  }
+
+  function startCoverDownloads() {
+    if (!root.running) return
+    if (!root.currentNeeds.wantCover) {
+      root.startWallpaperDownloads()
+      return
+    }
+    const limit = Math.min(root.coverQueue.length, 2)
+    while (root.coverIndex < limit) {
+      const art = root.coverQueue[root.coverIndex]
+      root.coverIndex += 1
+      if (!art || !art.url) continue
+      root.phase = "cover"
+      root.ticket = MetadataBridge.download(root.lookupSource, String(art.url))
+      root.armWatchdog()
+      return
+    }
+    root.startWallpaperDownloads()
+  }
+
+  function startWallpaperDownloads() {
+    if (!root.running) return
+    if (!root.currentNeeds.wantWallpaper) {
+      root.applyAndFinish()
+      return
+    }
+    const limit = Math.min(root.wallpaperQueue.length, 3)
+    while (root.wallpaperIndex < limit) {
+      const art = root.wallpaperQueue[root.wallpaperIndex]
+      root.wallpaperIndex += 1
+      if (!art || !art.url) continue
+      root.phase = "wallpaper"
+      root.ticket = MetadataBridge.download(root.lookupSource, String(art.url))
+      root.armWatchdog()
+      return
+    }
+    root.applyAndFinish()
+  }
+
+  function storeCroppedPicture(url, shape) {
+    const picture = LibraryModel.openPicture(url)
+    if (!picture || !picture.ok) return null
+    const view = LibraryModel.cropStep(shape, picture.width, picture.height, {}, "fill", 0, 0)
+    const saved = LibraryModel.saveCrop(picture.url, shape, view)
+    if (!saved || !saved.ok) return null
+    return saved
+  }
+
+  function handleDownloadDone(ticket, url, message) {
+    if (!root.running || ticket !== root.ticket) return
+    root.ticket = -1
+    root.disarmWatchdog()
+    if (root.phase === "cover") {
+      if (message === "" && url) {
+        const saved = root.storeCroppedPicture(url, "cover")
+        if (saved) {
+          root.gotCoverFile = saved.file
+          root.gotCoverUrl = saved.url
+          root.startWallpaperDownloads()
+          return
+        }
+      }
+      if (root.coverIndex < Math.min(root.coverQueue.length, 2)) root.startCoverDownloads()
+      else root.startWallpaperDownloads()
+      return
+    }
+    if (root.phase === "wallpaper") {
+      if (message === "" && url) {
+        const saved = root.storeCroppedPicture(url, "wallpaper")
+        if (saved) {
+          root.gotWallpaperFile = saved.file
+          root.gotWallpaperUrl = saved.url
+          root.applyAndFinish()
+          return
+        }
+      }
+      if (root.wallpaperIndex < Math.min(root.wallpaperQueue.length, 3)) root.startWallpaperDownloads()
+      else root.applyAndFinish()
+    }
+  }
+
+  function applyAndFinish() {
+    if (!root.running) return
+    const item = LibraryModel.itemById(root.currentId)
+    if (!item || !item.id) {
+      root.finishItem(false, "This game is no longer in the library.")
+      return
+    }
+    const explicit = root.currentEntry && root.currentEntry.mode === "explicit"
+    const data = {
+      id: item.id,
+      kind: item.kind,
+      parentId: item.parentId || "",
+      name: item.name || "",
+      description: item.description || "",
+      target: item.target || "",
+      tags: item.tags || [],
+      hue: item.hue === undefined ? 0 : item.hue,
+      coverFile: item.coverFile || "",
+      wallpaperFile: item.wallpaperFile || "",
+      emulator: item.emulator || "",
+      core: item.core || ""
+    }
+    let changed = false
+    if (root.currentNeeds.wantText) {
+      if (root.gotDescription !== "" && (explicit || String(data.description).trim() === "")) {
+        data.description = root.gotDescription
+        changed = true
+      }
+      if (root.gotTags.length > 0 && (explicit || data.tags.length === 0)) {
+        data.tags = root.gotTags.slice(0)
+        changed = true
+      }
+    }
+    if (root.gotCoverFile !== "" && String(data.coverFile || "") !== String(root.gotCoverFile)) {
+      data.coverFile = root.gotCoverFile
+      changed = true
+    }
+    if (root.gotWallpaperFile !== "" && String(data.wallpaperFile || "") !== String(root.gotWallpaperFile)) {
+      data.wallpaperFile = root.gotWallpaperFile
+      changed = true
+    }
+    if (!changed) {
+      root.finishItem(false, root.lastError !== "" ? root.lastError : "No new metadata was found for this game.")
+      return
+    }
+    data.quiet = true
+    const problem = LibraryModel.saveItem(data)
+    if (problem !== "") {
+      root.finishItem(false, problem)
+      return
+    }
+    root.finishItem(true, "")
+  }
+
+  function finishItem(updated, error, skipped) {
+    root.ticket = -1
+    root.phase = ""
+    root.disarmWatchdog()
+    root.doneCount += 1
+    if (skipped === true) {
+      // A game that became complete (or has no metadata source) is simply left alone.
+    } else if (updated) {
+      root.updatedCount += 1
+      root.consecutiveFailures = 0
+    } else {
+      root.failedCount += 1
+      root.consecutiveFailures += 1
+      root.lastError = error || ""
+    }
+    root.currentEntry = null
+    root.currentId = ""
+    root.currentNeeds = ({})
+    // A blocked or filtered site should not keep an automatic check busy for every game; the next visit tries again.
+    // A user-requested multi-selection is finished for every chosen game instead.
+    if (!root.explicitRun && root.consecutiveFailures >= 4 && root.queue.length > 0) root.queue = []
+    Qt.callLater(() => root.nextItem())
+  }
+
+  function finishRun() {
+    root.running = false
+    root.phase = ""
+    root.ticket = -1
+    root.disarmWatchdog()
+    const updated = root.updatedCount
+    const failed = root.failedCount
+    const total = root.totalCount
+    const explicit = root.explicitRun
+    root.currentEntry = null
+    root.currentId = ""
+    root.currentNeeds = ({})
+    root.updatedCount = 0
+    root.failedCount = 0
+    root.doneCount = 0
+    root.totalCount = 0
+    root.consecutiveFailures = 0
+    root.explicitRun = false
+    root.finished(updated, failed, total, explicit)
+  }
+
+  Timer {
+    id: watchdog
+    interval: 60000
+    repeat: false
+    onTriggered: root.handleWatchdog()
+  }
+  function armWatchdog() { watchdog.restart() }
+  function disarmWatchdog() { watchdog.stop() }
+
+  function handleWatchdog() {
+    if (!root.running || root.ticket === -1) return
+    root.ticket = -1
+    root.lastError = "The metadata request took too long."
+    if (root.phase === "search") {
+      root.finishItem(false, root.lastError)
+      return
+    }
+    if (root.phase === "details") {
+      root.handleDetailsFailure(root.lastError)
+      return
+    }
+    if (root.phase === "cover") {
+      if (root.coverIndex < Math.min(root.coverQueue.length, 2)) root.startCoverDownloads()
+      else root.startWallpaperDownloads()
+      return
+    }
+    if (root.phase === "wallpaper") {
+      if (root.wallpaperIndex < Math.min(root.wallpaperQueue.length, 3)) root.startWallpaperDownloads()
+      else root.applyAndFinish()
+    }
+  }
+
+  Connections {
+    target: MetadataBridge
+    function onSearchDone(ticket, found, message) { root.handleSearchDone(ticket, found, message) }
+    function onDetailsDone(ticket, map, message) { root.handleDetailsDone(ticket, map, message) }
+    function onDownloadDone(ticket, url, message) { root.handleDownloadDone(ticket, url, message) }
+  }
+}

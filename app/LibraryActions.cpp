@@ -268,6 +268,7 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   m[QStringLiteral("protected")] = rancha::isProtectedSection(item.id, item.parentId);
   m[QStringLiteral("missing")] = missingIds_.count(item.id) > 0;
   m[QStringLiteral("store")] = storeState.store;
+  m[QStringLiteral("storeId")] = storeState.storeId;
   m[QStringLiteral("storeNotInstalled")] = storeState.notInstalled;
   m[QStringLiteral("isRunning")] = runningIds_.contains(QString::fromStdString(item.id));
   const auto at = byId_.find(item.id);
@@ -868,6 +869,16 @@ bool LibraryModel::hasWallpaper(const QString& kind, const QString& parentId) co
   return !section || !rancha::isAppsSection(items_[*section]);
 }
 
+QVariantList LibraryModel::gameMetadataItems() const {
+  QVariantList out;
+  for (const rancha::Item& item : items_) {
+    if (item.kind != rancha::ItemKind::Launchable) continue;
+    if (!rancha::opensGameScreen(items_, byId_, item)) continue;
+    out.append(itemMap(item));
+  }
+  return out;
+}
+
 QVariantList LibraryModel::storeImportList() const {
   if (!repo_) return {};
   const std::string home = QDir::homePath().toStdString();
@@ -928,6 +939,8 @@ QString LibraryModel::importStoreGames(const QVariantList& games) {
 
 QString LibraryModel::saveItem(const QVariantMap& data) {
   if (!repo_) return notOpen();
+  // Background metadata updates use quiet so they do not move the view or overwrite the status line.
+  const bool quiet = data.value(QStringLiteral("quiet")).toBool();
   const QString name = data.value(QStringLiteral("name")).toString().trimmed();
   if (name.isEmpty()) return QStringLiteral("Give it a name first.");
   const QString id = data.value(QStringLiteral("id")).toString();
@@ -950,7 +963,7 @@ QString LibraryModel::saveItem(const QVariantMap& data) {
       input.emulator = nullableOf(data, QStringLiteral("emulator"));
       input.core = nullableOf(data, QStringLiteral("core"));
       savedId = repo_->createItem(input).id;
-      setStatus(QStringLiteral("Added “%1”.").arg(name));
+      if (!quiet) setStatus(QStringLiteral("Added “%1”.").arg(name));
     } else {
       rancha::ItemPatch patch;
       patch.name = name.toStdString();
@@ -966,7 +979,7 @@ QString LibraryModel::saveItem(const QVariantMap& data) {
       removedCover = result.removedCover;
       removedWallpaper = result.removedWallpaper;
       savedId = result.item.id;
-      setStatus(QStringLiteral("Saved “%1”.").arg(name));
+      if (!quiet) setStatus(QStringLiteral("Saved “%1”.").arg(name));
     }
     if (covers_) {
       covers_->remove(removedCover);
@@ -974,8 +987,10 @@ QString LibraryModel::saveItem(const QVariantMap& data) {
     }
     lastSavedId_ = QString::fromStdString(savedId);
     refresh();
-    const int row = rowOf(lastSavedId_);
-    if (row >= 0) emit revealRow(row);
+    if (!quiet) {
+      const int row = rowOf(lastSavedId_);
+      if (row >= 0) emit revealRow(row);
+    }
     return {};
   } catch (const std::exception& error) {
     return QString::fromUtf8(error.what());
@@ -1945,6 +1960,7 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
     state.cover = map.value(QStringLiteral("cover")).toString();
     state.store = map.value(QStringLiteral("store")).toString() == QLatin1String("steam") ? QStringLiteral("Steam")
                                                                                           : QStringLiteral("Epic Games");
+    state.storeId = map.value(QStringLiteral("storeId")).toString();
     states.insert(target, state);
     if (name.isEmpty()) continue;
     const std::string wantedId = map.value(QStringLiteral("itemId")).toString().toStdString();

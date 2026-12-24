@@ -1229,10 +1229,12 @@ void GameStoresBridge::fetchEpicAll() {
 }
 
 void GameStoresBridge::downloadCover(const QString& key, const QString& url) {
-  if (!games_.contains(key) || url.isEmpty()) return;
+  if (!games_.contains(key) || url.isEmpty() || coverInFlightKeys_.contains(key)) return;
   ++coversInFlight_;
+  coverInFlightKeys_.insert(key);
   QNetworkRequest request{QUrl(url)};
   request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
+  request.setTransferTimeout(30000);
   QNetworkReply* reply = network_->get(request);
   activeReplies_.append(reply);
   connect(reply, &QNetworkReply::finished, this, [this, reply, key, url] {
@@ -1241,6 +1243,7 @@ void GameStoresBridge::downloadCover(const QString& key, const QString& url) {
     const QNetworkReply::NetworkError error = reply->error();
     reply->deleteLater();
     --coversInFlight_;
+    coverInFlightKeys_.remove(key);
     if (error == QNetworkReply::NoError && !bytes.isEmpty() && games_.contains(key)) {
       Game& game = games_[key];
       const QString ext = QUrl(url).path().endsWith(QLatin1String(".png"), Qt::CaseInsensitive) ? QStringLiteral(".png")
@@ -1267,7 +1270,24 @@ void GameStoresBridge::downloadCover(const QString& key, const QString& url) {
 }
 
 void GameStoresBridge::requestCover(Game& game) {
-  if (game.coverPath.isEmpty() && !game.coverUrl.isEmpty()) downloadCover(game.key, game.coverUrl);
+  const bool haveCover = !game.coverPath.isEmpty() && QFileInfo::exists(game.coverPath);
+  if (!haveCover && !game.coverUrl.isEmpty()) downloadCover(game.key, game.coverUrl);
+}
+
+void GameStoresBridge::retryMissingCovers() {
+  bool cleared = false;
+  for (auto it = games_.begin(); it != games_.end(); ++it) {
+    Game& game = it.value();
+    if (!game.coverPath.isEmpty() && !QFileInfo::exists(game.coverPath)) {
+      game.coverPath.clear();
+      cleared = true;
+    }
+    if (!game.coverPath.isEmpty() || game.coverUrl.isEmpty()) continue;
+    if (!game.installed && game.localCover.isEmpty() && game.owners.isEmpty()) continue;
+    if (coverInFlightKeys_.contains(game.key)) continue;
+    downloadCover(game.key, game.coverUrl);
+  }
+  if (cleared) save();
 }
 
 void GameStoresBridge::finishCovers() {}

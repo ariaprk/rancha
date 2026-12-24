@@ -186,6 +186,8 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QVariantMap newItemDefaults(const QString& kind) const;
   // Games (apps and games outside the Applications section) can have a wallpaper for the game screen.
   Q_INVOKABLE bool hasWallpaper(const QString& kind, const QString& parentId) const;
+  // All launchable games (store-imported and custom ones), as item maps for the automatic metadata check.
+  Q_INVOKABLE QVariantList gameMetadataItems() const;
   // Creates (no "id") or updates an item from the editor's fields. Returns "" or the error text.
   Q_INVOKABLE QString saveItem(const QVariantMap& data);
   // The id of the item saved last by saveItem (a new item's id is only known after it is added).
@@ -328,6 +330,7 @@ class LibraryModel : public QAbstractListModel {
     bool notInstalled = false;
     QString cover;
     QString store;
+    QString storeId;
   };
   StoreUiState storeStateFor(const rancha::Item& item) const;
   QHash<QString, StoreUiState> storeStates_;

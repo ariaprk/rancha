@@ -9,6 +9,8 @@ import Rancha
 ApplicationWindow {
   id: window
 
+  property bool wasInGames: false
+
   // The sounds follow Settings (on/off, which sound pack).
   Binding { target: SoundBridge; property: "enabled"; value: SettingsBridge.sounds }
   Binding { target: SoundBridge; property: "pack"; value: SettingsBridge.soundPack }
@@ -19,6 +21,7 @@ ApplicationWindow {
     GameStoresBridge.start()
     const known = LibraryModel.syncStoreGames(GameStoresBridge.gamesForLibrary())
     GameStoresBridge.setItemIds(known)
+    Qt.callLater(() => window.updateGameMetadataWatch())
     // A song whose file is no longer there (renamed or deleted) has no use: remove it from the library, Home's
     // Recent and every playlist. Songs on an unplugged drive are kept (until the folder is scanned again).
     Qt.callLater(function () {
@@ -76,7 +79,10 @@ ApplicationWindow {
   // "whoosh" when the library goes to another section or folder; "notify" when the status line shows a message.
   Connections {
     target: LibraryModel
-    function onLocationChanged() { SoundBridge.play("whoosh") }
+    function onLocationChanged() {
+      SoundBridge.play("whoosh")
+      window.updateGameMetadataWatch()
+    }
     function onStatusChanged() { if (LibraryModel.status !== "") SoundBridge.play("notify") }
     // Bringing a hidden store game back: rebuild its store state (and restore its entry if it was moved).
     function onHiddenChanged() {
@@ -92,11 +98,45 @@ ApplicationWindow {
     function onGamesChanged() {
       const known = LibraryModel.syncStoreGames(GameStoresBridge.gamesForLibrary())
       GameStoresBridge.setItemIds(known)
+      if (window.inGamesSection()) window.scheduleGameMetadata()
     }
     function onCoversChanged() {
       const known = LibraryModel.syncStoreGames(GameStoresBridge.gamesForLibrary())
       GameStoresBridge.setItemIds(known)
     }
+  }
+
+  function inGamesSection() {
+    if (LibraryModel.viewType !== "folder") return false
+    const crumbs = LibraryModel.breadcrumb || []
+    return crumbs.length > 0 && String(crumbs[0].id) === "games"
+  }
+  function updateGameMetadataWatch() {
+    const now = window.inGamesSection()
+    if (now && !window.wasInGames) window.scheduleGameMetadata()
+    window.wasInGames = now
+  }
+  function scheduleGameMetadata() {
+    if (window.inGamesSection()) gameMetadataTimer.restart()
+  }
+  Timer {
+    id: gameMetadataTimer
+    interval: 600
+    repeat: false
+    onTriggered: {
+      if (!window.inGamesSection()) return
+      GameStoresBridge.retryMissingCovers()
+      autoMetadata.checkGames()
+    }
+  }
+  function openMetadataFor(id) {
+    const item = LibraryModel.itemById(id)
+    if (!item.id) return
+    quickMetadata.itemId = id
+    quickMetadata.start(item.kind, String(item.name || "").trim(),
+                        { name: item.name || "", description: item.description || "",
+                          tagsText: (item.tags || []).join(", ") },
+                        LibraryModel.hasWallpaper(String(item.kind || ""), String(item.parentId || "")))
   }
 
   // "Add several files at once…": the file types of the open section (TopBar.addSection); Home and the user's own
@@ -517,7 +557,48 @@ ApplicationWindow {
   }
   FolderImportDialog {}                    // opens by itself while LibraryModel.folderImport is active
   SteamImportDialog {}                     // opens by itself while LibraryModel.steamImport is active (R10c)
-  ItemEditorDialog { id: editor }
+  ItemEditorDialog {
+    id: editor
+    onItemSaved: (id, metadataApplied) => {
+      if (id !== "" && !metadataApplied && LibraryModel.opensGameScreen(id)) autoMetadata.checkGame(id)
+    }
+  }
+  // The right-click "Fetch metadata" for one item, without opening the full editor first.
+  MetadataFetchDialog {
+    id: quickMetadata
+    property string itemId: ""
+    onApplied: (result) => {
+      const item = LibraryModel.itemById(quickMetadata.itemId)
+      if (!item.id) return
+      const data = {
+        id: item.id,
+        kind: item.kind,
+        parentId: item.parentId || "",
+        name: result.name !== undefined ? result.name : (item.name || ""),
+        description: result.description !== undefined ? result.description : (item.description || ""),
+        target: item.target || "",
+        tags: result.tags !== undefined ? result.tags : (item.tags || []),
+        hue: item.hue === undefined ? 0 : item.hue,
+        coverFile: result.coverFile !== undefined ? result.coverFile : (item.coverFile || ""),
+        wallpaperFile: result.wallpaperFile !== undefined ? result.wallpaperFile : (item.wallpaperFile || ""),
+        emulator: item.emulator || "",
+        core: item.core || ""
+      }
+      const problem = LibraryModel.saveItem(data)
+      if (problem !== "") LibraryModel.showStatus(problem)
+    }
+  }
+  MetadataAutoFetch {
+    id: autoMetadata
+    onFinished: (updated, failed, total, explicitRun) => {
+      if (!explicitRun) return
+      if (updated > 0)
+        LibraryModel.showStatus(updated === 1 ? "Metadata fetched for 1 game."
+                                              : "Metadata fetched for " + updated + " games.")
+      else if (failed > 0)
+        LibraryModel.showStatus("No metadata could be fetched for the selected games.")
+    }
+  }
   MoveDialog { id: moveDialog }
   HiddenGamesDialog { id: hiddenDialog }
   DeleteDialog { id: deleteDialog }
@@ -533,6 +614,11 @@ ApplicationWindow {
     onHideRequested: (ids) => {
       const problem = LibraryModel.hideItems(ids)
       if (problem !== "") LibraryModel.showStatus(problem)
+    }
+    onFetchMetadataRequested: (ids) => {
+      if (!ids || ids.length === 0) return
+      if (ids.length === 1) window.openMetadataFor(ids[0])
+      else autoMetadata.fetchForItems(ids)
     }
     onLocateRequested: (id, folder) => {
       if (folder) {
