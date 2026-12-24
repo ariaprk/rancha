@@ -16,12 +16,17 @@ class CoreInfo : public QObject {
   Q_PROPERTY(QString version READ version CONSTANT)
   Q_PROPERTY(QString sortDemo READ sortDemo CONSTANT)
   Q_PROPERTY(QString dataFolder READ dataFolder CONSTANT)  // Settings > About > "Your data" (Q7)
+  // Whether the app can animate changing the window between normal and maximized with its own lightweight
+  // snapshot overlay. Windows and X11 support it; Wayland does not let a client place or move a top-level window,
+  // so the compositor's own maximize/restore is used there instead.
+  Q_PROPERTY(bool customWindowMotion READ customWindowMotion CONSTANT)
 
  public:
   explicit CoreInfo(QObject* parent = nullptr);
   QString version() const;
   QString sortDemo() const;
   QString dataFolder() const;
+  bool customWindowMotion() const;
   // The mouse position on the screen (device-independent pixels, like QWindow::x/y). DragArea moves the window by it
   // on Windows: the position inside the moving window would lag behind and make the window jump.
   Q_INVOKABLE QPointF cursorPos() const;
@@ -40,12 +45,7 @@ class CoreInfo : public QObject {
   // the id for "image://rancha-windowshot/<id>", or "" if grabbing failed (the caller then animates the window
   // itself with animateWindow).
   Q_INVOKABLE QString captureWindow(QWindow* window);
-  // A picture of the window laid out at `layoutRect`'s size (its final look), taken without showing it: the window
-  // is hidden from the desktop while it is put into the final window state and size for one hidden
-  // layout+render pass, then put back exactly as it was. Used so the maximize / restore move ends on a picture
-  // that matches the real window. Returns an id like captureWindow, or "" when hiding the window is not available
-  // (the caller then uses captureWindow only).
-  Q_INVOKABLE QString captureWindowAt(QWindow* window, const QRectF& layoutRect, bool maximized);
+  Q_INVOKABLE void releaseWindowShots();  // free the full-window picture once the move is over
   static QImage windowShot(const QString& id, QSize* size);
 
  private:

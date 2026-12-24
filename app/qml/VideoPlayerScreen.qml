@@ -498,12 +498,37 @@ Item {
     scale: wbArea.pressed ? 0.9 : 1
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-    Icon {
+    Icon {  // ordinary glyphs (minimize, close, ...)
+      visible: wb.iconName !== "maximize" && wb.iconName !== "restore"
       anchors.centerIn: parent
       name: wb.iconName
       size: 15
       lineWidth: 1.6
       color: wbArea.containsMouse ? "white" : Qt.rgba(1, 1, 1, 0.78)
+    }
+    Icon {  // maximize / restore crossfade, so the control does not flicker when the window state changes
+      anchors.centerIn: parent
+      name: "maximize"
+      size: 15
+      lineWidth: 1.6
+      color: wbArea.containsMouse ? "white" : Qt.rgba(1, 1, 1, 0.78)
+      visible: wb.iconName === "maximize" || wb.iconName === "restore"
+      opacity: wb.iconName === "maximize" ? 1 : 0
+      scale: wb.iconName === "maximize" ? 1 : 0.72
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+      Behavior on scale { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
+    }
+    Icon {
+      anchors.centerIn: parent
+      name: "restore"
+      size: 15
+      lineWidth: 1.6
+      color: wbArea.containsMouse ? "white" : Qt.rgba(1, 1, 1, 0.78)
+      visible: wb.iconName === "maximize" || wb.iconName === "restore"
+      opacity: wb.iconName === "restore" ? 1 : 0
+      scale: wb.iconName === "restore" ? 1 : 0.72
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+      Behavior on scale { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
     }
     MouseArea {
       id: wbArea

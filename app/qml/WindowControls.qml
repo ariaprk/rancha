@@ -75,17 +75,25 @@ Row {
       else root.win.showMaximized()
     }
     Rectangle {  // maximize: one rounded square
-      visible: !root.maximized
+      visible: opacity > 0
       anchors.centerIn: parent
       width: 11; height: 11; radius: 3; antialiasing: true
       color: "transparent"
       border.width: 1.8
       border.color: maxBtn.glyphColor
+      opacity: root.maximized ? 0 : 1
+      scale: root.maximized ? 0.72 : 1
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+      Behavior on scale { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
       Behavior on border.color { ColorAnimation { duration: ThemeBridge.fastMs } }
     }
     Item {  // restore: a square in front, two edges of the one behind
-      visible: root.maximized
+      visible: opacity > 0
       anchors.fill: parent
+      opacity: root.maximized ? 1 : 0
+      scale: root.maximized ? 1 : 0.72
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
+      Behavior on scale { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
       Rectangle {
         x: 1; y: 4; width: 9; height: 9; radius: 2.5; antialiasing: true
         color: "transparent"
