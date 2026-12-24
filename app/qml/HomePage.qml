@@ -625,53 +625,57 @@ Item {
       }
     }
 
-    SectionIcon {
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      anchors.rightMargin: 8
-      anchors.bottomMargin: 4
-      size: 76
-      source: "../assets/icons/" + root.sectionIcons[tile.def.id] + ".png"
-      tint: root.sectionColor(tile.def, false)
-      tint2: root.sectionColor(tile.def, true)
-      opacity: 0.13
-    }
-
-    Icon {
-      anchors.right: parent.right
-      anchors.top: parent.top
-      anchors.rightMargin: 10
-      anchors.topMargin: 12
-      name: "chevR"
-      size: 14
-      lineWidth: 2
-      color: ThemeBridge.textDim
-      opacity: tile.hovered ? 1.0 : 0.65
-    }
-
-    Column {
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.bottom: parent.bottom
+    Item {
+      anchors.fill: parent
       anchors.leftMargin: 14
-      anchors.rightMargin: 14
-      anchors.bottomMargin: 13
-      spacing: 1
-      Text {
-        width: parent.width
-        text: tile.def.label
-        color: ThemeBridge.text
-        font.family: ThemeBridge.fontBold
-        font.weight: Font.DemiBold
-        font.pixelSize: 15
-        elide: Text.ElideRight
-      }
-      Text {
-        width: parent.width
-        text: root.sectionSub(tile.def)
-        color: ThemeBridge.textDim
-        font.pixelSize: 11
-        elide: Text.ElideRight
+      anchors.rightMargin: 12
+      anchors.topMargin: 14
+      anchors.bottomMargin: 14
+
+      RowLayout {
+        anchors.fill: parent
+        spacing: 14
+
+        SectionIcon {
+          Layout.preferredWidth: 48
+          Layout.preferredHeight: 48
+          Layout.alignment: Qt.AlignVCenter
+          size: 48
+          source: "../assets/icons/" + root.sectionIcons[tile.def.id] + ".png"
+          tint: root.sectionColor(tile.def, false)
+          tint2: root.sectionColor(tile.def, true)
+        }
+
+        ColumnLayout {
+          Layout.fillWidth: true
+          Layout.alignment: Qt.AlignVCenter
+          spacing: 3
+          Text {
+            Layout.fillWidth: true
+            text: tile.def.label
+            color: ThemeBridge.text
+            font.family: ThemeBridge.fontBold
+            font.weight: Font.DemiBold
+            font.pixelSize: 17
+            elide: Text.ElideRight
+          }
+          Text {
+            Layout.fillWidth: true
+            text: root.sectionSub(tile.def)
+            color: ThemeBridge.textDim
+            font.pixelSize: 12
+            elide: Text.ElideRight
+          }
+        }
+
+        Icon {
+          Layout.alignment: Qt.AlignVCenter
+          name: "chevR"
+          size: 16
+          lineWidth: 2
+          color: ThemeBridge.textDim
+          opacity: tile.hovered ? 1.0 : 0.55
+        }
       }
     }
 
