@@ -2663,7 +2663,7 @@ QString VideoPlayer::showKeyFor(const QString& path) const {
   cleaned.remove(QRegularExpression(QStringLiteral(R"(\[[^\]]*\])")));
   cleaned.remove(QRegularExpression(QStringLiteral(R"(\([^)]*\))")));
   cleaned.remove(QRegularExpression(
-      QStringLiteral(R"(?i)(?:[._ -]*(?:s\d{1,2}e\d{1,2}|\d{1,2}x\d{1,2}|ep?[ ._-]?\d{1,3}|season[ ._-]?\d+|episode[ ._-]?\d+))(?=$|[._ -])")));
+      QStringLiteral(R"RE((?i)(?:[._ -]*(?:s\d{1,2}e\d{1,2}|\d{1,2}x\d{1,2}|ep?[ ._-]?\d{1,3}|season[ ._-]?\d+|episode[ ._-]?\d+))(?=$|[._ -]))RE")));
   cleaned.remove(QRegularExpression(QStringLiteral(R"((?:[._ -]+\d{1,3})+$)")));
   cleaned.replace(QRegularExpression(QStringLiteral(R"([._ -]+)")), QStringLiteral(" "));
   cleaned = cleaned.trimmed();

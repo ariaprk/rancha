@@ -1240,7 +1240,7 @@ Item {
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             preventStealing: true
-            onEntered: (mouse) => { seekBar.hovered = true; seekBar.hoverRatio = seekBar.ratioAt(mouse.x); seekBar.requestPreviewAt(mouse.x); root.showChrome(); }
+            onEntered: { seekBar.hovered = true; seekBar.hoverRatio = seekBar.ratioAt(seekMouse.mouseX); seekBar.requestPreviewAt(seekMouse.mouseX); root.showChrome(); }
             onExited: { if (!seekBar.dragging) { seekBar.hovered = false; seekBar.previewBucket = -1; } }
             onPositionChanged: (mouse) => {
               seekBar.hoverRatio = seekBar.ratioAt(mouse.x);
@@ -1850,6 +1850,7 @@ Item {
             }
 
             RowLayout {
+              visible: VideoPlayer.secondarySubtitleTrack > 0
               Layout.fillWidth: true
               Layout.topMargin: 4
               spacing: 10
@@ -1858,6 +1859,7 @@ Item {
               Text { text: root.delayText(VideoPlayer.sub2Delay); color: ThemeBridge.textDim; font.pixelSize: 13 }
             }
             RowLayout {
+              visible: VideoPlayer.secondarySubtitleTrack > 0
               Layout.fillWidth: true
               spacing: 6
               MiniButton { boxHeight: 34; hPadding: 12; label: "-1s"; onClicked: VideoPlayer.setSub2Delay(VideoPlayer.sub2Delay - 1) }
@@ -1939,67 +1941,72 @@ Item {
               wrapMode: Text.WordWrap
             }
 
-            // ---- second subtitle appearance ----------------------------------------------------------
-            RowLayout {
+            // ---- second subtitle appearance (only while a second subtitle is active) --------------
+            ColumnLayout {
+              visible: VideoPlayer.secondarySubtitleTrack > 0
               Layout.fillWidth: true
-              Layout.topMargin: 6
-              spacing: 10
-              Text {
+              spacing: 12
+              RowLayout {
                 Layout.fillWidth: true
-                text: "Second subtitle appearance"
-                color: ThemeBridge.text
-                font.family: ThemeBridge.fontMedium
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
+                Layout.topMargin: 6
+                spacing: 10
+                Text {
+                  Layout.fillWidth: true
+                  text: "Second subtitle appearance"
+                  color: ThemeBridge.text
+                  font.family: ThemeBridge.fontMedium
+                  font.pixelSize: 15
+                  font.weight: Font.DemiBold
+                }
+                MiniButton { label: "Reset"; boxHeight: 32; fontSize: 13; onClicked: root.resetSecondSubtitleLook() }
               }
-              MiniButton { label: "Reset"; boxHeight: 32; fontSize: 13; onClicked: root.resetSecondSubtitleLook() }
-            }
-            TuneSlider { label: "Text size"; from: 20; to: 90; stepSize: 1; current: VideoPlayer.sub2FontSize; display: Math.round(VideoPlayer.sub2FontSize) + " px"; onMoved: (v) => VideoPlayer.sub2FontSize = Math.round(v) }
-            TuneSlider { label: "Vertical position (0 = top, 100 = bottom)"; from: 0; to: 100; stepSize: 1; current: VideoPlayer.sub2Pos; display: Math.round(VideoPlayer.sub2Pos) + "%"; onMoved: (v) => VideoPlayer.sub2Pos = Math.round(v) }
-            TuneSlider { label: "Scale"; from: 0.5; to: 2.5; stepSize: 0.05; current: VideoPlayer.sub2Scale; display: Number(VideoPlayer.sub2Scale).toFixed(2) + "×"; onMoved: (v) => VideoPlayer.sub2Scale = Math.round(v * 100) / 100 }
-            TuneSlider { label: "Background box"; from: 0; to: 100; stepSize: 1; current: VideoPlayer.sub2Background; display: VideoPlayer.sub2Background + "%"; onMoved: (v) => VideoPlayer.sub2Background = Math.round(v) }
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: 10
-              Text { text: "Text color"; color: ThemeBridge.text; font.pixelSize: 13 }
-              Item { Layout.fillWidth: true }
-              Row {
-                spacing: 8
-                Repeater {
-                  model: ["#FFFFFF", "#FFE066", "#66E0FF", "#7CFF8A", "#FF8AD8", "#FFB347"]
-                  delegate: Rectangle {
-                    required property string modelData
-                    width: 28
-                    height: 28
-                    radius: 14
-                    color: modelData
-                    border.width: VideoPlayer.sub2Color.toUpperCase() === modelData ? 3 : 1
-                    border.color: VideoPlayer.sub2Color.toUpperCase() === modelData ? ThemeBridge.tint : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.25)
-                    scale: sw2Mouse.containsMouse ? 1.12 : 1
-                    Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
-                    MouseArea {
-                      id: sw2Mouse
-                      anchors.fill: parent
-                      hoverEnabled: true
-                      cursorShape: Qt.PointingHandCursor
-                      onClicked: VideoPlayer.sub2Color = modelData
+              TuneSlider { label: "Text size"; from: 20; to: 90; stepSize: 1; current: VideoPlayer.sub2FontSize; display: Math.round(VideoPlayer.sub2FontSize) + " px"; onMoved: (v) => VideoPlayer.sub2FontSize = Math.round(v) }
+              TuneSlider { label: "Vertical position (0 = top, 100 = bottom)"; from: 0; to: 100; stepSize: 1; current: VideoPlayer.sub2Pos; display: Math.round(VideoPlayer.sub2Pos) + "%"; onMoved: (v) => VideoPlayer.sub2Pos = Math.round(v) }
+              TuneSlider { label: "Scale"; from: 0.5; to: 2.5; stepSize: 0.05; current: VideoPlayer.sub2Scale; display: Number(VideoPlayer.sub2Scale).toFixed(2) + "×"; onMoved: (v) => VideoPlayer.sub2Scale = Math.round(v * 100) / 100 }
+              TuneSlider { label: "Background box"; from: 0; to: 100; stepSize: 1; current: VideoPlayer.sub2Background; display: VideoPlayer.sub2Background + "%"; onMoved: (v) => VideoPlayer.sub2Background = Math.round(v) }
+              RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Text { text: "Text color"; color: ThemeBridge.text; font.pixelSize: 13 }
+                Item { Layout.fillWidth: true }
+                Row {
+                  spacing: 8
+                  Repeater {
+                    model: ["#FFFFFF", "#FFE066", "#66E0FF", "#7CFF8A", "#FF8AD8", "#FFB347"]
+                    delegate: Rectangle {
+                      required property string modelData
+                      width: 28
+                      height: 28
+                      radius: 14
+                      color: modelData
+                      border.width: VideoPlayer.sub2Color.toUpperCase() === modelData ? 3 : 1
+                      border.color: VideoPlayer.sub2Color.toUpperCase() === modelData ? ThemeBridge.tint : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.25)
+                      scale: sw2Mouse.containsMouse ? 1.12 : 1
+                      Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
+                      MouseArea {
+                        id: sw2Mouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: VideoPlayer.sub2Color = modelData
+                      }
                     }
                   }
                 }
               }
-            }
-            RowLayout {
-              Layout.fillWidth: true
-              spacing: 10
-              Text { Layout.fillWidth: true; text: "Bold"; color: ThemeBridge.text; font.pixelSize: 13 }
-              RSwitch { checked: VideoPlayer.sub2Bold; onToggled: (v) => VideoPlayer.sub2Bold = v }
-            }
-            Text {
-              Layout.fillWidth: true
-              text: "The second subtitle is drawn over the picture with its own style, so its color, size, bold and position stay independent from the main subtitle."
-              color: ThemeBridge.textDim
-              font.pixelSize: 12
-              wrapMode: Text.WordWrap
+              RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Text { Layout.fillWidth: true; text: "Bold"; color: ThemeBridge.text; font.pixelSize: 13 }
+                RSwitch { checked: VideoPlayer.sub2Bold; onToggled: (v) => VideoPlayer.sub2Bold = v }
+              }
+              Text {
+                Layout.fillWidth: true
+                text: "The second subtitle is drawn over the picture with its own style, so its color, size, bold and position stay independent from the main subtitle."
+                color: ThemeBridge.textDim
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+              }
             }
           }
 
