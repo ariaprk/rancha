@@ -9,12 +9,12 @@ Status and decisions: `docs/STATUS.md`. Plan and order of the milestones: `docs/
 ## Download
 
 <!-- LATEST-RELEASE:START -->
-Latest release: **[v2.2.2](https://github.com/ariaprk/rancha/releases/tag/v2.2.2)**
+Latest release: **[v2.2.3](https://github.com/ariaprk/rancha/releases/tag/v2.2.3)**
 
 | System | File | Notes |
 | --- | --- | --- |
-| Linux (x86_64) | [Rancha-2.2.2-linux-x86_64.AppImage](https://github.com/ariaprk/rancha/releases/download/v2.2.2/Rancha-2.2.2-linux-x86_64.AppImage) | `chmod +x` it, then run it. It adds a launcher to your applications list and updates itself. |
-| Windows 10/11 | [Rancha-2.2.2-windows-x86_64.zip](https://github.com/ariaprk/rancha/releases/download/v2.2.2/Rancha-2.2.2-windows-x86_64.zip) | Unzip it and run `rancha.exe`. It installs itself, adds a Start Menu shortcut and updates itself. |
+| Linux (x86_64) | [Rancha-2.2.3-linux-x86_64.AppImage](https://github.com/ariaprk/rancha/releases/download/v2.2.3/Rancha-2.2.3-linux-x86_64.AppImage) | `chmod +x` it, then run it. It adds a launcher to your applications list and updates itself. |
+| Windows 10/11 | [Rancha-2.2.3-windows-x86_64.zip](https://github.com/ariaprk/rancha/releases/download/v2.2.3/Rancha-2.2.3-windows-x86_64.zip) | Unzip it and run `rancha.exe`. It installs itself, adds a Start Menu shortcut and updates itself. |
 
 All releases and older versions: [Releases page](https://github.com/ariaprk/rancha/releases).
 <!-- LATEST-RELEASE:END -->
