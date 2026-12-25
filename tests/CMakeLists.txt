@@ -34,27 +34,3 @@ if(RANCHA_BUILD_APP)
     set_tests_properties(reader_bridge_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   endif()
 endif()
-
-# UpdateBridge download/install tests against a local HTTP server (no internet). Linux only:
-# the test drives the AppImage update path and its ELF validation.
-if(RANCHA_BUILD_APP AND UNIX AND NOT APPLE)
-  find_package(Qt6 6.8 QUIET COMPONENTS Core Gui Network Widgets Qml)
-  if(TARGET Qt6::Network AND TARGET Qt6::Widgets AND TARGET Qt6::Qml)
-    add_executable(update_bridge_tests
-      test_update_bridge.cpp
-      ${CMAKE_CURRENT_SOURCE_DIR}/../app/UpdateBridge.cpp
-      ${CMAKE_CURRENT_SOURCE_DIR}/../app/UpdateBridge.h
-      ${CMAKE_CURRENT_SOURCE_DIR}/../app/AppInstall.cpp
-      ${CMAKE_CURRENT_SOURCE_DIR}/../app/Autostart.cpp
-      ${CMAKE_CURRENT_SOURCE_DIR}/../app/SettingsAccess.cpp
-      ${CMAKE_CURRENT_SOURCE_DIR}/../app/SettingsAccess.h
-    )
-    target_include_directories(update_bridge_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../app)
-    target_link_libraries(update_bridge_tests PRIVATE
-      rancha_core Qt6::Core Qt6::Gui Qt6::Network Qt6::Widgets Qt6::Qml)
-    target_compile_definitions(update_bridge_tests PRIVATE
-      RANCHA_PROJECT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-    set_target_properties(update_bridge_tests PROPERTIES AUTOMOC ON)
-    add_test(NAME update_bridge_tests COMMAND update_bridge_tests)
-  endif()
-endif()

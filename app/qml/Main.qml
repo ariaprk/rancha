@@ -218,11 +218,11 @@ ApplicationWindow {
   ResizeEdges { anchors.fill: parent; z: 2000 }
 
   // ---- Maximize / restore motion ----------------------------------------------------------------
-  // One snapshot of the window, one OutCubic move and one short crossfade. Windows and X11 play the snapshot in a
-  // transparent click-through top-level window over the desktop ("overlay"). Wayland uses the compositor's own
-  // maximize/restore animation ("none" from CoreInfo.windowMotion): a client-drawn snapshot there froze until the
-  // compositor resize arrived and then snapped. Motion > Off is instant. If a snapshot fails, the state changes
-  // without animation.
+  // One snapshot of the window, one OutCubic move and one short crossfade. Windows plays the snapshot in a
+  // transparent click-through top-level window over the desktop ("overlay"). Linux uses the compositor's own
+  // maximize/restore animation ("none" from CoreInfo.windowMotion) on Wayland and X11 alike: a client-drawn
+  // animation there froze or was followed by the window manager's own maximize jump. Motion > Off is instant.
+  // If a snapshot fails, the state changes without animation.
   readonly property string windowMotion: ThemeBridge.medMs > 0 ? CoreInfo.windowMotion : "none"
   readonly property int windowAnimMs: windowMotion !== "none" ? Math.round(ThemeBridge.medMs * 0.95) : 0
   readonly property int windowRevealMs: windowMotion !== "none" ? Math.round(ThemeBridge.fastMs * 0.7) : 0
