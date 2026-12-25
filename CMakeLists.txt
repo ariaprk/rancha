@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(RanchaQt VERSION 2.2.0 LANGUAGES CXX)
+project(RanchaQt VERSION 2.2.1 LANGUAGES CXX)
 # The version the app shows and checks against GitHub. Release workflow builds from a tag pass e.g.
 # -DRANCHA_APP_VERSION=2.1.0-beta.1 (project version stays the numeric base, 2.1.0). The cached value
 # can otherwise stay on an older project version after a version bump in an existing build folder.
