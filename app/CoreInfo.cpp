@@ -21,6 +21,35 @@
 #include "rancha/data_paths.h"
 #include "rancha/version.h"
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <dwmapi.h>
+#ifndef DWMWA_TRANSITIONS_FORCEDISABLED
+#define DWMWA_TRANSITIONS_FORCEDISABLED 3
+#endif
+#endif
+
+namespace {
+// Windows (DWM) normally plays its own maximize / restore animation when the window state changes. While the
+// app resizes the real window frame by frame that animation would fight ours and show a second, stretched
+// picture at the end, so it is muted for the duration of the move (restored afterwards).
+void setSystemTransitions(QWindow* window, bool allowed) {
+#ifdef Q_OS_WIN
+  if (!window) return;
+  const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+  if (!hwnd) return;
+  const BOOL disabled = allowed ? FALSE : TRUE;
+  DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &disabled, sizeof(disabled));
+#else
+  Q_UNUSED(window);
+  Q_UNUSED(allowed);
+#endif
+}
+}  // namespace
+
 // One window move/resize animation. For a Quick window it is stepped once per rendered frame (frameSwapped, so on
 // a 120 Hz screen it runs at 120 fps and never does two resizes between two frames, which only made it choppier);
 // a slow watchdog timer keeps it moving and makes sure it ends even when frames stop arriving (hidden window).
@@ -34,6 +63,7 @@ struct CoreInfo::WindowAnimation : public QObject {
   QTimer watchdog;
   QMetaObject::Connection frameConn;
   QRect lastRect;
+  bool done = false;
   QEasingCurve curve = QEasingCurve(QEasingCurve::OutCubic);
 };
 
@@ -59,11 +89,11 @@ QString CoreInfo::dataFolder() const {
 
 QString CoreInfo::windowMotion() const {
 #if defined(Q_OS_WIN)
-  return QStringLiteral("overlay");
+  // Resize the real window once per displayed frame: the QML layout reflows continuously and the final frame
+  // is the real maximized window, so there is no jump when a snapshot would show the old layout scaled.
+  return QStringLiteral("live");
 #elif defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
-  // Use the compositor's own maximize/restore animation on X11 as well as Wayland. An app-drawn overlay on X11
-  // finished first and then the window manager's maximize animation moved the real window again (a one-frame
-  // jump at the end). Native maximize is smooth on both (KWin's stretch effect on Wayland and XWayland).
+  // Use the compositor's own maximize/restore animation on X11 as well as Wayland (KWin's native effect).
   return QStringLiteral("none");
 #else
   return QStringLiteral("none");
@@ -80,6 +110,10 @@ void CoreInfo::moveWindow(QWindow* window, qreal x, qreal y) const {
 
 void CoreInfo::setWindowRect(QWindow* window, const QRectF& rect) const {
   if (window) window->setGeometry(rect.toRect());
+}
+
+QRectF CoreInfo::windowRect(QWindow* window) const {
+  return window ? QRectF(window->geometry()) : QRectF();
 }
 
 QRectF CoreInfo::availableRect(QWindow* window) const {
@@ -123,37 +157,68 @@ QImage CoreInfo::windowShot(const QString& id, QSize* size) {
   return *it;
 }
 
-void CoreInfo::animateWindow(QWindow* window, const QRectF& from, const QRectF& to, int ms, bool maximizeAtEnd) {
+void CoreInfo::animateWindow(QWindow* window, const QRectF& from, const QRectF& to, int ms, bool maximizeAtEnd,
+                             bool restoreFromMaximized) {
   if (!window) return;
   if (WindowAnimation* old = animations_.take(window)) {
-    old->watchdog.stop();  // a stopped animation must not run its end step
+    old->done = true;  // a stopped animation must not run its end step
+    old->watchdog.stop();
     QObject::disconnect(old->frameConn);
     old->window = nullptr;
     old->deleteLater();
   }
-  window->setGeometry(from.toRect());
+  const QRect startRect = from.toRect();
+  const QRect endRect = to.toRect();
+  const bool isMaximized = (window->windowState() & Qt::WindowMaximized) != 0;
+  if (restoreFromMaximized && isMaximized) {
+    // Leave the maximized state without a visible jump: the system transition is muted and the window is put
+    // back at the maximized rectangle before the next paint, then the live resize starts from there.
+    setSystemTransitions(window, false);
+    window->showNormal();
+    window->setGeometry(startRect);
+  } else if (window->geometry() != startRect) {
+    window->setGeometry(startRect);
+  }
   if (ms <= 0) {
-    window->setGeometry(to.toRect());
+    window->setGeometry(endRect);
     if (maximizeAtEnd) window->showMaximized();
+    setSystemTransitions(window, true);
+    emit windowAnimationFinished();
     return;
   }
+
   auto* animation = new WindowAnimation;
   animation->window = window;
   animation->from = from;
   animation->to = to;
   animation->duration = ms;
   animation->maximizeAtEnd = maximizeAtEnd;
-  animation->lastRect = from.toRect();
+  animation->lastRect = startRect;
   animation->clock.start();
 
   QPointer<WindowAnimation> keep(animation);
-  auto step = [this, animation = keep]() {
+  auto cleanup = [this, animation = keep]() {
     if (!animation) return;
+    animation->watchdog.stop();
+    QObject::disconnect(animation->frameConn);
+    animations_.remove(animations_.key(animation));
+    animation->deleteLater();
+  };
+  auto finish = [this, animation = keep, cleanup]() {
+    if (!animation || animation->done) return;
+    animation->done = true;
+    if (animation->window) {
+      if (animation->maximizeAtEnd) animation->window->showMaximized();
+      // Give the state change its synchronous handling first, then allow system transitions again.
+      setSystemTransitions(animation->window, true);
+    }
+    cleanup();
+    emit windowAnimationFinished();
+  };
+  auto step = [animation = keep, finish]() {
+    if (!animation || animation->done) return;
     if (!animation->window) {  // the window went away mid-flight
-      animation->watchdog.stop();
-      QObject::disconnect(animation->frameConn);
-      animations_.remove(animations_.key(animation));
-      animation->deleteLater();
+      finish();
       return;
     }
     const qreal t = qMin<qreal>(1.0, qreal(animation->clock.elapsed()) / qreal(animation->duration));
@@ -168,13 +233,7 @@ void CoreInfo::animateWindow(QWindow* window, const QRectF& from, const QRectF& 
       animation->lastRect = target;
       animation->window->setGeometry(target);
     }
-    if (done || animation->clock.elapsed() >= animation->duration) {
-      if (animation->maximizeAtEnd) animation->window->showMaximized();
-      animation->watchdog.stop();
-      QObject::disconnect(animation->frameConn);
-      animations_.remove(animations_.key(animation));
-      animation->deleteLater();
-    }
+    if (done || animation->clock.elapsed() >= animation->duration) finish();
   };
 
   if (auto* quick = qobject_cast<QQuickWindow*>(window)) {
@@ -189,4 +248,16 @@ void CoreInfo::animateWindow(QWindow* window, const QRectF& from, const QRectF& 
   animation->watchdog.start();
 
   animations_.insert(window, animation);
+}
+
+void CoreInfo::stopWindowAnimation(QWindow* window) {
+  if (!window) return;
+  if (WindowAnimation* old = animations_.take(window)) {
+    old->done = true;
+    old->watchdog.stop();
+    QObject::disconnect(old->frameConn);
+    old->window = nullptr;
+    old->deleteLater();
+  }
+  setSystemTransitions(window, true);
 }

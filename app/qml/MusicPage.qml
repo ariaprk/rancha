@@ -32,12 +32,6 @@ Item {
     songSearch.cursorPosition = songSearch.text.length
     event.accepted = true
   }
-  // A click on the page (rows, empty panes, transport bar) restores the song search focus after the
-  // click has been handled; it only observes and never takes the click.
-  TapHandler {
-    acceptedButtons: Qt.AllButtons
-    onTapped: (point, button) => Qt.callLater(page.restoreSearchFocus)
-  }
   signal addFolderRequested
   signal addFilesRequested
   signal musicSettingsRequested  // the gear in the lyric pane: Settings > Music
@@ -155,11 +149,14 @@ Item {
   // The player's song search keeps the keyboard: a click on a row, an empty pane or a transport button
   // must not leave typing dead. Clicks on another text box or a popup/dialog keep their own focus.
   function restoreSearchFocus() {
-    if (!page.visible || page.playerHidden || page.dialogsOpen()) return
+    if (!page.visible || page.playerHidden || page.dialogsOpen() || !page.Window.active) return
     const item = page.Window.activeFocusItem
-    if (item && item !== page && !page.isInsidePage(item)) return
-    if (item && (item instanceof TextInput || item instanceof TextEdit)) return
     if (item === songSearch) return
+    if (item && (item instanceof TextInput || item instanceof TextEdit)) return
+    if (item && !page.isInsidePage(item)) return
+    // Keyboard Tab can still reach a focusable control in the page on purpose; mouse clicks on the
+    // song list, transport buttons and sliders must always leave the keyboard with the search box.
+    if (item && item !== page && item.activeFocusOnTab === true) return
     songSearch.forceActiveFocus()
   }
   function focusPrimary() {
@@ -350,6 +347,7 @@ Item {
     if (start < 0) start = 0
     if (songs.length > 0) MusicPlayer.playList(songs, start)
     page.clearSearch()
+    Qt.callLater(page.restoreSearchFocus)
   }
   function editTags(songs) {
     if (songs.length === 0) return
@@ -1745,6 +1743,7 @@ Item {
               onClicked: MusicPlayer.muted = !MusicPlayer.muted
             }
             RSlider {
+              focusPolicy: Qt.NoFocus
               Layout.preferredWidth: Math.max(50, Math.min(110, bar.sideWidth - 120))
               from: 0
               to: 100
@@ -1774,6 +1773,7 @@ Item {
 
           RSlider {
             id: seekBar
+            focusPolicy: Qt.NoFocus
             Layout.fillWidth: true
             Layout.minimumWidth: 120
             from: 0
@@ -1898,4 +1898,12 @@ Item {
       }
     }
   }
+  // Any click in the page that moves the window's active focus away from the search box (a control
+  // taking focus, or the window's focus being cleared) puts it back after the click has been handled.
+  // Another text box, a dialog/popup or the top bar keeps its own focus.
+  Connections {
+    target: page.Window
+    function onActiveFocusItemChanged() { Qt.callLater(page.restoreSearchFocus) }
+  }
+
 }

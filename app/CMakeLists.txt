@@ -268,8 +268,8 @@ qt_add_qml_module(rancha
 
 if(WIN32)
   # winmm: the sounds (waveOut, see SoundBridge.cpp); runtimeobject: Windows Runtime (toast notifications with a picture);
-  # ole32/uuid: the Start Menu shortcut (IShellLink) created on first launch.
-  target_link_libraries(rancha PRIVATE shell32 winmm runtimeobject ole32 uuid)
+  # ole32/uuid: the Start Menu shortcut (IShellLink) created on first launch; dwmapi: mute the system maximize transition.
+  target_link_libraries(rancha PRIVATE shell32 winmm runtimeobject ole32 uuid dwmapi)
 
   # Tiny standalone helper that swaps the staged update folder after Rancha exits (no Qt, static CRT).
   add_executable(rancha_updater rancha_updater.cpp ${CMAKE_SOURCE_DIR}/core/src/app_update.cpp)
