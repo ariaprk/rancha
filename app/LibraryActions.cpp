@@ -1978,6 +1978,22 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
         if (at != byId_.end()) existing = &items_[at->second];
       }
     }
+    if (!existing) {
+      // An installed Epic game's target is its executable, while its library entry may still point at the old
+      // epic://<storeId> link (and a Steam entry uses the canonical steam://rungameid/<id>). Match that link too
+      // so installing or rescanning updates the existing entry instead of creating a duplicate.
+      const QString storeId = map.value(QStringLiteral("storeId")).toString().trimmed();
+      if (!storeId.isEmpty()) {
+        const QString link = state.store == QLatin1String("Steam")
+                                 ? QStringLiteral("steam://rungameid/%1").arg(storeId)
+                                 : QStringLiteral("epic://%1").arg(storeId);
+        const auto it = byTarget.find(QString::fromStdString(rancha::pathKey(link.toStdString())));
+        if (it != byTarget.end() && !claimed.contains(*it)) {
+          const auto at = byId_.find(it->toStdString());
+          if (at != byId_.end()) existing = &items_[at->second];
+        }
+      }
+    }
     auto applyPrefix = [&](const std::string& id) {
       const QString prefix = map.value(QStringLiteral("prefix")).toString().trimmed();
       const QString launchArgs = map.value(QStringLiteral("launchArgs")).toString().trimmed();
@@ -2090,6 +2106,37 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
       if (repo_->moveMany(list, std::string("games")) > 0) changed = true;
     } catch (const std::exception&) {
     }
+  }
+  // Steam / Epic links that are already in the library but are not in the store's cached game list (for example
+  // a Steam game imported earlier that is no longer installed) still belong to that store. Without this the
+  // card showed a normal Game with "Play" instead of the faded "Not installed" state and an Install button.
+  for (const auto& item : items_) {
+    if (item.kind == rancha::ItemKind::Collection || !item.target) continue;
+    const QString target = QString::fromStdString(*item.target);
+    if (states.contains(target)) continue;
+    if (hiddenKeys_.contains(QString::fromStdString(rancha::pathKey(*item.target)))) continue;
+    const QString lower = target.toLower();
+    StoreUiState state;
+    if (lower.startsWith(QStringLiteral("steam://rungameid/"))) {
+      QString appId = target.mid(QStringLiteral("steam://rungameid/").size());
+      while (appId.endsWith(QLatin1Char('/'))) appId.chop(1);
+      if (appId.isEmpty() || !std::all_of(appId.begin(), appId.end(), [](QChar c) { return c.isDigit(); })) continue;
+      state.known = true;
+      state.notInstalled = true;
+      state.store = QStringLiteral("Steam");
+      state.storeId = appId;
+    } else if (lower.startsWith(QStringLiteral("epic://"))) {
+      QString appName = target.mid(QStringLiteral("epic://").size());
+      while (appName.endsWith(QLatin1Char('/'))) appName.chop(1);
+      if (appName.isEmpty()) continue;
+      state.known = true;
+      state.notInstalled = true;
+      state.store = QStringLiteral("Epic Games");
+      state.storeId = appName;
+    } else {
+      continue;
+    }
+    states.insert(target, state);
   }
   bool orderChanged = false;
   for (auto it = states.constBegin(); it != states.constEnd(); ++it) {

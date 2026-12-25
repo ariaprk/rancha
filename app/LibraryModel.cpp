@@ -18,11 +18,13 @@
 
 #include "GameRunner.h"
 #include "ReaderAccess.h"
+#include "SettingsAccess.h"
 #include "ThemeBridge.h"
 #include "rancha/cover.h"
 #include "rancha/data_paths.h"
 #include "rancha/launch.h"
 #include "rancha/sample_library.h"
+#include "rancha/settings.h"
 
 LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
   musicScanPool_.setMaxThreadCount(1);
@@ -137,6 +139,10 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
           [this](const QString& id) { setItemRunning(id, true); });
   connect(&GameRunner::instance(), &GameRunner::itemFinished, this,
           [this](const QString& id) { setItemRunning(id, false); });
+
+  // The sort chosen in the top bar is a saved setting (settings.json "sort"); the installed-first grouping
+  // is applied on top of it in rebuild().
+  if (auto* store = sharedSettingsStoreOrNull()) sort_ = rancha::sortModeFromString(store->get().sort);
 
   loadLibrary();
 }
@@ -425,6 +431,13 @@ void LibraryModel::setSortMode(const QString& value) {
   const auto mode = rancha::sortModeFromString(value.toStdString());
   if (mode == sort_) return;
   sort_ = mode;
+  if (auto* store = sharedSettingsStoreOrNull()) {
+    try {
+      store->update(nlohmann::json{{"sort", std::string(rancha::toString(mode))}});
+    } catch (const std::exception& error) {
+      qWarning("Could not save the sort order: %s", error.what());
+    }
+  }
   rebuild();
   emit sortModeChanged();
 }

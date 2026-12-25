@@ -189,6 +189,7 @@ class GameStoresBridge : public QObject {
 
   QNetworkAccessManager* network_ = nullptr;
   QHash<QString, Game> games_;
+  QSet<QString> installedSteamIds_;  // Steam app ids found in the local Steam libraries by the last scan
   QVector<SteamAccount> steamAccounts_;
   QVector<EpicAccount> epicAccounts_;
   QString suggestedSteamId_;

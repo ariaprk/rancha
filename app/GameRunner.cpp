@@ -1,6 +1,7 @@
 #include "GameRunner.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -8,16 +9,20 @@
 #include <QGuiApplication>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QSet>
+#include <QSettings>
 #include <QStringList>
 #include <QUrl>
 
 #include "TrayBridge.h"
+#include "rancha/steam_library.h"
 
 #include <utility>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
 #else
 #include <cerrno>
 #include <signal.h>
@@ -51,6 +56,113 @@ DWORD priorityClass(rancha::ProcessPriority priority) {
 }
 #endif
 
+QString canonicalDir(const QString& path) {
+  if (path.isEmpty()) return {};
+  const QString canonical = QFileInfo(path).canonicalFilePath();
+  return QDir::cleanPath(canonical.isEmpty() ? path : canonical);
+}
+
+// The install folder of a locally installed Steam game (empty when Steam or the game was not found).
+std::string steamInstallPathFor(const std::string& appId) {
+  try {
+    const QString home = QDir::homePath();
+#ifdef Q_OS_WIN
+    std::vector<std::string> registry;
+    const auto read = [&registry](const QString& key, const QString& name) {
+      const QSettings settings(key, QSettings::NativeFormat);
+      const QString value = settings.value(name).toString().trimmed();
+      if (!value.isEmpty()) registry.push_back(value.toStdString());
+    };
+    read(QStringLiteral("HKEY_CURRENT_USER\\Software\\Valve\\Steam"), QStringLiteral("SteamPath"));
+    read(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Valve\\Steam"), QStringLiteral("InstallPath"));
+    read(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Valve\\Steam"), QStringLiteral("InstallPath"));
+    const auto candidates = rancha::steam::windowsSteamCandidates(
+        registry, qEnvironmentVariable("ProgramFiles(x86)").toStdString(),
+        qEnvironmentVariable("ProgramFiles").toStdString());
+#else
+    (void)home;
+    const auto candidates = rancha::linuxSteamDirs(QDir::homePath().toStdString());
+#endif
+    const rancha::steam::SteamFs fs = rancha::steam::realSteamFs();
+    const auto installs = rancha::steam::steamInstalls(candidates, fs);
+    const auto libraries = rancha::steam::steamLibraries(installs, fs);
+    for (const rancha::steam::SteamGame& game : rancha::steam::installedGames(libraries, fs)) {
+      if (game.appId == appId) return canonicalDir(QString::fromStdString(game.installPath)).toStdString();
+    }
+  } catch (const std::exception&) {
+  }
+  return {};
+}
+
+// Every process that belongs to this Steam app: on Linux /proc is checked for SteamAppId / SteamGameId in the
+// environment and for an executable inside the game's install folder; on Windows every process image under the
+// install folder. The Steam client itself is never included, so stopping a game leaves Steam running.
+QSet<qint64> steamGamePids(const std::string& appId, const std::string& installPath) {
+  QSet<qint64> out;
+  if (appId.empty()) return out;
+  const QString install = canonicalDir(QString::fromStdString(installPath));
+#ifdef Q_OS_WIN
+  if (install.isEmpty()) return out;
+  const QString prefix = install + QLatin1Char('/');
+  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) return out;
+  PROCESSENTRY32W entry{};
+  entry.dwSize = sizeof(entry);
+  const DWORD self = GetCurrentProcessId();
+  if (Process32FirstW(snapshot, &entry)) {
+    do {
+      if (entry.th32ProcessID == 0 || entry.th32ProcessID == self) continue;
+      HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+      if (!process) continue;
+      wchar_t buffer[32768];
+      DWORD length = static_cast<DWORD>(sizeof(buffer) / sizeof(buffer[0]));
+      QString image;
+      if (QueryFullProcessImageNameW(process, 0, buffer, &length))
+        image = QDir::fromNativeSeparators(QString::fromWCharArray(buffer, static_cast<int>(length)));
+      CloseHandle(process);
+      if (!image.isEmpty() && image.startsWith(prefix, Qt::CaseInsensitive))
+        out.insert(static_cast<qint64>(entry.th32ProcessID));
+    } while (Process32NextW(snapshot, &entry));
+  }
+  CloseHandle(snapshot);
+#else
+  const QByteArray wantedA = QByteArray("SteamAppId=") + QByteArray::fromStdString(appId);
+  const QByteArray wantedB = QByteArray("SteamGameId=") + QByteArray::fromStdString(appId);
+  const QByteArray wantedC = QByteArray("SteamOverlayGameId=") + QByteArray::fromStdString(appId);
+  const QString prefix = install.isEmpty() ? QString() : install + QLatin1Char('/');
+  const QDir proc(QStringLiteral("/proc"));
+  const QStringList entries = proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+  const qint64 self = QCoreApplication::applicationPid();
+  for (const QString& name : entries) {
+    bool ok = false;
+    const qint64 pid = name.toLongLong(&ok);
+    if (!ok || pid <= 0 || pid == self) continue;
+    bool matched = false;
+    if (!prefix.isEmpty()) {
+      const QString exe = QFileInfo(QStringLiteral("/proc/%1/exe").arg(name)).symLinkTarget();
+      QString resolved = exe;
+      if (resolved.endsWith(QStringLiteral(" (deleted)"))) resolved.chop(10);
+      if (!resolved.isEmpty() && resolved.startsWith(prefix)) matched = true;
+    }
+    if (!matched) {
+      QFile environ(QStringLiteral("/proc/%1/environ").arg(name));
+      if (environ.open(QIODevice::ReadOnly)) {
+        const QByteArray raw = environ.readAll();
+        const QList<QByteArray> parts = raw.split('\0');
+        for (const QByteArray& part : parts) {
+          if (part == wantedA || part == wantedB || part == wantedC) {
+            matched = true;
+            break;
+          }
+        }
+      }
+    }
+    if (matched) out.insert(pid);
+  }
+#endif
+  return out;
+}
+
 }  // namespace
 
 GameRunner& GameRunner::instance() {
@@ -59,7 +171,7 @@ GameRunner& GameRunner::instance() {
 }
 
 GameRunner::GameRunner(QObject* parent) : QObject(parent) {
-  timer_.setInterval(2000);
+  timer_.setInterval(1000);
   connect(&timer_, &QTimer::timeout, this, &GameRunner::poll);
 }
 
@@ -123,8 +235,29 @@ std::string GameRunner::startGame(const Job& job) {
   switch (plan.type) {
     case rancha::LaunchPlan::Type::Error: return plan.message;
     case rancha::LaunchPlan::Type::Open:
+#ifdef Q_OS_WIN
+      // ShellExecuteEx gives the process handle for a program the system opens, so Rancha can still watch it
+      // and Close can end it (QDesktopServices returns no process id at all).
+      {
+        const std::wstring file = q(plan.path).toStdWString();
+        SHELLEXECUTEINFOW info{};
+        info.cbSize = sizeof(info);
+        info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+        info.lpVerb = L"open";
+        info.lpFile = file.c_str();
+        info.nShow = SW_SHOWNORMAL;
+        if (!ShellExecuteExW(&info)) {
+          if (!QDesktopServices::openUrl(QUrl::fromLocalFile(q(plan.path))))
+            return "No program is set up to open this kind of file.";
+        } else if (info.hProcess) {
+          handle = info.hProcess;
+          pid = static_cast<qint64>(GetProcessId(info.hProcess));
+        }
+      }
+#else
       if (!QDesktopServices::openUrl(QUrl::fromLocalFile(q(plan.path))))
         return "No program is set up to open this kind of file.";
+#endif
       break;
     case rancha::LaunchPlan::Type::External:
       if (!QDesktopServices::openUrl(QUrl(q(plan.url)))) return "The link could not be opened.";
@@ -227,16 +360,53 @@ void GameRunner::whileRunning(const Job& job, qint64 pid, void* handle) {
     minimized = minimizeWindow();
   }
 
-  // A file or link the system opened cannot be watched: Rancha stays minimized until the user brings it back.
-  if (pid <= 0 && !handle) return;
+  // A Steam game is started by the Steam client, so there is no child process of Rancha to wait for. It is
+  // followed through /proc or the process list instead: Play becomes Close at once, and Close ends the game
+  // without ending Steam. Other links and files the system opened stay untracked.
+  if (pid <= 0 && !handle) {
+    std::string steamAppId;
+    if (job.start.plan.type == rancha::LaunchPlan::Type::External) {
+      if (const auto id = rancha::steam::appIdOfLink(job.start.plan.url)) steamAppId = *id;
+    }
+    if (steamAppId.empty()) return;
+    Watch watch;
+    watch.external = true;
+    watch.steamAppId = steamAppId;
+    watch.steamInstallPath = steamInstallPathFor(steamAppId);
+    watch.externalStartedAt = QDateTime::currentMSecsSinceEpoch();
+    watch.name = !job.name.empty() ? job.name : ("Steam game " + steamAppId);
+    watch.itemId = job.itemId;
+    watch.after = job.start.after;
+    watch.cwd = job.start.plan.cwd;
+    watch.env = job.extraEnv;
+    watch.minimized = minimized;
+    watch.trayHidden = trayHidden;
+    if (minimized) ++minimizedGames_;
+    if (trayHidden) ++trayGames_;
+    watches_.push_back(std::move(watch));
+    if (!timer_.isActive()) timer_.start();
+    emit gameStarted(QString::fromStdString(watches_.back().name));
+    if (!watches_.back().itemId.empty()) emit itemStarted(QString::fromStdString(watches_.back().itemId));
+    return;
+  }
 #ifdef Q_OS_WIN
-  if (!handle) handle = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+  // The handle must allow both waiting and ending the game (TerminateProcess needs PROCESS_TERMINATE). A handle
+  // returned by ShellExecuteEx is replaced when a normal process handle can be opened; an elevated process
+  // refuses that, so its own handle stays.
+  if (pid > 0) {
+    if (HANDLE better = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid))) {
+      if (handle) CloseHandle(static_cast<HANDLE>(handle));
+      handle = better;
+    }
+  }
   if (!handle) return;
 #endif
   Watch watch;
   watch.pid = pid;
   watch.handle = handle;
-  watch.name = !job.name.empty() ? job.name : QFileInfo(q(job.start.plan.command)).completeBaseName().toStdString();
+  const std::string source =
+      !job.start.plan.command.empty() ? job.start.plan.command : job.start.plan.path;
+  watch.name = !job.name.empty() ? job.name : QFileInfo(q(source)).completeBaseName().toStdString();
   watch.itemId = job.itemId;
   watch.after = job.start.after;
   watch.cwd = job.start.plan.cwd;
@@ -254,13 +424,44 @@ void GameRunner::whileRunning(const Job& job, qint64 pid, void* handle) {
 bool GameRunner::stopItem(const std::string& itemId) {
   if (itemId.empty()) return false;
   bool found = false;
-  for (const Watch& watch : watches_) {
+  for (Watch& watch : watches_) {
     if (watch.itemId != itemId) continue;
     found = true;
+    if (watch.external) {
+      watch.externalStopping = true;
+      const QSet<qint64> pids = steamGamePids(watch.steamAppId, watch.steamInstallPath);
 #ifdef Q_OS_WIN
-    if (watch.handle) {
-      TerminateProcess(static_cast<HANDLE>(watch.handle), 1);
-    } else if (watch.pid > 0) {
+      for (qint64 pid : pids) {
+        if (HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid))) {
+          TerminateProcess(process, 1);
+          CloseHandle(process);
+        }
+      }
+#else
+      for (qint64 pid : pids) ::kill(static_cast<pid_t>(pid), SIGTERM);
+      if (!pids.isEmpty() || watch.externalSeen) {
+        const std::string appId = watch.steamAppId;
+        const std::string install = watch.steamInstallPath;
+        QTimer::singleShot(3000, this, [this, itemId, appId, install] {
+          bool stillRunning = false;
+          for (const Watch& current : watches_) {
+            if (current.itemId == itemId && current.external && current.steamAppId == appId) {
+              stillRunning = true;
+              break;
+            }
+          }
+          if (!stillRunning) return;
+          for (qint64 pid : steamGamePids(appId, install)) ::kill(static_cast<pid_t>(pid), SIGKILL);
+          QTimer::singleShot(300, this, [this] { poll(); });
+        });
+      }
+#endif
+      continue;
+    }
+#ifdef Q_OS_WIN
+    bool ended = false;
+    if (watch.handle) ended = TerminateProcess(static_cast<HANDLE>(watch.handle), 1) != 0;
+    if (!ended && watch.pid > 0) {
       if (HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(watch.pid))) {
         TerminateProcess(process, 1);
         CloseHandle(process);
@@ -278,12 +479,12 @@ bool GameRunner::stopItem(const std::string& itemId) {
   // A Wine/Proton game may ignore SIGTERM: make sure it really ends after a few seconds. poll() removes the
   // watch as soon as the process is gone, so a recycled pid is never signalled.
   for (const Watch& watch : watches_) {
-    if (watch.itemId != itemId || watch.pid <= 0) continue;
+    if (watch.itemId != itemId || watch.external || watch.pid <= 0) continue;
     const pid_t pid = static_cast<pid_t>(watch.pid);
     QTimer::singleShot(3000, this, [this, itemId, pid] {
       bool stillRunning = false;
       for (const Watch& current : watches_)
-        if (current.itemId == itemId && current.pid == pid) {
+        if (current.itemId == itemId && !current.external && current.pid == pid) {
           stillRunning = true;
           break;
         }
@@ -320,29 +521,42 @@ bool GameRunner::minimizeWindow() {
 void GameRunner::poll() {
   std::vector<Watch> done;
   for (auto it = watches_.begin(); it != watches_.end();) {
-#ifdef Q_OS_WIN
-    const bool running = WaitForSingleObject(static_cast<HANDLE>(it->handle), 0) == WAIT_TIMEOUT;
-#else
-    // Wait for the detached child too: a finished child left as a zombie would still answer kill(pid, 0).
-    int status = 0;
-    const pid_t pid = static_cast<pid_t>(it->pid);
-    const pid_t waited = ::waitpid(pid, &status, WNOHANG);
-    bool running;
-    if (waited == pid) {
-      running = false;
-    } else if (waited == 0) {
-      running = true;
+    bool running = false;
+    if (it->external) {
+      const QSet<qint64> pids = steamGamePids(it->steamAppId, it->steamInstallPath);
+      if (!pids.isEmpty()) {
+        it->externalSeen = true;
+        running = true;
+      } else if (it->externalSeen || it->externalStopping) {
+        running = false;
+      } else {
+        // Steam may take a few seconds to bring the game up (or ask the user to sign in): wait for it.
+        running = QDateTime::currentMSecsSinceEpoch() - it->externalStartedAt < 120000;
+      }
     } else {
-      // Not our child (ECHILD): fall back to the signal check; a real error retries next time.
-      running = errno == ECHILD ? (::kill(pid, 0) == 0 || errno == EPERM) : true;
-    }
+#ifdef Q_OS_WIN
+      running = WaitForSingleObject(static_cast<HANDLE>(it->handle), 0) == WAIT_TIMEOUT;
+#else
+      // Wait for the detached child too: a finished child left as a zombie would still answer kill(pid, 0).
+      int status = 0;
+      const pid_t pid = static_cast<pid_t>(it->pid);
+      const pid_t waited = ::waitpid(pid, &status, WNOHANG);
+      if (waited == pid) {
+        running = false;
+      } else if (waited == 0) {
+        running = true;
+      } else {
+        // Not our child (ECHILD): fall back to the signal check; a real error retries next time.
+        running = errno == ECHILD ? (::kill(pid, 0) == 0 || errno == EPERM) : true;
+      }
 #endif
+    }
     if (running) {
       ++it;
       continue;
     }
 #ifdef Q_OS_WIN
-    CloseHandle(static_cast<HANDLE>(it->handle));
+    if (!it->external && it->handle) CloseHandle(static_cast<HANDLE>(it->handle));
 #endif
     done.push_back(std::move(*it));
     it = watches_.erase(it);

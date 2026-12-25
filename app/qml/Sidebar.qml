@@ -26,10 +26,11 @@ Rectangle {
   signal videoPlayerClicked
 
   readonly property int expandedWidth: 250
-  readonly property bool expanded: true
+  readonly property int collapsedWidth: 78
+  readonly property bool expanded: !SettingsBridge.sidebarCollapsed
   // Dark restyle (built-in Rancha dark variant only; light and theme packs keep their look).
   readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
-  implicitWidth: expandedWidth
+  implicitWidth: expanded ? expandedWidth : collapsedWidth
   color: "transparent"
   z: 100   // above the library, below the drag ghost (900), game screen (1100) and reader (1200)
 
@@ -139,7 +140,11 @@ Rectangle {
         item.clicked()
       }
     }
-    RToolTip { shown: item.tip !== "" && area.containsMouse; text: item.tip; delay: 600 }
+    RToolTip {
+      shown: area.containsMouse && (root.expanded ? item.tip !== "" : true)
+      text: item.tip !== "" ? item.tip : item.label
+      delay: 600
+    }
   }
 
   Rectangle {
@@ -147,7 +152,7 @@ Rectangle {
     anchors.left: parent.left
     anchors.top: parent.top
     anchors.bottom: parent.bottom
-    width: root.expandedWidth
+    width: root.width
     color: root.darkStyle ? "transparent" : ThemeBridge.bg
     Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
     clip: true
@@ -183,8 +188,20 @@ Rectangle {
       NavItem { label: "Favorites"; iconName: "star"; active: LibraryModel.viewType === "favorites"; onClicked: LibraryModel.showFavorites(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
       NavItem { label: "Recent"; iconName: "clock"; active: LibraryModel.viewType === "recent"; onClicked: LibraryModel.showRecent(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
 
+      Rectangle {  // a small divider instead of the heading on the compact rail
+        visible: !root.expanded
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 10
+        Layout.bottomMargin: 4
+        width: 24
+        height: 1
+        radius: 1
+        color: root.darkStyle ? Qt.rgba(1, 1, 1, 0.12) : ThemeBridge.border
+      }
+
       Text {
         id: collectionsHeading
+        visible: root.expanded
         Layout.topMargin: 14
         Layout.leftMargin: 14
         text: "COLLECTIONS"

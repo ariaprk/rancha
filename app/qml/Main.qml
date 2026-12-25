@@ -177,6 +177,10 @@ ApplicationWindow {
                                    && LibraryModel.query.trim() === "" && LibraryModel.selectedTags.length === 0
   // Dark restyle (built-in Rancha dark variant only).
   readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
+  // Sidebar collapse/expand: 78 px compact icon rail or the full 250 px sidebar; the width is animated and
+  // shared by the top bar's Home column/chevron and the sidebar itself so both move together.
+  property real sidebarWidth: SettingsBridge.sidebarCollapsed ? 78 : 250
+  Behavior on sidebarWidth { NumberAnimation { duration: ThemeBridge.medMs; easing.type: Easing.OutCubic } }
   // The mini player's on/off state lives in SettingsBridge.miniPlayerOn so it survives a restart. It is shown
   // in the top bar of every page, including the Music page and Big Picture.
   readonly property real cardWidth: {
@@ -215,9 +219,10 @@ ApplicationWindow {
 
   // ---- Maximize / restore motion ----------------------------------------------------------------
   // One snapshot of the window, one OutCubic move and one short crossfade. Windows and X11 play the snapshot in a
-  // transparent click-through top-level window over the desktop ("overlay"); Wayland does not let a client place a
-  // top-level window, so there the snapshot is drawn inside the window itself ("content") while the compositor
-  // changes the outer geometry. Motion > Off is instant. If a snapshot fails, the state changes without animation.
+  // transparent click-through top-level window over the desktop ("overlay"). Wayland uses the compositor's own
+  // maximize/restore animation ("none" from CoreInfo.windowMotion): a client-drawn snapshot there froze until the
+  // compositor resize arrived and then snapped. Motion > Off is instant. If a snapshot fails, the state changes
+  // without animation.
   readonly property string windowMotion: ThemeBridge.medMs > 0 ? CoreInfo.windowMotion : "none"
   readonly property int windowAnimMs: windowMotion !== "none" ? Math.round(ThemeBridge.medMs * 0.95) : 0
   readonly property int windowRevealMs: windowMotion !== "none" ? Math.round(ThemeBridge.fastMs * 0.7) : 0
@@ -414,7 +419,7 @@ ApplicationWindow {
   }
   Timer {
     id: maxFrameFallback
-    interval: 350
+    interval: 300
     onTriggered: {
       if (!window.animatingWindow) return
       if (window.animRestoreShown && window.windowMotion === "content") window.startWindowReveal()
@@ -424,7 +429,9 @@ ApplicationWindow {
   onFrameSwapped: {
     if (!animatingWindow) return
     if (windowMotion === "overlay" && animMaximize && animWaitFrames > 0) {
-      if (Math.abs(width - animTo.width) <= 4 && Math.abs(height - animTo.height) <= 4) {
+      // The maximized surface can differ from availableRect by a few pixels under DPI scaling; wait for the
+      // window to actually take the maximized state/size, then for two painted frames before revealing it.
+      if (visibility === Window.Maximized || Math.abs(width - animOldW) > 2 || Math.abs(height - animOldH) > 2) {
         animWaitFrames -= 1
         if (animWaitFrames === 0) startWindowReveal()
       }
@@ -1485,7 +1492,8 @@ ApplicationWindow {
     TopBar {
       id: topBar
       Layout.fillWidth: true
-      sidebarWidth: 250
+      sidebarWidth: window.sidebarWidth
+      sidebarExpanded: !SettingsBridge.sidebarCollapsed
       musicMode: musicPage.visible || window.homeMode
       musicLibraryMode: musicPage.visible && musicPage.playerHidden
       homeMode: window.homeMode
@@ -1520,7 +1528,7 @@ ApplicationWindow {
         id: sidebar
         dropHot: reorderDrag.sideHot
         Layout.fillHeight: true
-        Layout.preferredWidth: implicitWidth
+        Layout.preferredWidth: window.sidebarWidth
         onSettingsClicked: lookPanel.opened ? lookPanel.close() : lookPanel.open()
         onBigPictureClicked: bigPicture.open()
         onVideoPlayerClicked: { if (lookPanel.opened) lookPanel.close(); if (bigPicture.opened) bigPicture.close(); VideoPlayer.show() }

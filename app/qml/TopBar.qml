@@ -20,6 +20,10 @@ Rectangle {
   property int shownCount: 0
   property var dragState: null
   property real sidebarWidth: 250
+  property bool sidebarExpanded: true
+  // 0 = compact icon rail (78 px), 1 = full sidebar (250 px). Everything in the left column follows the animated
+  // sidebarWidth, so the collapse/expand motion is one smooth resize with nothing jumping.
+  readonly property real collapseProgress: Math.max(0, Math.min(1, (root.sidebarWidth - 78) / (250 - 78)))
   signal viewModeSelected(string mode)
   signal hiddenGamesClicked
   signal manageStoresClicked
@@ -127,10 +131,11 @@ Rectangle {
   // ---- Home, in the left column above the other sidebar entries
   Rectangle {
     id: homeButton
-    x: 11
-    width: root.sidebarWidth - 22
+    x: 11 * root.collapseProgress
+    width: 78 + 120 * root.collapseProgress
     height: 44
     anchors.verticalCenter: parent.verticalCenter
+    clip: true
     radius: ThemeBridge.radiusSmall
     readonly property bool active: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""
     readonly property bool dropHot: root.dragState !== null && root.dragState.sideHot === "@home"
@@ -143,7 +148,7 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
     Item {
       id: homeIconBox
-      x: 14
+      x: 25 - 11 * root.collapseProgress
       anchors.verticalCenter: parent.verticalCenter
       width: 28
       height: 28
@@ -168,6 +173,8 @@ Rectangle {
              ? (homeButton.active ? "#ffffff" : homeArea.containsMouse ? "#BBBBBB" : "#999999")
              : (homeButton.active || homeArea.containsMouse ? ThemeBridge.text : ThemeBridge.textDim)
       Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+      opacity: root.sidebarExpanded ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
       renderType: Text.NativeRendering
       font.family: ThemeBridge.fontMedium
       font.weight: homeButton.active ? Font.Bold : Font.Medium
@@ -188,6 +195,44 @@ Rectangle {
         SoundBridge.play("tap")
         LibraryModel.open("")
       }
+    }
+  }
+
+  // ---- collapse / expand the sidebar: the small chevron beside Home in the left column
+  Rectangle {
+    id: sidebarToggle
+    x: 52 + 161 * root.collapseProgress
+    width: 22 + 4 * root.collapseProgress
+    height: width
+    anchors.verticalCenter: parent.verticalCenter
+    radius: ThemeBridge.radiusSmall
+    z: 2
+    color: toggleArea.containsMouse ? root.buttonBg(true) : "transparent"
+    Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+    Accessible.role: Accessible.Button
+    Accessible.name: root.sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"
+    Icon {
+      anchors.centerIn: parent
+      name: root.sidebarExpanded ? "chevL" : "chevR"
+      size: 18
+      lineWidth: 2.3
+      color: toggleArea.containsMouse ? ThemeBridge.text : ThemeBridge.textDim
+      Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+    }
+    MouseArea {
+      id: toggleArea
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: {
+        SoundBridge.play("tap")
+        SettingsBridge.sidebarCollapsed = !SettingsBridge.sidebarCollapsed
+      }
+    }
+    RToolTip {
+      shown: toggleArea.containsMouse
+      text: root.sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"
+      delay: 600
     }
   }
 

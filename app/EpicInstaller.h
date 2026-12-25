@@ -6,7 +6,8 @@
 #include <QString>
 
 #include <atomic>
-#include <thread>
+
+class QThread;
 
 class EpicInstaller : public QObject {
   Q_OBJECT
@@ -45,6 +46,6 @@ class EpicInstaller : public QObject {
                     const QString& launchArgs, const QString& buildVersion);
   void emitSession(const QString& accountId, const QString& accessToken, const QString& refreshToken);
 
-  std::thread thread_;
+  QThread* thread_ = nullptr;
   std::atomic<bool> cancel_{false};
 };

@@ -66,6 +66,15 @@ class GameRunner : public QObject {
     rancha::EnvVars env;
     bool minimized = false;
     bool trayHidden = false;
+    // Steam links (steam://rungameid/<id>) are opened by Steam, not by Rancha: the game process belongs to the
+    // Steam client. It is found by its Steam app id in /proc (Linux) or its executable under the install folder
+    // (Windows), so Close can stop the game without stopping Steam itself.
+    bool external = false;
+    std::string steamAppId;
+    std::string steamInstallPath;
+    qint64 externalStartedAt = 0;  // when Rancha asked Steam to start it
+    bool externalSeen = false;     // the game process has been seen at least once
+    bool externalStopping = false; // the user pressed Close before the game appeared
   };
 
   std::string startGame(const Job& job);

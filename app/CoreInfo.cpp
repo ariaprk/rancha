@@ -61,8 +61,11 @@ QString CoreInfo::windowMotion() const {
 #if defined(Q_OS_WIN)
   return QStringLiteral("overlay");
 #elif defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+  // Wayland does not let a client place an overlay top-level window, and resizing the surface ourselves caused
+  // a freeze/snap before the compositor delivered the new size. The compositor's own maximize/restore animation
+  // is smooth there (KWin scale), so the window state changes natively.
   if (QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive))
-    return QStringLiteral("content");
+    return QStringLiteral("none");
   return QStringLiteral("overlay");
 #else
   return QStringLiteral("none");

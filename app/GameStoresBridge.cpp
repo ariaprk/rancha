@@ -78,6 +78,21 @@ void addOwner(QStringList& owners, const QString& token) {
   if (!owners.contains(token)) owners.append(token);
 }
 
+QString steamLinkAppId(const QString& target) {
+  const auto id = rancha::steam::appIdOfLink(target.toStdString());
+  return id ? QString::fromStdString(*id) : QString();
+}
+
+QString epicLinkAppName(const QString& target) {
+  const QString trimmed = target.trimmed();
+  if (!trimmed.startsWith(QStringLiteral("epic://"), Qt::CaseInsensitive)) return {};
+  QString app = trimmed.mid(7);
+  const int slash = app.indexOf(QLatin1Char('/'));
+  if (slash >= 0) app = app.left(slash);
+  while (app.endsWith(QLatin1Char('/'))) app.chop(1);
+  return app;
+}
+
 }  // namespace
 
 GameStoresBridge::GameStoresBridge(QObject* parent) : QObject(parent) {
@@ -451,6 +466,7 @@ void GameStoresBridge::scanLocal() {
 
 void GameStoresBridge::scanLocalSteam(const QString& home) {
   QSet<QString> installedIds;
+  installedSteamIds_.clear();
   try {
 #ifdef _WIN32
     std::vector<std::string> registry;
@@ -473,6 +489,7 @@ void GameStoresBridge::scanLocalSteam(const QString& home) {
     for (const steam::SteamGame& found : steam::installedGames(libraries, fs)) {
       const QString appId = QString::fromStdString(found.appId);
       installedIds.insert(appId);
+      installedSteamIds_.insert(appId);
       const QString key = keyFor(QStringLiteral("steam"), appId);
       Game& game = games_[key];
       game.key = key;
@@ -487,6 +504,7 @@ void GameStoresBridge::scanLocalSteam(const QString& home) {
     }
   } catch (const std::exception&) {
   }
+  for (const QString& appId : installedIds) installedSteamIds_.insert(appId);
   for (auto it = games_.begin(); it != games_.end();) {
     if (it->store == QLatin1String("steam")) {
       if (!installedIds.contains(it->storeId)) {
@@ -1378,6 +1396,17 @@ void GameStoresBridge::onInstallFinished(bool ok, const QString& error, const QS
     installer_ = nullptr;
   }
   if (ok) {
+    // A game installed from an epic:// link that was only in the library (not in the cached owned list yet)
+    // still gets a store entry, so the library item switches to the installed executable after this.
+    if (!installKey_.isEmpty() && !games_.contains(installKey_)) {
+      Game created;
+      created.key = installKey_;
+      created.store = QStringLiteral("epic");
+      const int colon = installKey_.indexOf(QLatin1Char(':'));
+      created.storeId = colon >= 0 ? installKey_.mid(colon + 1) : installKey_;
+      created.name = installName_.isEmpty() ? created.storeId : installName_;
+      games_.insert(created.key, created);
+    }
     Game* game = games_.contains(installKey_) ? &games_[installKey_] : nullptr;
     if (game) {
       game->installed = true;
@@ -1406,7 +1435,29 @@ void GameStoresBridge::onInstallFinished(bool ok, const QString& error, const QS
 
 QString GameStoresBridge::installGame(const QString& target) {
   const Game* game = findByTarget(target);
-  if (!game) return tr("This game is not from a connected store.");
+  if (!game) {
+    // A library entry that points straight at a Steam or Epic link (older imported games, or a game that was
+    // not in the cached owned list) can still be installed through the store.
+    const QString steamId = steamLinkAppId(target);
+    if (!steamId.isEmpty()) {
+      const QUrl link(QStringLiteral("steam://install/%1").arg(steamId));
+      if (!QDesktopServices::openUrl(link)) return tr("Could not open Steam to install this game.");
+      setStatus(tr("Asked Steam to install app %1. Refresh after it finishes.").arg(steamId));
+      return {};
+    }
+    const QString epicApp = epicLinkAppName(target);
+    if (!epicApp.isEmpty()) {
+      if (installBusy_) return tr("Another Epic install is already running.");
+      Game fallback;
+      fallback.key = keyFor(QStringLiteral("epic"), epicApp);
+      fallback.store = QStringLiteral("epic");
+      fallback.storeId = epicApp;
+      fallback.name = epicApp;
+      fallback.target = target;
+      return startEpicInstall(target, fallback);
+    }
+    return tr("This game is not from a connected store.");
+  }
   if (game->installed) return {};
   if (game->store == QLatin1String("steam")) {
     const QUrl link(QStringLiteral("steam://install/%1").arg(game->storeId));
@@ -1431,16 +1482,22 @@ QString GameStoresBridge::cancelInstall() {
   return {};
 }
 
-bool GameStoresBridge::isStoreGame(const QString& target) const { return findByTarget(target) != nullptr; }
+bool GameStoresBridge::isStoreGame(const QString& target) const {
+  return findByTarget(target) != nullptr || !steamLinkAppId(target).isEmpty() || !epicLinkAppName(target).isEmpty();
+}
 
 bool GameStoresBridge::isNotInstalled(const QString& target) const {
-  const Game* game = findByTarget(target);
-  return game && !game->installed;
+  if (const Game* game = findByTarget(target)) return !game->installed;
+  const QString steamId = steamLinkAppId(target);
+  if (!steamId.isEmpty()) return !installedSteamIds_.contains(steamId);
+  if (!epicLinkAppName(target).isEmpty()) return true;
+  return false;
 }
 
 bool GameStoresBridge::isInstalled(const QString& target) const {
-  const Game* game = findByTarget(target);
-  return game && game->installed;
+  if (const Game* game = findByTarget(target)) return game->installed;
+  const QString steamId = steamLinkAppId(target);
+  return !steamId.isEmpty() && installedSteamIds_.contains(steamId);
 }
 
 bool GameStoresBridge::isInstalling(const QString& target) const {
@@ -1458,9 +1515,11 @@ QString GameStoresBridge::coverForTarget(const QString& target) const {
 }
 
 QString GameStoresBridge::storeName(const QString& target) const {
-  const Game* game = findByTarget(target);
-  if (!game) return {};
-  return game->store == QLatin1String("steam") ? QStringLiteral("Steam") : QStringLiteral("Epic Games");
+  if (const Game* game = findByTarget(target))
+    return game->store == QLatin1String("steam") ? QStringLiteral("Steam") : QStringLiteral("Epic Games");
+  if (!steamLinkAppId(target).isEmpty()) return QStringLiteral("Steam");
+  if (!epicLinkAppName(target).isEmpty()) return QStringLiteral("Epic Games");
+  return {};
 }
 
 const GameStoresBridge::Game* GameStoresBridge::findByTarget(const QString& target) const {

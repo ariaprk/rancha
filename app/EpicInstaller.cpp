@@ -1,5 +1,6 @@
 #include "EpicInstaller.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -16,6 +17,7 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -88,6 +90,7 @@ HttpResult httpRequest(QNetworkAccessManager& nam, const QByteArray& method, con
   const QNetworkReply::NetworkError error = reply->error();
   result.error = reply->errorString();
   reply->deleteLater();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
   if (error != QNetworkReply::NoError || result.status < 200 || result.status >= 300) {
     result.ok = false;
     result.error = result.status > 0 ? QStringLiteral("HTTP %1").arg(result.status) : result.error;
@@ -170,15 +173,34 @@ EpicInstaller::EpicInstaller(QObject* parent) : QObject(parent) {}
 
 EpicInstaller::~EpicInstaller() {
   cancel_.store(true);
-  if (thread_.joinable()) thread_.join();
+  if (thread_) {
+    thread_->wait();
+    delete thread_;
+    thread_ = nullptr;
+  }
 }
 
 void EpicInstaller::cancel() { cancel_.store(true); }
 
 void EpicInstaller::start(const Request& request) {
   cancel_.store(false);
-  if (thread_.joinable()) thread_.join();
-  thread_ = std::thread([this, request] { run(request); });
+  if (thread_) {
+    thread_->wait();
+    delete thread_;
+    thread_ = nullptr;
+  }
+  // Qt's network classes and QEventLoop/QTimer need a thread started by QThread (a raw std::thread has no Qt
+  // event dispatcher: timers never fire and requests hang or fail at once).
+  thread_ = QThread::create([this, request] {
+    try {
+      run(request);
+    } catch (const std::exception& error) {
+      emitFinished(false, QString::fromUtf8(error.what()), {}, {}, {}, {});
+    } catch (...) {
+      emitFinished(false, tr("The install stopped unexpectedly."), {}, {}, {}, {});
+    }
+  });
+  thread_->start();
 }
 
 void EpicInstaller::emitProgress(int percent, const QString& stage) {
@@ -626,10 +648,10 @@ void EpicInstaller::run(Request request) {
     }
     for (int i = 0; i < batch.size(); ++i) workList[static_cast<std::size_t>(batch.at(i))].url = urls[static_cast<std::size_t>(i)];
     const int threads = std::min<int>(4, batch.size());
-    std::vector<std::thread> workers;
+    std::vector<QThread*> workers;
     workers.reserve(static_cast<std::size_t>(threads));
     for (int t = 0; t < threads; ++t) {
-      workers.emplace_back([&, t] {
+      QThread* worker = QThread::create([&, t] {
         QNetworkAccessManager localNam;
         for (int bi = t; bi < batch.size(); bi += threads) {
           if (cancel_.load()) {
@@ -690,8 +712,13 @@ void EpicInstaller::run(Request request) {
           reportProgress(static_cast<quint64>(std::max<qint64>(0, work.info->fileSize)));
         }
       });
+      workers.push_back(worker);
+      worker->start();
     }
-    for (std::thread& worker : workers) worker.join();
+    for (QThread* worker : workers) {
+      worker->wait();
+      delete worker;
+    }
     if (chunkStop.load()) {
       const QString error = [&] {
         std::lock_guard<std::mutex> lock(errorMutex);
