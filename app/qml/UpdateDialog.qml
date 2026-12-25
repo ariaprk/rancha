@@ -23,6 +23,9 @@ Popup {
   readonly property bool failed: UpdateBridge.status === "failed"
   readonly property bool available: UpdateBridge.status === "available"
   readonly property bool hasError: UpdateBridge.errorMessage !== ""
+  readonly property bool hasPartial: UpdateBridge.receivedBytes > 0 && UpdateBridge.totalBytes > 0
+                                    && UpdateBridge.receivedBytes < UpdateBridge.totalBytes
+                                    && (available || failed)
 
   function formatBytes(bytes) {
     if (!bytes || bytes <= 0) return "0 MB"
@@ -233,6 +236,29 @@ Popup {
     }
 
     ColumnLayout {
+      visible: root.available
+      Layout.fillWidth: true
+      spacing: 4
+      Text {
+        Layout.fillWidth: true
+        visible: UpdateBridge.updateSize > 0
+        text: "Download size: " + root.formatBytes(UpdateBridge.updateSize)
+        color: ThemeBridge.textDim
+        font.pixelSize: 12
+      }
+      Text {
+        Layout.fillWidth: true
+        visible: root.hasPartial
+        text: root.formatBytes(UpdateBridge.receivedBytes) + " of " + root.formatBytes(UpdateBridge.totalBytes)
+              + " already downloaded (" + Math.round(UpdateBridge.downloadProgress * 100)
+              + "%). The download resumes from here."
+        color: ThemeBridge.textDim
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
+      }
+    }
+
+    ColumnLayout {
       visible: root.ready
       Layout.fillWidth: true
       spacing: 10
@@ -284,7 +310,14 @@ Popup {
         Layout.fillWidth: true
         text: root.ready
               ? "Your library and settings are kept."
-              : (root.failed ? (UpdateBridge.updateAvailable ? "Your partial download is kept — Try again resumes it." : "Check your connection and try again.") : "Updates come from GitHub and are checked before use.")
+              : (root.failed
+                 ? (UpdateBridge.updateAvailable
+                    ? (root.hasPartial
+                       ? root.formatBytes(UpdateBridge.receivedBytes) + " of " + root.formatBytes(UpdateBridge.totalBytes)
+                         + " kept — Try again resumes it."
+                       : "The download did not finish — Try again starts it again.")
+                    : "Check your connection and try again.")
+                 : "Updates come from GitHub and are checked before use.")
         color: ThemeBridge.textDim
         font.pixelSize: 12
         elide: Text.ElideRight
@@ -302,7 +335,7 @@ Popup {
       RButton {
         visible: root.failed && UpdateBridge.updateAvailable
         primary: true
-        text: "Try again"
+        text: root.hasPartial ? "Resume download" : "Try again"
         onClicked: UpdateBridge.downloadUpdate()
       }
       // Available: start the download without leaving the app.
@@ -310,7 +343,7 @@ Popup {
       RButton {
         visible: root.available
         primary: true
-        text: "Download update"
+        text: root.hasPartial ? "Resume download" : "Download update"
         onClicked: UpdateBridge.downloadUpdate()
       }
       // Downloading keeps running if the popup is hidden; the About page shows its progress.

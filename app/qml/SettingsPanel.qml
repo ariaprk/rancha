@@ -58,6 +58,8 @@ Popup {
     if (s >= 60) return Math.ceil(s / 60) + " min left"
     return s + " s left"
   }
+  readonly property bool updateHasPartial: UpdateBridge.receivedBytes > 0
+                                           && UpdateBridge.totalBytes > UpdateBridge.receivedBytes
   readonly property var tabs: [
     { id: "appearance", label: "Appearance", icon: "palette", note: "Colors, shapes and effects." },
     { id: "store", label: "Themes & Sounds", icon: "store", note: "Theme and sound packs from the Rancha Store." },
@@ -1807,24 +1809,55 @@ Popup {
                     RButton {
                       visible: UpdateBridge.updateAvailable
                       primary: true
-                      text: "Try again"
+                      text: root.updateHasPartial ? "Resume download" : "Try again"
                       onClicked: UpdateBridge.downloadUpdate()
                     }
+                  }
+                  Text {
+                    Layout.fillWidth: true
+                    visible: UpdateBridge.status === "failed" && UpdateBridge.updateAvailable && root.updateHasPartial
+                    text: root.updateBytes(UpdateBridge.receivedBytes) + " of "
+                          + root.updateBytes(UpdateBridge.totalBytes) + " downloaded — Resume continues from here."
+                    color: ThemeBridge.textDim
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
                   }
                   RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
                     visible: UpdateBridge.status === "available"
-                    Text {
+                    ColumnLayout {
                       Layout.fillWidth: true
-                      text: "Version " + UpdateBridge.latestVersion + " is available."
-                      color: ThemeBridge.tint
-                      font.pixelSize: 13
-                      wrapMode: Text.WordWrap
+                      spacing: 4
+                      Text {
+                        Layout.fillWidth: true
+                        text: "Version " + UpdateBridge.latestVersion + " is available."
+                        color: ThemeBridge.tint
+                        font.pixelSize: 13
+                        wrapMode: Text.WordWrap
+                      }
+                      Text {
+                        Layout.fillWidth: true
+                        visible: UpdateBridge.updateSize > 0
+                        text: "Download size: " + root.updateBytes(UpdateBridge.updateSize)
+                        color: ThemeBridge.textDim
+                        font.pixelSize: 12
+                      }
+                      Text {
+                        Layout.fillWidth: true
+                        visible: root.updateHasPartial
+                        text: root.updateBytes(UpdateBridge.receivedBytes) + " of "
+                              + root.updateBytes(UpdateBridge.totalBytes) + " already downloaded ("
+                              + Math.round(UpdateBridge.downloadProgress * 100)
+                              + "%). Resume continues from here."
+                        color: ThemeBridge.textDim
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                      }
                     }
                     RButton {
                       primary: true
-                      text: "Download update"
+                      text: root.updateHasPartial ? "Resume download" : "Download update"
                       onClicked: UpdateBridge.downloadUpdate()
                     }
                   }
@@ -1887,6 +1920,14 @@ Popup {
                         wrapMode: Text.WordWrap
                       }
                       RButton { text: "Cancel"; onClicked: UpdateBridge.cancelDownload() }
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      visible: UpdateBridge.status === "downloading" && UpdateBridge.totalBytes > 0
+                      text: root.updateBytes(UpdateBridge.receivedBytes) + " of "
+                            + root.updateBytes(UpdateBridge.totalBytes) + " downloaded"
+                      color: ThemeBridge.textDim
+                      font.pixelSize: 12
                     }
                     Text {
                       Layout.fillWidth: true

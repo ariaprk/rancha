@@ -42,6 +42,7 @@ class UpdateBridge : public QObject {
   Q_PROPERTY(bool installing READ installing NOTIFY changed)
   Q_PROPERTY(bool updateReady READ isUpdateReady NOTIFY changed)
   Q_PROPERTY(double downloadProgress READ downloadProgress NOTIFY changed)
+  Q_PROPERTY(qint64 updateSize READ updateSize NOTIFY changed)  // total size of the release asset, 0 when unknown
   Q_PROPERTY(qint64 receivedBytes READ receivedBytes NOTIFY changed)
   Q_PROPERTY(qint64 totalBytes READ totalBytes NOTIFY changed)
   Q_PROPERTY(qint64 bytesPerSecond READ bytesPerSecond NOTIFY changed)  // average speed of this download
@@ -73,6 +74,7 @@ class UpdateBridge : public QObject {
   bool installing() const { return installing_; }
   bool isUpdateReady() const { return updateReady_; }
   double downloadProgress() const { return downloadProgress_; }
+  qint64 updateSize() const { return asset_.size > 0 ? static_cast<qint64>(asset_.size) : totalBytes_; }
   qint64 receivedBytes() const { return receivedBytes_; }
   qint64 totalBytes() const { return totalBytes_; }
   qint64 bytesPerSecond() const { return bytesPerSecond_; }
@@ -133,6 +135,7 @@ class UpdateBridge : public QObject {
 
   void startDownload();
   void startAttempt();
+  void syncAvailableDownloadState();
   void setupDownloadResponse(QNetworkReply* reply);
   void handleDownloadProgress(qint64 received, qint64 total);
   void handleDownloadFinished(QNetworkReply* reply);

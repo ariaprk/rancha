@@ -443,6 +443,8 @@ void UpdateBridge::fetch() {
   request.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
   request.setRawHeader("User-Agent", "Rancha/" + currentVersion().toLatin1());
   request.setTransferTimeout(15000);
+  // Drop pooled sockets so a network/VPN change cannot leave the check reusing a dead connection.
+  network_->clearConnectionCache();
   reply_ = network_->get(request);
   QNetworkReply* reply = reply_;
   connect(reply, &QNetworkReply::finished, this, [this, reply] { handleReply(reply); });
@@ -542,11 +544,46 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
 
   // A newer release replaces any partial download of an older version.
   pruneUpdateWorkspace(latestVersion_, haveAsset_ ? QString::fromStdString(asset_.name) : QString());
+  syncAvailableDownloadState();
   saveCheckResult(now, current);
   errorMessage_.clear();
   status_ = QStringLiteral("available");
   emit changed();
   emit updateFound();
+}
+
+void UpdateBridge::syncAvailableDownloadState() {
+  downloadVersion_.clear();
+  downloadPath_.clear();
+  receivedBytes_ = 0;
+  totalBytes_ = asset_.size > 0 ? static_cast<qint64>(asset_.size) : 0;
+  downloadProgress_ = 0.0;
+  bytesPerSecond_ = 0;
+  etaSeconds_ = -1;
+  retrying_ = false;
+  retrySecondsLeft_ = 0;
+  retryCount_ = 0;
+  activeElapsedMs_ = 0;
+  speedBaseBytes_ = 0;
+  attemptTimer_.invalidate();
+  if (!haveAsset_) return;
+  const QString version = QString::fromStdString(rancha::normalizedVersion(latestVersion_.toStdString()));
+  const QString updates = updatesDir();
+  if (version.isEmpty() || updates.isEmpty() || !rancha::isSafeAssetFileName(asset_.name)) return;
+  const QString fileName = QString::fromStdString(asset_.name);
+  const QString path = QDir(QDir(updates).filePath(version)).filePath(fileName);
+  if (!QFileInfo::exists(path)) return;
+  qint64 size = QFileInfo(path).size();
+  if (size <= 0 || (totalBytes_ > 0 && size > totalBytes_)) {
+    QFile::remove(path);
+    return;
+  }
+  downloadVersion_ = version;
+  downloadPath_ = path;
+  receivedBytes_ = size;
+  speedBaseBytes_ = size;
+  downloadProgress_ =
+      totalBytes_ > 0 ? std::clamp(static_cast<double>(size) / static_cast<double>(totalBytes_), 0.0, 1.0) : 0.0;
 }
 
 void UpdateBridge::openReleasesPage() const {
@@ -597,25 +634,32 @@ void UpdateBridge::pruneUpdateWorkspace(const QString& keepVersion, const QStrin
 }
 
 void UpdateBridge::failDownload(const QString& message, bool emitFailure, bool discardPartial) {
-  const bool wasActive = downloading_;
+  const bool wasActive = downloading_ || installing_;
+  const qint64 knownTotal = asset_.size > 0 ? static_cast<qint64>(asset_.size) : totalBytes_;
   closeDownloadFile();
   startTimeout_.stop();
   retryTimer_.stop();
   if (discardPartial && !downloadPath_.isEmpty()) QFile::remove(downloadPath_);
-  errorMessage_ = message;
+  errorMessage_ = message.isEmpty() ? QStringLiteral("The update could not be completed.") : message;
   downloading_ = false;
   installing_ = false;
   retrying_ = false;
   retrySecondsLeft_ = 0;
   retryCount_ = 0;
   status_ = QStringLiteral("failed");
-  if (wasActive && !discardPartial && !downloadPath_.isEmpty() && QFileInfo::exists(downloadPath_)) {
-    const qint64 size = QFileInfo(downloadPath_).size();
-    receivedBytes_ = size;
-    if (totalBytes_ > 0) downloadProgress_ = std::clamp(static_cast<double>(size) / static_cast<double>(totalBytes_), 0.0, 1.0);
+  const qint64 keptSize =
+      (!discardPartial && !downloadPath_.isEmpty() && QFileInfo::exists(downloadPath_))
+          ? QFileInfo(downloadPath_).size()
+          : 0;
+  if (wasActive && keptSize > 0) {
+    receivedBytes_ = keptSize;
+    totalBytes_ = knownTotal;
+    downloadProgress_ = totalBytes_ > 0
+                            ? std::clamp(static_cast<double>(keptSize) / static_cast<double>(totalBytes_), 0.0, 1.0)
+                            : 0.0;
   } else {
     receivedBytes_ = 0;
-    totalBytes_ = 0;
+    totalBytes_ = knownTotal;
     downloadProgress_ = 0.0;
   }
   bytesPerSecond_ = 0;
@@ -782,6 +826,9 @@ void UpdateBridge::startAttempt() {
     request.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(static_cast<qlonglong>(existing)) + "-");
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   request.setTransferTimeout(30000);
+  // Start every attempt on a fresh connection: after a VPN or network switch Qt may still hold an
+  // idle socket that looks reusable but can never deliver data, which would stall at 0% forever.
+  network_->clearConnectionCache();
   QNetworkReply* reply = network_->get(request);
   downloadReply_ = reply;
   startTimeout_.start();
@@ -972,6 +1019,9 @@ void UpdateBridge::scheduleDownloadRetry(const QString& reason, bool discardPart
     downloadProgress_ = totalBytes_ > 0
                             ? std::clamp(static_cast<double>(size) / static_cast<double>(totalBytes_), 0.0, 1.0)
                             : 0.0;
+  } else {
+    receivedBytes_ = 0;
+    downloadProgress_ = 0.0;
   }
   if (retryCount_ >= kRetryLimit) {
     failDownload(reason, true);
@@ -1066,13 +1116,23 @@ void UpdateBridge::handleDownloadFinished(QNetworkReply* reply) {
     return;
   }
   if (netError != QNetworkReply::NoError) {
-    if (timedOut || netError == QNetworkReply::OperationCanceledError || retryableNet(netError)) {
-      scheduleDownloadRetry(QStringLiteral("Could not download the update: %1").arg(
-                                timedOut ? QStringLiteral("the connection did not start in time") : netErrorText),
-                            false);
+    if (timedOut || retryableNet(netError)) {
+      QString detail;
+      if (timedOut) {
+        detail = QStringLiteral("the connection did not start in time");
+      } else if (netError == QNetworkReply::OperationCanceledError) {
+        // Qt reports its transfer-timeout abort as OperationCanceledError; the user did not cancel.
+        detail = QStringLiteral("the connection stalled or timed out");
+      } else {
+        detail = netErrorText.isEmpty() ? QStringLiteral("the connection was interrupted") : netErrorText;
+      }
+      scheduleDownloadRetry(QStringLiteral("Could not download the update: %1").arg(detail), false);
       return;
     }
-    failDownload(QStringLiteral("Could not download the update: %1").arg(netErrorText), true);
+    if (http >= 400)
+      failDownload(QStringLiteral("Could not download the update (HTTP %1).").arg(http), true);
+    else
+      failDownload(QStringLiteral("Could not download the update: %1").arg(netErrorText), true);
     return;
   }
   if (http < 200 || http >= 300) {
