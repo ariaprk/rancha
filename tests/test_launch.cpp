@@ -74,6 +74,7 @@ void testPlanLaunch() {
   // Windows: the system decides
   const LaunchPlan win = planLaunch("C:\\Games\\game.exe", Platform::Windows, {});
   CHECK(win.type == LaunchPlan::Type::Open && win.path == "C:\\Games\\game.exe");
+  CHECK(win.cwd == "C:\\Games");  // the game's own folder is the default working folder
 
   // .desktop launchers
   const std::string desktop = "[Desktop Entry]\nExec=\"/opt/g/my game\" --x %f\nPath=/opt/g\n";

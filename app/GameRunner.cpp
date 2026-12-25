@@ -237,14 +237,17 @@ std::string GameRunner::startGame(const Job& job) {
     case rancha::LaunchPlan::Type::Open:
 #ifdef Q_OS_WIN
       // ShellExecuteEx gives the process handle for a program the system opens, so Rancha can still watch it
-      // and Close can end it (QDesktopServices returns no process id at all).
+      // and Close can end it (QDesktopServices returns no process id at all). lpDirectory is the game's own
+      // folder (or the Working folder from its start options), not Rancha's folder.
       {
         const std::wstring file = q(plan.path).toStdWString();
+        const std::wstring dir = q(plan.cwd).toStdWString();
         SHELLEXECUTEINFOW info{};
         info.cbSize = sizeof(info);
         info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
         info.lpVerb = L"open";
         info.lpFile = file.c_str();
+        info.lpDirectory = dir.empty() ? nullptr : dir.c_str();
         info.nShow = SW_SHOWNORMAL;
         if (!ShellExecuteExW(&info)) {
           if (!QDesktopServices::openUrl(QUrl::fromLocalFile(q(plan.path))))

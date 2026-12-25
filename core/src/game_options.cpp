@@ -119,8 +119,10 @@ GameStart applyGameOptions(LaunchPlan plan, const GameOptions& options, Platform
       for (auto& arg : tokenize(options.args)) plan.args.push_back(std::move(arg));
       for (const auto& [name, value] : options.env) start.env[name] = value;
     }
-    if (!options.workingDir.empty()) plan.cwd = options.workingDir;
   }
+  // The game's own folder is the default (planLaunch gives Spawn plans the program's folder and Windows Open
+  // plans the target file's folder); an explicit Working folder replaces it for both.
+  if (!options.workingDir.empty() && (spawn || plan.type == LaunchPlan::Type::Open)) plan.cwd = options.workingDir;
   if (plan.type != LaunchPlan::Type::Error) start.before = tokenize(options.beforeCommand);
   if (spawn) start.after = tokenize(options.afterCommand);
   const bool windows = platform == Platform::Windows;

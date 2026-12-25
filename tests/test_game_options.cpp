@@ -139,6 +139,21 @@ void testApply() {
   CHECK(keep.before.empty() && keep.after.empty());
   CHECK(keep.whilePlaying == WhilePlaying::Stay);
 
+  // a file the system opens (Windows game) also gets the explicit working folder, still opened by the system
+  LaunchPlan opened;
+  opened.type = LaunchPlan::Type::Open;
+  opened.path = "C:\\Games\\game.exe";
+  opened.cwd = "C:\\Games";
+  GameOptions dirOnly;
+  dirOnly.workingDir = "C:\\Games\\data";
+  GameStart op = applyGameOptions(opened, dirOnly, Platform::Windows, false);
+  CHECK(op.plan.type == LaunchPlan::Type::Open);
+  CHECK(op.plan.path == "C:\\Games\\game.exe");
+  CHECK(op.plan.cwd == "C:\\Games\\data");
+  // an empty working folder keeps the default folder given by planLaunch
+  GameStart opKeep = applyGameOptions(opened, GameOptions{}, Platform::Windows, false);
+  CHECK(opKeep.plan.cwd == "C:\\Games");
+
   // a link or a file the system opens keeps its target, but gets the commands; never as administrator
   LaunchPlan link;
   link.type = LaunchPlan::Type::External;

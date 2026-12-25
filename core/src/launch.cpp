@@ -178,7 +178,13 @@ LaunchPlan planLaunch(const std::string& path, Platform platform, const Platform
     plan.url = path;
     return plan;
   }
-  if (platform != Platform::Linux) return openWithSystem(path);
+  if (platform != Platform::Linux) {
+    // The system opens the program, but its own folder is its default working folder (the same rule as native
+    // Linux games). Games that load data next to their executable (for example Content/ or assets/) need it.
+    LaunchPlan plan = openWithSystem(path);
+    plan.cwd = dirName(path, platform);
+    return plan;
+  }
   const std::string extension = extensionOf(path);
 
   if (extension == "desktop") {

@@ -12,25 +12,45 @@ import Rancha
 // The three panes are a SplitView, so their widths can be dragged.
 Item {
   id: page
-  // Type-to-search: a printable key typed while the Music page has the focus goes into the search box
-  // (which has no focus ring). Space stays play / pause (the Shortcut below), and shortcuts keep Ctrl/Alt.
-  Keys.onPressed: (event) => {
-    if (page.playerHidden) return  // type-to-search and arrow navigation belong to the player's song list
-    if (page.dialogsOpen()) return
+  // Keyboard on the song list while the player is shown: Up/Down move the highlighted row, Space/Enter
+  // play it. The search box is a normal text field: a click focuses it, and a click on any other panel
+  // gives the keyboard back to the list.
+  function handleListKey(event) {
+    if (page.playerHidden || page.dialogsOpen()) return false
+    if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
     if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-      if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
       page.navigateSongs(event.key === Qt.Key_Down ? 1 : -1)
       event.accepted = true
-      return
+      return true
     }
-    if (event.isAutoRepeat) return
-    if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-    const t = event.text
-    if (t.length !== 1 || t.charCodeAt(0) <= 0x20) return
-    songSearch.forceActiveFocus()
-    songSearch.text = songSearch.text + t
-    songSearch.cursorPosition = songSearch.text.length
-    event.accepted = true
+    if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      if (event.isAutoRepeat) {
+        event.accepted = true
+        return true
+      }
+      if (event.key === Qt.Key_Space && page.highlightedRow() < 0) {
+        MusicPlayer.togglePause()  // nothing highlighted: Space keeps its play / pause role
+      } else if (!page.playHighlighted()) {
+        return false
+      }
+      event.accepted = true
+      return true
+    }
+    return false
+  }
+  Keys.onPressed: (event) => { page.handleListKey(event) }
+  // A press anywhere in the page except the search box returns the keyboard to the song list; the press
+  // itself is rejected so the control under the pointer still gets it (rows, buttons, sliders, scrollbars).
+  MouseArea {
+    anchors.fill: parent
+    z: 900
+    enabled: page.visible && !page.playerHidden
+    acceptedButtons: Qt.AllButtons
+    propagateComposedEvents: true
+    onPressed: (mouse) => {
+      if (!page.pressInSearch(mouse.x, mouse.y)) page.focusSongList()
+      mouse.accepted = false
+    }
   }
   signal addFolderRequested
   signal addFilesRequested
@@ -138,30 +158,13 @@ Item {
   function dialogsOpen() {
     return tagEditor.opened || lyricEditor.opened || layoutDialog.opened || lyricShowcase.opened || renameDialog.opened
   }
-  function isInsidePage(item) {
-    let it = item
-    while (it) {
-      if (it === page) return true
-      it = it.parent
-    }
-    return false
-  }
-  // The player's song search keeps the keyboard: a click on a row, an empty pane or a transport button
-  // must not leave typing dead. Clicks on another text box or a popup/dialog keep their own focus.
-  function restoreSearchFocus() {
-    if (!page.visible || page.playerHidden || page.dialogsOpen() || !page.Window.active) return
-    const item = page.Window.activeFocusItem
-    if (item === songSearch) return
-    if (item && (item instanceof TextInput || item instanceof TextEdit)) return
-    if (item && !page.isInsidePage(item)) return
-    // Keyboard Tab can still reach a focusable control in the page on purpose; mouse clicks on the
-    // song list, transport buttons and sliders must always leave the keyboard with the search box.
-    if (item && item !== page && item.activeFocusOnTab === true) return
-    songSearch.forceActiveFocus()
+  function focusSongList() {
+    if (!page.visible || page.playerHidden) return
+    songView.forceActiveFocus()
   }
   function focusPrimary() {
     if (!page.visible) return
-    if (!page.playerHidden) songSearch.forceActiveFocus()
+    if (!page.playerHidden) songView.forceActiveFocus()
     else page.forceActiveFocus()
   }
   function navigateSongs(delta) {
@@ -176,6 +179,26 @@ Item {
     page.selection = [next]
     page.anchorRow = next
     songView.positionViewAtIndex(next, ListView.Contain)
+  }
+  function highlightedRow() {
+    const count = SongListModel.count
+    if (count <= 0) return -1
+    if (page.anchorRow >= 0 && page.anchorRow < count) return page.anchorRow
+    if (page.selection.length > 0) {
+      const row = page.selection[page.selection.length - 1]
+      if (row >= 0 && row < count) return row
+    }
+    return -1
+  }
+  function playHighlighted() {
+    const row = page.highlightedRow()
+    if (row < 0) return false
+    page.playFrom(row)
+    return true
+  }
+  function pressInSearch(x, y) {
+    const p = songSearch.mapToItem(page, 0, 0)
+    return x >= p.x && x <= p.x + songSearch.width && y >= p.y && y <= p.y + songSearch.height
   }
   onPlayerHiddenChanged: {
     if (!page.visible) return
@@ -347,7 +370,6 @@ Item {
     if (start < 0) start = 0
     if (songs.length > 0) MusicPlayer.playList(songs, start)
     page.clearSearch()
-    Qt.callLater(page.restoreSearchFocus)
   }
   function editTags(songs) {
     if (songs.length === 0) return
@@ -571,9 +593,10 @@ Item {
     function onPositionChanged() { LyricsBridge.setPosition(MusicPlayer.position) }
   }
 
+  readonly property bool songListFocused: songView.activeFocus
   Shortcut {
     sequence: "Space"
-    enabled: page.visible && !(page.Window.activeFocusItem instanceof TextInput)
+    enabled: page.visible && !page.songListFocused && !(page.Window.activeFocusItem instanceof TextInput)
              && !(page.Window.activeFocusItem instanceof TextEdit) && !tagEditor.opened && !lyricEditor.opened
     onActivated: MusicPlayer.togglePause()
   }
@@ -1104,11 +1127,13 @@ Item {
                 if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
                   if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
                   page.navigateSongs(event.key === Qt.Key_Down ? 1 : -1)
+                  page.focusSongList()
                   event.accepted = true
                   return
                 }
                 if (event.key === Qt.Key_Escape) {
                   page.clearSearch()
+                  page.focusSongList()
                   event.accepted = true
                 }
               }
@@ -1139,6 +1164,8 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            keyNavigationEnabled: false
+            Keys.onPressed: (event) => { page.handleListKey(event) }
             model: SongListModel
             contentWidth: Math.max(width, page.rowWidth)
             flickableDirection: Flickable.AutoFlickIfNeeded
@@ -1898,12 +1925,4 @@ Item {
       }
     }
   }
-  // Any click in the page that moves the window's active focus away from the search box (a control
-  // taking focus, or the window's focus being cleared) puts it back after the click has been handled.
-  // Another text box, a dialog/popup or the top bar keeps its own focus.
-  Connections {
-    target: page.Window
-    function onActiveFocusItemChanged() { Qt.callLater(page.restoreSearchFocus) }
-  }
-
 }
