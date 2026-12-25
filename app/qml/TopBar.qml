@@ -216,8 +216,11 @@ Rectangle {
       name: root.sidebarExpanded ? "chevL" : "chevR"
       size: 18
       lineWidth: 2.3
-      color: toggleArea.containsMouse ? ThemeBridge.text : ThemeBridge.textDim
-      Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+      color: root.darkStyle
+             ? ThemeBridge.accentColor
+             : ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.tint
+      opacity: toggleArea.containsMouse ? 1.0 : 0.9
+      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
     }
     MouseArea {
       id: toggleArea
