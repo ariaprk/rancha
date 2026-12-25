@@ -43,6 +43,21 @@ Popup {
     settingsScroll.contentItem.contentY = 0
     if (id === "store" && StoreBridge.status === "idle") StoreBridge.refresh()
   }
+  function updateBytes(bytes) {
+    if (!bytes || bytes <= 0) return "0 MB"
+    if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB"
+    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB"
+    if (bytes >= 1024) return Math.round(bytes / 1024) + " KB"
+    return bytes + " B"
+  }
+  function updateEta() {
+    if (UpdateBridge.etaSeconds < 0) return ""
+    if (UpdateBridge.etaSeconds === 0) return "Almost done"
+    const s = UpdateBridge.etaSeconds
+    if (s >= 3600) return Math.ceil(s / 3600) + " h left"
+    if (s >= 60) return Math.ceil(s / 60) + " min left"
+    return s + " s left"
+  }
   readonly property var tabs: [
     { id: "appearance", label: "Appearance", icon: "palette", note: "Colors, shapes and effects." },
     { id: "store", label: "Themes & Sounds", icon: "store", note: "Theme and sound packs from the Rancha Store." },
@@ -1860,15 +1875,26 @@ Popup {
                       spacing: 10
                       Text {
                         Layout.fillWidth: true
-                        text: UpdateBridge.totalBytes > 0
-                              ? "Downloading Rancha " + UpdateBridge.latestVersion + "… "
-                                + Math.round(UpdateBridge.downloadProgress * 100) + "%"
-                              : "Downloading Rancha " + UpdateBridge.latestVersion + "…"
+                        text: UpdateBridge.retrying
+                              ? "Connection interrupted — retrying in " + UpdateBridge.retrySecondsLeft
+                                + " s (" + UpdateBridge.retryCount + "/" + UpdateBridge.retryLimit + ")…"
+                              : (UpdateBridge.totalBytes > 0
+                                 ? "Downloading Rancha " + UpdateBridge.latestVersion + "… "
+                                   + Math.round(UpdateBridge.downloadProgress * 100) + "%"
+                                 : "Downloading Rancha " + UpdateBridge.latestVersion + "…")
                         color: ThemeBridge.tint
                         font.pixelSize: 13
                         wrapMode: Text.WordWrap
                       }
                       RButton { text: "Cancel"; onClicked: UpdateBridge.cancelDownload() }
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      visible: !UpdateBridge.retrying && UpdateBridge.bytesPerSecond > 0
+                      text: "Average speed: " + root.updateBytes(UpdateBridge.bytesPerSecond) + "/s"
+                            + (root.updateEta() !== "" ? " · " + root.updateEta() : "")
+                      color: ThemeBridge.textDim
+                      font.pixelSize: 12
                     }
                   }
                   Text {

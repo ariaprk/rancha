@@ -317,23 +317,19 @@ Item {
   }
   // Songs just added (Add folder, Add songs, files dropped on the window) go into the open playlist;
   // with no playlist yet, one named after the folder is made. Songs already in the library count too.
-  // Settings > Music > watch folders: new songs in a playlist's folders join that playlist.
-  // The folders a playlist was given are saved on the playlist (PlaylistModel.foldersOf); older playlists
-  // without saved folders fall back to the folders of their songs and save them on the next rescan.
+  // Settings > Music > watch folders: new songs in a folder-source playlist's folders join that playlist.
+  // Only folders the playlist was explicitly given (PlaylistModel.foldersOf) count as a source. A manual
+  // playlist that simply holds songs copied from a folder-source playlist must never watch that folder.
   function playlistFolders(id) {
     if (!id) return []
     const stored = PlaylistModel.foldersOf(id)
-    if (stored && stored.length > 0) return stored
-    return SongListModel.songFolders(PlaylistModel.songsOf(id))
+    return stored ? stored : []
   }
   function allPlaylistFolders() {
     const dirs = []
-    for (const pl of PlaylistModel.all()) {
-      const stored = PlaylistModel.foldersOf(pl.id)
-      const folders = stored && stored.length > 0 ? stored : SongListModel.songFolders(PlaylistModel.songsOf(pl.id))
-      if (folders.length > 0 && (!stored || stored.length === 0)) PlaylistModel.addFolders(pl.id, folders)
-      for (const f of folders) if (dirs.indexOf(f) < 0) dirs.push(f)
-    }
+    for (const pl of PlaylistModel.all())
+      for (const f of page.playlistFolders(pl.id))
+        if (dirs.indexOf(f) < 0) dirs.push(f)
     return dirs
   }
   property var pendingWatch: null  // the playlists the next filesImported belongs to
@@ -420,9 +416,8 @@ Item {
   function rescanAllMusic(silent) { page.startMusicRescan(page.allPlaylistFolders(), silent) }
   function rescanPlaylistMusic(id) {
     if (!id) { page.rescanAllMusic(false); return }
-    const stored = PlaylistModel.foldersOf(id)
-    const folders = stored && stored.length > 0 ? stored : SongListModel.songFolders(PlaylistModel.songsOf(id))
-    if (folders.length > 0 && (!stored || stored.length === 0)) PlaylistModel.addFolders(id, folders)
+    const folders = page.playlistFolders(id)
+    if (folders.length === 0) { LibraryModel.showStatus("This playlist has no folder to rescan"); return }
     page.startMusicRescan(folders, false)
   }
   function onMusicFoldersRescanned(result) {
@@ -457,10 +452,8 @@ Item {
       page.showPlaylist()
     } else if (changed) {
       for (const pl of PlaylistModel.all()) {
-        const stored = PlaylistModel.foldersOf(pl.id)
-        const plFolders = stored && stored.length > 0 ? stored : SongListModel.songFolders(PlaylistModel.songsOf(pl.id))
+        const plFolders = page.playlistFolders(pl.id)
         if (plFolders.length === 0) continue
-        if (!stored || stored.length === 0) PlaylistModel.addFolders(pl.id, plFolders)
         const ids = SongListModel.songsUnder(plFolders)
         const have = PlaylistModel.songsOf(pl.id)
         const fresh = ids.filter(i => have.indexOf(i) < 0)

@@ -35,7 +35,7 @@ std::string playlistsToJson(const std::vector<Playlist>& lists) {
   json arr = json::array();
   for (const auto& p : lists)
     arr.push_back({{"id", p.id}, {"name", p.name}, {"items", p.items}, {"folders", p.folders}});
-  return json{{"version", 1}, {"playlists", arr}}.dump(2);
+  return json{{"version", 2}, {"playlists", arr}}.dump(2);
 }
 
 std::vector<Playlist> playlistsFromJson(const std::string& body) {
@@ -78,12 +78,55 @@ std::vector<Playlist> playlistsFromJson(const std::string& body) {
   return out;
 }
 
+void migrateLegacyFolderSources(std::vector<Playlist>& lists) {
+  auto baseName = [](const std::string& folder) {
+    std::size_t end = folder.size();
+    while (end > 1 && (folder[end - 1] == '/' || folder[end - 1] == '\\')) --end;
+    std::size_t start = end;
+    while (start > 0 && folder[start - 1] != '/' && folder[start - 1] != '\\') --start;
+    return lower(folder.substr(start, end - start));
+  };
+  // Every folder root found in the file is a candidate; keep it only on the playlist that imported it.
+  std::vector<std::string> seen;
+  for (const Playlist& p : lists)
+    for (const std::string& f : p.folders)
+      if (std::find(seen.begin(), seen.end(), f) == seen.end()) seen.push_back(f);
+  for (const std::string& folder : seen) {
+    int winner = -1;
+    const std::string base = baseName(folder);
+    for (int i = 0; i < static_cast<int>(lists.size()); ++i) {
+      const Playlist& p = lists[static_cast<size_t>(i)];
+      if (std::find(p.folders.begin(), p.folders.end(), folder) == p.folders.end()) continue;
+      if (lower(p.name) == base) { winner = i; break; }
+      if (winner < 0) winner = i;
+    }
+    if (winner < 0) continue;
+    for (int i = 0; i < static_cast<int>(lists.size()); ++i) {
+      if (i == winner) continue;
+      auto& f = lists[static_cast<size_t>(i)].folders;
+      f.erase(std::remove(f.begin(), f.end(), folder), f.end());
+    }
+  }
+}
+
 std::vector<Playlist> loadPlaylists(const std::filesystem::path& file) {
   std::ifstream in(file, std::ios::binary);
   if (!in) return {};
   std::ostringstream ss;
   ss << in.rdbuf();
-  return playlistsFromJson(ss.str());
+  const std::string body = ss.str();
+  std::vector<Playlist> lists = playlistsFromJson(body);
+  const json j = json::parse(body, nullptr, false);
+  int version = 1;
+  if (j.is_object()) {
+    const auto v = j.find("version");
+    if (v != j.end() && v->is_number_integer()) version = v->get<int>();
+  }
+  if (version < 2 && !lists.empty()) {
+    migrateLegacyFolderSources(lists);
+    savePlaylists(file, lists);
+  }
+  return lists;
 }
 
 bool savePlaylists(const std::filesystem::path& file, const std::vector<Playlist>& lists) {

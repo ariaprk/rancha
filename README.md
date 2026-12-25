@@ -27,6 +27,17 @@ list, and both let you download and install an update from inside the app while 
 version. To uninstall, use **Settings → About → Uninstall Rancha…**; your library, games, manga, music, videos and
 settings are kept.
 
+**Keep the Linux AppImage.** The AppImage *is* the application: do not delete or move it after using it. Put it in a
+permanent place such as `~/Applications` (or another folder you keep), run it from there, and let it add its own entry
+to your applications list. The desktop entry and any shortcuts you make point to that exact file, and in-app updates
+replace that same file in its original location. If you delete the AppImage, Rancha is uninstalled. Keeping the
+AppImage on a normal local disk is recommended (not in a temporary or Downloads folder you clean out).
+
+**On Windows,** the release zip is portable: run `rancha.exe` once and it installs itself into
+`%LOCALAPPDATA%\Programs\Rancha` and adds a Start Menu shortcut; in-app updates replace that installed folder while
+keeping one backup beside it. Use **Settings → About → Uninstall Rancha…** to remove it cleanly (your library and
+settings are kept). There is no separate setup program to run.
+
 ## Layout
 
 - `core/` - everything that does not need Qt (data, scanning, sorting, queues). Plain C++20, tested without a window.

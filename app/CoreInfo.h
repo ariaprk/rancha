@@ -16,9 +16,10 @@ class CoreInfo : public QObject {
   Q_PROPERTY(QString version READ version CONSTANT)
   Q_PROPERTY(QString sortDemo READ sortDemo CONSTANT)
   Q_PROPERTY(QString dataFolder READ dataFolder CONSTANT)  // Settings > About > "Your data" (Q7)
-  // Whether the app can animate changing the window between normal and maximized with its own lightweight
-  // snapshot overlay. Windows and X11 support it; Wayland does not let a client place or move a top-level window,
-  // so the compositor's own maximize/restore is used there instead.
+  // How the window animates maximize / restore: "overlay" on Windows and X11 (a snapshot in a click-through
+  // top-level window over the desktop), "content" on Wayland (the snapshot is drawn inside the window because
+  // clients cannot place top-level windows there), "none" elsewhere.
+  Q_PROPERTY(QString windowMotion READ windowMotion CONSTANT)
   Q_PROPERTY(bool customWindowMotion READ customWindowMotion CONSTANT)
 
  public:
@@ -26,6 +27,7 @@ class CoreInfo : public QObject {
   QString version() const;
   QString sortDemo() const;
   QString dataFolder() const;
+  QString windowMotion() const;
   bool customWindowMotion() const;
   // The mouse position on the screen (device-independent pixels, like QWindow::x/y). DragArea moves the window by it
   // on Windows: the position inside the moving window would lag behind and make the window jump.
@@ -33,6 +35,8 @@ class CoreInfo : public QObject {
   // Moves the window to x, y with ONE call (setting Window.x and Window.y in QML makes two moves, which shows as a
   // zig-zag while dragging).
   Q_INVOKABLE void moveWindow(QWindow* window, qreal x, qreal y) const;
+  // Sets the window's rectangle in one call (used to place the real window exactly under the snapshot).
+  Q_INVOKABLE void setWindowRect(QWindow* window, const QRectF& rect) const;
   // The part of the window's screen the apps may use (without the task bar), device-independent pixels.
   Q_INVOKABLE QRectF availableRect(QWindow* window) const;
   // Moves and sizes the window from one rectangle to another in `ms` milliseconds: ONE setGeometry per frame (not four

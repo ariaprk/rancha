@@ -32,6 +32,12 @@ bool savePlaylists(const std::filesystem::path& file, const std::vector<Playlist
 // "pl-" + 12 hex digits from `seed`, made unique among `lists`.
 std::string newPlaylistId(const std::vector<Playlist>& lists, std::uint64_t seed);
 
+// Legacy cleanup (files saved before version 2): the old Music page copied a folder-source playlist's
+// folder list onto every playlist that held songs from that folder. Keep each folder only on its real
+// source (name matching the folder, otherwise the first playlist that had it) so manual playlists are
+// not treated as folder imports.
+void migrateLegacyFolderSources(std::vector<Playlist>& lists);
+
 // "Playlist", "Playlist 2", … : the first name no playlist uses yet (case-insensitive).
 std::string uniquePlaylistName(const std::vector<Playlist>& lists, const std::string& base);
 

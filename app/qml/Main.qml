@@ -213,123 +213,166 @@ ApplicationWindow {
 
   ResizeEdges { anchors.fill: parent; z: 2000 }
 
-  // Maximize / restore with a quick, soft move of the window. A single snapshot of the window is taken, then a
-  // small transparent click-through overlay window plays just that picture from the old rectangle to the new one:
-  // GPU scaling only, so the pages do not relayout and covers are not decoded per frame. The real window is
-  // resized once behind the picture; once its new frame is ready the picture dissolves into it. No hidden window
-  // pass, no nested event loop and no platform-specific window cloaking. Wayland does not let a client place an
-  // overlay top-level window, so there the system's own maximize/restore is used. Motion > Off is instant.
-  readonly property bool customWindowMotion: CoreInfo.customWindowMotion && ThemeBridge.medMs > 0
-  readonly property int windowAnimMs: customWindowMotion ? Math.round(ThemeBridge.medMs * 0.95) : 0   // 228 ms full, 152 ms subtle
-  readonly property int windowRevealMs: customWindowMotion ? Math.round(ThemeBridge.fastMs * 0.7) : 0  // 98 ms full, 70 ms subtle
+  // ---- Maximize / restore motion ----------------------------------------------------------------
+  // One snapshot of the window, one OutCubic move and one short crossfade. Windows and X11 play the snapshot in a
+  // transparent click-through top-level window over the desktop ("overlay"); Wayland does not let a client place a
+  // top-level window, so there the snapshot is drawn inside the window itself ("content") while the compositor
+  // changes the outer geometry. Motion > Off is instant. If a snapshot fails, the state changes without animation.
+  readonly property string windowMotion: ThemeBridge.medMs > 0 ? CoreInfo.windowMotion : "none"
+  readonly property int windowAnimMs: windowMotion !== "none" ? Math.round(ThemeBridge.medMs * 0.95) : 0
+  readonly property int windowRevealMs: windowMotion !== "none" ? Math.round(ThemeBridge.fastMs * 0.7) : 0
   property rect normalRect: Qt.rect(0, 0, 0, 0)   // size and place before maximizing
   property bool animatingWindow: false
-  property rect animFrom: Qt.rect(0, 0, 0, 0)
-  property rect animTo: Qt.rect(0, 0, 0, 0)
   property bool animMaximize: false
-  property string animShot: ""
-  property bool animStarted: false
+  property bool animMoving: false
   property bool animRevealing: false
+  property bool animRestoreShown: false
   property int animWaitFrames: 0
   property bool warmedUp: false
+  property real animProgress: 0
+  property real animReveal: 0
+  property rect animFrom: Qt.rect(0, 0, 0, 0)
+  property rect animTo: Qt.rect(0, 0, 0, 0)
+  property real animOldW: 0
+  property real animOldH: 0
+  property real animGoalW: 0
+  property real animGoalH: 0
+  property string animShot: ""
 
-  // Warm up the snapshot overlay once the main window is first shown (empty and transparent, so nothing of it is
-  // seen), so the first real maximize / restore has no start-up hitch.
+  // Warm the overlay window once when the main window first appears, so the first maximize has no start-up hitch.
   onVisibleChanged: {
-    if (visible && !warmedUp && CoreInfo.customWindowMotion && ThemeBridge.medMs > 0) {
-      warmedUp = true
-      const area = CoreInfo.availableRect(window)
-      winAnim.x = area.x
-      winAnim.y = area.y
-      winAnim.width = area.width
-      winAnim.height = area.height
-      winAnim.warming = true
-      winAnim.show()
-    }
+    if (!visible || warmedUp || windowMotion !== "overlay") return
+    warmedUp = true
+    const area = CoreInfo.availableRect(window)
+    const ax = area.width > 0 ? area.x : 0
+    const ay = area.height > 0 ? area.y : 0
+    const aw = area.width > 0 ? area.width : width
+    const ah = area.height > 0 ? area.height : height
+    winAnim.x = ax
+    winAnim.y = ay
+    winAnim.width = Math.max(1, aw)
+    winAnim.height = Math.max(1, ah)
+    winAnim.warming = true
+    winAnim.show()
   }
   onVisibilityChanged: {
     if (animatingWindow && (visibility === Window.Minimized || visibility === Window.Hidden)) endWindowAnim()
   }
 
   function toggleMaximized() {
-    if (animatingWindow || CoreInfo.windowAnimating(window)) return
+    if (animatingWindow) return
     if (visibility === Window.Maximized) restoreSmooth()
     else if (visibility === Window.Windowed) maximizeSmooth()
     else showMaximized()
   }
   function maximizeSmooth() {
     normalRect = Qt.rect(x, y, width, height)
-    if (windowAnimMs <= 0) { showMaximized(); return }
-    startWindowAnim(normalRect, CoreInfo.availableRect(window), true)
+    if (windowAnimMs <= 0 || windowMotion === "none") { showMaximized(); return }
+    const area = CoreInfo.availableRect(window)
+    const to = area.width > 0 && area.height > 0
+        ? Qt.rect(area.x, area.y, area.width, area.height)
+        : Qt.rect(x, y, width, height)
+    startWindowAnim(true, normalRect, to)
   }
   function restoreSmooth() {
-    if (windowAnimMs <= 0) { showNormal(); return }
+    if (windowAnimMs <= 0 || windowMotion === "none") { showNormal(); return }
     const area = CoreInfo.availableRect(window)
-    // where to go: the place before maximizing, or the middle of the screen when the app started maximized
     let goal = normalRect
     if (goal.width < minimumWidth || goal.height < minimumHeight) {
-      const w = Math.min(1280, area.width * 0.8), h = Math.min(800, area.height * 0.8)
-      goal = Qt.rect(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h)
+      const aw = area.width > 0 ? area.width : width
+      const ah = area.height > 0 ? area.height : height
+      const w = Math.min(1280, aw * 0.8)
+      const h = Math.min(800, ah * 0.8)
+      goal = Qt.rect((area.x || 0) + (aw - w) / 2, (area.y || 0) + (ah - h) / 2, w, h)
     }
-    startWindowAnim(area, goal, false)
+    const from = area.width > 0 && area.height > 0
+        ? Qt.rect(area.x, area.y, area.width, area.height)
+        : Qt.rect(x, y, width, height)
+    startWindowAnim(false, from, goal)
   }
-  function startWindowAnim(fromRect, toRect, maximize) {
+  function startWindowAnim(maximize, fromRect, toRect) {
     if (animatingWindow) return
     const shot = CoreInfo.captureWindow(window)
-    if (shot === "") {  // no snapshot on this setup: move the real window from C++ instead
-      if (maximize) CoreInfo.animateWindow(window, fromRect, toRect, windowAnimMs, true)
-      else { showNormal(); CoreInfo.animateWindow(window, fromRect, toRect, windowAnimMs, false) }
+    if (shot === "") {  // no snapshot on this setup: change state cleanly, no half animation
+      if (maximize) showMaximized(); else showNormal()
       return
     }
-    // Position the overlay while it is hidden: it only needs to cover the area the picture travels over. This also
-    // keeps multi-monitor setups right (the window may have moved since the warm-up), and avoids resizing a visible
-    // transparent window.
-    const ux = Math.min(fromRect.x, toRect.x)
-    const uy = Math.min(fromRect.y, toRect.y)
-    const uw = Math.max(fromRect.x + fromRect.width, toRect.x + toRect.width) - ux
-    const uh = Math.max(fromRect.y + fromRect.height, toRect.y + toRect.height) - uy
-    winAnim.hide()
-    winAnim.x = ux
-    winAnim.y = uy
-    winAnim.width = Math.max(1, uw)
-    winAnim.height = Math.max(1, uh)
-    winAnim.progress = 0
-    winAnim.reveal = 0
-    winAnim.warming = false
     moveAnim.stop()
     revealAnim.stop()
+    overlayStartTimer.stop()
+    contentStartTimer.stop()
+    maxFrameFallback.stop()
+    animatingWindow = true
+    animMaximize = maximize
+    animMoving = false
+    animRevealing = false
+    animRestoreShown = false
+    animWaitFrames = 0
+    animProgress = 0
+    animReveal = 0
     animFrom = fromRect
     animTo = toRect
-    animMaximize = maximize
+    animOldW = fromRect.width
+    animOldH = fromRect.height
+    animGoalW = toRect.width
+    animGoalH = toRect.height
     animShot = "image://rancha-windowshot/" + shot
-    animStarted = false
-    animRevealing = false
-    animWaitFrames = 0
-    animatingWindow = true
-    winAnim.show()
+
+    if (windowMotion === "overlay") {
+      const ux = Math.min(fromRect.x, toRect.x)
+      const uy = Math.min(fromRect.y, toRect.y)
+      const uw = Math.max(fromRect.x + fromRect.width, toRect.x + toRect.width) - ux
+      const uh = Math.max(fromRect.y + fromRect.height, toRect.y + toRect.height) - uy
+      winAnim.hide()
+      winAnim.x = ux
+      winAnim.y = uy
+      winAnim.width = Math.max(1, uw)
+      winAnim.height = Math.max(1, uh)
+      winAnim.warming = false
+      winAnim.show()
+      overlayStartTimer.restart()
+    } else {
+      // Wayland content mode: the overlay lives inside the window, so it survives the compositor's resize.
+      contentAnim.visible = true
+      contentAnim.update()
+      if (maximize) showMaximized()
+      contentStartTimer.restart()
+    }
   }
-  // Called by winAnim once its first frame (the snapshot at its starting place) is on screen.
-  function windowAnimFirstFrame() {
-    if (!animatingWindow || animStarted) return
-    animStarted = true
-    if (!animMaximize) {
-      // Restore: the snapshot covers the whole old (maximized) window, so the real window can safely go to its
-      // goal now, hidden behind the picture. It lays out while the picture travels down.
+  function beginWindowMove() {
+    if (!animatingWindow || animMoving) return
+    overlayStartTimer.stop()
+    contentStartTimer.stop()
+    animMoving = true
+    if (windowMotion === "overlay" && !animMaximize) {
+      // The snapshot covers the whole old window; move the real window home behind it.
       showNormal()
-      CoreInfo.animateWindow(window, animTo, animTo, 0, false)
+      CoreInfo.setWindowRect(window, animTo)
     }
     moveAnim.restart()
   }
-  function finishWindowAnim() {
+  function finishWindowMove() {
     if (!animatingWindow) return
+    animMoving = false
+    if (windowMotion === "overlay") {
+      if (animMaximize) {
+        animWaitFrames = 2
+        showMaximized()
+        maxFrameFallback.restart()
+      } else {
+        startWindowReveal()
+      }
+      return
+    }
+    // Wayland content mode.
     if (animMaximize) {
-      // The maximizing window resizes once behind the final snapshot; wait until its own frame is really drawn,
-      // then dissolve the picture into it.
-      animWaitFrames = 2
-      showMaximized()
-      maxFrameFallback.restart()
-    } else {
       startWindowReveal()
+    } else {
+      // Shrink the snapshot inside the maximized window, then restore the real outer window at the same place.
+      animRestoreShown = true
+      animWaitFrames = 2
+      showNormal()
+      maxFrameFallback.restart()
     }
   }
   function startWindowReveal() {
@@ -341,84 +384,145 @@ ApplicationWindow {
     revealAnim.restart()
   }
   function endWindowAnim() {
+    overlayStartTimer.stop()
+    contentStartTimer.stop()
     maxFrameFallback.stop()
     moveAnim.stop()
     revealAnim.stop()
     winAnim.hide()
+    contentAnim.visible = false
     animatingWindow = false
-    animStarted = false
+    animMoving = false
     animRevealing = false
+    animRestoreShown = false
     animWaitFrames = 0
+    animProgress = 0
+    animReveal = 0
     animShot = ""
-    winAnim.progress = 0
-    winAnim.reveal = 0
     CoreInfo.releaseWindowShots()
+  }
+  Timer {
+    id: overlayStartTimer
+    interval: 150
+    onTriggered: window.beginWindowMove()
+  }
+  Timer {
+    id: contentStartTimer
+    // Give the compositor one frame to deliver the new window size before the snapshot starts moving.
+    interval: 40
+    onTriggered: window.beginWindowMove()
   }
   Timer {
     id: maxFrameFallback
     interval: 350
-    onTriggered: if (window.animatingWindow) window.startWindowReveal()
+    onTriggered: {
+      if (!window.animatingWindow) return
+      if (window.animRestoreShown && window.windowMotion === "content") window.startWindowReveal()
+      else if (!window.animMoving && !window.animRevealing) window.startWindowReveal()
+    }
   }
   onFrameSwapped: {
-    if (animatingWindow && animWaitFrames > 0) {
+    if (!animatingWindow) return
+    if (windowMotion === "overlay" && animMaximize && animWaitFrames > 0) {
       if (Math.abs(width - animTo.width) <= 4 && Math.abs(height - animTo.height) <= 4) {
+        animWaitFrames -= 1
+        if (animWaitFrames === 0) startWindowReveal()
+      }
+    } else if (windowMotion === "content" && animRestoreShown && animWaitFrames > 0) {
+      if (Math.abs(width - animGoalW) <= 4 && Math.abs(height - animGoalH) <= 4) {
         animWaitFrames -= 1
         if (animWaitFrames === 0) startWindowReveal()
       }
     }
   }
+  NumberAnimation {
+    id: moveAnim
+    target: window
+    property: "animProgress"
+    from: 0
+    to: 1
+    duration: window.windowAnimMs
+    easing.type: Easing.OutCubic
+    onFinished: window.finishWindowMove()
+  }
+  NumberAnimation {
+    id: revealAnim
+    target: window
+    property: "animReveal"
+    from: 0
+    to: 1
+    duration: window.windowRevealMs
+    easing.type: Easing.OutCubic
+    onFinished: window.endWindowAnim()
+  }
 
-  // The transparent, click-through window that carries the moving snapshot. It is warmed up once with no picture,
-  // then only shown for the duration of a maximize / restore move.
+  // Overlay snapshot (Windows / X11): one click-through top-level window carrying the moving picture.
   Window {
     id: winAnim
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
     visible: false
     title: ""
-    property real progress: 0
-    property real reveal: 0
     property bool warming: false
     Image {
-      source: window.animShot
+      id: overlayShotImage
+      source: window.windowMotion === "overlay" ? window.animShot : ""
       cache: false
       asynchronous: false
       smooth: true
       mipmap: true
       fillMode: Image.Stretch
-      opacity: 1 - winAnim.reveal
-      x: window.animFrom.x - winAnim.x + (window.animTo.x - window.animFrom.x) * winAnim.progress
-      y: window.animFrom.y - winAnim.y + (window.animTo.y - window.animFrom.y) * winAnim.progress
-      width: window.animFrom.width + (window.animTo.width - window.animFrom.width) * winAnim.progress
-      height: window.animFrom.height + (window.animTo.height - window.animFrom.height) * winAnim.progress
-    }
-    NumberAnimation {
-      id: moveAnim
-      target: winAnim
-      property: "progress"
-      from: 0
-      to: 1
-      duration: window.windowAnimMs
-      easing.type: Easing.OutCubic
-      onFinished: window.finishWindowAnim()
-    }
-    NumberAnimation {
-      id: revealAnim
-      target: winAnim
-      property: "reveal"
-      from: 0
-      to: 1
-      duration: window.windowRevealMs
-      easing.type: Easing.OutCubic
-      onFinished: window.endWindowAnim()
+      opacity: 1 - window.animReveal
+      x: window.animFrom.x - winAnim.x + (window.animTo.x - window.animFrom.x) * window.animProgress
+      y: window.animFrom.y - winAnim.y + (window.animTo.y - window.animFrom.y) * window.animProgress
+      width: window.animFrom.width + (window.animTo.width - window.animFrom.width) * window.animProgress
+      height: window.animFrom.height + (window.animTo.height - window.animFrom.height) * window.animProgress
     }
     onFrameSwapped: {
       if (winAnim.warming) {
         winAnim.warming = false
-        if (!window.animatingWindow) { winAnim.hide(); return }
+        if (!window.animatingWindow) winAnim.hide()
+        return
       }
-      if (window.animatingWindow && !window.animStarted && winAnim.progress === 0)
-        window.windowAnimFirstFrame()
+      if (window.animatingWindow && window.windowMotion === "overlay" && !window.animMoving &&
+          overlayShotImage.status === Image.Ready)
+        window.beginWindowMove()
+    }
+  }
+
+  // Content snapshot (Wayland): the same picture drawn inside the real window, clipped to it.
+  Item {
+    id: contentAnim
+    parent: Overlay.overlay
+    anchors.fill: parent
+    visible: false
+    z: 10000
+    clip: true
+    opacity: 1 - window.animReveal
+    Rectangle {
+      anchors.fill: parent
+      color: ThemeBridge.bg
+    }
+    Image {
+      id: contentShotImage
+      source: window.windowMotion === "content" ? window.animShot : ""
+      cache: false
+      asynchronous: false
+      smooth: true
+      mipmap: true
+      fillMode: Image.Stretch
+      readonly property real fromX: window.animMaximize ? Math.max(0, (window.width - window.animOldW) / 2) : 0
+      readonly property real fromY: window.animMaximize ? Math.max(0, (window.height - window.animOldH) / 2) : 0
+      readonly property real fromW: window.animMaximize ? Math.min(window.width, window.animOldW) : window.width
+      readonly property real fromH: window.animMaximize ? Math.min(window.height, window.animOldH) : window.height
+      readonly property real toX: window.animMaximize ? 0 : Math.max(0, (window.width - window.animGoalW) / 2)
+      readonly property real toY: window.animMaximize ? 0 : Math.max(0, (window.height - window.animGoalH) / 2)
+      readonly property real toW: window.animMaximize ? window.width : Math.min(window.width, window.animGoalW)
+      readonly property real toH: window.animMaximize ? window.height : Math.min(window.height, window.animGoalH)
+      x: fromX + (toX - fromX) * window.animProgress
+      y: fromY + (toY - fromY) * window.animProgress
+      width: fromW + (toW - fromW) * window.animProgress
+      height: fromH + (toH - fromH) * window.animProgress
     }
   }
 

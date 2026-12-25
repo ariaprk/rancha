@@ -44,6 +44,12 @@ class UpdateBridge : public QObject {
   Q_PROPERTY(double downloadProgress READ downloadProgress NOTIFY changed)
   Q_PROPERTY(qint64 receivedBytes READ receivedBytes NOTIFY changed)
   Q_PROPERTY(qint64 totalBytes READ totalBytes NOTIFY changed)
+  Q_PROPERTY(qint64 bytesPerSecond READ bytesPerSecond NOTIFY changed)  // average speed of this download
+  Q_PROPERTY(qint64 etaSeconds READ etaSeconds NOTIFY changed)          // -1 when not known yet
+  Q_PROPERTY(bool retrying READ retrying NOTIFY changed)                // waiting to reconnect
+  Q_PROPERTY(int retryCount READ retryCount NOTIFY changed)             // retry currently waiting / used
+  Q_PROPERTY(int retryLimit READ retryLimit CONSTANT)
+  Q_PROPERTY(int retrySecondsLeft READ retrySecondsLeft NOTIFY changed)
   Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY changed)
   Q_PROPERTY(QString backupPath READ backupPath NOTIFY changed)
   Q_PROPERTY(QString installPath READ installPath NOTIFY changed)
@@ -69,6 +75,12 @@ class UpdateBridge : public QObject {
   double downloadProgress() const { return downloadProgress_; }
   qint64 receivedBytes() const { return receivedBytes_; }
   qint64 totalBytes() const { return totalBytes_; }
+  qint64 bytesPerSecond() const { return bytesPerSecond_; }
+  qint64 etaSeconds() const { return etaSeconds_; }
+  bool retrying() const { return retrying_; }
+  int retryCount() const { return retryCount_; }
+  int retryLimit() const { return kRetryLimit; }
+  int retrySecondsLeft() const { return retrySecondsLeft_; }
   QString errorMessage() const { return errorMessage_; }
   QString backupPath() const { return backupPath_; }
   QString installPath() const { return installPath_; }
@@ -115,13 +127,23 @@ class UpdateBridge : public QObject {
   QString lastCheckVersion() const;
   bool canAutoInstall() const;
 
+  static constexpr int kRetryLimit = 5;
+  static constexpr int kRetryDelayMs = 10000;
+  static constexpr int kStartTimeoutMs = 15000;
+
   void startDownload();
+  void startAttempt();
+  void setupDownloadResponse(QNetworkReply* reply);
   void handleDownloadProgress(qint64 received, qint64 total);
   void handleDownloadFinished(QNetworkReply* reply);
+  void scheduleDownloadRetry(const QString& reason, bool discardPartial);
+  void updateTransferStats();
+  void closeDownloadFile();
+  void pruneUpdateWorkspace(const QString& keepVersion, const QString& keepFile);
   bool verifyDownloadedFile(QString* error) const;
   void beginInstall();
   void finishInstall(std::shared_ptr<UpdateInstallOutcome> outcome);
-  void failDownload(const QString& message, bool emitFailure);
+  void failDownload(const QString& message, bool emitFailure, bool discardPartial = false);
   void resetDownloadState();
 
   void recoverState();
@@ -138,7 +160,19 @@ class UpdateBridge : public QObject {
   QPointer<QThread> installThread_;
   QFile* downloadFile_ = nullptr;
   QTimer periodic_;
+  QTimer retryTimer_;
+  QTimer startTimeout_;
   QElapsedTimer progressEmitTimer_;
+  QElapsedTimer attemptTimer_;
+  qint64 activeElapsedMs_ = 0;
+  qint64 speedBaseBytes_ = 0;
+  qint64 baseOffset_ = 0;
+  qint64 attemptWritten_ = 0;
+  int retryCount_ = 0;
+  int retrySecondsLeft_ = 0;
+  bool retrying_ = false;
+  bool responseReady_ = false;
+  bool attemptTimedOut_ = false;
   qint64 lastAttemptMs_ = 0;
   bool backupCopy_ = false;
   bool supportsUpdates_ = false;
@@ -165,6 +199,8 @@ class UpdateBridge : public QObject {
   QString installPath_;
   qint64 receivedBytes_ = 0;
   qint64 totalBytes_ = 0;
+  qint64 bytesPerSecond_ = 0;
+  qint64 etaSeconds_ = -1;
   double downloadProgress_ = 0.0;
   PendingUpdate pending_;
 };

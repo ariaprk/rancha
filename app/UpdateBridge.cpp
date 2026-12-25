@@ -117,6 +117,30 @@ UpdateBridge::UpdateBridge(QObject* parent) : QObject(parent), network_(new QNet
     if (!spawnHelper(false, &error)) qWarning("Could not start the update helper on exit: %s", qPrintable(error));
   });
 
+  retryTimer_.setSingleShot(false);
+  retryTimer_.setInterval(1000);
+  connect(&retryTimer_, &QTimer::timeout, this, [this] {
+    if (!downloading_ || !retrying_) {
+      retryTimer_.stop();
+      return;
+    }
+    if (--retrySecondsLeft_ > 0) {
+      emit changed();
+      return;
+    }
+    retryTimer_.stop();
+    retrying_ = false;
+    retrySecondsLeft_ = 0;
+    startAttempt();
+  });
+  startTimeout_.setSingleShot(true);
+  startTimeout_.setInterval(kStartTimeoutMs);
+  connect(&startTimeout_, &QTimer::timeout, this, [this] {
+    if (!downloading_ || retrying_ || !downloadReply_ || attemptWritten_ > 0) return;
+    attemptTimedOut_ = true;
+    downloadReply_->abort();
+  });
+
   periodic_.setInterval(15 * 60 * 1000);  // checks every 15 min whether 24 hours have passed since the last check
   connect(&periodic_, &QTimer::timeout, this, [this] {
     if (!autoCheckEnabled() || !supportsUpdates_ || backupCopy_ || checking_ || downloading_ || installing_ ||
@@ -148,8 +172,7 @@ UpdateBridge::~UpdateBridge() {
     downloadReply_->disconnect(this);
     downloadReply_->abort();
   }
-  if (downloadFile_) downloadFile_->close();
-  if (downloading_ && !downloadPath_.isEmpty()) QFile::remove(downloadPath_);
+  closeDownloadFile();  // keep the partial file: the next run resumes it
   if (installThread_) {
     installThread_->requestInterruption();
     installThread_->wait();
@@ -353,9 +376,9 @@ void UpdateBridge::recoverState() {
     }
   }
 
-  // No usable state: clear stale downloads/staging from an interrupted attempt (never the backup).
-  if (!updates.isEmpty()) QFile::remove(statePath);
-  removeStateAndUpdates();
+  // No usable state: keep partial downloads so the next run can resume them (never touch the backup).
+  if (!statePath.isEmpty()) QFile::remove(statePath);
+  clearPending();
   if (QFileInfo::exists(defaultBackupPath())) backupPath_ = defaultBackupPath();
 }
 
@@ -517,6 +540,8 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
     haveAsset_ = !asset_.url.empty();
   }
 
+  // A newer release replaces any partial download of an older version.
+  pruneUpdateWorkspace(latestVersion_, haveAsset_ ? QString::fromStdString(asset_.name) : QString());
   saveCheckResult(now, current);
   errorMessage_.clear();
   status_ = QStringLiteral("available");
@@ -528,21 +553,75 @@ void UpdateBridge::openReleasesPage() const {
   QDesktopServices::openUrl(QUrl(QString::fromLatin1(kReleasesPageUrl)));
 }
 
-void UpdateBridge::failDownload(const QString& message, bool emitFailure) {
-  errorMessage_ = message;
-  downloading_ = false;
-  installing_ = false;
-  status_ = QStringLiteral("failed");
+void UpdateBridge::closeDownloadFile() {
   if (downloadFile_) {
     downloadFile_->close();
     downloadFile_->deleteLater();
     downloadFile_ = nullptr;
   }
-  if (!downloadPath_.isEmpty()) QFile::remove(downloadPath_);
+}
+
+void UpdateBridge::updateTransferStats() {
+  const qint64 activeMs = activeElapsedMs_ + (attemptTimer_.isValid() ? attemptTimer_.elapsed() : 0);
+  const qint64 transferred = receivedBytes_ - speedBaseBytes_;
+  if (activeMs >= 100 && transferred > 0) {
+    bytesPerSecond_ = transferred * 1000 / activeMs;
+    const qint64 remaining = totalBytes_ - receivedBytes_;
+    etaSeconds_ = remaining <= 0 ? 0 : (bytesPerSecond_ > 0 ? (remaining + bytesPerSecond_ - 1) / bytesPerSecond_ : -1);
+  } else {
+    bytesPerSecond_ = 0;
+    etaSeconds_ = -1;
+  }
+}
+
+void UpdateBridge::pruneUpdateWorkspace(const QString& keepVersion, const QString& keepFile) {
+  const QString updates = updatesDir();
+  if (updates.isEmpty()) return;
+  const QDir root(updates);
+  if (!root.exists()) return;
+  const QFileInfoList entries = root.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+  std::string fsError;
+  for (const QFileInfo& info : entries) {
+    if (info.fileName() == QLatin1String("state.json")) continue;
+    if (info.isDir() && info.fileName() == keepVersion && !keepVersion.isEmpty()) {
+      if (!keepFile.isEmpty()) {
+        const QDir versionDir(info.absoluteFilePath());
+        const QFileInfoList files = versionDir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+        for (const QFileInfo& file : files)
+          if (file.fileName() != keepFile) rancha::removePathRecursive(toFsPath(file.absoluteFilePath()), &fsError);
+      }
+      continue;
+    }
+    rancha::removePathRecursive(toFsPath(info.absoluteFilePath()), &fsError);
+  }
+}
+
+void UpdateBridge::failDownload(const QString& message, bool emitFailure, bool discardPartial) {
+  const bool wasActive = downloading_;
+  closeDownloadFile();
+  startTimeout_.stop();
+  retryTimer_.stop();
+  if (discardPartial && !downloadPath_.isEmpty()) QFile::remove(downloadPath_);
+  errorMessage_ = message;
+  downloading_ = false;
+  installing_ = false;
+  retrying_ = false;
+  retrySecondsLeft_ = 0;
+  retryCount_ = 0;
+  status_ = QStringLiteral("failed");
+  if (wasActive && !discardPartial && !downloadPath_.isEmpty() && QFileInfo::exists(downloadPath_)) {
+    const qint64 size = QFileInfo(downloadPath_).size();
+    receivedBytes_ = size;
+    if (totalBytes_ > 0) downloadProgress_ = std::clamp(static_cast<double>(size) / static_cast<double>(totalBytes_), 0.0, 1.0);
+  } else {
+    receivedBytes_ = 0;
+    totalBytes_ = 0;
+    downloadProgress_ = 0.0;
+  }
+  bytesPerSecond_ = 0;
+  etaSeconds_ = -1;
   cancelRequested_ = false;
-  receivedBytes_ = 0;
-  totalBytes_ = 0;
-  downloadProgress_ = 0.0;
+  attemptTimer_.invalidate();
   emit changed();
   if (emitFailure) emit downloadFailed();
 }
@@ -586,50 +665,155 @@ void UpdateBridge::startDownload() {
     failDownload(QStringLiteral("The folder for downloads is not available."), true);
     return;
   }
-  std::string fsError;
-  rancha::removePathRecursive(toFsPath(updates), &fsError);  // Keep only one download/payload on disk.
+  const QString fileName = QString::fromStdString(asset_.name);
+  // Keep a partial download only for this exact release; anything older is discarded.
+  pruneUpdateWorkspace(version, fileName);
   const QString versionDir = QDir(updates).filePath(version);
   if (!QDir().mkpath(versionDir)) {
     failDownload(QStringLiteral("Could not create the update folder."), true);
     return;
   }
   downloadVersion_ = version;
-  downloadPath_ = QDir(versionDir).filePath(QString::fromStdString(asset_.name));
-  QFile::remove(downloadPath_);
-  downloadFile_ = new QFile(downloadPath_, this);
-  if (!downloadFile_->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-    downloadFile_->deleteLater();
-    downloadFile_ = nullptr;
-    failDownload(QStringLiteral("Could not save the downloaded update."), true);
-    return;
+  downloadPath_ = QDir(versionDir).filePath(fileName);
+
+  qint64 existing = QFileInfo::exists(downloadPath_) ? QFileInfo(downloadPath_).size() : 0;
+  if (existing > 0 && asset_.size > 0 && existing > static_cast<qint64>(asset_.size)) {
+    QFile::remove(downloadPath_);
+    existing = 0;
+  }
+  if (existing > 0 && asset_.size > 0 && existing == static_cast<qint64>(asset_.size)) {
+    // A previous run already finished the bytes; verify and install instead of downloading again.
+    if (verifyDownloadedFile(nullptr)) {
+      errorMessage_.clear();
+      downloading_ = false;
+      installing_ = true;
+      status_ = QStringLiteral("installing");
+      receivedBytes_ = existing;
+      totalBytes_ = existing;
+      downloadProgress_ = 1.0;
+      bytesPerSecond_ = 0;
+      etaSeconds_ = 0;
+      emit changed();
+      beginInstall();
+      return;
+    }
+    QFile::remove(downloadPath_);
+    existing = 0;
   }
 
   errorMessage_.clear();
   downloadError_.clear();
   cancelRequested_ = false;
-  receivedBytes_ = 0;
+  retrying_ = false;
+  retryTimer_.stop();
+  startTimeout_.stop();
+  retryCount_ = 0;
+  retrySecondsLeft_ = 0;
+  responseReady_ = false;
+  attemptTimedOut_ = false;
+  baseOffset_ = existing;
+  attemptWritten_ = 0;
+  receivedBytes_ = existing;
   totalBytes_ = asset_.size > 0 ? static_cast<qint64>(asset_.size) : 0;
-  downloadProgress_ = 0.0;
+  downloadProgress_ = totalBytes_ > 0
+                          ? std::clamp(static_cast<double>(existing) / static_cast<double>(totalBytes_), 0.0, 1.0)
+                          : 0.0;
+  speedBaseBytes_ = existing;
+  activeElapsedMs_ = 0;
+  bytesPerSecond_ = 0;
+  etaSeconds_ = -1;
+  attemptTimer_.invalidate();
   progressEmitTimer_.restart();
   downloading_ = true;
   status_ = QStringLiteral("downloading");
   emit changed();
+  startAttempt();
+}
 
+void UpdateBridge::startAttempt() {
+  if (!downloading_ || cancelRequested_ || updateReady_) return;
+  const QString version = downloadVersion_;
+  const QString updates = updatesDir();
+  if (version.isEmpty() || updates.isEmpty() || downloadPath_.isEmpty()) {
+    failDownload(QStringLiteral("Could not save the downloaded update."), true);
+    return;
+  }
+  QDir().mkpath(QDir(updates).filePath(version));
+  qint64 existing = QFileInfo::exists(downloadPath_) ? QFileInfo(downloadPath_).size() : 0;
+  if (existing > 0 && asset_.size > 0 && existing >= static_cast<qint64>(asset_.size)) {
+    QFile::remove(downloadPath_);
+    existing = 0;
+  }
+  closeDownloadFile();
+  downloadFile_ = new QFile(downloadPath_, this);
+  bool opened = false;
+  if (existing > 0) {
+    opened = downloadFile_->open(QIODevice::ReadWrite);
+    if (opened) opened = downloadFile_->seek(existing);
+  } else {
+    opened = downloadFile_->open(QIODevice::WriteOnly | QIODevice::Truncate);
+  }
+  if (!opened) {
+    closeDownloadFile();
+    failDownload(QStringLiteral("Could not save the downloaded update."), true);
+    return;
+  }
+  downloadError_.clear();
+  responseReady_ = false;
+  attemptTimedOut_ = false;
+  baseOffset_ = existing;
+  attemptWritten_ = 0;
+  receivedBytes_ = existing;
+  if (asset_.size > 0) totalBytes_ = static_cast<qint64>(asset_.size);
+  downloadProgress_ = totalBytes_ > 0
+                          ? std::clamp(static_cast<double>(existing) / static_cast<double>(totalBytes_), 0.0, 1.0)
+                          : 0.0;
+  attemptTimer_.start();
+  updateTransferStats();
+  progressEmitTimer_.restart();
+  emit changed();
+
+  const QUrl url(QString::fromStdString(asset_.url));
   QNetworkRequest request(url);
   request.setRawHeader("Accept", "application/octet-stream");
+  request.setRawHeader("Accept-Encoding", "identity");
   request.setRawHeader("User-Agent", "Rancha/" + currentVersion().toLatin1());
+  if (existing > 0)
+    request.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(static_cast<qlonglong>(existing)) + "-");
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-  request.setTransferTimeout(60000);
+  request.setTransferTimeout(30000);
   QNetworkReply* reply = network_->get(request);
   downloadReply_ = reply;
+  startTimeout_.start();
 
+  connect(reply, &QNetworkReply::metaDataChanged, this, [this, reply] {
+    if (downloadReply_ == reply) setupDownloadResponse(reply);
+  });
   connect(reply, &QNetworkReply::readyRead, this, [this, reply] {
     if (downloadReply_ != reply || !downloadFile_) return;
+    if (!responseReady_) setupDownloadResponse(reply);
+    if (!responseReady_ || !downloadFile_) {
+      reply->readAll();  // ignore redirect/error body
+      return;
+    }
     const QByteArray chunk = reply->readAll();
     if (chunk.isEmpty()) return;
+    startTimeout_.stop();
     if (downloadFile_->write(chunk) != chunk.size()) {
       downloadError_ = QStringLiteral("Could not save the downloaded update.");
       reply->abort();
+      return;
+    }
+    attemptWritten_ += chunk.size();
+    receivedBytes_ = baseOffset_ + attemptWritten_;
+    if (totalBytes_ <= 0 && asset_.size > 0) totalBytes_ = static_cast<qint64>(asset_.size);
+    if (totalBytes_ > 0)
+      downloadProgress_ = std::clamp(static_cast<double>(receivedBytes_) / static_cast<double>(totalBytes_), 0.0, 1.0);
+    updateTransferStats();
+    const bool complete = totalBytes_ > 0 && receivedBytes_ >= totalBytes_;
+    if (!progressEmitTimer_.isValid() || progressEmitTimer_.elapsed() >= 120 || complete) {
+      progressEmitTimer_.restart();
+      emit changed();
     }
   });
   connect(reply, &QNetworkReply::downloadProgress, this, [this, reply](qint64 received, qint64 total) {
@@ -639,39 +823,92 @@ void UpdateBridge::startDownload() {
   connect(reply, &QNetworkReply::finished, this, [this, reply] { handleDownloadFinished(reply); });
 }
 
+void UpdateBridge::setupDownloadResponse(QNetworkReply* reply) {
+  if (!reply || downloadReply_ != reply || responseReady_ || !downloadFile_) return;
+  const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  if (http == 0 || (http >= 300 && http < 400)) return;  // redirects finish internally
+  if (http == 206) {
+    qint64 start = -1;
+    qint64 fullTotal = 0;
+    const QByteArray range = reply->rawHeader("Content-Range");
+    const QList<QByteArray> parts = range.split(' ');
+    if (parts.size() >= 2) {
+      const QByteArray span = parts.at(1);
+      const QList<QByteArray> slash = span.split('/');
+      const QList<QByteArray> dash = slash.value(0).split('-');
+      start = dash.value(0).trimmed().toLongLong();
+      const QByteArray totalPart = slash.value(1).trimmed();
+      if (totalPart != "*") fullTotal = totalPart.toLongLong();
+    }
+    if (start >= 0 && start != baseOffset_) {
+      downloadError_ = QStringLiteral("The download server returned an unexpected range.");
+      reply->abort();
+      return;
+    }
+    responseReady_ = true;
+    if (fullTotal > 0) totalBytes_ = fullTotal;
+    else if (asset_.size > 0) totalBytes_ = static_cast<qint64>(asset_.size);
+    else {
+      const qint64 length = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+      if (length > 0) totalBytes_ = baseOffset_ + length;
+    }
+    receivedBytes_ = baseOffset_;
+    downloadProgress_ = totalBytes_ > 0
+                            ? std::clamp(static_cast<double>(receivedBytes_) / static_cast<double>(totalBytes_), 0.0, 1.0)
+                            : 0.0;
+    return;
+  }
+  if (http == 200) {
+    responseReady_ = true;
+    if (baseOffset_ > 0) {
+      // The server ignored the Range header: start the file over cleanly.
+      if (!downloadFile_->resize(0) || !downloadFile_->seek(0)) {
+        downloadError_ = QStringLiteral("Could not save the downloaded update.");
+        reply->abort();
+        return;
+      }
+      baseOffset_ = 0;
+      attemptWritten_ = 0;
+      receivedBytes_ = 0;
+      speedBaseBytes_ = 0;
+      activeElapsedMs_ = 0;
+      attemptTimer_.restart();
+    }
+    const qint64 length = reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+    if (length > 0) totalBytes_ = length;
+    else if (asset_.size > 0) totalBytes_ = static_cast<qint64>(asset_.size);
+  }
+}
+
 void UpdateBridge::handleDownloadProgress(qint64 received, qint64 total) {
-  if (received >= 0) receivedBytes_ = received;
-  if (total > 0) totalBytes_ = total;
-  else if (totalBytes_ <= 0 && asset_.size > 0) totalBytes_ = static_cast<qint64>(asset_.size);
-  if (totalBytes_ > 0) {
-    downloadProgress_ = std::clamp(static_cast<double>(receivedBytes_) / static_cast<double>(totalBytes_), 0.0, 1.0);
-  }
-  const bool complete = totalBytes_ > 0 && receivedBytes_ >= totalBytes_;
-  if (!progressEmitTimer_.isValid() || progressEmitTimer_.elapsed() >= 120 || complete) {
-    progressEmitTimer_.restart();
-    emit changed();
-  }
+  // The file writes drive progress (accurate across resumed ranges); this only fills in the total early.
+  if (total > 0 && totalBytes_ <= 0) totalBytes_ = total;
+  Q_UNUSED(received);
 }
 
 void UpdateBridge::cancelDownload() {
   if (!downloading_) return;
   cancelRequested_ = true;
+  retryTimer_.stop();
+  startTimeout_.stop();
   if (downloadReply_) {
     downloadReply_->abort();
     return;
   }
-  if (downloadFile_) {
-    downloadFile_->close();
-    downloadFile_->deleteLater();
-    downloadFile_ = nullptr;
-  }
-  if (!downloadPath_.isEmpty()) QFile::remove(downloadPath_);
+  closeDownloadFile();
+  retrying_ = false;
+  retrySecondsLeft_ = 0;
   cancelRequested_ = false;
   downloading_ = false;
   installing_ = false;
-  receivedBytes_ = 0;
-  totalBytes_ = 0;
-  downloadProgress_ = 0.0;
+  if (!downloadPath_.isEmpty() && QFileInfo::exists(downloadPath_)) {
+    receivedBytes_ = QFileInfo(downloadPath_).size();
+    downloadProgress_ = totalBytes_ > 0
+                            ? std::clamp(static_cast<double>(receivedBytes_) / static_cast<double>(totalBytes_), 0.0, 1.0)
+                            : 0.0;
+  }
+  bytesPerSecond_ = 0;
+  etaSeconds_ = -1;
   errorMessage_.clear();
   status_ = updateAvailable_ ? QStringLiteral("available") : QStringLiteral("idle");
   emit changed();
@@ -721,60 +958,161 @@ bool UpdateBridge::verifyDownloadedFile(QString* error) const {
   return true;
 }
 
+void UpdateBridge::scheduleDownloadRetry(const QString& reason, bool discardPartial) {
+  closeDownloadFile();
+  startTimeout_.stop();
+  if (attemptTimer_.isValid()) {
+    activeElapsedMs_ += attemptTimer_.elapsed();
+    attemptTimer_.invalidate();
+  }
+  if (discardPartial && !downloadPath_.isEmpty()) QFile::remove(downloadPath_);
+  if (!downloadPath_.isEmpty() && QFileInfo::exists(downloadPath_)) {
+    const qint64 size = QFileInfo(downloadPath_).size();
+    receivedBytes_ = size;
+    downloadProgress_ = totalBytes_ > 0
+                            ? std::clamp(static_cast<double>(size) / static_cast<double>(totalBytes_), 0.0, 1.0)
+                            : 0.0;
+  }
+  if (retryCount_ >= kRetryLimit) {
+    failDownload(reason, true);
+    return;
+  }
+  ++retryCount_;
+  retrying_ = true;
+  downloading_ = true;
+  installing_ = false;
+  retrySecondsLeft_ = kRetryDelayMs / 1000;
+  errorMessage_.clear();
+  updateTransferStats();
+  emit changed();
+  retryTimer_.start();
+}
+
 void UpdateBridge::handleDownloadFinished(QNetworkReply* reply) {
   if (downloadReply_ == reply) downloadReply_ = nullptr;
   const QNetworkReply::NetworkError netError = reply->error();
   const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
   const QString netErrorText = reply->errorString();
   const QString ioError = downloadError_;
-  const bool wasCancel = cancelRequested_ || netError == QNetworkReply::OperationCanceledError;
+  const bool wasCancel = cancelRequested_;
+  const bool timedOut = attemptTimedOut_;
   reply->deleteLater();
-  if (downloadFile_) {
-    downloadFile_->close();
-    downloadFile_->deleteLater();
-    downloadFile_ = nullptr;
+  startTimeout_.stop();
+  closeDownloadFile();
+  if (attemptTimer_.isValid()) {
+    activeElapsedMs_ += attemptTimer_.elapsed();
+    attemptTimer_.invalidate();
   }
+  const qint64 fileSize = !downloadPath_.isEmpty() && QFileInfo::exists(downloadPath_) ? QFileInfo(downloadPath_).size() : 0;
+  if (fileSize > 0) receivedBytes_ = fileSize;
   cancelRequested_ = false;
 
+  auto retryableNet = [](QNetworkReply::NetworkError error) {
+    switch (error) {
+      case QNetworkReply::NoError:
+      case QNetworkReply::ContentNotFoundError:
+      case QNetworkReply::ContentAccessDenied:
+      case QNetworkReply::AuthenticationRequiredError:
+      case QNetworkReply::ProtocolUnknownError:
+        return false;
+      case QNetworkReply::OperationCanceledError:
+      case QNetworkReply::TimeoutError:
+      case QNetworkReply::TemporaryNetworkFailureError:
+      case QNetworkReply::NetworkSessionFailedError:
+      case QNetworkReply::ProxyTimeoutError:
+        return true;
+      default:
+        return true;
+    }
+  };
+  auto retryableHttp = [](int code) {
+    return code == 0 || code == 408 || code == 429 || (code >= 500 && code < 600);
+  };
+
   if (wasCancel) {
-    if (!downloadPath_.isEmpty()) QFile::remove(downloadPath_);
+    retrying_ = false;
+    retryTimer_.stop();
+    retrySecondsLeft_ = 0;
+    retryCount_ = 0;
     downloading_ = false;
     installing_ = false;
-    receivedBytes_ = 0;
-    totalBytes_ = 0;
-    downloadProgress_ = 0.0;
+    if (fileSize > 0) {
+      receivedBytes_ = fileSize;
+      downloadProgress_ = totalBytes_ > 0
+                              ? std::clamp(static_cast<double>(fileSize) / static_cast<double>(totalBytes_), 0.0, 1.0)
+                              : 0.0;
+    }
+    bytesPerSecond_ = 0;
+    etaSeconds_ = -1;
     errorMessage_.clear();
     status_ = updateAvailable_ ? QStringLiteral("available") : QStringLiteral("idle");
     emit changed();
     return;
   }
 
-  if (!ioError.isEmpty() || netError != QNetworkReply::NoError || http < 200 || http >= 300) {
-    QString message;
-    if (!ioError.isEmpty()) {
-      message = ioError;
-    } else if (netError != QNetworkReply::NoError) {
-      message = QStringLiteral("Could not download the update: %1").arg(netErrorText);
-    } else {
-      message = QStringLiteral("Could not download the update (HTTP %1).").arg(http);
+  updateTransferStats();
+
+  if (!ioError.isEmpty()) {
+    failDownload(ioError, true);
+    return;
+  }
+  if (http == 416) {
+    scheduleDownloadRetry(QStringLiteral("Could not resume the update download. Retrying from the start."), true);
+    return;
+  }
+  if (http == 206 && !responseReady_) {
+    // setupDownloadResponse aborted on a bad range.
+    scheduleDownloadRetry(QStringLiteral("The download server returned an unexpected range."), false);
+    return;
+  }
+  if (netError != QNetworkReply::NoError) {
+    if (timedOut || netError == QNetworkReply::OperationCanceledError || retryableNet(netError)) {
+      scheduleDownloadRetry(QStringLiteral("Could not download the update: %1").arg(
+                                timedOut ? QStringLiteral("the connection did not start in time") : netErrorText),
+                            false);
+      return;
     }
-    failDownload(message, true);
+    failDownload(QStringLiteral("Could not download the update: %1").arg(netErrorText), true);
+    return;
+  }
+  if (http < 200 || http >= 300) {
+    if (retryableHttp(http)) {
+      scheduleDownloadRetry(QStringLiteral("Could not download the update (HTTP %1).").arg(http), false);
+      return;
+    }
+    failDownload(QStringLiteral("Could not download the update (HTTP %1).").arg(http), true);
+    return;
+  }
+  if (totalBytes_ > 0 && fileSize < totalBytes_) {
+    scheduleDownloadRetry(QStringLiteral("The connection ended before the download finished."), false);
+    return;
+  }
+  if (fileSize <= 0) {
+    scheduleDownloadRetry(QStringLiteral("The update download did not start."), false);
     return;
   }
 
   QString verifyError;
   if (!verifyDownloadedFile(&verifyError)) {
-    failDownload(verifyError, true);
+    const QString message = verifyError;
+    const bool incomplete = message.contains(QLatin1String("incomplete"));
+    if (incomplete) {
+      scheduleDownloadRetry(message, false);
+    } else {
+      failDownload(message, true, true);  // corrupted or wrong file: discard it
+    }
     return;
   }
-  if (!downloadPath_.isEmpty()) {
-    const qint64 size = QFileInfo(downloadPath_).size();
-    if (size > 0) {
-      receivedBytes_ = size;
-      totalBytes_ = size;
-    }
-  }
+  retrying_ = false;
+  retryTimer_.stop();
+  retrySecondsLeft_ = 0;
+  retryCount_ = 0;
+  const qint64 size = QFileInfo(downloadPath_).size();
+  receivedBytes_ = size;
+  if (totalBytes_ <= 0) totalBytes_ = size;
   downloadProgress_ = 1.0;
+  bytesPerSecond_ = 0;
+  etaSeconds_ = 0;
   downloading_ = false;
   status_ = QStringLiteral("installing");
   installing_ = true;

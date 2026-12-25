@@ -20,6 +20,14 @@ void testPlaylists() {
   }
 
   // Broken or odd bodies.
+  {
+    // Version-1 files: a folder copied onto manual playlists is kept only on its real source.
+    std::vector<Playlist> legacy = {{"pl-1", "Music", {"a"}, {"/media/Music"}},
+                                    {"pl-2", "Chill", {"a"}, {"/media/Music"}},
+                                    {"pl-3", "Mix", {"b"}, {"/media/Music"}}};
+    rancha::migrateLegacyFolderSources(legacy);
+    CHECK(legacy[0].folders.size() == 1 && legacy[1].folders.empty() && legacy[2].folders.empty());
+  }
   CHECK(rancha::playlistsFromJson("").empty());
   CHECK(rancha::playlistsFromJson("nope").empty());
   CHECK(rancha::playlistsFromJson("[]").empty());

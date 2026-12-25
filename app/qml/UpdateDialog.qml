@@ -31,6 +31,17 @@ Popup {
     if (bytes >= 1024) return Math.round(bytes / 1024) + " KB"
     return bytes + " B"
   }
+  function formatSpeed(bytes) {
+    return bytes > 0 ? formatBytes(bytes) + "/s" : ""
+  }
+  function etaText() {
+    if (UpdateBridge.etaSeconds < 0) return ""
+    if (UpdateBridge.etaSeconds === 0) return "Almost done"
+    const s = UpdateBridge.etaSeconds
+    if (s >= 3600) return Math.ceil(s / 3600) + " h left"
+    if (s >= 60) return Math.ceil(s / 60) + " min left"
+    return s + " s left"
+  }
   function titleText() {
     if (ready) return "Update ready"
     if (installing) return "Installing update"
@@ -41,7 +52,11 @@ Popup {
   function summaryText() {
     if (ready) return "Rancha " + UpdateBridge.latestVersion + " has been downloaded and is ready to install."
     if (installing) return "Installing Rancha " + UpdateBridge.latestVersion + "…"
-    if (downloading) return "Downloading Rancha " + UpdateBridge.latestVersion + " for this system…"
+    if (downloading) {
+      if (UpdateBridge.retrying)
+        return "Reconnecting to download Rancha " + UpdateBridge.latestVersion + "…"
+      return "Downloading Rancha " + UpdateBridge.latestVersion + " for this system…"
+    }
     if (failed) {
       return UpdateBridge.latestVersion !== ""
           ? "Rancha " + UpdateBridge.latestVersion + " could not be downloaded or installed."
@@ -176,10 +191,31 @@ Popup {
           elide: Text.ElideRight
         }
         Text {
+          visible: UpdateBridge.bytesPerSecond > 0 && !UpdateBridge.retrying
+          text: root.formatSpeed(UpdateBridge.bytesPerSecond)
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+        }
+        Text {
+          visible: root.etaText() !== "" && !UpdateBridge.retrying
+          text: root.etaText()
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+        }
+        Text {
           text: UpdateBridge.totalBytes > 0 ? Math.round(UpdateBridge.downloadProgress * 100) + "%" : ""
           color: ThemeBridge.textDim
           font.pixelSize: 12
         }
+      }
+      Text {
+        Layout.fillWidth: true
+        visible: UpdateBridge.retrying
+        text: "Connection interrupted. Retrying in " + UpdateBridge.retrySecondsLeft
+              + " s… (" + UpdateBridge.retryCount + "/" + UpdateBridge.retryLimit + ")"
+        color: ThemeBridge.textDim
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
       }
     }
 
@@ -248,7 +284,7 @@ Popup {
         Layout.fillWidth: true
         text: root.ready
               ? "Your library and settings are kept."
-              : (root.failed ? "Check your connection and try again." : "Updates come from GitHub and are checked before use.")
+              : (root.failed ? (UpdateBridge.updateAvailable ? "Your partial download is kept — Try again resumes it." : "Check your connection and try again.") : "Updates come from GitHub and are checked before use.")
         color: ThemeBridge.textDim
         font.pixelSize: 12
         elide: Text.ElideRight

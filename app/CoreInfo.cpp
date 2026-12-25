@@ -57,22 +57,28 @@ QString CoreInfo::dataFolder() const {
   }
 }
 
-bool CoreInfo::customWindowMotion() const {
+QString CoreInfo::windowMotion() const {
 #if defined(Q_OS_WIN)
-  return true;
-#elif defined(Q_OS_LINUX)
-  // X11 lets a client place its own borderless window (the overlay); Wayland leaves that to the compositor, so
-  // the system's own maximize/restore is used there.
-  return !QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive);
+  return QStringLiteral("overlay");
+#elif defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+  if (QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive))
+    return QStringLiteral("content");
+  return QStringLiteral("overlay");
 #else
-  return false;
+  return QStringLiteral("none");
 #endif
 }
+
+bool CoreInfo::customWindowMotion() const { return windowMotion() != QLatin1String("none"); }
 
 QPointF CoreInfo::cursorPos() const { return QPointF(QCursor::pos()); }
 
 void CoreInfo::moveWindow(QWindow* window, qreal x, qreal y) const {
   if (window) window->setPosition(qRound(x), qRound(y));
+}
+
+void CoreInfo::setWindowRect(QWindow* window, const QRectF& rect) const {
+  if (window) window->setGeometry(rect.toRect());
 }
 
 QRectF CoreInfo::availableRect(QWindow* window) const {
