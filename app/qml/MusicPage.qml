@@ -15,16 +15,28 @@ Item {
   // Type-to-search: a printable key typed while the Music page has the focus goes into the search box
   // (which has no focus ring). Space stays play / pause (the Shortcut below), and shortcuts keep Ctrl/Alt.
   Keys.onPressed: (event) => {
+    if (page.playerHidden) return  // type-to-search and arrow navigation belong to the player's song list
+    if (page.dialogsOpen()) return
+    if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+      if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+      page.navigateSongs(event.key === Qt.Key_Down ? 1 : -1)
+      event.accepted = true
+      return
+    }
     if (event.isAutoRepeat) return
-    if (page.playerHidden) return  // type-to-search belongs to the player's song list
     if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
     const t = event.text
     if (t.length !== 1 || t.charCodeAt(0) <= 0x20) return
-    if (tagEditor.opened || lyricEditor.opened || layoutDialog.opened || lyricShowcase.opened || renameDialog.opened) return
     songSearch.forceActiveFocus()
     songSearch.text = songSearch.text + t
     songSearch.cursorPosition = songSearch.text.length
     event.accepted = true
+  }
+  // A click on the page (rows, empty panes, transport bar) restores the song search focus after the
+  // click has been handled; it only observes and never takes the click.
+  TapHandler {
+    acceptedButtons: Qt.AllButtons
+    onTapped: (point, button) => Qt.callLater(page.restoreSearchFocus)
   }
   signal addFolderRequested
   signal addFilesRequested
@@ -129,14 +141,50 @@ Item {
       if (page.visible) fitTimer.restart()
     }
   }
-  // A click anywhere outside the search box takes the focus off it (called from the window-wide tap handler).
-  function blurSearchOutside(sceneX, sceneY) {
-    if (!songSearch.activeFocus) return
-    const p = songSearch.mapFromItem(null, sceneX, sceneY)
-    if (p.x < 0 || p.y < 0 || p.x > songSearch.width || p.y > songSearch.height) {
-      songSearch.focus = false
-      page.forceActiveFocus()
+  function dialogsOpen() {
+    return tagEditor.opened || lyricEditor.opened || layoutDialog.opened || lyricShowcase.opened || renameDialog.opened
+  }
+  function isInsidePage(item) {
+    let it = item
+    while (it) {
+      if (it === page) return true
+      it = it.parent
     }
+    return false
+  }
+  // The player's song search keeps the keyboard: a click on a row, an empty pane or a transport button
+  // must not leave typing dead. Clicks on another text box or a popup/dialog keep their own focus.
+  function restoreSearchFocus() {
+    if (!page.visible || page.playerHidden || page.dialogsOpen()) return
+    const item = page.Window.activeFocusItem
+    if (item && item !== page && !page.isInsidePage(item)) return
+    if (item && (item instanceof TextInput || item instanceof TextEdit)) return
+    if (item === songSearch) return
+    songSearch.forceActiveFocus()
+  }
+  function focusPrimary() {
+    if (!page.visible) return
+    if (!page.playerHidden) songSearch.forceActiveFocus()
+    else page.forceActiveFocus()
+  }
+  function navigateSongs(delta) {
+    const count = SongListModel.count
+    if (count <= 0) return
+    let base = -1
+    if (page.anchorRow >= 0 && page.anchorRow < count) base = page.anchorRow
+    else if (page.selection.length > 0) base = page.selection[page.selection.length - 1]
+    let next
+    if (base < 0) next = delta > 0 ? 0 : count - 1
+    else next = Math.max(0, Math.min(count - 1, base + delta))
+    page.selection = [next]
+    page.anchorRow = next
+    songView.positionViewAtIndex(next, ListView.Contain)
+  }
+  onPlayerHiddenChanged: {
+    if (!page.visible) return
+    if (!page.playerHidden) Qt.callLater(page.focusPrimary)
+    else page.forceActiveFocus()
+    page.refreshLibrary()
   }
   // Clear the search box and show the whole playlist again (Esc, or a searched song starts playing).
   function clearSearch() {
@@ -236,7 +284,14 @@ Item {
   }
   // ----- the song library shown while the player is hidden -----
   function refreshLibrary() {
-    page.librarySongs = SongListModel.allSongs()
+    const all = SongListModel.allSongs()
+    const q = LibraryModel.query.trim().toLowerCase()
+    if (q === "") { page.librarySongs = all; return }
+    const words = q.split(/\s+/)
+    page.librarySongs = all.filter(s => {
+      const hay = ((s.title || "") + " " + (s.artist || "") + " " + (s.album || "")).toLowerCase()
+      return words.every(w => hay.indexOf(w) >= 0)
+    })
   }
   function librarySelectedIds() { return musicLibraryView ? musicLibraryView.selectedIds() : [] }
   function librarySelectedSongs() { return musicLibraryView ? musicLibraryView.selectedSongs() : [] }
@@ -485,7 +540,7 @@ Item {
   Component.onCompleted: {
     showPlaylist(); LyricsBridge.loadCurrent(); refreshLibrary()
     if (page.visible) {
-      page.forceActiveFocus(); fitTimer.restart()
+      page.focusPrimary(); fitTimer.restart()
       if (!page.openedRescan) {
         page.openedRescan = true
         Qt.callLater(() => { if (page.visible) page.rescanAllMusic(true) })
@@ -506,6 +561,7 @@ Item {
     target: LibraryModel
     function onDataReset() { SongListModel.reload(); page.favoriteRevision++ }
     function onBigPictureChanged() { page.favoriteRevision++ }
+    function onQueryChanged() { libraryRefreshTimer.restart() }
   }
   Connections {
     target: SongListModel
@@ -1046,11 +1102,15 @@ Item {
               placeholderText: "Search title, artist, album…"
               text: SongListModel.query
               onTextChanged: if (text !== SongListModel.query) SongListModel.query = text
-              // Esc: clear the search and leave the box, back to typing on the page
               Keys.onPressed: (event) => {
+                if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                  if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+                  page.navigateSongs(event.key === Qt.Key_Down ? 1 : -1)
+                  event.accepted = true
+                  return
+                }
                 if (event.key === Qt.Key_Escape) {
                   page.clearSearch()
-                  page.forceActiveFocus()
                   event.accepted = true
                 }
               }
@@ -1760,10 +1820,10 @@ Item {
     function onVisibleChanged() {
       if (!page.visible) { page.openedRescan = false; return }
       SongListModel.refreshChanged()
-      // every time the Music section opens: the keyboard goes to the page (type-to-search) and the columns
-      // are fitted to the list width again
+      // every time the Music section opens: the keyboard goes to the player's song search (or the page in
+      // the song library view) and the columns are fitted to the list width again
       page.fittedColumns = SongListModel.columns.join(",")
-      page.forceActiveFocus()
+      page.focusPrimary()
       fitTimer.restart()
       page.refreshLibrary()
       // Rescan every playlist folder once when the Music tab opens: new songs are added right away and

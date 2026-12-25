@@ -52,6 +52,8 @@ class LibraryModel : public QAbstractListModel {
   Q_PROPERTY(QString libraryError READ libraryError NOTIFY dataReset)  // why the library could not be opened
   Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)              // the search box
   Q_PROPERTY(bool searchHere READ searchHere WRITE setSearchHere NOTIFY queryChanged)  // only inside the open folder
+  Q_PROPERTY(bool tabSearch READ tabSearch NOTIFY locationChanged)                    // inside a top-level tab/section
+  Q_PROPERTY(QString searchPlaceholder READ searchPlaceholder NOTIFY locationChanged) // "Search" or "Search in games"
   Q_PROPERTY(QStringList selectedTags READ selectedTags NOTIFY queryChanged)
   Q_PROPERTY(QVariantList allTags READ allTags NOTIFY dataReset)  // [{tag, count}], most used first
   Q_PROPERTY(QString title READ title NOTIFY viewChanged)         // "Favorites", "Search results for “x”"...
@@ -117,6 +119,8 @@ class LibraryModel : public QAbstractListModel {
   void setQuery(const QString& value);
   bool searchHere() const { return searchHere_; }
   void setSearchHere(bool value);
+  bool tabSearch() const;
+  QString searchPlaceholder() const;
   QStringList selectedTags() const;
   QVariantList allTags() const { return allTags_; }
   QString title() const { return title_; }
@@ -310,6 +314,7 @@ class LibraryModel : public QAbstractListModel {
     bool operator==(const Place&) const = default;
   };
   Place here() const { return {viewType_, currentId_}; }
+  std::optional<std::string> tabRootId() const;  // top-level section folder containing the open place
   bool exists(const Place& place) const;  // a deleted folder cannot be returned to
   // A new place: the search and the tag filter start empty. `record` = remember the place left (not for Back / Forward).
   void go(rancha::ViewType type, std::string folderId, bool record = true);

@@ -120,8 +120,14 @@ Rectangle {
     return null
   }
 
+  // The top search is hidden on the Music page while the player is shown: the player has its own search box.
+  readonly property bool searchShown: !(root.musicMode && !root.musicLibraryMode && !root.homeMode)
+  readonly property string searchPlaceholder: (root.musicMode && !root.homeMode)
+      ? "Search in musics" : LibraryModel.searchPlaceholder
+
   Shortcut {
     sequence: "Ctrl+K"
+    enabled: root.searchShown
     onActivated: {
       searchField.forceActiveFocus()
       searchField.selectAll()
@@ -367,6 +373,7 @@ Rectangle {
 
     Rectangle {  // search
       id: searchBox
+      visible: root.searchShown
       Layout.fillWidth: true
       Layout.preferredWidth: 270
       Layout.maximumWidth: 270
@@ -385,7 +392,7 @@ Rectangle {
         anchors.right: searchRight.left
         anchors.rightMargin: 6
         anchors.verticalCenter: parent.verticalCenter
-        placeholderText: "Search"
+        placeholderText: root.searchPlaceholder
         placeholderTextColor: root.searchDim
         color: root.searchFg
         font.pixelSize: 14
@@ -422,9 +429,9 @@ Rectangle {
       }
     }
 
-    Rectangle {  // search only inside the open folder, or everywhere (shown while searching in a folder)
+    Rectangle {  // search only inside the open folder, or everywhere (not for a tab's own search)
       readonly property bool inFolder: LibraryModel.viewType === "folder" && LibraryModel.currentId !== ""
-      visible: inFolder && LibraryModel.query.trim() !== ""
+      visible: inFolder && !LibraryModel.tabSearch && LibraryModel.query.trim() !== ""
       implicitWidth: hereText.implicitWidth + 20
       implicitHeight: 36
       radius: 8

@@ -296,8 +296,19 @@ ViewResult buildView(const std::vector<Item>& items, const ItemIndex& byId, cons
     base = folderName;
   }
 
+  std::optional<std::string> explicitScope;
+  std::string explicitScopeName;
+  if (request.searchScopeFolderId) {
+    const auto found = byId.find(*request.searchScopeFolderId);
+    if (found != byId.end()) {
+      explicitScope = *request.searchScopeFolderId;
+      explicitScopeName = items[found->second].name;
+    }
+  }
+  if (searching && explicitScope) base = explicitScopeName;
   std::optional<std::string> scope;
-  if (request.type == ViewType::Folder && request.folderId && (!searching || request.searchHere)) scope = request.folderId;
+  if (searching && explicitScope) scope = explicitScope;
+  else if (request.type == ViewType::Folder && request.folderId && (!searching || request.searchHere)) scope = request.folderId;
   Filters filters = request.filters;
   if (request.type == ViewType::Favorites) filters.favoritesOnly = true;
 

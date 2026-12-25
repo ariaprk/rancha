@@ -427,6 +427,37 @@ QStringList LibraryModel::selectedTags() const {
   return list;
 }
 
+std::optional<std::string> LibraryModel::tabRootId() const {
+  if (viewType_ != rancha::ViewType::Folder || currentId_.empty()) return std::nullopt;
+  const auto found = byId_.find(currentId_);
+  if (found == byId_.end()) return std::nullopt;
+  const rancha::Item* item = &items_[found->second];
+  for (int guard = 0; item->parentId && guard < 128; ++guard) {
+    const auto parent = byId_.find(*item->parentId);
+    if (parent == byId_.end()) break;
+    item = &items_[parent->second];
+  }
+  if (item->kind != rancha::ItemKind::Collection) return std::nullopt;
+  return item->id;
+}
+
+bool LibraryModel::tabSearch() const { return tabRootId().has_value(); }
+
+QString LibraryModel::searchPlaceholder() const {
+  const auto root = tabRootId();
+  if (!root) return QStringLiteral("Search");
+  const auto found = byId_.find(*root);
+  if (found == byId_.end()) return QStringLiteral("Search");
+  if (*root == "games") return QStringLiteral("Search in games");
+  if (*root == "video") return QStringLiteral("Search in videos");
+  if (*root == "reading") return QStringLiteral("Search in reading");
+  if (*root == "apps") return QStringLiteral("Search in apps");
+  if (*root == "music") return QStringLiteral("Search in musics");
+  const QString name = QString::fromStdString(items_[found->second].name).trimmed();
+  if (name.isEmpty()) return QStringLiteral("Search");
+  return QStringLiteral("Search in ") + name.toLower();
+}
+
 void LibraryModel::setSortMode(const QString& value) {
   const auto mode = rancha::sortModeFromString(value.toStdString());
   if (mode == sort_) return;
@@ -673,11 +704,13 @@ void LibraryModel::rebuild() {
   request.filters.tags = tags_;
   request.sort = sort_;
   request.searchHere = searchHere_;
+  const auto tabRoot = tabRootId();
+  if (tabRoot) request.searchScopeFolderId = tabRoot;
   auto result = rancha::buildView(items_, byId_, request);
 
   // In Games (and any collection nested under it), installed games always come before entries that are only
   // owned in a connected store — in every sort mode. The chosen sort still decides the order inside each group.
-  const bool globalSearch = !query_.trimmed().isEmpty() && !searchHere_;
+  const bool globalSearch = !query_.trimmed().isEmpty() && !searchHere_ && !tabRoot;
   if (viewType_ == rancha::ViewType::Folder && !currentId_.empty() && !globalSearch) {
     bool inGames = false;
     std::string id = currentId_;

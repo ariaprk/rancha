@@ -552,7 +552,7 @@ ApplicationWindow {
   // check: the small red snackbar at the bottom.
   Connections {
     target: UpdateBridge
-    function onUpdateFound() { updateDialog.open() }
+    function onUpdateFound() { if (!updateDialog.opened) updateDialog.open() }
     function onUpdateReady() { updateDialog.open() }
     function onDownloadFailed() { if (!updateDialog.opened) updateDialog.open() }
     function onCheckFailed() {
@@ -1481,13 +1481,6 @@ ApplicationWindow {
   ColumnLayout {
     anchors.fill: parent
     spacing: 0
-
-    // A click anywhere outside the music search box takes the focus off it (clicks on MouseAreas do not
-    // move the keyboard focus on their own). The handler only observes: it never takes the click.
-    TapHandler {
-      acceptedButtons: Qt.AllButtons
-      onTapped: (point, button) => musicPage.blurSearchOutside(point.position.x, point.position.y)
-    }
 
     TopBar {
       id: topBar

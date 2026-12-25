@@ -77,6 +77,13 @@ QString updatesDir() {
   return path.empty() ? QString() : toQString(path);
 }
 
+// The release the user has already been told about (newer than the installed version). Kept apart from
+// state.json (a downloaded update waiting for a restart) so a known available update survives restarts.
+QString availableStatePath() {
+  const QString updates = updatesDir();
+  return updates.isEmpty() ? QString() : QDir(updates).filePath(QStringLiteral("available.json"));
+}
+
 bool isAllowedUpdateUrl(const QUrl& url) {
   if (!url.isValid() || url.isEmpty()) return false;
   const QString scheme = url.scheme().toLower();
@@ -207,7 +214,92 @@ void UpdateBridge::saveCheckResult(qint64 ms, const QString& installed) {
   }
 }
 
+bool UpdateBridge::hasKnownUpdate() const {
+  if (!updateAvailable_ || latestVersion_.isEmpty()) return false;
+  const std::string latest = latestVersion_.toStdString();
+  const std::string installed = currentVersion().toStdString();
+  return rancha::isValidVersion(latest) && rancha::isValidVersion(installed) &&
+         rancha::compareVersions(latest, installed) > 0;
+}
+
+void UpdateBridge::clearAvailable() {
+  const QString path = availableStatePath();
+  if (!path.isEmpty()) QFile::remove(path);
+}
+
+void UpdateBridge::saveAvailable() {
+  if (!hasKnownUpdate()) {
+    clearAvailable();
+    return;
+  }
+  const QString path = availableStatePath();
+  if (path.isEmpty()) return;
+  if (!QDir().mkpath(updatesDir())) {
+    qWarning("Could not create the update state folder");
+    return;
+  }
+  QJsonObject obj;
+  obj.insert(QStringLiteral("version"), latestVersion_);
+  obj.insert(QStringLiteral("tag"), latestTag_);
+  obj.insert(QStringLiteral("name"), latestName_);
+  obj.insert(QStringLiteral("notes"), releaseNotes_);
+  obj.insert(QStringLiteral("url"), releaseUrl_);
+  obj.insert(QStringLiteral("assetName"), QString::fromStdString(asset_.name));
+  obj.insert(QStringLiteral("assetUrl"), QString::fromStdString(asset_.url));
+  obj.insert(QStringLiteral("assetSize"), static_cast<qint64>(asset_.size));
+  obj.insert(QStringLiteral("assetDigest"), QString::fromStdString(asset_.digest));
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    qWarning("Could not write the available update state file");
+    return;
+  }
+  file.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
+  if (!file.commit()) qWarning("Could not save the available update state file");
+}
+
+bool UpdateBridge::loadAvailable() {
+  const QString path = availableStatePath();
+  if (path.isEmpty() || !QFileInfo::exists(path)) return false;
+  QJsonObject obj;
+  {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject()) {
+      clearAvailable();
+      return false;
+    }
+    obj = doc.object();
+  }
+  const QString version = QString::fromStdString(
+      rancha::normalizedVersion(obj.value(QStringLiteral("version")).toString().toStdString()));
+  if (!rancha::isValidVersion(version.toStdString()) ||
+      rancha::compareVersions(version.toStdString(), currentVersion().toStdString()) <= 0) {
+    clearAvailable();
+    return false;
+  }
+  latestVersion_ = version;
+  latestTag_ = obj.value(QStringLiteral("tag")).toString();
+  if (latestTag_.isEmpty()) latestTag_ = QStringLiteral("v") + latestVersion_;
+  latestName_ = obj.value(QStringLiteral("name")).toString();
+  releaseNotes_ = obj.value(QStringLiteral("notes")).toString();
+  releaseUrl_ = obj.value(QStringLiteral("url")).toString();
+  asset_ = {};
+  asset_.name = obj.value(QStringLiteral("assetName")).toString().toStdString();
+  asset_.url = obj.value(QStringLiteral("assetUrl")).toString().toStdString();
+  const qint64 size = obj.value(QStringLiteral("assetSize")).toVariant().toLongLong();
+  asset_.size = size > 0 ? static_cast<std::uint64_t>(size) : 0;
+  asset_.digest = obj.value(QStringLiteral("assetDigest")).toString().toStdString();
+  haveAsset_ = !asset_.url.empty();
+  updateAvailable_ = true;
+  errorMessage_.clear();
+  status_ = QStringLiteral("available");
+  syncAvailableDownloadState();
+  return true;
+}
+
 void UpdateBridge::clearLatest() {
+  notified_ = false;
   latestTag_.clear();
   latestVersion_.clear();
   latestName_.clear();
@@ -380,6 +472,8 @@ void UpdateBridge::recoverState() {
   if (!statePath.isEmpty()) QFile::remove(statePath);
   clearPending();
   if (QFileInfo::exists(defaultBackupPath())) backupPath_ = defaultBackupPath();
+  // A release found by an earlier check (manual or automatic) is remembered across restarts.
+  loadAvailable();
 }
 
 void UpdateBridge::writeState() {
@@ -415,6 +509,13 @@ void UpdateBridge::writeState() {
 
 void UpdateBridge::checkOnLaunch() {
   if (!supportsUpdates_ || backupCopy_ || checking_ || downloading_ || installing_ || updateReady_) return;
+  // A newer release is already known (the user was told on an earlier run): always look again when the
+  // app opens, even with automatic checks off, so a release published in the meantime is not missed and
+  // the newest one is what gets downloaded. If the check fails, the known update stays available.
+  if (hasKnownUpdate()) {
+    startCheck();
+    return;
+  }
   if (!autoCheckEnabled()) return;
   const QString installed = currentVersion();
   const qint64 last = lastCheckTime();
@@ -456,6 +557,17 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
     reply->deleteLater();
     checking_ = false;
     lastAttemptMs_ = QDateTime::currentMSecsSinceEpoch();
+    if (hasKnownUpdate()) {
+      // Offline or a temporary GitHub error: keep the update we already know about and show its notice
+      // again on this launch instead of forgetting it.
+      errorMessage_.clear();
+      status_ = QStringLiteral("available");
+      const bool notify = !notified_;
+      notified_ = true;
+      emit changed();
+      if (notify) emit updateFound();
+      return;
+    }
     // A newer release may exist that we do not know of, so never keep showing stale release details.
     clearLatest();
     updateAvailable_ = false;
@@ -507,6 +619,7 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
 
   if (!haveBest || rancha::compareVersions(bestTag.toStdString(), current.toStdString()) <= 0) {
     clearLatest();
+    clearAvailable();
     updateAvailable_ = false;
     errorMessage_.clear();
     status_ = QStringLiteral("upToDate");
@@ -545,9 +658,11 @@ void UpdateBridge::handleReply(QNetworkReply* reply) {
   // A newer release replaces any partial download of an older version.
   pruneUpdateWorkspace(latestVersion_, haveAsset_ ? QString::fromStdString(asset_.name) : QString());
   syncAvailableDownloadState();
+  saveAvailable();
   saveCheckResult(now, current);
   errorMessage_.clear();
   status_ = QStringLiteral("available");
+  notified_ = true;
   emit changed();
   emit updateFound();
 }
@@ -619,7 +734,7 @@ void UpdateBridge::pruneUpdateWorkspace(const QString& keepVersion, const QStrin
   const QFileInfoList entries = root.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
   std::string fsError;
   for (const QFileInfo& info : entries) {
-    if (info.fileName() == QLatin1String("state.json")) continue;
+    if (info.fileName() == QLatin1String("state.json") || info.fileName() == QLatin1String("available.json")) continue;
     if (info.isDir() && info.fileName() == keepVersion && !keepVersion.isEmpty()) {
       if (!keepFile.isEmpty()) {
         const QDir versionDir(info.absoluteFilePath());

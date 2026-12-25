@@ -31,8 +31,26 @@ The Arch package and Inno Setup installer were removed with this workflow. Old r
 - A normal release is `v2.1.0`; pre-releases are `v2.1.0-beta.1`, `v2.1.0-rc.1`, ... (anything with a `-` suffix).
 - The part before `-` must equal the project version; the whole tag (without `v`) is the version the app shows and
   the update check compares against.
-- `docs/RELEASE_NOTES_<tag>.md` (for example `docs/RELEASE_NOTES_v2.1.0.md`) becomes the release description if it
-  exists.
+## Release notes
+
+Write the release notes for a version before tagging it. The same text is used in two places:
+
+- the GitHub Release description (`.github/workflows/release.yml` passes the file as `body_path`), and
+- the in-app update popup: `UpdateBridge` reads the release `body` from the GitHub API into `releaseNotes`, and
+  `UpdateDialog` shows it as Markdown above the **Download update** button.
+
+Steps for a release (for example **v2.2.4**):
+
+1. Set the version in `CMakeLists.txt` (`project(RanchaQt VERSION 2.2.4)`).
+2. Copy `docs/RELEASE_NOTES_TEMPLATE.md` to `docs/RELEASE_NOTES_v2.2.4.md` (the file name must match the tag
+   exactly, including `v` and any `-beta.1` suffix for pre-releases).
+3. Replace the placeholders with the user-facing changes: new features, fixes and anything users need to know.
+   GitHub-flavoured Markdown works (headings, bullet lists, inline code, links).
+4. Commit the notes file with the version bump, then tag and push as described below. Keep the file in the repo;
+   it is the history of what each release contained.
+5. If `docs/RELEASE_NOTES_<tag>.md` is missing, the workflow prints a warning, falls back to GitHub's generated
+   release notes, and the in-app popup will show those auto-generated notes (or nothing if the body is empty).
+   For a stable release the notes file should always exist before pushing the tag.
 
 ## Publishing
 
@@ -65,6 +83,13 @@ hours while open (unless **Settings → About → Updates → Check for updates 
 Linux the process must have been started from an AppImage (`APPIMAGE` set and the file exists), and on Windows the
 folder must contain `rancha-bundle.json`. A local developer build is left alone and never shows an update popup.
 
+When a check finds a newer release, its version, tag, name, release notes, page URL and the matching download
+asset are saved in `<data folder>/updates/available.json`. If that file exists on the next launch, Rancha remembers
+the update and checks GitHub again regardless of the auto-check setting, so the popup can show the newest release
+(including one published since the last check) and the newest version is what gets downloaded. If the check fails
+(offline, GitHub error) the remembered update stays available and the notice is shown again; the saved file is
+cleared when a check says the installed version is up to date, or when a new version actually starts.
+
 When a newer stable release is found:
 
 1. The asset for this OS is selected (`Rancha-<version>-linux-x86_64.AppImage` or
@@ -93,8 +118,9 @@ When a newer stable release is found:
      the new version. Update checks, the Download button and the auto-check toggle stay paused while an update is
      waiting for a restart.
 6. The update state is saved in `<data folder>/updates/state.json` so a crash before restart restores the ready state
-   on the next start. When the new version starts it clears the update workspace and keeps the backup. If the helper
-   reported an error, the About page / snackbar shows it.
+   on the next start (the remembered available release is in `available.json` beside it; both live in the updates
+   workspace that `pruneUpdateWorkspace` preserves). When the new version starts it clears the update workspace and
+   keeps the backup. If the helper reported an error, the About page / snackbar shows it.
 
 The Windows helper and self-install/shortcut code (`app/rancha_updater.cpp`, `app/AppInstall.cpp`) are Windows-only and
 cannot be compiled or run on the Linux development machine; they must be checked on Windows (CI build + a manual

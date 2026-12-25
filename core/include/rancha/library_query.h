@@ -94,6 +94,9 @@ struct ViewRequest {
   Filters filters;
   SortMode sort = SortMode::Custom;
   bool searchHere = true;  // search only inside the open folder ("here") or the whole library
+  // A tab's search (Games, Video, Reading, Music...): scope a search to the tab's top-level folder,
+  // even while a nested folder is open. Overrides folderId/searchHere while searching.
+  std::optional<std::string> searchScopeFolderId;
   std::function<std::optional<SongText>(const std::string& id)> songText;  // optional
 };
 

@@ -124,6 +124,10 @@ class UpdateBridge : public QObject {
   void handleReply(QNetworkReply* reply);
   void clearLatest();
   void saveCheckResult(qint64 ms, const QString& installed);
+  bool hasKnownUpdate() const;
+  void saveAvailable();
+  bool loadAvailable();
+  void clearAvailable();
   bool autoCheckEnabled() const;
   qint64 lastCheckTime() const;
   QString lastCheckVersion() const;
@@ -187,6 +191,7 @@ class UpdateBridge : public QObject {
   bool haveAsset_ = false;
   bool cancelRequested_ = false;
   bool helperSpawned_ = false;
+  bool notified_ = false;  // updateFound was already shown for the known available update this session
   rancha::UpdateAsset asset_;
   QString latestVersion_;
   QString latestTag_;
