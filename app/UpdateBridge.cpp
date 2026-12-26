@@ -529,6 +529,11 @@ void UpdateBridge::checkNow() {
   startCheck();
 }
 
+void UpdateBridge::showUpdateDialog() {
+  if (!updateAvailable_ && !downloading_ && !installing_ && !updateReady_) return;
+  emit updateDialogRequested();
+}
+
 void UpdateBridge::startCheck() {
   if (!supportsUpdates_ || checking_ || downloading_ || installing_ || updateReady_ || backupCopy_) return;
   checking_ = true;

@@ -22,6 +22,7 @@
 
 #include "SoundBridge.h"
 #include "ThemeBridge.h"
+#include "rancha/app_update.h"
 #include "rancha/sound_packs.h"
 #include "rancha/theme_packs.h"
 #include "rancha/version.h"
@@ -91,6 +92,11 @@ bool StoreBridge::isThemeInstalled(const ThemeItem& item) const {
   return !item.id.isEmpty() && QFileInfo(themesFolder() + QLatin1Char('/') + item.id + QStringLiteral("/pack.json")).isFile();
 }
 
+bool StoreBridge::isThemeCompatible(const ThemeItem& item) const {
+  if (item.builtIn || item.minRancha.isEmpty()) return true;
+  return rancha::compareVersions(item.minRancha.toStdString(), rancha::kVersion) <= 0;
+}
+
 bool StoreBridge::isSoundInstalled(const SoundItem& item) const {
   if (item.builtIn) return true;
   return !item.id.isEmpty() && QFileInfo(soundsFolder() + QLatin1Char('/') + item.id + QStringLiteral("/pack.json")).isFile();
@@ -149,6 +155,7 @@ QVariantList StoreBridge::themes() const {
     list.append(QVariantMap{{"id", item.id},          {"name", item.name},
                             {"author", item.author},  {"description", item.description},
                             {"builtIn", item.builtIn},{"installed", isThemeInstalled(item)},
+                            {"minRancha", item.minRancha}, {"compatible", isThemeCompatible(item)},
                             {"error", item.error},    {"variants", variants}});
   }
   return list;
@@ -194,6 +201,7 @@ void StoreBridge::loadFallback() {
     item.name = QString::fromStdString(pack->name);
     item.author = QString::fromStdString(pack->author);
     item.description = QString::fromStdString(pack->description);
+    item.minRancha = QString::fromStdString(pack->minRancha);
     item.path = QStringLiteral("themes/") + id;
     for (const auto& v : pack->variants)
       item.previews.append({QString::fromStdString(v.id), QString::fromStdString(v.name), QString::fromStdString(v.preview)});
@@ -268,6 +276,13 @@ bool StoreBridge::parseCatalog(const QByteArray& data, QVector<ThemeItem>& theme
     item.description = clipped(o.value(QStringLiteral("description")).toString(), 400);
     item.path = path;
     item.builtIn = id == QLatin1String("rancha");
+    if (!item.builtIn) {
+      const QString minRancha = o.value(QStringLiteral("minRancha")).toString().trimmed();
+      if (!minRancha.isEmpty()) {
+        if (!rancha::isValidVersion(minRancha.toStdString())) continue;
+        item.minRancha = QString::fromStdString(rancha::normalizedVersion(minRancha.toStdString()));
+      }
+    }
     for (const QJsonValue& pv : o.value(QStringLiteral("previews")).toArray()) {
       if (!pv.isObject()) continue;
       const QJsonObject po = pv.toObject();
@@ -425,6 +440,12 @@ void StoreBridge::refresh() {
 void StoreBridge::installTheme(const QString& id) {
   ThemeItem* item = findTheme(id);
   if (!item || item->builtIn || isThemeInstalled(*item) || !busyId_.isEmpty()) return;
+  if (!isThemeCompatible(*item)) {
+    item->error = tr("This theme needs Rancha %1 or newer. Update Rancha to the latest version to use it.")
+                      .arg(item->minRancha);
+    emit changed();
+    return;
+  }
   if (item->path.isEmpty()) return;
   const QString path = item->path;
   item->error.clear();
@@ -442,6 +463,11 @@ void StoreBridge::installTheme(const QString& id) {
     const auto pack = rancha::parseThemePack(id.toStdString(), std::string(data.constData(), data.size()), &error);
     if (!pack) {
       failInstall(tr("The theme pack file is not valid: %1").arg(QString::fromStdString(error)));
+      return;
+    }
+    if (!rancha::themePackCompatible(*pack, rancha::kVersion)) {
+      failInstall(tr("This theme needs Rancha %1 or newer. Update Rancha to the latest version to use it.")
+                      .arg(QString::fromStdString(pack->minRancha)));
       return;
     }
     QString stagingError;

@@ -39,7 +39,7 @@ namespace rancha {
 
 inline constexpr const char* kDefaultThemePack = "rancha";
 inline constexpr const char* kDefaultThemeVariant = "dark";
-inline constexpr int kThemePackFormat = 1;
+inline constexpr int kThemePackFormat = 2;
 inline constexpr unsigned long long kThemePackJsonLimit = 64ULL * 1024;
 inline constexpr unsigned long long kThemePreviewLimit = 4ULL * 1024 * 1024;
 
@@ -63,10 +63,18 @@ struct ThemePack {
   std::string name;
   std::string author;
   std::string description;
+  std::string minRancha;  // oldest Rancha version that can use this pack; empty for legacy packs
   std::vector<ThemeVariant> variants;
 };
 
 // Reads a pack.json. `error` (if given) says why when nothing is returned.
+// Format 2 packs carry "minRancha" (the oldest Rancha release that has every panel/setting the theme expects);
+// older Rancha builds reject format 2 with "This theme pack is for a newer Rancha.", so they cannot install a
+// theme made for a newer version. Legacy format 1 packs (Rancha's own pack, or an already-installed pack) are
+// still accepted and have no minimum version.
 std::optional<ThemePack> parseThemePack(std::string_view id, std::string_view json, std::string* error = nullptr);
+
+// True when `appVersion` is at least the pack's minRancha (or the pack has no minimum).
+bool themePackCompatible(const ThemePack& pack, std::string_view appVersion);
 
 }  // namespace rancha

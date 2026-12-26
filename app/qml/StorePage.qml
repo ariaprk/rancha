@@ -155,10 +155,15 @@ ColumnLayout {
           readonly property var shown: variants.find(v => v.id === shownVariant) || ({})
           readonly property string previewSource: shown && shown.preview ? shown.preview : ""
           readonly property bool installed: modelData.installed
+          readonly property bool compatible: modelData.compatible !== false
+          readonly property string minRancha: modelData.minRancha || ""
           readonly property bool inUse: ThemeBridge.activePack === modelData.id
                                       && ThemeBridge.activeVariant === shownVariant
           readonly property bool busy: StoreBridge.busyKind === "theme" && StoreBridge.busyId === modelData.id
-          readonly property string badge: modelData.builtIn ? "Comes with Rancha" : (installed ? "Installed" : "")
+          readonly property bool haveKnownUpdate: UpdateBridge.updateAvailable || UpdateBridge.downloading
+                                                 || UpdateBridge.installing || UpdateBridge.updateReady
+          readonly property string badge: modelData.builtIn ? "Comes with Rancha"
+                                         : (!compatible ? "Update required" : (installed ? "Installed" : ""))
           width: themeFlow.cardW
           implicitHeight: previewBox.height + themeBody.implicitHeight + 32
           radius: ThemeBridge.radius
@@ -275,6 +280,23 @@ ColumnLayout {
               }
             }
             Text {
+              visible: !themeCard.compatible
+              Layout.fillWidth: true
+              text: "This theme needs Rancha " + themeCard.minRancha + " or newer (you have "
+                    + CoreInfo.version + "). Please update Rancha to the latest version to use it."
+              color: ThemeBridge.isDark ? "#ffb86b" : "#a15c00"
+              font.pixelSize: 12
+              wrapMode: Text.WordWrap
+            }
+            Text {
+              visible: !themeCard.compatible && UpdateBridge.status === "upToDate"
+              Layout.fillWidth: true
+              text: "You already have the latest Rancha release; this theme needs a newer one."
+              color: ThemeBridge.textDim
+              font.pixelSize: 11
+              wrapMode: Text.WordWrap
+            }
+            Text {
               visible: themeCard.modelData.error !== ""
               Layout.fillWidth: true
               text: themeCard.modelData.error
@@ -288,7 +310,23 @@ ColumnLayout {
               spacing: 8
               Item { Layout.fillWidth: true }
               RButton {
-                visible: themeCard.installed
+                visible: !themeCard.compatible
+                primary: true
+                small: true
+                icon: "refresh"
+                text: UpdateBridge.checking ? "Checking…"
+                    : (themeCard.haveKnownUpdate ? "Update Rancha" : "Check for updates")
+                tip: UpdateBridge.updatesSupported
+                     ? "Check GitHub for the latest Rancha release and install it to use this theme"
+                     : "Update checks run only in the installed release build (the Linux AppImage or the Windows release)."
+                enabled: UpdateBridge.updatesSupported && !UpdateBridge.backupCopy && !UpdateBridge.checking
+                onClicked: {
+                  if (themeCard.haveKnownUpdate) UpdateBridge.showUpdateDialog()
+                  else UpdateBridge.checkNow()
+                }
+              }
+              RButton {
+                visible: themeCard.installed && themeCard.compatible
                 primary: !themeCard.inUse
                 small: true
                 icon: themeCard.inUse ? "check" : "palette"
@@ -298,7 +336,7 @@ ColumnLayout {
                 onClicked: ThemeBridge.usePack(themeCard.modelData.id, themeCard.shownVariant)
               }
               RButton {
-                visible: !themeCard.installed
+                visible: !themeCard.installed && themeCard.compatible
                 primary: true
                 small: true
                 icon: "download"

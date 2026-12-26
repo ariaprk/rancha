@@ -13,6 +13,7 @@
 #include <algorithm>
 
 #include "SettingsAccess.h"
+#include "rancha/version.h"
 
 namespace {
 
@@ -135,6 +136,13 @@ void ThemeBridge::addPack(const QString& folder, const QString& id, bool builtIn
     entry["name"] = QString::fromStdString(parsed.name);
     entry["author"] = QString::fromStdString(parsed.author);
     entry["description"] = QString::fromStdString(parsed.description);
+    if (!rancha::themePackCompatible(parsed, rancha::kVersion)) {
+      error = tr("This theme pack needs Rancha %1 or newer. Update Rancha to use it.")
+                  .arg(QString::fromStdString(parsed.minRancha));
+      ok = false;
+    }
+  }
+  if (ok) {
     QVariantList variants;
     for (const auto& v : parsed.variants) {
       const QString preview = QString::fromStdString(v.preview);

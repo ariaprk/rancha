@@ -96,10 +96,14 @@ changes, run `git submodule set-url rancha-store <url>` and update `kStoreBaseUr
 1. Inside `rancha-store/`, copy `themes/_template/` to `themes/<pack-id>/` for a theme. For a sound pack, copy
    `sounds/_template/` to `sounds/<pack-id>/`. The folder name (`<pack-id>`) is lowercase
    `a-z`, `0-9`, `-`, `_`, up to 64 characters.
-2. Edit that folder's `pack.json` (name, author, description, variant colors and preview names for themes; sound map and
-   optional preview for sounds) and add the files:
-   - themes: variant entries with `id`, `name`, `dark` and optional `preview`, the required colors (listed in the
-     template README), and preview pictures (`.png`, `.jpg`, `.jpeg`, `.webp` or `.svg`, 16:10 looks best);
+2. Edit that folder's `pack.json` (name, author, description, `format: 2` and `minRancha` plus variant colors and
+   preview names for themes; sound map and optional preview for sounds) and add the files:
+   - themes: `format: 2` and `minRancha` (the oldest Rancha version that has every panel and setting the theme
+     expects; for example `2.2.5` for a theme made in 2.2.5; required for every store theme except the built-in
+     `rancha` pack), variant entries with `id`, `name`, `dark` and optional `preview`, the required colors (listed
+     in the template README), and preview pictures (`.png`, `.jpg`, `.jpeg`, `.webp` or `.svg`, 16:10 looks best).
+     On an older Rancha the Store card shows an update-required message with a **Check for updates** button, and the
+     pack is refused; old releases that only know format 1 also reject the new pack file;
    - sounds: `.wav` files (plain names; 48 kHz 16-bit mono is ideal, each under 4 MB) and an optional `preview.wav`
      sample made from a few of the sounds. Any sound a pack leaves out comes from Soft Marimba.
 3. From the `rancha-store/` submodule root, rebuild the catalog, push to the store repository, then record the new

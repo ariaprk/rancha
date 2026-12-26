@@ -23,7 +23,7 @@ class StoreBridge : public QObject {
 
   Q_PROPERTY(QString status READ status NOTIFY changed)   // idle | loading | ready | offline
   Q_PROPERTY(QString message READ message NOTIFY changed)
-  // [{ id, name, author, description, builtIn, installed, error,
+  // [{ id, name, author, description, builtIn, installed, error, minRancha, compatible,
   //    variants: [{ id, name, preview }] }]
   Q_PROPERTY(QVariantList themes READ themes NOTIFY changed)
   // [{ id, name, author, description, builtIn, installed, error, count, previewAvailable }]
@@ -66,6 +66,7 @@ class StoreBridge : public QObject {
     QString description;
     QString path;
     bool builtIn = false;
+    QString minRancha;  // oldest Rancha version that can use this pack ("" = no minimum)
     QVector<PreviewItem> previews;
     QString error;
   };
@@ -91,6 +92,7 @@ class StoreBridge : public QObject {
   QString themesFolder() const;
   QString soundsFolder() const;
   bool isThemeInstalled(const ThemeItem& item) const;
+  bool isThemeCompatible(const ThemeItem& item) const;
   bool isSoundInstalled(const SoundItem& item) const;
   QString themePreviewSource(const ThemeItem& item, const QString& image) const;
   bool soundPreviewAvailable(const SoundItem& item) const;

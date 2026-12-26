@@ -7,6 +7,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rancha/app_update.h"
+
 namespace rancha {
 namespace {
 
@@ -116,6 +118,7 @@ std::optional<ThemePack> parseThemePack(std::string_view id, std::string_view te
     return fail("\"format\" must be a whole number.");
   if (format != doc.end() && format->get<long long>() > kThemePackFormat)
     return fail("This theme pack is for a newer Rancha.");
+  const bool versionGated = format != doc.end() && format->get<long long>() >= 2;
 
   ThemePack pack;
   pack.id = std::string(id);
@@ -123,6 +126,15 @@ std::optional<ThemePack> parseThemePack(std::string_view id, std::string_view te
   pack.author = textOf(doc, "author", 100);
   pack.description = textOf(doc, "description", 400);
   if (pack.name.empty()) return fail("pack.json has no \"name\".");
+
+  const auto minRancha = doc.find("minRancha");
+  if (minRancha != doc.end()) {
+    if (!minRancha->is_string() || !isValidVersion(minRancha->get_ref<const std::string&>()))
+      return fail("\"minRancha\" must be a Rancha version like 2.2.4.");
+    pack.minRancha = normalizedVersion(minRancha->get_ref<const std::string&>());
+  }
+  if (versionGated && pack.minRancha.empty())
+    return fail("Format 2 packs need \"minRancha\": the oldest Rancha version that can use this theme.");
 
   const auto variants = doc.find("variants");
   if (variants == doc.end() || !variants->is_array() || variants->empty())
@@ -213,6 +225,11 @@ std::optional<ThemePack> parseThemePack(std::string_view id, std::string_view te
   }
   if (error) error->clear();
   return pack;
+}
+
+bool themePackCompatible(const ThemePack& pack, std::string_view appVersion) {
+  if (pack.minRancha.empty()) return true;
+  return compareVersions(pack.minRancha, appVersion) <= 0;
 }
 
 }  // namespace rancha

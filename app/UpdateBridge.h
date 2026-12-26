@@ -89,6 +89,8 @@ class UpdateBridge : public QObject {
 
   // Manual check (Settings > About > Updates > Check now); works even when automatic checks are off.
   Q_INVOKABLE void checkNow();
+  // Opens the update popup for a release we already know about (e.g. from a Store theme that needs a newer version).
+  Q_INVOKABLE void showUpdateDialog();
   // Starts downloading the newest release asset for this OS (About > Download update).
   Q_INVOKABLE void downloadUpdate();
   Q_INVOKABLE void cancelDownload();
@@ -100,6 +102,7 @@ class UpdateBridge : public QObject {
  signals:
   void changed();
   void updateFound();
+  void updateDialogRequested();
   void checkFailed();
   void downloadFailed();
   void updateReady();

@@ -117,11 +117,42 @@ void testThemePacks() {
     }
   }
 
+  // Version-gated packs (format 2): minRancha is required and decides compatibility with the running app
+  json gated = packJson(json::array({darkVariant()}));
+  gated["format"] = 2;
+  gated["minRancha"] = "9.0.0";
+  auto future = parseThemePack("aurora", gated.dump(), &error);
+  CHECK(future.has_value() && error.empty() && future->minRancha == "9.0.0");
+  if (future) {
+    CHECK(!themePackCompatible(*future, "2.2.4"));
+    CHECK(!themePackCompatible(*future, "8.9.9"));
+    CHECK(themePackCompatible(*future, "9.0.0"));
+    CHECK(themePackCompatible(*future, "9.1.0"));
+  }
+  if (pack) CHECK(themePackCompatible(*pack, "0.0.1"));  // legacy format 1 / no minRancha: always usable
+  gated["minRancha"] = "v2.2.4";
+  auto gatedV = parseThemePack("aurora", gated.dump(), &error);
+  CHECK(gatedV.has_value() && gatedV->minRancha == "2.2.4" && themePackCompatible(*gatedV, "2.2.4"));
+  gated["minRancha"] = "2.2.4";
+  auto gatedOk = parseThemePack("aurora", gated.dump(), &error);
+  CHECK(gatedOk.has_value() && gatedOk->minRancha == "2.2.4" && themePackCompatible(*gatedOk, "2.2.4"));
+  gated.erase("minRancha");
+  CHECK(!parseThemePack("aurora", gated.dump(), &error).has_value() && !error.empty());
+  gated["minRancha"] = "not a version";
+  CHECK(!parseThemePack("aurora", gated.dump(), &error).has_value());
+  gated["minRancha"] = 224;
+  CHECK(!parseThemePack("aurora", gated.dump(), &error).has_value());
+  // A legacy format 1 pack may still carry minRancha; it is read and checked too
+  json legacyMin = packJson(json::array({darkVariant()}));
+  legacyMin["minRancha"] = "9.0.0";
+  auto legacyFuture = parseThemePack("aurora", legacyMin.dump(), &error);
+  CHECK(legacyFuture.has_value() && !themePackCompatible(*legacyFuture, "2.2.4"));
+
   // Bad packs
   CHECK(!parseThemePack("Bad Id", good, &error).has_value() && !error.empty());
   CHECK(!parseThemePack("p", "not json", &error).has_value() && !error.empty());
   CHECK(!parseThemePack("p", "[1, 2]").has_value());
-  CHECK(!parseThemePack("p", R"({"format": 2, "name": "P", "variants": []})").has_value());
+  CHECK(!parseThemePack("p", R"({"format": 3, "name": "P", "variants": []})").has_value());
   CHECK(!parseThemePack("p", R"({"format": "1", "name": "P"})").has_value());
   CHECK(!parseThemePack("p", R"({"format": 0, "name": "P"})").has_value());
   CHECK(!parseThemePack("p", R"({"format": 1, "variants": []})").has_value());  // no name

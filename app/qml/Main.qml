@@ -377,6 +377,7 @@ ApplicationWindow {
   Connections {
     target: UpdateBridge
     function onUpdateFound() { if (!updateDialog.opened) updateDialog.open() }
+    function onUpdateDialogRequested() { if (!updateDialog.opened) updateDialog.open() }
     function onUpdateReady() { updateDialog.open() }
     function onDownloadFailed() { if (!updateDialog.opened) updateDialog.open() }
     function onCheckFailed() {
