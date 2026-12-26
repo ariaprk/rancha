@@ -82,16 +82,11 @@ Popup {
     RowLayout {
       Layout.fillWidth: true
       spacing: 18
-      Image {
-        source: "../assets/icons/rancha-256.png"
-        sourceSize.width: 144
-        sourceSize.height: 144
+      RanchaIcon {
+        size: 76
         Layout.preferredWidth: 76
         Layout.preferredHeight: 76
         Layout.alignment: Qt.AlignVCenter
-        fillMode: Image.PreserveAspectFit
-        smooth: true
-        mipmap: true
       }
       ColumnLayout {
         Layout.fillWidth: true

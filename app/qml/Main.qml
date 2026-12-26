@@ -95,6 +95,37 @@ ApplicationWindow {
     })
   }
 
+  // A message from the update check waits while the startup splash covers the window, then shows as soon as it
+  // has faded out. That way the check runs during the intro and its result is ready when the main UI appears.
+  property bool pendingUpdatePopup: false
+  property bool pendingUpdateSnackbar: false
+  function showUpdatePopup() {
+    if (!updateDialog.opened) updateDialog.open()
+  }
+  function queueUpdatePopup() {
+    if (startupSplash.covering) window.pendingUpdatePopup = true
+    else window.showUpdatePopup()
+  }
+  function queueUpdateSnackbar() {
+    if (startupSplash.covering) {
+      window.pendingUpdateSnackbar = true
+    } else {
+      updateSnackbar.opacity = 1
+      updateSnackbarTimer.restart()
+    }
+  }
+  function onSplashFinished() {
+    if (window.pendingUpdatePopup) {
+      window.pendingUpdatePopup = false
+      window.showUpdatePopup()
+    }
+    if (window.pendingUpdateSnackbar) {
+      window.pendingUpdateSnackbar = false
+      updateSnackbar.opacity = 1
+      updateSnackbarTimer.restart()
+    }
+  }
+
   // The sounds follow Settings (on/off, which sound pack).
   Binding { target: SoundBridge; property: "enabled"; value: SettingsBridge.sounds }
   Binding { target: SoundBridge; property: "pack"; value: SettingsBridge.soundPack }
@@ -102,6 +133,7 @@ ApplicationWindow {
   Component.onCompleted: {
     if (SettingsBridge.cleanOldDownloads) DownloadCacheBridge.clearOld()
     TrayBridge.attachWindow(window)
+    startupSplash.start()
     GameStoresBridge.start()
     const known = LibraryModel.syncStoreGames(GameStoresBridge.gamesForLibrary())
     GameStoresBridge.setItemIds(known)
@@ -364,6 +396,10 @@ ApplicationWindow {
 
   // soft light and shade behind everything, as in the Electron app (values come from the core)
   AmbientBackground {}
+  StartupSplash {
+    id: startupSplash
+    onFinished: window.onSplashFinished()
+  }
 
   SettingsPanel {
     id: lookPanel
@@ -373,17 +409,14 @@ ApplicationWindow {
   ContentTypeDialog { id: contentDialog }  // "What are you adding?", then the folder picker
   UpdateDialog { id: updateDialog }
   // A newer release on GitHub, a finished download, or a failed download: the popup. A failed
-  // check: the small red snackbar at the bottom.
+  // check: the small red snackbar at the bottom. Both wait for the startup splash to finish.
   Connections {
     target: UpdateBridge
-    function onUpdateFound() { if (!updateDialog.opened) updateDialog.open() }
-    function onUpdateDialogRequested() { if (!updateDialog.opened) updateDialog.open() }
-    function onUpdateReady() { updateDialog.open() }
-    function onDownloadFailed() { if (!updateDialog.opened) updateDialog.open() }
-    function onCheckFailed() {
-      updateSnackbar.opacity = 1
-      updateSnackbarTimer.restart()
-    }
+    function onUpdateFound() { window.queueUpdatePopup() }
+    function onUpdateDialogRequested() { window.queueUpdatePopup() }
+    function onUpdateReady() { window.queueUpdatePopup() }
+    function onDownloadFailed() { window.queueUpdatePopup() }
+    function onCheckFailed() { window.queueUpdateSnackbar() }
   }
   Rectangle {
     id: updateSnackbar

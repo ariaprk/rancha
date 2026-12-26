@@ -508,6 +508,8 @@ void UpdateBridge::writeState() {
 }
 
 void UpdateBridge::checkOnLaunch() {
+  if (launchCheckStarted_) return;
+  launchCheckStarted_ = true;
   if (!supportsUpdates_ || backupCopy_ || checking_ || downloading_ || installing_ || updateReady_) return;
   // A newer release is already known (the user was told on an earlier run): always look again when the
   // app opens, even with automatic checks off, so a release published in the meantime is not missed and

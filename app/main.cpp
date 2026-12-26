@@ -26,6 +26,7 @@
 #include "Mpris.h"
 #endif
 #include "PageImageProvider.h"
+#include "RanchaIconProvider.h"
 #include "SettingsAccess.h"
 #include "SingleInstance.h"
 #include "SoundBridge.h"
@@ -176,6 +177,8 @@ int main(int argc, char* argv[]) {
   engine.addImageProvider(QStringLiteral("rancha-pages"), new PageImageProvider);
   // Automatic covers (R8): "image://rancha-autocover/<name>/<target>", the first page of a book without a cover.
   engine.addImageProvider(QStringLiteral("rancha-autocover"), new AutoCoverProvider);
+  // The detailed Rancha icon in the app's accent gradient: "image://rancha-icon/<from>/<to>".
+  engine.addImageProvider(QStringLiteral("rancha-icon"), new RanchaIconProvider);
   // Song covers (R11): "image://rancha-songcover/<url-encoded path>[#version]", the picture embedded in a song file.
   engine.addImageProvider(QStringLiteral("rancha-songcover"), new MusicCoverProvider);
   // The window snapshot for the maximize / restore move.

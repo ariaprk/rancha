@@ -1766,8 +1766,44 @@ Popup {
               Layout.fillWidth: true
               spacing: 20
               SettingsCard {
-                title: "Rancha"
-                note: "Version " + CoreInfo.version
+                title: "About Rancha"
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 26
+                  RanchaIcon {
+                    size: 164
+                    Layout.preferredWidth: 164
+                    Layout.preferredHeight: 164
+                    Layout.alignment: Qt.AlignVCenter
+                  }
+                  ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 7
+                    Text {
+                      Layout.fillWidth: true
+                      text: "Rancha"
+                      color: ThemeBridge.text
+                      font.family: ThemeBridge.fontBold
+                      font.weight: Font.Bold
+                      font.pixelSize: 25
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      text: "Version " + CoreInfo.version
+                      color: ThemeBridge.textDim
+                      font.pixelSize: 14
+                    }
+                    Text {
+                      Layout.fillWidth: true
+                      text: "Your personal library and launcher for games, comics, music and video."
+                      color: ThemeBridge.textDim
+                      font.pixelSize: 13
+                      lineHeight: 1.35
+                      wrapMode: Text.WordWrap
+                    }
+                  }
+                }
               }
               SettingsCard {
                 title: "Updates"

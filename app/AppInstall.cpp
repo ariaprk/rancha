@@ -355,7 +355,7 @@ bool AppInstall::ensureLinuxDesktopEntry(QString* error) {
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
   const QStringList icons = linuxIconPaths();
   if (icons.size() < 2) return false;
-  if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha.png"), icons[0], error)) {
+  if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-small.png"), icons[0], error)) {
     return false;
   }
   if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png"), icons[1], error)) {

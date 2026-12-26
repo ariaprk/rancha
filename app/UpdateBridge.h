@@ -87,6 +87,9 @@ class UpdateBridge : public QObject {
   QString backupPath() const { return backupPath_; }
   QString installPath() const { return installPath_; }
 
+  // Starts the launch-time check (decides whether a check is due). Called once when the startup splash
+  // appears; the timer in the constructor is a fallback for paths that never reach QML. Safe to call twice.
+  Q_INVOKABLE void checkOnLaunch();
   // Manual check (Settings > About > Updates > Check now); works even when automatic checks are off.
   Q_INVOKABLE void checkNow();
   // Opens the update popup for a release we already know about (e.g. from a Store theme that needs a newer version).
@@ -121,7 +124,6 @@ class UpdateBridge : public QObject {
     QString report;
   };
 
-  void checkOnLaunch();
   void startCheck();
   void fetch();
   void handleReply(QNetworkReply* reply);
@@ -194,6 +196,7 @@ class UpdateBridge : public QObject {
   bool haveAsset_ = false;
   bool cancelRequested_ = false;
   bool helperSpawned_ = false;
+  bool launchCheckStarted_ = false;  // the once-per-launch check decision has been made
   bool notified_ = false;  // updateFound was already shown for the known available update this session
   rancha::UpdateAsset asset_;
   QString latestVersion_;

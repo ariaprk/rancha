@@ -104,6 +104,8 @@ qt_add_executable(rancha
   EpicInstaller.cpp
   StoreBridge.h
   StoreBridge.cpp
+  RanchaIconProvider.h
+  RanchaIconProvider.cpp
 )
 
 set_source_files_properties(qml/SmoothScroll.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -142,6 +144,10 @@ qt_add_qml_module(rancha
     qml/GameScreen.qml
     qml/ReaderView.qml
     qml/AmbientBackground.qml
+    qml/StartupSplash.qml
+    qml/SplashProgressBar.qml
+    qml/RanchaIcon.qml
+    qml/RanchaLineTrace.qml
     qml/BigPicture.qml
     qml/BpCover.qml
     qml/OnlineArtDialog.qml
@@ -205,7 +211,11 @@ qt_add_qml_module(rancha
     assets/icons/play.png
     assets/icons/video-game.png
     assets/icons/rancha.png
+    assets/icons/rancha-small.png
     assets/icons/rancha-256.png
+    assets/icons/rancha-trace-girl.png
+    assets/icons/rancha-trace-gamepad.png
+    assets/icons/rancha-trace-book.png
     assets/consoles/32x.svg
     assets/consoles/3do.svg
     assets/consoles/amiga.svg
@@ -416,8 +426,8 @@ include(GNUInstallDirs)
 install(TARGETS rancha RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(UNIX AND NOT APPLE)
   install(FILES ${CMAKE_SOURCE_DIR}/packaging/rancha.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/rancha.png
-          DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/1024x1024/apps)
+  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/rancha-small.png
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/1024x1024/apps RENAME rancha.png)
   install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/rancha-256.png
           DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps RENAME rancha.png)
 endif()
