@@ -10,6 +10,90 @@ ApplicationWindow {
   id: window
 
   property bool wasInGames: false
+  // A refresh of the library (a new item added, files scanned again, metadata refreshed) must keep the scroll
+  // position of the card grid / list when the place being viewed has not changed.
+  property string libraryScrollContext: ""
+  property bool libraryScrollKeep: false
+  property int libraryScrollSeq: 0
+  property real libraryGridY: 0
+  property real libraryListY: 0
+  property string libraryGridId: ""
+  property string libraryListId: ""
+  property real libraryGridItemY: 0
+  property real libraryListItemY: 0
+  function libraryContextKey() {
+    return LibraryModel.viewType + "\n" + LibraryModel.currentId + "\n" + LibraryModel.query + "\n"
+         + LibraryModel.sortMode + "\n" + (LibraryModel.searchHere ? "1" : "0") + "\n"
+         + LibraryModel.selectedTags.join(",")
+  }
+  function cancelLibraryScroll() {
+    window.libraryScrollKeep = false
+    window.libraryScrollSeq++
+  }
+  function captureLibraryScroll() {
+    window.libraryScrollKeep = false
+    const key = window.libraryContextKey()
+    if (window.libraryScrollContext === "") window.libraryScrollContext = key
+    if (!libraryArea.visible || key !== window.libraryScrollContext) return
+    window.libraryScrollKeep = true
+    if (grid.visible && grid.count > 0) {
+      window.libraryGridY = grid.contentY
+      window.libraryGridId = ""
+      window.libraryGridItemY = 0
+      const row = grid.indexAt(10, grid.contentY + 5)
+      if (row >= 0) {
+        const item = grid.itemAtIndex(row)
+        const data = LibraryModel.itemAt(row)
+        if (data && data.id) window.libraryGridId = data.id
+        if (item) window.libraryGridItemY = item.mapToItem(grid, 0, 0).y
+      }
+    }
+    if (list.visible && list.count > 0) {
+      window.libraryListY = list.contentY
+      window.libraryListId = ""
+      window.libraryListItemY = 0
+      const row = list.indexAt(10, list.contentY + 5)
+      if (row >= 0) {
+        const item = list.itemAtIndex(row)
+        const data = LibraryModel.itemAt(row)
+        if (data && data.id) window.libraryListId = data.id
+        if (item) window.libraryListItemY = item.mapToItem(list, 0, 0).y
+      }
+    }
+  }
+  function restoreLibraryView(view, keep, savedY, itemId, savedItemY, mode) {
+    if (!keep || !view.visible) return
+    const maxY = Math.max(0, view.contentHeight - view.height)
+    const row = itemId !== "" ? LibraryModel.rowOf(itemId) : -1
+    if (row >= 0) {
+      view.positionViewAtIndex(row, mode)
+      const item = view.itemAtIndex(row)
+      const delta = item ? item.mapToItem(view, 0, 0).y - savedItemY : 0
+      view.contentY = Math.max(0, Math.min(view.contentY + delta, maxY))
+    } else {
+      view.contentY = Math.max(0, Math.min(savedY, maxY))
+    }
+  }
+  function restoreLibraryScroll() {
+    const previous = window.libraryScrollContext
+    const key = window.libraryContextKey()
+    const keep = window.libraryScrollKeep && key === previous
+    window.libraryScrollKeep = false
+    window.libraryScrollContext = key
+    if (!keep || !libraryArea.visible) return
+    const gy = window.libraryGridY
+    const ly = window.libraryListY
+    const gid = window.libraryGridId
+    const lid = window.libraryListId
+    const giy = window.libraryGridItemY
+    const liy = window.libraryListItemY
+    const seq = window.libraryScrollSeq
+    Qt.callLater(function() {
+      if (seq !== window.libraryScrollSeq || window.libraryContextKey() !== key || !libraryArea.visible) return
+      window.restoreLibraryView(grid, grid.visible && (gid !== "" || gy > 0), gy, gid, giy, GridView.Beginning)
+      window.restoreLibraryView(list, list.visible && (lid !== "" || ly > 0), ly, lid, liy, ListView.Beginning)
+    })
+  }
 
   // The sounds follow Settings (on/off, which sound pack).
   Binding { target: SoundBridge; property: "enabled"; value: SettingsBridge.sounds }
@@ -527,7 +611,13 @@ ApplicationWindow {
       if (musicPage.visible) LibraryModel.addFolders(paths, "music")
       else contentDialog.askFor(paths)
     }
-    function onRevealRow(row) { grid.positionViewAtIndex(row, GridView.Contain); list.positionViewAtIndex(row, ListView.Contain) }
+    function onModelAboutToBeReset() { window.captureLibraryScroll() }
+    function onModelReset() { window.restoreLibraryScroll() }
+    function onRevealRow(row) {
+      window.cancelLibraryScroll()
+      grid.positionViewAtIndex(row, GridView.Contain)
+      list.positionViewAtIndex(row, ListView.Contain)
+    }
     function onGameScreenRequested(id) { gameScreen.openFor(id) }
   }
 

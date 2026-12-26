@@ -106,6 +106,58 @@ Item {
   property var selection: []      // rows of SongListModel
   property int anchorRow: -1      // Shift+click starts here
   property var liveWidths: ({})   // column -> px while a header edge is dragged
+  // Refresh (a new song added, a folder rescanned, metadata read again) must not send the song list back to
+  // the top: remember the first visible song and its offset across a model reset, and put it back afterwards.
+  property string songScrollContext: ""
+  property bool songScrollKeep: false
+  property real songScrollY: 0
+  property string songScrollItemId: ""
+  property real songScrollItemY: 0
+  property string libraryScrollQuery: ""
+  function songContextKey() {
+    return SongListModel.playlistId + "\n" + SongListModel.query + "\n"
+         + SongListModel.sortColumn + (SongListModel.sortDesc ? "\n1" : "\n0")
+  }
+  function captureSongScroll() {
+    page.songScrollKeep = false
+    const key = page.songContextKey()
+    if (page.songScrollContext === "") page.songScrollContext = key
+    if (!page.visible || page.playerHidden || songView.count <= 0 || key !== page.songScrollContext) return
+    page.songScrollKeep = true
+    page.songScrollY = songView.contentY
+    page.songScrollItemId = ""
+    page.songScrollItemY = 0
+    const row = songView.indexAt(10, songView.contentY + 5)
+    if (row < 0) return
+    const song = SongListModel.songAt(row)
+    const item = songView.itemAtIndex(row)
+    if (song && song.itemId) page.songScrollItemId = song.itemId
+    if (item) page.songScrollItemY = item.mapToItem(songView, 0, 0).y
+  }
+  function restoreSongScroll() {
+    const previous = page.songScrollContext
+    const key = page.songContextKey()
+    const keep = page.songScrollKeep && key === previous
+    page.songScrollKeep = false
+    page.songScrollContext = key
+    if (!keep || !page.visible || page.playerHidden) return
+    const savedY = page.songScrollY
+    const itemId = page.songScrollItemId
+    const savedItemY = page.songScrollItemY
+    Qt.callLater(function() {
+      if (!page.visible || page.playerHidden) return
+      const maxY = Math.max(0, songView.contentHeight - songView.height)
+      const row = itemId !== "" ? SongListModel.rowOfItem(itemId) : -1
+      if (row >= 0) {
+        songView.positionViewAtIndex(row, ListView.Beginning)
+        const item = songView.itemAtIndex(row)
+        const delta = item ? item.mapToItem(songView, 0, 0).y - savedItemY : 0
+        songView.contentY = Math.max(0, Math.min(songView.contentY + delta, maxY))
+      } else {
+        songView.contentY = Math.max(0, Math.min(savedY, maxY))
+      }
+    })
+  }
   // Fixed room for the seek bar's time label ("00:34 / 02:58"): the width of the longest value this song can
   // show, with every digit replaced by a wide one, so ticking seconds never resize the seek bar.
   TextMetrics {
@@ -306,12 +358,19 @@ Item {
   function refreshLibrary() {
     const all = SongListModel.allSongs()
     const q = LibraryModel.query.trim().toLowerCase()
-    if (q === "") { page.librarySongs = all; return }
-    const words = q.split(/\s+/)
-    page.librarySongs = all.filter(s => {
-      const hay = ((s.title || "") + " " + (s.artist || "") + " " + (s.album || "")).toLowerCase()
-      return words.every(w => hay.indexOf(w) >= 0)
-    })
+    const keep = q === page.libraryScrollQuery && page.visible && page.playerHidden
+    if (keep && musicLibraryView) musicLibraryView.captureSongsScroll()
+    page.libraryScrollQuery = q
+    if (q === "") {
+      page.librarySongs = all
+    } else {
+      const words = q.split(/\s+/)
+      page.librarySongs = all.filter(s => {
+        const hay = ((s.title || "") + " " + (s.artist || "") + " " + (s.album || "")).toLowerCase()
+        return words.every(w => hay.indexOf(w) >= 0)
+      })
+    }
+    if (keep && musicLibraryView) musicLibraryView.restoreSongsScroll()
   }
   function librarySelectedIds() { return musicLibraryView ? musicLibraryView.selectedIds() : [] }
   function librarySelectedSongs() { return musicLibraryView ? musicLibraryView.selectedSongs() : [] }
@@ -569,9 +628,10 @@ Item {
   }
   Connections {
     target: SongListModel
-    function onViewChanged() { libraryRefreshTimer.restart() }
+    function onModelAboutToBeReset() { page.captureSongScroll() }
+    function onModelReset() { page.restoreSongScroll(); libraryRefreshTimer.restart() }
+    function onViewChanged() { page.songScrollContext = page.songContextKey(); libraryRefreshTimer.restart() }
     function onDataChanged() { libraryRefreshTimer.restart() }
-    function onModelReset() { libraryRefreshTimer.restart() }
   }
   Connections {
     target: PlaylistModel
@@ -1015,7 +1075,7 @@ Item {
           RMenuItem { text: "Shuffle"; showCheck: true; on: MusicPlayer.shuffle; onTriggered: MusicPlayer.shuffle = !MusicPlayer.shuffle }
           RMenuItem { text: "Repeat this song"; showCheck: true; on: MusicPlayer.repeat === "one"; onTriggered: MusicPlayer.repeat = MusicPlayer.repeat === "one" ? "off" : "one" }
           RMenuItem { text: "Repeat the list"; showCheck: true; on: MusicPlayer.repeat === "all"; onTriggered: MusicPlayer.repeat = MusicPlayer.repeat === "all" ? "off" : "all" }
-          RMenuItem { text: "Stop after this song"; showCheck: true; on: MusicPlayer.stopAfterCurrent; enabled: MusicPlayer.loaded; onTriggered: MusicPlayer.stopAfterCurrent = !MusicPlayer.stopAfterCurrent }
+          RMenuItem { text: "Stop after current song"; showCheck: true; on: MusicPlayer.stopAfterCurrent; enabled: MusicPlayer.loaded; onTriggered: MusicPlayer.stopAfterCurrent = !MusicPlayer.stopAfterCurrent }
           RMenuSeparator {}
           RMenuItem { text: "Clear the queue"; danger: true; enabled: MusicPlayer.queue.length > 0; onTriggered: MusicPlayer.clearQueue() }
           RMenuItem { text: "Hide the queue"; onTriggered: SettingsBridge.musicShowQueue = false }
@@ -1634,6 +1694,7 @@ Item {
             RMenuItem { text: "Medium text"; showCheck: true; on: SettingsBridge.musicLyricSize === "medium"; onTriggered: SettingsBridge.musicLyricSize = "medium" }
             RMenuItem { text: "Large text"; showCheck: true; on: SettingsBridge.musicLyricSize === "large"; onTriggered: SettingsBridge.musicLyricSize = "large" }
             RMenuSeparator {}
+            RMenuItem { text: "Stop after current song"; showCheck: true; on: MusicPlayer.stopAfterCurrent; enabled: MusicPlayer.loaded; onTriggered: MusicPlayer.stopAfterCurrent = !MusicPlayer.stopAfterCurrent }
             RMenuItem { text: "Full-screen lyrics"; enabled: MusicPlayer.loaded; onTriggered: lyricShowcase.open() }
             RMenuItem { text: "Find lyrics"; enabled: MusicPlayer.loaded; onTriggered: LyricsBridge.search() }
             RMenuItem { text: "Edit lyrics…"; enabled: MusicPlayer.loaded; onTriggered: lyricEditor.start() }
@@ -1662,7 +1723,7 @@ Item {
       WheelHandler { onWheel: (event) => page.stepVolume(event.angleDelta.y) }
       // both side blocks are equally wide, so the transport buttons sit in the middle of the bar; they
       // follow the window width
-      readonly property real sideWidth: Math.max(180, Math.min(340, Math.round(width * 0.22)))
+      readonly property real sideWidth: Math.max(190, Math.min(340, Math.round(width * 0.22)))
       ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: 16
@@ -1771,7 +1832,7 @@ Item {
             }
             RSlider {
               focusPolicy: Qt.NoFocus
-              Layout.preferredWidth: Math.max(50, Math.min(110, bar.sideWidth - 120))
+              Layout.preferredWidth: Math.max(38, Math.min(110, bar.sideWidth - 152))
               from: 0
               to: 100
               stepSize: 1
@@ -1788,6 +1849,7 @@ Item {
               }
             }
             MusicTransportButton { iconName: "lyrics"; on: page.showLyrics; tip: "Lyrics"; onClicked: SettingsBridge.musicShowLyrics = !SettingsBridge.musicShowLyrics }
+            MusicTransportButton { iconName: "fullscreen"; enabled: MusicPlayer.loaded; tip: "Full-screen lyrics"; onClicked: lyricShowcase.open() }
             MusicTransportButton { iconName: "mini"; on: page.miniPlayerOn; tip: page.miniPlayerOn ? "Hide mini player" : "Show mini player"; onClicked: page.miniPlayerToggled() }
           }
         }

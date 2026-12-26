@@ -20,6 +20,15 @@ Item {
   readonly property real cardInsetY: viewMode === "compact" ? 11 : 16
   property bool marqueeActive: false
   property rect marqueeRect: Qt.rect(0, 0, 0, 0)
+  // When the song list is refreshed after a new song is added, keep the visible place in both layouts.
+  property bool keepGrid: false
+  property bool keepList: false
+  property real keepGridY: 0
+  property real keepListY: 0
+  property string keepGridId: ""
+  property string keepListId: ""
+  property real keepGridItemY: 0
+  property real keepListItemY: 0
 
   signal songActivated(int index)
   signal menuRequested(int index)
@@ -35,6 +44,69 @@ Item {
     if (anchorIndex >= songs.length) anchorIndex = -1
   }
 
+  function captureSongsScroll() {
+    lib.keepGrid = false
+    lib.keepList = false
+    if (libGrid.visible && libGrid.count > 0) {
+      lib.keepGrid = true
+      lib.keepGridY = libGrid.contentY
+      lib.keepGridId = ""
+      lib.keepGridItemY = 0
+      const row = libGrid.indexAt(10, libGrid.contentY + 5)
+      if (row >= 0) {
+        const song = lib.songs[row]
+        const item = libGrid.itemAtIndex(row)
+        if (song && song.itemId) lib.keepGridId = song.itemId
+        if (item) lib.keepGridItemY = item.mapToItem(libGrid, 0, 0).y
+      }
+    }
+    if (libList.visible && libList.count > 0) {
+      lib.keepList = true
+      lib.keepListY = libList.contentY
+      lib.keepListId = ""
+      lib.keepListItemY = 0
+      const row = libList.indexAt(10, libList.contentY + 5)
+      if (row >= 0) {
+        const song = lib.songs[row]
+        const item = libList.itemAtIndex(row)
+        if (song && song.itemId) lib.keepListId = song.itemId
+        if (item) lib.keepListItemY = item.mapToItem(libList, 0, 0).y
+      }
+    }
+  }
+  function restoreOneSongsScroll(view, keep, savedY, itemId, savedItemY, mode) {
+    if (!keep || !view.visible) return
+    const maxY = Math.max(0, view.contentHeight - view.height)
+    let row = -1
+    if (itemId !== "")
+      for (let i = 0; i < lib.songs.length; ++i)
+        if (lib.songs[i] && lib.songs[i].itemId === itemId) { row = i; break }
+    if (row >= 0) {
+      view.positionViewAtIndex(row, mode)
+      const item = view.itemAtIndex(row)
+      const delta = item ? item.mapToItem(view, 0, 0).y - savedItemY : 0
+      view.contentY = Math.max(0, Math.min(view.contentY + delta, maxY))
+    } else {
+      view.contentY = Math.max(0, Math.min(savedY, maxY))
+    }
+  }
+  function restoreSongsScroll() {
+    const kGrid = lib.keepGrid
+    const kList = lib.keepList
+    const gy = lib.keepGridY
+    const ly = lib.keepListY
+    const gid = lib.keepGridId
+    const lid = lib.keepListId
+    const giy = lib.keepGridItemY
+    const liy = lib.keepListItemY
+    lib.keepGrid = false
+    lib.keepList = false
+    if (!kGrid && !kList) return
+    Qt.callLater(function() {
+      lib.restoreOneSongsScroll(libGrid, kGrid, gy, gid, giy, GridView.Beginning)
+      lib.restoreOneSongsScroll(libList, kList, ly, lid, liy, ListView.Beginning)
+    })
+  }
   function isSelected(itemId) { return lib.selection.indexOf(itemId) >= 0 }
   function selectedIds() {
     const out = []
