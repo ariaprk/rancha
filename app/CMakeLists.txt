@@ -96,6 +96,8 @@ qt_add_executable(rancha
   UninstallBridge.cpp
   AppInstall.h
   AppInstall.cpp
+  SingleInstance.h
+  SingleInstance.cpp
   GameStoresBridge.h
   GameStoresBridge.cpp
   EpicInstaller.h

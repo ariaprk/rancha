@@ -93,7 +93,7 @@ bool apply(bool enabled, bool startMinimized) {
       "Exec=%1\n"
       "Icon=rancha\n"
       "Terminal=false\n"
-      "Categories=Game;AudioVideo;\n"
+      "Categories=Utility;\n"
       "StartupNotify=false\n"
       "X-GNOME-Autostart-enabled=true\n")
       .arg(exec);

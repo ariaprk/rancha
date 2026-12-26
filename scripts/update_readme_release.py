@@ -23,7 +23,7 @@ for name in files:
     low = name.lower()
     if low.endswith(".appimage"):
         entries["linux"].append((name, "Linux (x86_64)",
-                                 "`chmod +x` it, then run it. It adds a launcher to your applications list and updates itself."))
+                                 "`chmod +x` it, then run it. It installs itself, adds a launcher to your applications list and updates itself."))
     elif low.endswith(".zip"):
         entries["windows"].append((name, "Windows 10/11",
                                    "Unzip it and run `rancha.exe`. It installs itself, adds a Start Menu shortcut and updates itself."))

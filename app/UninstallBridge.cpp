@@ -52,8 +52,7 @@ bool isInstalledRelease() {
   return QFileInfo::exists(dir.filePath(QStringLiteral("rancha-bundle.json"))) &&
          QFileInfo::exists(dir.filePath(QStringLiteral("rancha-updater.exe")));
 #else
-  const QString image = qEnvironmentVariable("APPIMAGE");
-  return !image.isEmpty() && QFileInfo(image).isFile();
+  return AppInstall::isLinuxInstalledCopy();
 #endif
 }
 

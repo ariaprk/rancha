@@ -15,8 +15,12 @@ Every release attaches exactly one build per system; `scripts/update_readme_rele
   `%LOCALAPPDATA%\Programs\Rancha-backup`, creates (or updates) the Start Menu shortcut `Rancha.lnk`, and starts the
   installed copy. No installer or admin rights are needed.
 - **Linux:** `Rancha-<version>-linux-x86_64.AppImage`. The user makes it executable and runs it; on launch the
-  AppImage writes `~/.local/share/applications/rancha.desktop` and the hicolor icons under
-  `~/.local/share/icons/hicolor/` (respecting `XDG_DATA_HOME`) so it appears in the application list.
+  AppImage copies itself to `$XDG_DATA_HOME/rancha/app/rancha.AppImage` (default
+  `~/.local/share/rancha/app/rancha.AppImage`), writes `rancha-bundle.json` beside it, writes
+  `~/.local/share/applications/rancha.desktop` (`Categories=Utility;`) and the hicolor icons under
+  `~/.local/share/icons/hicolor/` (respecting `XDG_DATA_HOME`), then starts the installed copy. The downloaded
+  AppImage is only the installer input and can be deleted afterwards. A same-or-newer installed copy is opened
+  instead of reinstalling, and the previous installed file is kept as `rancha.AppImage.backup` on replacement.
 
 `rancha-bundle.json` in the Windows zip records the version and platform; the portable copy is only allowed to
 self-install when this marker is present, and the installed copy keeps it for version comparisons. The Windows
@@ -100,14 +104,14 @@ When a newer stable release is found:
    GitHub supplies it, the `sha256:` asset digest. Linux expects an ELF file; Windows expects a zip. Unsafe links
    (anything other than HTTPS or a local test server) and unsafe file names are rejected.
    `RANCHA_UPDATE_URL` can point the release check at a test server.
-3. Linux replaces the AppImage/executable directly (stage a copy next to it, move the old one to `<program>.backup`,
-   then move the new one into place). Windows unpacks the zip into `<data folder>/updates/payload`, checks
-   `rancha.exe`, `rancha-updater.exe` and the bundle version, and copies the helper to
-   `<data folder>/updates/rancha-updater.exe`.
-4. Only **one backup** is kept: on Linux `<AppImage path>.backup`; on Windows
+3. Linux replaces the installed AppImage directly (stage a copy next to it, move the old one to
+   `<installed>.backup`, then move the new one into place). Windows unpacks the zip into
+   `<data folder>/updates/payload`, checks `rancha.exe`, `rancha-updater.exe` and the bundle version, and copies the
+   helper to `<data folder>/updates/rancha-updater.exe`.
+4. Only **one backup** is kept: on Linux `~/.local/share/rancha/app/rancha.AppImage.backup`; on Windows
    `%LOCALAPPDATA%\Programs\Rancha-backup`. Each update overwrites the previous backup. A Windows backup carries
-   `rancha-backup.json`; running a backup copy never self-installs or overwrites the shortcut, and it does not check
-   for updates.
+   `rancha-backup.json`; on Linux the backup file name ends in `.backup`. Running a backup copy never self-installs
+   or overwrites the shortcut, and it does not check for updates.
 5. The popup (and About) says the update is ready and asks **Restart now / Later**, and shows the backup path.
    - **Restart now:** Linux launches the replaced file and quits; Windows starts `rancha-updater.exe --wait-pid
      <pid> ... --launch` and quits. The helper waits for the old process to exit, swaps the staged folder over the
@@ -122,9 +126,12 @@ When a newer stable release is found:
    workspace that `pruneUpdateWorkspace` preserves). When the new version starts it clears the update workspace and
    keeps the backup. If the helper reported an error, the About page / snackbar shows it.
 
-The Windows helper and self-install/shortcut code (`app/rancha_updater.cpp`, `app/AppInstall.cpp`) are Windows-only and
-cannot be compiled or run on the Linux development machine; they must be checked on Windows (CI build + a manual
-download test) before relying on them.
+The Windows helper and shortcut code (`app/rancha_updater.cpp`, the `#ifdef Q_OS_WIN` paths in
+`app/AppInstall.cpp`) are Windows-only and cannot be compiled or run on the Linux development machine; they must be
+checked on Windows (CI build + a manual download test) before relying on them. The Linux self-install uses the same
+`app/AppInstall.cpp` file and is built and tested on Linux. A single running instance per user session is enforced by
+`app/SingleInstance.cpp` (Unix socket under `XDG_RUNTIME_DIR`, named pipe on Windows); restarting or updating closes
+that socket before launching the new copy.
 
 ## Uninstall (keeps user data)
 
@@ -132,11 +139,12 @@ download test) before relying on them.
 copies show the button disabled with an explanation. The confirmation dialog lists the program and backup paths and
 states that personal files are kept. `app/UninstallBridge.cpp` runs the removal:
 
-- **Linux (AppImage):** deletes the AppImage itself, `<AppImage>.backup`, any `.rancha-new` staging file,
-  `$XDG_DATA_HOME/applications/rancha.desktop`, the two Rancha hicolor icons, the XDG autostart entry and
-  `<data folder>/updates` (temporary update workspace). It does **not** delete the data/config folder (library
-  database, `settings.json`, `video-progress.json`, covers, subtitles, connected stores, backups) or any games, manga,
-  music or video files.
+- **Linux (installed AppImage):** deletes `$XDG_DATA_HOME/rancha/app/rancha.AppImage` (default
+  `~/.local/share/rancha/app/rancha.AppImage`), `rancha.AppImage.backup`, any `.rancha-new` staging file,
+  `rancha-bundle.json`, `$XDG_DATA_HOME/applications/rancha.desktop`, the two Rancha hicolor icons, the XDG autostart
+  entry and `<data folder>/updates` (temporary update workspace). It does **not** delete the downloaded AppImage the
+  user may still have, the data/config folder (library database, `settings.json`, `video-progress.json`, covers,
+  subtitles, connected stores, backups) or any games, manga, music or video files.
 - **Windows (installed release):** copies `rancha-updater.exe` to `%TEMP%` as a temporary helper and starts it with
   `--uninstall --wait-pid <pid> --target ... --backup ... --staging ... --shortcut ... --updates ...`; removes the
   autostart Run entry, then closes Rancha. The helper waits for Rancha to exit, deletes

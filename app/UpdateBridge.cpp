@@ -24,6 +24,7 @@
 
 #include "AppInstall.h"
 #include "SettingsAccess.h"
+#include "SingleInstance.h"
 #include "TrayBridge.h"
 #include "rancha/app_update.h"
 #include "rancha/data_paths.h"
@@ -323,8 +324,7 @@ bool UpdateBridge::canAutoInstall() const {
   const QString marker = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("rancha-bundle.json"));
   return QFileInfo::exists(marker);
 #else
-  const QString image = qEnvironmentVariable("APPIMAGE");
-  return !image.isEmpty() && QFileInfo::exists(image);
+  return AppInstall::isLinuxInstalledCopy();
 #endif
 }
 
@@ -1541,8 +1541,9 @@ void UpdateBridge::restartNow() {
       emit changed();
       return;
     }
-    const QStringList args = QCoreApplication::arguments().mid(1);
-    if (!QProcess::startDetached(target, args, QFileInfo(target).absolutePath())) {
+    SingleInstance::releaseForHandoff();
+    if (!AppInstall::launchDetached(target, QFileInfo(target).absolutePath())) {
+      SingleInstance::reclaimAfterFailedHandoff();
       errorMessage_ = QStringLiteral("Could not restart Rancha. Please start it again manually.");
       emit changed();
       return;

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Rancha tray icon study A — girl only">
+  <title>Rancha tray icon study A — girl only</title>
+  <defs>
+    <clipPath id="tile"><rect x="20" y="20" width="984" height="984" rx="220"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="0" y="0" width="1024" height="1024" fill="#4F73FF"/>
+  <g transform="translate(34 -32) scale(1.18)">
+  <g id="girl">
+    <g fill="#FFFFFF">
+      <path d="M 352 130 C 232 116 110 192 84 320 C 66 410 86 492 120 556 C 144 602 166 636 168 674 C 136 744 112 816 122 892 C 170 856 214 826 262 806 C 288 852 338 888 410 902 L 516 902 L 516 642 C 420 612 364 530 360 418 C 356 316 412 228 478 176 C 438 146 396 132 352 130 Z"/>
+      <path d="M 438 244 C 490 230 540 254 560 300 C 570 322 572 346 572 368 C 590 394 604 422 616 446 C 618 460 602 470 580 472 C 584 484 586 496 582 508 C 568 518 554 522 544 524 C 554 538 552 552 542 566 C 532 582 518 594 500 600 C 470 610 442 590 432 552 C 420 506 414 462 416 422 C 418 360 410 294 438 244 Z"/>
+      <path d="M 300 172 C 392 146 496 190 548 260 C 514 244 482 242 454 254 C 484 274 506 302 516 336 C 486 312 456 300 424 304 C 438 328 442 352 436 380 C 410 344 380 322 346 316 C 364 342 372 370 366 400 C 334 362 300 342 266 334 C 282 278 288 218 300 172 Z"/>
+      <path d="M 356 676 C 420 646 488 654 530 690 C 568 722 590 780 600 842 L 610 900 L 104 900 C 120 824 172 754 246 714 C 284 694 322 682 356 676 Z"/>
+    </g>
+    <g fill="#FFFFFF" stroke="#4F73FF" stroke-width="14" stroke-linejoin="round">
+      <path d="M 176 404 C 140 354 80 330 50 362 C 22 394 48 454 116 460 C 138 450 160 432 176 404 Z"/>
+      <path d="M 176 448 C 160 486 136 514 104 522 C 62 532 42 492 62 458 C 84 428 134 424 176 448 Z"/>
+      <path d="M 152 470 C 128 508 102 548 86 596 C 114 588 142 570 162 546 C 158 520 154 494 152 470 Z"/>
+      <path d="M 176 476 C 194 518 202 560 200 606 C 220 578 234 546 236 512 C 216 502 196 488 176 476 Z"/>
+    </g>
+    <circle cx="170" cy="430" r="24" fill="#FFFFFF" stroke="#4F73FF" stroke-width="13"/>
+    <circle cx="170" cy="430" r="8" fill="#4F73FF"/>
+    <g fill="#4F73FF">
+      <path d="M 488 404 C 496 388 518 386 530 400 C 532 418 518 434 500 432 C 490 426 486 416 488 404 Z"/>
+    </g>
+    <circle cx="522" cy="404" r="5" fill="#FFFFFF"/>
+    <g fill="none" stroke="#4F73FF" stroke-linecap="round">
+      <path d="M 480 368 Q 506 350 534 366" stroke-width="15"/>
+      <path d="M 518 510 Q 536 516 554 504" stroke-width="11"/>
+      <path d="M 440 420 Q 420 404 422 440 Q 424 462 444 456" stroke-width="11"/>
+    </g>
+    <path d="M 512 692 C 488 674 488 648 506 634 L 526 618 L 548 550 C 556 536 578 540 580 558 C 582 572 574 586 564 602 C 582 608 594 626 588 644 C 606 654 612 676 600 692 C 580 716 542 716 512 692 Z" fill="#FFFFFF" stroke="#4F73FF" stroke-width="13" stroke-linejoin="round"/>
+    <g fill="none" stroke="#4F73FF" stroke-width="10" stroke-linecap="round">
+      <path d="M 536 630 Q 558 614 576 624"/>
+      <path d="M 530 662 Q 556 646 586 656"/>
+      <path d="M 522 686 Q 548 680 578 690"/>
+    </g>
+    <g fill="none" stroke="#4F73FF" stroke-width="13" stroke-linecap="round">
+      <path d="M 196 322 C 156 424 164 540 210 626"/>
+      <path d="M 272 262 C 236 380 242 520 282 636"/>
+      <path d="M 218 692 C 174 748 146 812 138 866"/>
+      <path d="M 410 650 C 456 662 490 694 506 736"/>
+    </g>
+  </g>
+  </g>
+  </g>
+</svg>

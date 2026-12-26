@@ -13,23 +13,23 @@ Latest release: **[v2.2.4](https://github.com/ariaprk/rancha/releases/tag/v2.2.4
 
 | System | File | Notes |
 | --- | --- | --- |
-| Linux (x86_64) | [Rancha-2.2.4-linux-x86_64.AppImage](https://github.com/ariaprk/rancha/releases/download/v2.2.4/Rancha-2.2.4-linux-x86_64.AppImage) | `chmod +x` it, then run it. It adds a launcher to your applications list and updates itself. |
+| Linux (x86_64) | [Rancha-2.2.4-linux-x86_64.AppImage](https://github.com/ariaprk/rancha/releases/download/v2.2.4/Rancha-2.2.4-linux-x86_64.AppImage) | `chmod +x` it, then run it. It installs itself, adds a launcher to your applications list and updates itself. |
 | Windows 10/11 | [Rancha-2.2.4-windows-x86_64.zip](https://github.com/ariaprk/rancha/releases/download/v2.2.4/Rancha-2.2.4-windows-x86_64.zip) | Unzip it and run `rancha.exe`. It installs itself, adds a Start Menu shortcut and updates itself. |
 
 All releases and older versions: [Releases page](https://github.com/ariaprk/rancha/releases).
 <!-- LATEST-RELEASE:END -->
 
 Starting with the next release there is one Windows zip and one Linux AppImage, with no separate installer: the
-Windows build installs itself and creates a Start Menu shortcut, the Linux AppImage adds an entry to your applications
-list, and both let you download and install an update from inside the app while keeping one backup of the previous
-version. To uninstall, use **Settings → About → Uninstall Rancha…**; your library, games, manga, music, videos and
-settings are kept.
+Windows build installs itself and creates a Start Menu shortcut, the Linux AppImage installs itself and adds an entry to
+your applications list, and both let you download and install an update from inside the app while keeping one backup of
+the previous version. To uninstall, use **Settings → About → Uninstall Rancha…**; your library, games, manga, music,
+videos and settings are kept.
 
-**Keep the Linux AppImage.** The AppImage *is* the application: do not delete or move it after using it. Put it in a
-permanent place such as `~/Applications` (or another folder you keep), run it from there, and let it add its own entry
-to your applications list. The desktop entry and any shortcuts you make point to that exact file, and in-app updates
-replace that same file in its original location. If you delete the AppImage, Rancha is uninstalled. Keeping the
-AppImage on a normal local disk is recommended (not in a temporary or Downloads folder you clean out).
+**On Linux,** running the downloaded AppImage once installs a copy to `~/.local/share/rancha/app/rancha.AppImage`
+(respecting `XDG_DATA_HOME`), adds the launcher under `~/.local/share/applications` and starts the installed copy. The
+downloaded file is only needed for that first install and can be deleted or moved afterwards. In-app updates replace the
+installed copy and keep one backup beside it (`rancha.AppImage.backup`). Use **Settings → About → Uninstall Rancha…** to
+remove the installed copy and its launcher cleanly (your library and settings are kept).
 
 **On Windows,** the release zip is portable: run `rancha.exe` once and it installs itself into
 `%LOCALAPPDATA%\Programs\Rancha` and adds a Start Menu shortcut; in-app updates replace that installed folder while

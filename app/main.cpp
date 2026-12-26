@@ -27,7 +27,9 @@
 #endif
 #include "PageImageProvider.h"
 #include "SettingsAccess.h"
+#include "SingleInstance.h"
 #include "SoundBridge.h"
+#include "TrayBridge.h"
 #include "WindowDrag.h"
 #include "ThemeBridge.h"
 
@@ -128,9 +130,13 @@ int main(int argc, char* argv[]) {
   // The data folder is NOT taken from Qt (see rancha/data_paths.h).
   QGuiApplication::setDesktopFileName(QStringLiteral("rancha"));
   // Installer-free setup: a Windows zip installs itself and adds a Start Menu shortcut; an AppImage
-  // adds a desktop entry and icons. A portable exe that just copied itself launches the installed
-  // copy and lets this process exit.
+  // installs itself and adds a desktop entry and icons. A portable exe or downloaded AppImage that
+  // just installed itself launches the installed copy and lets this process exit.
   if (AppInstall::setupOnLaunch()) return 0;
+  // One Rancha per user session: clicking the shortcut/launcher while Rancha is already running
+  // brings that window forward instead of opening a second window and tray icon.
+  SingleInstance singleInstance;
+  if (singleInstance.start() == SingleInstance::Result::SignaledExisting) return 0;
   // Poppins (bundled: Regular 400, Medium 500, Bold 700 - the same font and weights as the Electron app, see
   // assets/fonts/README-Poppins.txt). All three files carry the family name "Poppins", so font.weight picks the file
   // on Linux and Windows alike. Poppins has no 600: DemiBold draws the Bold file. Inter (assets/fonts/inter-*.ttf)
@@ -177,6 +183,17 @@ int main(int argc, char* argv[]) {
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.loadFromModule("Rancha", "Main");
+  // A second launch (shortcut clicked again) asked this instance to show its window.
+  QObject::connect(&singleInstance, &SingleInstance::activationRequested, &app, [&engine] {
+    qInfo("Rancha: another launch asked the existing window to show");
+    if (TrayBridge* tray = TrayBridge::instance()) {
+      tray->showWindow();
+    } else if (auto* existingWindow = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
+      existingWindow->showNormal();
+      existingWindow->raise();
+      existingWindow->requestActivate();
+    }
+  });
   // Take our own render variables out of the environment again, so games and emulators started by Rancha do not get
   // them. Ones the user set are kept. Not before the scene graph has started: the window is made above, but the
   // graphics API is picked when it is first shown, from the event loop.

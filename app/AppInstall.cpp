@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QtGlobal>
@@ -18,6 +19,7 @@
 #include "rancha/app_update.h"
 #include "rancha/data_paths.h"
 #include "rancha/file_kinds.h"
+#include "rancha/version.h"
 
 #ifdef Q_OS_WIN
 #include <objbase.h>
@@ -81,12 +83,13 @@ QString backupMarkerPath(const QString& folder) {
   return QDir(folder).filePath(QStringLiteral("rancha-backup.json"));
 }
 
-#ifdef Q_OS_WIN
-bool launchDetached(const QString& exe, const QString& workingDir) {
-  const QStringList args = QCoreApplication::arguments().mid(1);
-  return QProcess::startDetached(exe, args, workingDir);
+bool writeLinuxBundleMarker(const QString& version, QString* error) {
+  QJsonObject obj;
+  obj.insert(QStringLiteral("version"), version);
+  obj.insert(QStringLiteral("platform"), QStringLiteral("linux"));
+  const QByteArray json = QJsonDocument(obj).toJson(QJsonDocument::Indented);
+  return writeTextIfChanged(AppInstall::linuxBundleMarkerPath(), json, error);
 }
-#endif
 
 }  // namespace
 
@@ -98,8 +101,71 @@ QString AppInstall::programPath() {
   return QCoreApplication::applicationFilePath();
 }
 
+bool AppInstall::launchDetached(const QString& program, const QString& workingDir) {
+  QProcess process;
+  process.setProgram(program);
+  process.setArguments(QCoreApplication::arguments().mid(1));
+  if (!workingDir.isEmpty()) process.setWorkingDirectory(workingDir);
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+  // A new copy of Rancha (installed AppImage or restart) is a separate AppImage. The environment of
+  // the currently running image would point it at this image's temporary mount; remove those
+  // variables and their mount paths.
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  env.remove(QStringLiteral("APPIMAGE"));
+  env.remove(QStringLiteral("APPDIR"));
+  env.remove(QStringLiteral("OWD"));
+  env.remove(QStringLiteral("APPIMAGE_EXTRACT_AND_RUN"));
+  const QString appDir = qEnvironmentVariable("APPDIR");
+  if (!appDir.isEmpty()) {
+    const QChar separator = QLatin1Char(':');
+    const QStringList pathKeys = {QStringLiteral("PATH"), QStringLiteral("LD_LIBRARY_PATH"),
+                                  QStringLiteral("QT_PLUGIN_PATH"), QStringLiteral("QML2_IMPORT_PATH"),
+                                  QStringLiteral("XDG_DATA_DIRS"), QStringLiteral("PYTHONPATH")};
+    for (const QString& key : pathKeys) {
+      if (!env.contains(key)) continue;
+      QStringList kept;
+      const QStringList entries = env.value(key).split(separator);
+      for (const QString& entry : entries) {
+        if (!entry.isEmpty() && !entry.startsWith(appDir)) kept << entry;
+      }
+      env.insert(key, kept.join(separator));
+    }
+  }
+  process.setProcessEnvironment(env);
+#endif
+  return process.startDetached();
+}
+
+QString AppInstall::linuxInstallDir() {
+  return linuxDataHome() + QStringLiteral("/rancha/app");
+}
+
+QString AppInstall::linuxInstalledPath() {
+  return QDir(linuxInstallDir()).filePath(QStringLiteral("rancha.AppImage"));
+}
+
+QString AppInstall::linuxBundleMarkerPath() {
+  return QDir(linuxInstallDir()).filePath(QStringLiteral("rancha-bundle.json"));
+}
+
 QString AppInstall::linuxBackupPath() {
-  return programPath() + QStringLiteral(".backup");
+  return linuxInstalledPath() + QStringLiteral(".backup");
+}
+
+bool AppInstall::isLinuxInstalledCopy() {
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
+  const QString image = qEnvironmentVariable("APPIMAGE");
+  if (image.isEmpty() || !QFileInfo(image).isFile()) return false;
+  const QFileInfo running(image);
+  const QFileInfo installed(linuxInstalledPath());
+  if (installed.isFile() && !running.canonicalFilePath().isEmpty() &&
+      running.canonicalFilePath() == installed.canonicalFilePath()) {
+    return true;
+  }
+  return QDir::cleanPath(running.absoluteFilePath()) == QDir::cleanPath(installed.absoluteFilePath());
+#else
+  return false;
+#endif
 }
 
 QString AppInstall::windowsInstallDir() {
@@ -160,7 +226,7 @@ bool AppInstall::isBackupCopy() {
 
 bool AppInstall::removeLinuxInstall(QString* error) {
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
-  const QString target = programPath();
+  const QString target = linuxInstalledPath();
   const QString backup = linuxBackupPath();
   const QString temp = target + QStringLiteral(".rancha-new");
   std::string fsError;
@@ -182,6 +248,7 @@ bool AppInstall::removeLinuxInstall(QString* error) {
   };
   removePath(backup);
   removePath(temp);
+  removePath(linuxBundleMarkerPath());
   removePath(linuxDesktopEntryPath());
   for (const QString& icon : linuxIconPaths()) removePath(icon);
   try {
@@ -191,6 +258,7 @@ bool AppInstall::removeLinuxInstall(QString* error) {
   } catch (const std::exception&) {
   }
   if (!Autostart::apply(false, false) && !Autostart::entryPath().isEmpty()) failed << Autostart::entryPath();
+  QDir().rmdir(linuxInstallDir());  // only removes the folder when nothing besides our files was in it
   if (!failed.isEmpty()) {
     if (error) *error = QStringLiteral("Rancha was removed, but these leftovers could not be deleted: %1").arg(failed.join(", "));
     return false;
@@ -293,7 +361,9 @@ bool AppInstall::ensureLinuxDesktopEntry(QString* error) {
   if (!copyResourceIfChanged(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png"), icons[1], error)) {
     return false;
   }
-  const QString exec = Autostart::desktopExecQuote(programPath());
+  const QString installed = linuxInstalledPath();
+  const QString target = QFileInfo::exists(installed) ? installed : programPath();
+  const QString exec = Autostart::desktopExecQuote(target);
   const QString contents = QStringLiteral(
       "[Desktop Entry]\n"
       "Type=Application\n"
@@ -302,7 +372,7 @@ bool AppInstall::ensureLinuxDesktopEntry(QString* error) {
       "Exec=%1\n"
       "Icon=rancha\n"
       "Terminal=false\n"
-      "Categories=Game;AudioVideo;\n"
+      "Categories=Utility;\n"
       "StartupNotify=false\n"
       "StartupWMClass=rancha\n")
                                .arg(exec);
@@ -390,10 +460,50 @@ bool AppInstall::setupOnLaunch() {
 #else
   if (isBackupCopy()) return false;
   const QString image = qEnvironmentVariable("APPIMAGE");
-  if (!image.isEmpty() && QFileInfo::exists(image)) {
+  if (image.isEmpty() || !QFileInfo::exists(image)) return false;  // development build, not an AppImage
+  const QString source = QFileInfo(image).absoluteFilePath();
+  const QString installDir = linuxInstallDir();
+  const QString installed = linuxInstalledPath();
+  const QString marker = linuxBundleMarkerPath();
+  const QString currentVersion = QString::fromLatin1(rancha::kVersion);
+
+  if (isLinuxInstalledCopy()) {
+    QString markerError;
+    if (!writeLinuxBundleMarker(currentVersion, &markerError)) qWarning("Rancha: %s", qPrintable(markerError));
     QString error;
     if (!ensureLinuxDesktopEntry(&error)) qWarning("Rancha: %s", qPrintable(error));
+    return false;
   }
+
+  // Never downgrade or reinstall over a same-or-newer installed version; just open what is installed.
+  if (QFileInfo::exists(installed) && QFileInfo::exists(marker)) {
+    const QString installedVersion = readBundleVersion(marker);
+    if (!installedVersion.isEmpty() &&
+        (currentVersion.isEmpty() ||
+         rancha::compareVersions(installedVersion.toStdString(), currentVersion.toStdString()) >= 0)) {
+      QString error;
+      if (!ensureLinuxDesktopEntry(&error)) qWarning("Rancha: %s", qPrintable(error));
+      if (launchDetached(installed, installDir)) return true;
+      qWarning("Rancha: could not launch the installed copy at %s", qPrintable(installed));
+      return false;
+    }
+  }
+
+  // Copy the downloaded AppImage into the user's data folder, keeping the previous installed copy
+  // as the single backup, then start the installed copy. The downloaded AppImage can be deleted.
+  std::string fsError;
+  if (!rancha::replaceFileWithBackup(fsPath(source), fsPath(installed), fsPath(linuxBackupPath()), &fsError)) {
+    qWarning("Rancha: could not install to %s: %s", qPrintable(installed), fsError.c_str());
+    QString error;
+    if (!ensureLinuxDesktopEntry(&error)) qWarning("Rancha: %s", qPrintable(error));  // fallback: launcher for the downloaded image
+    return false;
+  }
+  QString markerError;
+  if (!writeLinuxBundleMarker(currentVersion, &markerError)) qWarning("Rancha: %s", qPrintable(markerError));
+  QString entryError;
+  if (!ensureLinuxDesktopEntry(&entryError)) qWarning("Rancha: %s", qPrintable(entryError));
+  if (launchDetached(installed, installDir)) return true;
+  qWarning("Rancha: installed to %s but could not relaunch it", qPrintable(installed));
   return false;
 #endif
 }

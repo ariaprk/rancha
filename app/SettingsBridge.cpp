@@ -3,7 +3,6 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
-#include <QProcess>
 #include <QStandardPaths>
 #include <QVariant>
 
@@ -11,8 +10,10 @@
 
 #include <algorithm>
 
+#include "AppInstall.h"
 #include "Autostart.h"
 #include "SettingsAccess.h"
+#include "SingleInstance.h"
 #include "TrayBridge.h"
 #include "rancha/emulators.h"
 #include "rancha/lyric_sources.h"
@@ -337,7 +338,11 @@ int SettingsBridge::uiScaleAtStart() const {
 
 void SettingsBridge::restartApp() {
   // Interface size is Qt's QT_SCALE_FACTOR, read only while the app starts: start a new copy, then quit.
-  QString exe = qEnvironmentVariable("APPIMAGE");  // an AppImage: start the image, not its mounted copy
-  if (exe.isEmpty()) exe = QCoreApplication::applicationFilePath();
-  if (QProcess::startDetached(exe, QCoreApplication::arguments().mid(1))) QCoreApplication::quit();
+  const QString exe = AppInstall::programPath();  // an installed AppImage: start the image, not its mounted copy
+  SingleInstance::releaseForHandoff();
+  if (AppInstall::launchDetached(exe, QFileInfo(exe).absolutePath())) {
+    QCoreApplication::quit();
+  } else {
+    SingleInstance::reclaimAfterFailedHandoff();
+  }
 }
