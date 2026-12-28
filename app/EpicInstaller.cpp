@@ -67,6 +67,7 @@ HttpResult httpRequest(QNetworkAccessManager& nam, const QByteArray& method, con
   }
   QNetworkRequest request{QUrl(url)};
   request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(kEpicUserAgent));
+  request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
   for (const auto& header : headers) request.setRawHeader(header.first, header.second);
   QNetworkReply* reply = method == "POST" ? nam.post(request, body) : nam.get(request);

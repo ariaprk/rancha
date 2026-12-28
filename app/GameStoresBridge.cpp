@@ -842,6 +842,7 @@ void GameStoresBridge::connectEpic(const QString& pasted) {
   QNetworkRequest request{QUrl(QString::fromLatin1(kEpicTokenUrl))};
   request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
   request.setRawHeader("Authorization", "Basic " + QByteArray(QByteArray(kEpicClientId) + ":" + kEpicClientSecret).toBase64());
+  request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
   request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
   const QByteArray body = QByteArray("grant_type=authorization_code&token_type=eg1&code=") + QUrl::toPercentEncoding(code);
   QNetworkReply* reply = network_->post(request, body);
@@ -1073,6 +1074,7 @@ void GameStoresBridge::fetchEpicAll() {
     QNetworkRequest tokenRequest{QUrl(QString::fromLatin1(kEpicTokenUrl))};
     tokenRequest.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
     tokenRequest.setRawHeader("Authorization", "Basic " + QByteArray(QByteArray(kEpicClientId) + ":" + kEpicClientSecret).toBase64());
+    tokenRequest.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     tokenRequest.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
     const QByteArray tokenBody = QByteArray("grant_type=refresh_token&token_type=eg1&refresh_token=") +
                                  QUrl::toPercentEncoding(refreshToken);
@@ -1112,6 +1114,7 @@ void GameStoresBridge::fetchEpicAll() {
               // Fetch the account's downloadable builds.
               QNetworkRequest assetsRequest{QUrl(QString::fromLatin1(kEpicAssetsUrl))};
               assetsRequest.setRawHeader("Authorization", "Bearer " + accessToken.toLatin1());
+              assetsRequest.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
               assetsRequest.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
               QNetworkReply* assetsReply = network_->get(assetsRequest);
               activeReplies_.append(assetsReply);
@@ -1147,7 +1150,7 @@ void GameStoresBridge::fetchEpicAll() {
                           g.labelName = o.value(QStringLiteral("labelName")).toString();
                           g.owned = true;
                           const Game* cached = games_.contains(key) ? &games_[key] : nullptr;
-                          if (cached && cached->catalogItemId == catalogItemId && !cached->name.isEmpty()) {
+                          if (cached && cached->catalogItemId == catalogItemId && !cached->name.isEmpty() && cached->name != cached->storeId) {
                             g.name = cached->name;
                             g.coverUrl = cached->coverUrl;
                             g.coverPath = cached->coverPath;
@@ -1158,12 +1161,13 @@ void GameStoresBridge::fetchEpicAll() {
                         for (int i = 0; i < assets.size(); ++i) {
                           const Game& g = assets[i];
                           const Game* cached = games_.contains(g.key) ? &games_[g.key] : nullptr;
-                          if (!(cached && cached->catalogItemId == g.catalogItemId && !cached->name.isEmpty()))
+                          if (!(cached && cached->catalogItemId == g.catalogItemId && !cached->name.isEmpty() && cached->name != cached->storeId))
                             needCatalog.append(i);
                         }
                         struct CatalogState {
                           QVector<Game> results;
                           QVector<int> need;
+                          QVector<int> tries;
                           int next = 0;
                           int active = 0;
                           bool done = false;
@@ -1172,6 +1176,7 @@ void GameStoresBridge::fetchEpicAll() {
                         auto state = std::make_shared<CatalogState>();
                         state->results = assets;
                         state->need = needCatalog;
+                        state->tries = QVector<int>(assets.size(), 0);
                         CatalogState* raw = state.get();
                         auto finishState = [this, generation, accountId, state, complete]() {
                           if (state->done || generation != epicGen_) return;
@@ -1197,6 +1202,7 @@ void GameStoresBridge::fetchEpicAll() {
                             url.setQuery(query);
                             QNetworkRequest request(url);
                             request.setRawHeader("Authorization", "Bearer " + accessToken.toLatin1());
+                            request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
                             request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Rancha"));
                             QNetworkReply* reply = network_->get(request);
                             activeReplies_.append(reply);
@@ -1208,6 +1214,12 @@ void GameStoresBridge::fetchEpicAll() {
                                       reply->deleteLater();
                                       if (generation != epicGen_) return;
                                       --raw->active;
+                                      if (error != QNetworkReply::NoError && raw->tries[index] < 2) {
+                                        ++raw->tries[index];
+                                        raw->need.append(index);
+                                        raw->startNext();
+                                        return;
+                                      }
                                       Game& g = raw->results[index];
                                       if (error == QNetworkReply::NoError) {
                                         const QJsonObject root = QJsonDocument::fromJson(body).object();
