@@ -43,7 +43,7 @@ Popup {
   // Moving or copying needs a destination other than where the items already are.
   readonly property bool canMove: choice !== undefined && !(targets.find(t => t.id === choice) || {}).current
 
-  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
   Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
 
   contentItem: ColumnLayout {

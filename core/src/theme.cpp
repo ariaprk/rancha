@@ -130,6 +130,42 @@ Palette makePalette(const ThemeSettings& s) {
   return p;
 }
 
+const std::vector<std::string>& buttonLookNames() {
+  static const std::vector<std::string> names{"flat", "aero"};
+  return names;
+}
+
+std::string sanitizeButtonLook(std::string_view look) {
+  for (const std::string& name : buttonLookNames()) {
+    if (look == name) return name;
+  }
+  return "flat";
+}
+
+const std::vector<std::string>& cardLookNames() {
+  static const std::vector<std::string> names{"flat", "aero"};
+  return names;
+}
+
+std::string sanitizeCardLook(std::string_view look) {
+  for (const std::string& name : cardLookNames()) {
+    if (look == name) return name;
+  }
+  return "flat";
+}
+
+const std::vector<std::string>& surfaceLookNames() {
+  static const std::vector<std::string> names{"flat", "aero"};
+  return names;
+}
+
+std::string sanitizeSurfaceLook(std::string_view look) {
+  for (const std::string& name : surfaceLookNames()) {
+    if (look == name) return name;
+  }
+  return "flat";
+}
+
 Palette makePalette(const ThemeSettings& s, const ThemeDesign& design) {
   Palette p;
   p.isDark = design.isDark;
@@ -149,6 +185,13 @@ Palette makePalette(const ThemeSettings& s, const ThemeDesign& design) {
   p.pill = design.pill;
   p.lightCenter = design.lightCenter;
   p.shadeBottom = design.shadeBottom;
+  p.borderWidth = design.borderWidth;
+  p.spacing = design.spacing;
+  p.type = design.type;
+  p.controls = design.controls;
+  p.buttonLook = sanitizeButtonLook(design.buttonLook);
+  p.cardLook = sanitizeCardLook(design.cardLook);
+  p.surfaceLook = sanitizeSurfaceLook(design.surfaceLook);
   p.ambientStrength = s.ambientGlow ? design.ambientStrength : 0.0;
   if (design.hasAccent) {
     p.accent = design.accent;

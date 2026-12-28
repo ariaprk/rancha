@@ -36,6 +36,19 @@ Row {
                ? Qt.rgba(1, 1, 1, (btn.hot || area.pressed) ? 0.08 : 0.04)
                : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, (btn.hot || area.pressed) ? 0.12 : 0.06)
     }
+    Rectangle {  // the aero look: a gloss over the top of the button (ThemeBridge.buttonLook)
+      anchors.horizontalCenter: parent.horizontalCenter
+      anchors.top: parent.top
+      anchors.topMargin: 3
+      width: 30
+      height: 14
+      radius: 7
+      visible: ThemeBridge.buttonLook === "aero"
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.4) }
+        GradientStop { position: 1.0; color: "transparent" }
+      }
+    }
     Item {  // 14 x 14 area for the glyph
       id: glyph
       anchors.centerIn: parent

@@ -4,6 +4,7 @@
 
 void testNaturalCompare();
 void testColorTheme();
+void testThemeTokens();
 void testLibraryView();
 void testLibraryQuery();
 void testBigPicture();
@@ -70,6 +71,7 @@ void testAppUpdate();
 int main() {
   testNaturalCompare();
   testColorTheme();
+  testThemeTokens();
   testLibraryView();
   testLibraryQuery();
   testBigPicture();

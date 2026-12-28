@@ -49,6 +49,7 @@ Popup {
   background: Rectangle {
     radius: ThemeBridge.radius
     color: ThemeBridge.surface
+    SurfaceGloss {}
     border.color: ThemeBridge.border
   }
   Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }

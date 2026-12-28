@@ -142,7 +142,7 @@ Popup {
     focus: true
     padding: 18
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
     contentItem: ColumnLayout {
       spacing: 12
       Text { text: "Where should these lyrics be saved?"; color: ThemeBridge.text; font.pixelSize: 15; font.bold: true }
@@ -166,7 +166,7 @@ Popup {
   Shortcut { sequence: "Alt+Right"; enabled: root.opened; onActivated: root.seekBy(2) }
   Timer { id: reparseTimer; interval: 250; onTriggered: root.reparse() }
 
-  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
   Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
 
   contentItem: ColumnLayout {

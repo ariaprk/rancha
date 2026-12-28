@@ -27,6 +27,9 @@
 // are derived from "glass". An optional "accent": "#rrggbb" fixes the accent (and optional "accentFrom"/"accentTo"
 // fix its gradient); without it the user's accent color is used. Preview pictures are plain file names in the pack's
 // own folder (.png, .jpg, .jpeg, .webp or .svg).
+// An optional "buttonLook" in a variant (next to "ambientStrength") picks the look of buttons: "flat" (the default)
+// or "aero". Any other name makes the pack invalid. An optional "cardLook" (same names) picks the look of cards and
+// covers, and "surfaceLook" picks the look of dialogs, menus and panels. See docs/THEME_STYLES.md.
 
 #include <optional>
 #include <string>

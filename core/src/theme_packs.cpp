@@ -201,6 +201,39 @@ std::optional<ThemePack> parseThemePack(std::string_view id, std::string_view te
       d.ambientStrength = std::clamp(ambient->get<double>(), 0.0, 1.0);
     }
 
+    const auto look = value.find("buttonLook");
+    if (look != value.end()) {
+      std::string names;
+      for (const std::string& known : buttonLookNames()) names += (names.empty() ? "" : ", ") + known;
+      if (!look->is_string()) return fail("Variant \"" + variant.id + "\": \"buttonLook\" must be one of " + names + ".");
+      const std::string name = look->get<std::string>();
+      if (sanitizeButtonLook(name) != name)
+        return fail("Variant \"" + variant.id + "\": \"buttonLook\" must be one of " + names + ".");
+      d.buttonLook = name;
+    }
+
+    const auto cardLook = value.find("cardLook");
+    if (cardLook != value.end()) {
+      std::string names;
+      for (const std::string& known : cardLookNames()) names += (names.empty() ? "" : ", ") + known;
+      if (!cardLook->is_string()) return fail("Variant \"" + variant.id + "\": \"cardLook\" must be one of " + names + ".");
+      const std::string name = cardLook->get<std::string>();
+      if (sanitizeCardLook(name) != name)
+        return fail("Variant \"" + variant.id + "\": \"cardLook\" must be one of " + names + ".");
+      d.cardLook = name;
+    }
+
+    const auto surfaceLook = value.find("surfaceLook");
+    if (surfaceLook != value.end()) {
+      std::string names;
+      for (const std::string& known : surfaceLookNames()) names += (names.empty() ? "" : ", ") + known;
+      if (!surfaceLook->is_string()) return fail("Variant \"" + variant.id + "\": \"surfaceLook\" must be one of " + names + ".");
+      const std::string name = surfaceLook->get<std::string>();
+      if (sanitizeSurfaceLook(name) != name)
+        return fail("Variant \"" + variant.id + "\": \"surfaceLook\" must be one of " + names + ".");
+      d.surfaceLook = name;
+    }
+
     const auto accent = value.find("accent");
     if (accent != value.end()) {
       if (!accent->is_string() || accent->get_ref<const std::string&>().size() != 7)

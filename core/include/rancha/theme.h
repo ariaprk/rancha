@@ -27,6 +27,21 @@ struct ThemeSettings {
   ColorStyle colorStyle = ColorStyle::Gradient;
 };
 
+// Spacing steps (px) for layouts. These are new tokens that nothing reads yet, so the look is unchanged.
+struct SpacingScale {
+  double xs = 4, sm = 8, md = 12, lg = 16, xl = 24;
+};
+
+// Text sizes (px) for the text roles the app uses. The defaults are today's sizes (RButton's text).
+struct TypeScale {
+  double small = 12, body = 13;
+};
+
+// Control heights (px). The defaults are today's button heights.
+struct ControlSizes {
+  double buttonSmall = 28, button = 34;
+};
+
 struct Palette {
   bool isDark = true;
   Rgba bg, surface, surface2, text, textDim, border, glass, glassBorder;
@@ -40,6 +55,13 @@ struct Palette {
   int fastMs = 140;                    // short animations
   int medMs = 240;                     // normal animations
   double hoverScale = 1.03;            // how much a card grows under the pointer
+  double borderWidth = 1.0;            // frame line width of cards and inputs (theme token)
+  SpacingScale spacing;                // layout spacing steps (theme token)
+  TypeScale type;                      // text size steps (theme token)
+  ControlSizes controls;               // control heights (theme token)
+  std::string buttonLook = "flat";     // button look name: "flat" or "aero" (theme token)
+  std::string cardLook = "flat";       // card and cover look name: "flat" or "aero" (theme token)
+  std::string surfaceLook = "flat";    // dialog, menu and panel surface look name: "flat" or "aero" (theme token)
 };
 
 /// The colors a theme pack's variant brings (see rancha/theme_packs.h). The user's accent (unless the variant fixes
@@ -53,7 +75,27 @@ struct ThemeDesign {
   double ambientStrength = 0.3;
   bool hasAccent = false;              // a fixed accent (e.g. an era-specific theme) instead of the user's color
   Rgba accent, accentFrom, accentTo;
+  double borderWidth = 1.0;
+  SpacingScale spacing;
+  TypeScale type;
+  ControlSizes controls;
+  std::string buttonLook = "flat";
+  std::string cardLook = "flat";
+  std::string surfaceLook = "flat";
 };
+
+// The button looks a theme can name: "flat" (the default) or "aero". Any other name gives "flat".
+std::string sanitizeButtonLook(std::string_view look);
+// Every look name a theme may use. Each one needs a row in RButton's lookTable (app/qml/RButton.qml).
+const std::vector<std::string>& buttonLookNames();
+// The card looks a theme can name: the same two names as buttons. Any other name gives "flat".
+std::string sanitizeCardLook(std::string_view look);
+// Every card look name a theme may use. Each one needs a branch in SettingsCard.qml and CoverCard.qml.
+const std::vector<std::string>& cardLookNames();
+// The surface looks (dialogs, menus, panels): the same two names. Any other name gives "flat".
+std::string sanitizeSurfaceLook(std::string_view look);
+// Every surface look name a theme may use. Each one needs a branch in RMenu.qml and the dialog backgrounds.
+const std::vector<std::string>& surfaceLookNames();
 
 Palette makePalette(const ThemeSettings& settings);
 Palette makePalette(const ThemeSettings& settings, const ThemeDesign& design);

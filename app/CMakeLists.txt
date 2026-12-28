@@ -139,6 +139,7 @@ qt_add_qml_module(rancha
     qml/BulkTagDialog.qml
     qml/ItemMenu.qml
     qml/RMenu.qml
+    qml/SurfaceGloss.qml
     qml/RMenuItem.qml
     qml/RMenuSeparator.qml
     qml/GameScreen.qml

@@ -666,6 +666,7 @@ ColumnLayout {
     padding: 16
     background: Rectangle {
       color: ThemeBridge.surface
+      SurfaceGloss {}
       radius: ThemeBridge.radius
       border.color: ThemeBridge.border
     }

@@ -1975,7 +1975,7 @@ Item {
     anchors.centerIn: Overlay.overlay
     modal: true
     padding: 18
-    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.width: 1; border.color: ThemeBridge.glassBorder }
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.width: 1; border.color: ThemeBridge.glassBorder; SurfaceGloss {} }
     contentItem: ColumnLayout {
       spacing: 12
       Text { text: "Rename playlist"; color: ThemeBridge.text; font.family: ThemeBridge.fontBold; font.weight: Font.DemiBold; font.pixelSize: 16 }

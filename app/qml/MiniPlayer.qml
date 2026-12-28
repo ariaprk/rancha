@@ -116,6 +116,7 @@ Item {
     height: 44
     radius: height / 2
     color: ThemeBridge.surface
+    SurfaceGloss {}
     border.width: 1.5
     border.color: ThemeBridge.tint
 

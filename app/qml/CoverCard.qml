@@ -192,6 +192,15 @@ Item {
         font.pixelSize: Math.max(16, Math.min(30, cover.width * 0.17))
         font.letterSpacing: 1
       }
+      Rectangle {  // the aero look: a gloss over the upper half of the cover (ThemeBridge.cardLook)
+        anchors.fill: parent
+        radius: cover.radius
+        visible: ThemeBridge.cardLook === "aero"
+        gradient: Gradient {
+          GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.22) }
+          GradientStop { position: 0.5; color: "transparent" }
+        }
+      }
       Rectangle {  // favorite badge
         width: 24
         height: 24

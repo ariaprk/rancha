@@ -13,7 +13,20 @@ Rectangle {
   radius: ThemeBridge.radius
   color: ThemeBridge.cardColor
   Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
-  border.color: ThemeBridge.border
+  border.color: ThemeBridge.cardLook === "aero" ? Qt.rgba(1, 1, 1, 0.5) : ThemeBridge.border
+
+  Rectangle {  // the aero look: a gloss over the top half, drawn under the text
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: parent.top
+    height: parent.height * 0.5
+    radius: card.radius
+    visible: ThemeBridge.cardLook === "aero"
+    gradient: Gradient {
+      GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.22) }
+      GradientStop { position: 1.0; color: "transparent" }
+    }
+  }
 
   ColumnLayout {
     id: body

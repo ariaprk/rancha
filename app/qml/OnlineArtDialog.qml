@@ -161,7 +161,7 @@ Popup {
   }
   component Dim: Text { color: ThemeBridge.textDim; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 
-  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
   Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
 
   contentItem: ColumnLayout {

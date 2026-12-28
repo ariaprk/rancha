@@ -2974,7 +2974,7 @@ Item {
       subPopupSearch.forceActiveFocus();
     }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
-    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.width: 1; border.color: ThemeBridge.border }
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.width: 1; border.color: ThemeBridge.border; SurfaceGloss {} }
     contentItem: ColumnLayout {
       spacing: 12
       RowLayout {

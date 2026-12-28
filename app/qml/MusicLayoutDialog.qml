@@ -16,7 +16,7 @@ Popup {
   anchors.centerIn: Overlay.overlay
   width: 400
   padding: 20
-  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
   Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
 
   readonly property bool coverShown: SongListModel.columns.indexOf("cover") >= 0

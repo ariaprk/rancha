@@ -317,6 +317,7 @@ Rectangle {
     background: Rectangle {
       radius: ThemeBridge.radius
       color: ThemeBridge.surface
+      SurfaceGloss {}
       border.width: 1
       border.color: ThemeBridge.border
     }
@@ -385,6 +386,7 @@ Rectangle {
     background: Rectangle {
       radius: ThemeBridge.radius
       color: ThemeBridge.surface
+      SurfaceGloss {}
       border.width: 1
       border.color: ThemeBridge.border
     }

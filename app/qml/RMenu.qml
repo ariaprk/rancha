@@ -31,8 +31,20 @@ Menu {
     radius: 12
     color: ThemeBridge.surface
     border.width: 1
-    border.color: ThemeBridge.glassBorder
+    border.color: ThemeBridge.surfaceLook === "aero" ? Qt.rgba(1, 1, 1, 0.5) : ThemeBridge.glassBorder
     // box-shadow: 0 18px 44px rgba(0,0,0,.5)
+    Rectangle {  // the aero look: a gloss over the top half of the menu (ThemeBridge.surfaceLook)
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      height: parent.height * 0.5
+      radius: parent.radius
+      visible: ThemeBridge.surfaceLook === "aero"
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.18) }
+        GradientStop { position: 1.0; color: "transparent" }
+      }
+    }
     layer.enabled: true
     layer.effect: MultiEffect {
       shadowEnabled: true

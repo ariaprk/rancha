@@ -197,7 +197,7 @@ Popup {
     {key: "discTotal", target: discTotalField}, {key: "comment", target: commentField}
   ]
 
-  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
   Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
 
   component Label2: Text {

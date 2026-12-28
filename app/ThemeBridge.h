@@ -89,6 +89,13 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(int fastMs READ fastMs NOTIFY changed)
   Q_PROPERTY(int medMs READ medMs NOTIFY changed)
   Q_PROPERTY(qreal hoverScale READ hoverScale NOTIFY changed)
+  Q_PROPERTY(qreal borderWidth READ borderWidth NOTIFY changed)
+  Q_PROPERTY(QVariantMap spacing READ spacing NOTIFY changed)
+  Q_PROPERTY(QVariantMap typeScale READ typeScale NOTIFY changed)
+  Q_PROPERTY(QVariantMap controlSizes READ controlSizes NOTIFY changed)
+  Q_PROPERTY(QString buttonLook READ buttonLook NOTIFY changed)  // "flat" | "aero": the look RButton uses by default
+  Q_PROPERTY(QString cardLook READ cardLook NOTIFY changed)  // "flat" | "aero": the look SettingsCard and CoverCard use
+  Q_PROPERTY(QString surfaceLook READ surfaceLook NOTIFY changed)  // "flat" | "aero": the look of dialogs, menus and panels
   Q_PROPERTY(QString fontBold READ fontBold CONSTANT)  // family for bold text (the normal family is the app font)
   Q_PROPERTY(QString fontMedium READ fontMedium CONSTANT)  // Inter 500, for text that is a little stronger than the normal (Regular) text
 
@@ -160,6 +167,22 @@ class ThemeBridge : public QObject {
   int fastMs() const { return palette_.fastMs; }
   int medMs() const { return palette_.medMs; }
   qreal hoverScale() const { return palette_.hoverScale; }
+  qreal borderWidth() const { return palette_.borderWidth; }
+  QVariantMap spacing() const {
+    return QVariantMap{{QStringLiteral("xs"), palette_.spacing.xs}, {QStringLiteral("sm"), palette_.spacing.sm},
+                       {QStringLiteral("md"), palette_.spacing.md}, {QStringLiteral("lg"), palette_.spacing.lg},
+                       {QStringLiteral("xl"), palette_.spacing.xl}};
+  }
+  QVariantMap typeScale() const {
+    return QVariantMap{{QStringLiteral("small"), palette_.type.small}, {QStringLiteral("body"), palette_.type.body}};
+  }
+  QString buttonLook() const { return QString::fromStdString(palette_.buttonLook); }
+  QString cardLook() const { return QString::fromStdString(palette_.cardLook); }
+  QString surfaceLook() const { return QString::fromStdString(palette_.surfaceLook); }
+  QVariantMap controlSizes() const {
+    return QVariantMap{{QStringLiteral("buttonSmall"), palette_.controls.buttonSmall},
+                       {QStringLiteral("button"), palette_.controls.button}};
+  }
 
   // The accent presets as a list of { name, main, from, to } for the color buttons.
   QString fontBold() const { return s_fontBold; }

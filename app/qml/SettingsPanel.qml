@@ -2074,7 +2074,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     width: 400
     padding: 20
-    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
     contentItem: ColumnLayout {
       spacing: 14
@@ -2091,7 +2091,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     width: Math.min(500, Overlay.overlay ? Overlay.overlay.width - 40 : 500)
     padding: 22
-    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
     contentItem: ColumnLayout {
       spacing: 12
@@ -2165,7 +2165,7 @@ Popup {
     width: 460
     padding: 22
     property var info: ({})
-    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
     contentItem: ColumnLayout {
       spacing: 10

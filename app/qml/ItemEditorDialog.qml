@@ -354,7 +354,7 @@ Popup {
     onActivated: if (LibraryModel.clipboardHasPicture()) root.takePicture(LibraryModel.pastePicture(), "cover")
   }
 
-  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border }
+  background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.color: ThemeBridge.border; SurfaceGloss {} }
   Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
 
   component FieldLabel: Text { color: ThemeBridge.text; font.pixelSize: 13; font.weight: Font.DemiBold }
