@@ -35,6 +35,10 @@ struct DataPaths {
   std::filesystem::path gaming() const { return root / "gaming.json"; }
   /// Qt app only: the output of each Wine/Proton game's last start, one <game id>.log each (R10).
   std::filesystem::path gameLogs() const { return root / "game-logs"; }
+  /// Qt app only: how long each game was played (total seconds and launches), kept between launches.
+  std::filesystem::path gameStats() const { return root / "game-stats.json"; }
+  /// Qt app only: copies of Wine / Proton prefixes made from the game editor (one folder per game and backup).
+  std::filesystem::path prefixBackups() const { return root / "prefix-backups"; }
   /// Qt app only: the cached AreWeAntiCheatYet games.json, downloaded at runtime (R10).
   std::filesystem::path antiCheatCache() const { return root / "anticheat.json"; }
   /// Qt app only: the built-in video player's preferences.

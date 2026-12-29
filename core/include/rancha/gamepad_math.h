@@ -49,8 +49,9 @@ inline constexpr double kPadStickThreshold = 0.55;
 inline constexpr std::int64_t kPadRepeatDelayMs = 380;
 inline constexpr std::int64_t kPadRepeatEveryMs = 95;
 
-/// Which actions are held in this snapshot.
-std::set<PadAction> heldPadActions(const PadSnapshot& snapshot);
+/// Which actions are held in this snapshot. `stickThreshold` is how far the stick must lean (0..1);
+/// the default is kPadStickThreshold; the Controller settings let the user pick it (deadzone).
+std::set<PadAction> heldPadActions(const PadSnapshot& snapshot, double stickThreshold = kPadStickThreshold);
 
 struct PadRepeatState {
   struct Entry {

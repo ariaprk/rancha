@@ -9,7 +9,7 @@
 namespace rancha {
 
 // How the items of a folder are ordered (the Electron app's sort modes).
-enum class SortMode { Custom, Name, NameDesc, Added, AddedOld, Opened, Type };
+enum class SortMode { Custom, Name, NameDesc, Added, AddedOld, Opened, Type, Played, Store };
 SortMode sortModeFromString(std::string_view text);  // unknown text gives Custom
 const char* toString(SortMode mode);
 

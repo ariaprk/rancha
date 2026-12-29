@@ -183,6 +183,7 @@ qt_add_qml_module(rancha
     qml/GameStartEditor.qml
     qml/GameSettings.qml
     qml/LinuxGamingSettings.qml
+    qml/ControllerSettings.qml
     qml/ToolDownloads.qml
     qml/GraphicsTools.qml
     qml/EmulatorDownloads.qml

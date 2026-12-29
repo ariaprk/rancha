@@ -1,23 +1,31 @@
 #include "GamingBridge.h"
 
 #include <QByteArray>
+#include <QClipboard>
+#include <QDateTime>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonDocument>
+#include <QMetaObject>
+#include <QSet>
 #include <QUrl>
 #include <QVariant>
 
 #include <algorithm>
+#include <atomic>
 #include <nlohmann/json.hpp>
+#include <thread>
 
 #include "GamingAccess.h"
 #include "rancha/launch_diagnosis.h"
 #include "rancha/winetricks.h"
 #include "rancha/file_kinds.h"  // kPlatform
+#include "rancha/data_paths.h"
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QStandardPaths>
@@ -511,6 +519,266 @@ QString GamingBridge::clearGlobalShaderCache() const {
   std::error_code ec;
   std::filesystem::remove_all(dir.toStdString(), ec);
   if (ec) return QStringLiteral("Could not remove %1: %2").arg(dir, qt(ec.message()));
+  return {};
+}
+
+// ---- last log (R10)
+
+QString GamingBridge::lastLog(const QString& id) const {
+  const std::string path = gameLogPath(id.toStdString());
+  if (path.empty()) return {};
+  QFile file(qt(path));
+  if (!file.exists() || !file.open(QIODevice::ReadOnly)) return {};
+  constexpr qint64 kTail = 256 * 1024;
+  const qint64 size = file.size();
+  bool cut = false;
+  if (size > kTail) {
+    file.seek(size - kTail);
+    cut = true;
+  }
+  const QByteArray data = file.readAll();
+  QString text = QString::fromUtf8(data);
+  if (cut) {
+    const qsizetype nl = text.indexOf('\n');
+    if (nl >= 0) text = text.mid(nl + 1);
+    text.prepend(QStringLiteral("… (earlier lines left out; the whole log is in the log file)\n"));
+  }
+  return text;
+}
+
+QString GamingBridge::logPath(const QString& id) const { return qt(gameLogPath(id.toStdString())); }
+
+void GamingBridge::copyText(const QString& text) const {
+  if (QClipboard* board = QGuiApplication::clipboard()) board->setText(text);
+}
+
+// ---- prefix manager (R10, Irori-inspired)
+
+namespace {
+
+QString safePrefixKey(const QString& id) {
+  QString name;
+  for (const QChar c : id) name += (c.isLetterOrNumber() || c == '-' || c == '_') ? c : QChar('_');
+  if (name.isEmpty() || name.count('_') == name.size()) return {};
+  return name;
+}
+
+QString prefixBackupRoot() {
+  try {
+    return QDir::cleanPath(qt(rancha::dataPaths().prefixBackups().string()));
+  } catch (...) {
+    return {};
+  }
+}
+
+QString backupFolderFor(const QString& id) {
+  const QString root = prefixBackupRoot();
+  const QString key = safePrefixKey(id);
+  if (root.isEmpty() || key.isEmpty()) return {};
+  return root + QStringLiteral("/") + key;
+}
+
+bool insideFolder(const QString& path, const QString& folder) {
+  const QString clean = QDir::cleanPath(path);
+  return clean == folder || clean.startsWith(folder + QStringLiteral("/"));
+}
+
+/// Copies `source` into a brand-new `destination` (recursively, keeping symlinks as symlinks).
+bool copyTree(const QString& source, const QString& destination, std::string* error) {
+  std::error_code ec;
+  std::filesystem::create_directories(QFileInfo(destination).absolutePath().toStdString(), ec);
+  if (ec) {
+    if (error) *error = ec.message();
+    return false;
+  }
+  std::filesystem::copy(source.toStdString(), destination.toStdString(),
+                        std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks, ec);
+  if (ec) {
+    if (error) *error = ec.message();
+    std::error_code ignored;
+    std::filesystem::remove_all(destination.toStdString(), ignored);
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+QVariantList GamingBridge::prefixes() const {
+  const rancha::GamingSettings& settings = current();
+  QVariantList out;
+  QSet<QString> seen;
+  auto addEntry = [&](const QString& name, const QString& gameId, const QString& path, bool isTemplate) {
+    const QString clean = QDir::cleanPath(path);
+    if (clean.isEmpty() || seen.contains(clean)) return;
+    // A prefix the user deleted by hand (the game will make a new one at its next start, or it was removed on
+    // purpose) is simply ignored: it is not listed until it really exists on disk again.
+    if (!QFileInfo(clean).isDir()) return;
+    seen.insert(clean);
+    qint64 bytes = 0;
+    int files = 0;
+    dirSize(clean, &bytes, &files);
+    out.append(QVariantMap{{QStringLiteral("name"), name},
+                           {QStringLiteral("gameId"), gameId},
+                           {QStringLiteral("path"), clean},
+                           {QStringLiteral("exists"), true},
+                           {QStringLiteral("sizeBytes"), static_cast<double>(bytes)},
+                           {QStringLiteral("files"), files},
+                           {QStringLiteral("isTemplate"), isTemplate}});
+  };
+  for (const auto& [key, game] : settings.games) {
+    if (game.prefix.empty()) continue;
+    addEntry(qt(key), qt(key), qt(game.prefix), false);
+  }
+  const QString folder = qt(settings.prefixesFolder.empty() ? rancha::defaultPrefixesFolder(currentWineHost())
+                                                            : settings.prefixesFolder);
+  if (!folder.isEmpty() && QFileInfo(folder).isDir()) {
+    const QDir dir(folder);
+    for (const QFileInfo& info : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name)) {
+      const QString clean = QDir::cleanPath(info.absoluteFilePath());
+      if (seen.contains(clean)) continue;
+      const bool valid = QFileInfo(clean + QStringLiteral("/drive_c")).isDir() ||
+                         QFileInfo(clean + QStringLiteral("/pfx/drive_c")).isDir();
+      if (!valid) continue;
+      addEntry(info.fileName(), QString(), clean, false);
+    }
+  }
+  if (!settings.prefixTemplate.empty()) addEntry(QStringLiteral("Template"), QString(), qt(settings.prefixTemplate), true);
+  std::sort(out.begin(), out.end(), [](const QVariant& a, const QVariant& b) {
+    const QVariantMap ma = a.toMap(), mb = b.toMap();
+    if (ma.value(QStringLiteral("isTemplate")).toBool() != mb.value(QStringLiteral("isTemplate")).toBool())
+      return ma.value(QStringLiteral("isTemplate")).toBool();
+    return ma.value(QStringLiteral("name")).toString().compare(mb.value(QStringLiteral("name")).toString(),
+                                                               Qt::CaseInsensitive) < 0;
+  });
+  return out;
+}
+
+QVariantList GamingBridge::listPrefixBackups(const QString& id) const {
+  const QString folder = backupFolderFor(id);
+  QVariantList out;
+  if (folder.isEmpty() || !QFileInfo(folder).isDir()) return out;
+  const QDir dir(folder);
+  QList<QFileInfo> entries = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+  std::sort(entries.begin(), entries.end(), [](const QFileInfo& a, const QFileInfo& b) {
+    return a.lastModified() > b.lastModified() || (a.lastModified() == b.lastModified() && a.fileName() > b.fileName());
+  });
+  for (const QFileInfo& info : entries) {
+    qint64 bytes = 0;
+    dirSize(info.absoluteFilePath(), &bytes, nullptr);
+    out.append(QVariantMap{{QStringLiteral("path"), QDir::cleanPath(info.absoluteFilePath())},
+                           {QStringLiteral("name"), info.fileName()},
+                           {QStringLiteral("created"), static_cast<double>(info.lastModified().toSecsSinceEpoch())},
+                           {QStringLiteral("sizeBytes"), static_cast<double>(bytes)}});
+  }
+  return out;
+}
+
+QString GamingBridge::backupPrefix(const QString& id) {
+  if (prefixBusy_.load()) return QStringLiteral("A prefix copy is already running. Wait for it to finish.");
+  const QString prefix = gamePrefixPath(id);
+  if (prefix.isEmpty() || !QFileInfo(prefix).isDir()) return QStringLiteral("This game has no Wine prefix yet.");
+  const QString folder = backupFolderFor(id);
+  if (folder.isEmpty()) return QStringLiteral("The backup folder cannot be used.");
+  std::error_code ec;
+  std::filesystem::create_directories(folder.toStdString(), ec);
+  if (ec) return QStringLiteral("Could not make the backup folder: %1").arg(qt(ec.message()));
+  const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+  QString destination = folder + QStringLiteral("/") + stamp;
+  for (int n = 2; QFileInfo::exists(destination) && n < 100; ++n)
+    destination = folder + QStringLiteral("/") + stamp + QStringLiteral("-%1").arg(n);
+  if (QFileInfo::exists(destination)) return QStringLiteral("A backup with this name already exists.");
+  const QString source = QDir::cleanPath(prefix);
+  prefixBusy_.store(true);
+  prefixError_.clear();
+  emit prefixesChanged();
+  std::thread([this, source, destination]() {
+    std::string error;
+    const bool ok = copyTree(source, destination, &error);
+    const QString message = ok ? QString() : QString::fromStdString(error);
+    QMetaObject::invokeMethod(
+        this,
+        [this, message]() {
+          prefixError_ = message.isEmpty() ? QString() : QStringLiteral("Backup failed: %1").arg(message);
+          prefixBusy_.store(false);
+          emit prefixesChanged();
+        },
+        Qt::QueuedConnection);
+  }).detach();
+  return {};
+}
+
+QString GamingBridge::restorePrefixBackup(const QString& id, const QString& backupPath) {
+  if (prefixBusy_.load()) return QStringLiteral("A prefix copy is already running. Wait for it to finish.");
+  const QString prefix = QDir::cleanPath(gamePrefixPath(id));
+  if (prefix.isEmpty()) return QStringLiteral("This game has no Wine prefix yet.");
+  const QString root = prefixBackupRoot();
+  const QString clean = QDir::cleanPath(backupPath.trimmed());
+  if (root.isEmpty() || !insideFolder(clean, root) || clean == root)
+    return QStringLiteral("That backup is not in Rancha's backup folder.");
+  if (!QFileInfo(clean).isDir()) return QStringLiteral("That backup no longer exists.");
+  const QString parent = QFileInfo(prefix).absolutePath();
+  if (!QFileInfo(parent).isDir()) {
+    std::error_code ec;
+    std::filesystem::create_directories(parent.toStdString(), ec);
+    if (ec) return QStringLiteral("Could not make the prefix folder: %1").arg(qt(ec.message()));
+  }
+  const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+  const QString temp = prefix + QStringLiteral(".restore-") + stamp;
+  const QString aside = prefix + QStringLiteral(".before-restore-") + stamp;
+  prefixBusy_.store(true);
+  prefixError_.clear();
+  emit prefixesChanged();
+  std::thread([this, prefix, clean, temp, aside]() {
+    std::string error;
+    QString message;
+    if (!copyTree(clean, temp, &error)) {
+      message = QStringLiteral("Restore failed: %1").arg(QString::fromStdString(error));
+    } else {
+      std::error_code ec;
+      const bool hadPrefix = QFileInfo::exists(prefix);
+      if (hadPrefix) std::filesystem::rename(prefix.toStdString(), aside.toStdString(), ec);
+      if (ec) {
+        message = QStringLiteral("Restore failed: %1").arg(qt(ec.message()));
+        std::error_code ignored;
+        std::filesystem::remove_all(temp.toStdString(), ignored);
+      } else {
+        ec.clear();
+        std::filesystem::rename(temp.toStdString(), prefix.toStdString(), ec);
+        if (ec) {
+          message = QStringLiteral("Restore failed: %1").arg(qt(ec.message()));
+          std::error_code ignored;
+          if (hadPrefix) std::filesystem::rename(aside.toStdString(), prefix.toStdString(), ignored);
+          std::filesystem::remove_all(temp.toStdString(), ignored);
+        } else if (hadPrefix) {
+          std::error_code ignored;
+          std::filesystem::remove_all(aside.toStdString(), ignored);
+        }
+      }
+    }
+    QMetaObject::invokeMethod(
+        this,
+        [this, message]() {
+          prefixError_ = message;
+          prefixBusy_.store(false);
+          emit prefixesChanged();
+        },
+        Qt::QueuedConnection);
+  }).detach();
+  return {};
+}
+
+QString GamingBridge::deletePrefixBackup(const QString& backupPath) {
+  if (prefixBusy_.load()) return QStringLiteral("A prefix copy is already running. Wait for it to finish.");
+  const QString root = prefixBackupRoot();
+  const QString clean = QDir::cleanPath(backupPath.trimmed());
+  if (root.isEmpty() || !insideFolder(clean, root) || clean == root)
+    return QStringLiteral("That backup is not in Rancha's backup folder.");
+  if (!QFileInfo::exists(clean)) return {};
+  std::error_code ec;
+  std::filesystem::remove_all(clean.toStdString(), ec);
+  if (ec) return QStringLiteral("Could not delete the backup: %1").arg(qt(ec.message()));
+  emit prefixesChanged();
   return {};
 }
 

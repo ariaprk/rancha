@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import QtQuick.Layouts
 import QtQuick.Shapes
 import Rancha
 
@@ -13,7 +14,8 @@ import Rancha
 //   4. the wallpaper stays until Esc, Enter, Space or a click brings the screen back.
 // The app cannot see inside a game, so it does not try to guess when the game has ended.
 // The item's own wallpaper is shown sharp; without one the cover is blurred; without a cover a gradient of the
-// item's hue is shown. The playtime itself is not counted yet ("— h"), as in the Electron app.
+// item's hue is shown. The playtime is the time the game ran in Rancha (kept in game-stats.json by LibraryModel),
+// so it shows "—" until the game was played once.
 // Only transform and opacity are animated, and the blurred picture is blurred once and then only scaled.
 Item {
   id: root
@@ -30,6 +32,7 @@ Item {
   property string itemId: ''
   property var item: ({})
   property string lastPlayed: ''
+  property string playtime: '—'
   property bool shown: false     // drives the entrance and exit animations
   property string phase: 'idle'  // idle | launching | playing
   property string problem: ''
@@ -37,6 +40,8 @@ Item {
   property bool leaving: false
   property bool miniPlayerOn: false  // Main: the mini player pill stays in the top bar while it is on
   property bool started: false   // has the game been started yet?
+  property bool logOpen: false   // the last-start log panel
+  property string logText: ''
   property int run: 0            // numbers each Play, so a cancelled one can tell it was cancelled
   readonly property bool launching: phase !== 'idle'
   readonly property bool ownWallpaper: (item.wallpaperUrl || '') !== ''
@@ -64,12 +69,15 @@ Item {
     if (!found.id) return
     item = found
     lastPlayed = LibraryModel.lastPlayedText(id)
+    playtime = LibraryModel.playtimeText(id)
     phase = 'idle'
     problem = ''
     busy = false
     leaving = false
     started = false
     shown = false
+    logOpen = false
+    logText = ''
     itemId = id
     playButton.forceActiveFocus()
     Qt.callLater(() => { if (root.itemId === id && !root.leaving) root.shown = true })  // hidden first, so the entrance runs
@@ -107,6 +115,7 @@ Item {
     root.started = false
     root.item = LibraryModel.itemById(root.itemId)
     root.lastPlayed = LibraryModel.lastPlayedText(root.itemId)
+    root.playtime = LibraryModel.playtimeText(root.itemId)
     playButton.forceActiveFocus()
   }
   function cancelLaunch() {  // changed your mind during the two seconds
@@ -131,6 +140,7 @@ Item {
       root.busy = false
       root.item = LibraryModel.itemById(root.itemId)
       root.lastPlayed = LibraryModel.lastPlayedText(root.itemId)
+      root.playtime = LibraryModel.playtimeText(root.itemId)
       if (message !== '') {
         root.phase = 'idle'
         root.problem = message
@@ -157,6 +167,7 @@ Item {
     enabled: root.visible && !root.leaving
     autoRepeat: false
     onActivated: {
+      if (root.logOpen) { root.logOpen = false; return }
       if (root.phase === 'launching') { if (!root.started) root.cancelLaunch() }
       else if (root.phase === 'playing') root.showScreenAgain()
       else root.close()
@@ -169,6 +180,23 @@ Item {
     onActivated: {
       if (root.phase === 'playing') root.showScreenAgain()
       else if (root.phase === 'idle') root.play()
+    }
+  }
+  // Controller on the game screen (when controller navigation is on in Settings): confirm / Back / X as the keys.
+  Connections {
+    target: GamepadWatcher
+    function onAction(action) {
+      if (!root.visible || root.leaving || !SettingsBridge.gamepadNavigation) return
+      if (action === 'confirm') {
+        if (root.phase === 'playing') root.showScreenAgain()
+        else if (root.phase === 'idle') root.play()
+      } else if (action === 'back') {
+        if (root.phase === 'launching') { if (!root.started) root.cancelLaunch() }
+        else if (root.phase === 'playing') root.showScreenAgain()
+        else root.close()
+      } else if (action === 'x') {
+        if (root.itemId !== '') LibraryModel.toggleFavoriteById(root.itemId)
+      }
     }
   }
 
@@ -207,6 +235,7 @@ Item {
       if (root.itemId !== '' && !root.busy) {
         root.item = LibraryModel.itemById(root.itemId)
         root.lastPlayed = LibraryModel.lastPlayedText(root.itemId)
+        root.playtime = LibraryModel.playtimeText(root.itemId)
       }
     }
   }
@@ -364,6 +393,38 @@ Item {
         HoverHandler { cursorShape: Qt.PointingHandCursor }
       }
 
+      // The last start's log (R10): the game's output from game-logs/<id>.log, with copy and open-folder.
+      Button {
+        id: logButton
+        anchors.left: backButton.right
+        anchors.leftMargin: 8
+        anchors.top: parent.top
+        leftPadding: 12
+        rightPadding: 14
+        topPadding: 8
+        bottomPadding: 8
+        hoverEnabled: true
+        onClicked: {
+          SoundBridge.play("tap")
+          root.logText = GamingBridge.lastLog(root.itemId)
+          root.logOpen = true
+        }
+        opacity: root.shown ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: root.ms(520); easing.type: Easing.OutCubic } }
+        contentItem: Row {
+          spacing: 6
+          Icon { anchors.verticalCenter: parent.verticalCenter; name: 'note'; size: 16; lineWidth: 2; color: 'white' }
+          Text { anchors.verticalCenter: parent.verticalCenter; text: 'Log'; color: 'white'; font.pixelSize: 14 }
+        }
+        background: Rectangle {
+          radius: height / 2
+          color: Qt.rgba(1, 1, 1, logButton.hovered ? 0.22 : 0.12)
+          AeroGloss { }
+        }
+        FocusRing { visible: logButton.visualFocus }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+      }
+
       WindowControls {  // the window has no frame of its own, so the screen carries its own buttons (as in Electron)
         id: windowButtons
         anchors.right: parent.right
@@ -516,7 +577,7 @@ Item {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
           }
 
-          Rectangle {  // the playtime box: not counted yet, plus "Played 3 days ago"
+          Rectangle {  // the playtime box: time played so far, plus "Played 3 days ago"
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(128, playtimeColumn.implicitWidth + 36)
             height: playtimeColumn.implicitHeight + 20
@@ -528,7 +589,7 @@ Item {
               y: 10
               spacing: 2
               Text { text: 'PLAYTIME'; color: Qt.rgba(1, 1, 1, 0.62); font.pixelSize: 11; font.letterSpacing: 1.3 }
-              Text { text: '— h'; color: 'white'; font.pixelSize: 22; font.weight: Font.DemiBold }
+              Text { text: root.playtime; color: 'white'; font.pixelSize: 22; font.weight: Font.DemiBold }
               Text { text: root.lastPlayed; color: Qt.rgba(1, 1, 1, 0.62); font.pixelSize: 12 }
             }
           }
@@ -581,6 +642,85 @@ Item {
             color: 'white'
             font.pixelSize: 14
             wrapMode: Text.Wrap
+          }
+        }
+      }
+    }
+
+    // Last-start log panel: over everything on the game screen while logOpen is true.
+    Rectangle {
+      id: logPanel
+      anchors.fill: parent
+      z: 50
+      visible: root.logOpen
+      color: Qt.rgba(0, 0, 0, 0.72)
+      MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: (wheel) => { wheel.accepted = true } }
+      Rectangle {
+        anchors.centerIn: parent
+        width: Math.min(1000, parent.width - 72)
+        height: Math.min(660, parent.height - 72)
+        radius: ThemeBridge.radius
+        color: ThemeBridge.surface
+        border.color: ThemeBridge.border
+        ColumnLayout {
+          anchors.fill: parent
+          anchors.margins: 18
+          spacing: 12
+          RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Text {
+              Layout.fillWidth: true
+              text: 'Last start log'
+              color: ThemeBridge.text
+              font.family: ThemeBridge.fontBold
+              font.weight: Font.Bold
+              font.pixelSize: 18
+              elide: Text.ElideRight
+            }
+            RButton {
+              small: true
+              text: 'Copy'
+              enabled: root.logText !== ''
+              onClicked: { GamingBridge.copyText(root.logText); LibraryModel.showStatus('Log copied.') }
+            }
+            RButton {
+              small: true
+              text: 'Refresh'
+              onClicked: root.logText = GamingBridge.lastLog(root.itemId)
+            }
+            RButton {
+              small: true
+              text: 'Log folder'
+              onClicked: {
+                const path = GamingBridge.logPath(root.itemId)
+                const cut = path.lastIndexOf('/')
+                if (cut > 0) GamingBridge.openFolder(path.substring(0, cut))
+              }
+            }
+            RButton { small: true; icon: 'close'; tip: 'Close the log'; onClicked: root.logOpen = false }
+          }
+          ScrollView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            background: Rectangle {
+              color: Qt.rgba(0, 0, 0, ThemeBridge.isDark ? 0.35 : 0.06)
+              radius: ThemeBridge.radiusSmall
+              border.color: ThemeBridge.border
+            }
+            TextArea {
+              id: logArea
+              readOnly: true
+              selectByMouse: true
+              text: root.logText === '' ? 'No log yet — this game has not been started through Rancha.' : root.logText
+              color: root.logText === '' ? ThemeBridge.textDim : ThemeBridge.text
+              selectionColor: ThemeBridge.tint
+              font.family: 'monospace'
+              font.pixelSize: 12
+              wrapMode: TextEdit.WrapAnywhere
+              background: null
+            }
           }
         }
       }

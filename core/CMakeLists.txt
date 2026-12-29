@@ -27,6 +27,7 @@ add_library(rancha_core STATIC
   src/video_settings.cpp
   src/video_progress.cpp
   src/song_info.cpp
+  src/game_stats.cpp
   src/music_list.cpp
   src/cover_search.cpp
   src/tag_lookup.cpp

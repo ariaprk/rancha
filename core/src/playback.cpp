@@ -1,6 +1,7 @@
 #include "rancha/playback.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -123,6 +124,72 @@ bool shouldStartCrossfade(double position, double duration, int crossfadeSeconds
 bool previousRestartsTrack(double position)
 {
     return position > kRestartThresholdSeconds;
+}
+
+namespace {
+
+struct EqBand {
+    double hz;
+    double gain;
+};
+
+// 10 bands: 31 Hz .. 16 kHz, gains in dB. Every preset keeps the midrange close to flat so voices stay clear.
+struct EqPreset {
+    const char* name;
+    std::array<double, 10> gains;
+};
+
+constexpr std::array<double, 10> kEqualizerHz{31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+
+constexpr EqPreset kEqualizerPresets[] = {
+    {"bass", {6, 5, 4, 2, 0, 0, 0, 0, 0, 0}},
+    {"bassCut", {-6, -5, -4, -2, 0, 0, 0, 0, 0, 0}},
+    {"treble", {0, 0, 0, 0, 0, 2, 4, 5, 6, 6}},
+    {"vocal", {-2, -1, 0, 2, 4, 4, 3, 1, 0, -1}},
+    {"rock", {5, 4, 2, -1, -2, 0, 2, 4, 5, 5}},
+    {"pop", {-1, 1, 3, 4, 2, 0, -1, 1, 2, 3}},
+    {"electronic", {4, 3, 1, 0, -1, 1, 2, 3, 4, 4}},
+};
+
+} // namespace
+
+bool isEqualizerPreset(std::string_view preset)
+{
+    const std::string_view p = trimmed(preset);
+    if (equalsNoCase(p, "off") || equalsNoCase(p, "flat"))
+        return true;
+    for (const EqPreset& preset : kEqualizerPresets) {
+        if (equalsNoCase(p, preset.name))
+            return true;
+    }
+    return false;
+}
+
+std::string equalizerFilter(std::string_view preset)
+{
+    const std::string_view p = trimmed(preset);
+    if (p.empty() || equalsNoCase(p, "off") || equalsNoCase(p, "flat"))
+        return {};
+    const EqPreset* found = nullptr;
+    for (const EqPreset& candidate : kEqualizerPresets) {
+        if (equalsNoCase(p, candidate.name)) {
+            found = &candidate;
+            break;
+        }
+    }
+    if (!found)
+        return {};
+    std::string graph;
+    for (size_t i = 0; i < kEqualizerHz.size(); ++i) {
+        const double gain = std::clamp(found->gains[i], -12.0, 12.0);
+        if (gain == 0.0)
+            continue;
+        char band[96];
+        std::snprintf(band, sizeof band, "%sequalizer=f=%.0f:t=q:w=1.0:g=%.1f",
+                      graph.empty() ? "" : ",", kEqualizerHz[i], gain);
+        graph += band;
+    }
+    return graph;
 }
 
 std::string formatTime(double seconds)

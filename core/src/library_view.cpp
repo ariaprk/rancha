@@ -48,6 +48,8 @@ SortMode sortModeFromString(std::string_view t) {
   if (t == "addedOld") return SortMode::AddedOld;
   if (t == "opened") return SortMode::Opened;
   if (t == "type") return SortMode::Type;
+  if (t == "played") return SortMode::Played;
+  if (t == "store") return SortMode::Store;
   return SortMode::Custom;
 }
 
@@ -60,6 +62,8 @@ const char* toString(SortMode m) {
     case SortMode::AddedOld: return "addedOld";
     case SortMode::Opened: return "opened";
     case SortMode::Type: return "type";
+    case SortMode::Played: return "played";
+    case SortMode::Store: return "store";
   }
   return "custom";
 }

@@ -28,6 +28,51 @@ ColumnLayout {
   property var systemLines: []
   property var cacheInfo: ({})
   property bool confirmCache: false
+  // ---- Prefix manager (R10, Irori-inspired): the known prefixes, their backups and a restore in one click
+  property string prefixError: ""
+  property var prefixRows: []
+  property string backupOpenPath: ""
+  property string backupOpenGame: ""
+  property var backupRows: []
+  property string confirmRestore: ""
+  function sizeText(bytes) {
+    const n = Number(bytes || 0)
+    if (n <= 0) return "0 MB"
+    const mb = n / 1048576
+    return mb >= 1024 ? (mb / 1024).toFixed(2) + " GB" : Math.max(1, Math.round(mb)) + " MB"
+  }
+  function refreshPrefixes() {
+    const rows = GamingBridge.prefixes().map(r => {
+      const hasGame = r.gameId !== "" && !r.isTemplate
+      let displayName = r.name
+      if (hasGame) {
+        const it = LibraryModel.itemById(r.gameId)
+        if (it && it.name) displayName = it.name
+      }
+      const backups = hasGame ? GamingBridge.listPrefixBackups(r.gameId) : []
+      return Object.assign({}, r, { hasGame: hasGame, displayName: displayName, backupCount: backups.length })
+    })
+    prefixRows = rows
+    if (backupOpenPath !== "") {
+      const open = rows.find(r => r.path === backupOpenPath)
+      if (open && open.hasGame) backupRows = GamingBridge.listPrefixBackups(open.gameId)
+      else { backupOpenPath = ""; backupOpenGame = ""; backupRows = [] }
+    }
+  }
+  function toggleBackups(row) {
+    confirmRestore = ""
+    if (backupOpenPath === row.path) { backupOpenPath = ""; backupOpenGame = ""; backupRows = []; return }
+    backupOpenPath = row.path
+    backupOpenGame = row.gameId
+    backupRows = row.hasGame ? GamingBridge.listPrefixBackups(row.gameId) : []
+  }
+  onSectionChanged: if (section === "prefixes") refreshPrefixes()
+  Connections {
+    target: GamingBridge
+    function onPrefixesChanged() {
+      if (gaming.visible && gaming.section === "prefixes") gaming.refreshPrefixes()
+    }
+  }
   function refreshCache() { confirmCache = false; cacheInfo = GamingBridge.shaderCacheInfo("") }
   function cacheSizeText(info) {
     const bytes = Number(info.globalBytes || 0)
@@ -58,8 +103,14 @@ ColumnLayout {
       .concat(chosen !== "" && !builds.some(b => b.bin === chosen) ? [{ bin: chosen, label: chosen + " (not found)" }] : [])
   }
 
-  onVisibleChanged: if (visible) GamingBridge.ensureScanned()
-  Component.onCompleted: if (visible) GamingBridge.ensureScanned()
+  Component.onCompleted: {
+    if (visible) GamingBridge.ensureScanned()
+    if (visible && section === "prefixes") refreshPrefixes()
+  }
+  onVisibleChanged: {
+    if (visible) GamingBridge.ensureScanned()
+    if (visible && section === "prefixes") refreshPrefixes()
+  }
 
   component Badge: Rectangle {
     property string label
@@ -354,6 +405,177 @@ ColumnLayout {
       RButton { small: true; visible: GamingBridge.prefixesFolder !== ""; text: "Back to the default"; onClicked: GamingBridge.prefixesFolder = "" }
     }
     Note { text: "Only new prefixes go to a new folder; games that have one keep it. A game can also use its own folder, chosen in its edit window." }
+  }
+
+  // The prefixes themselves, in the style of Irori's Prefixes page: one row each (name, path, size, badges) with
+  // Open / Backup / Backups; a backup can be put back or deleted from the expanded list.
+  SettingsCard {
+    visible: gaming.section === "prefixes"
+    title: "Your prefixes"
+    note: "Every prefix Rancha knows. Make a backup before a big change (winetricks, a driver update) and restore it if the game stops starting. Backups are kept in the Rancha data folder, under prefix-backups."
+
+    Text {
+      visible: GamingBridge.prefixBusy
+      Layout.fillWidth: true
+      text: "Copying the prefix… this can take a while for a big prefix."
+      color: ThemeBridge.tint
+      font.pixelSize: 13
+      font.weight: Font.DemiBold
+    }
+    Text {
+      visible: gaming.prefixError !== ""
+      Layout.fillWidth: true
+      text: gaming.prefixError
+      color: "#ff6b6b"
+      font.pixelSize: 13
+      wrapMode: Text.WrapAnywhere
+    }
+    Flow {
+      Layout.fillWidth: true
+      spacing: 8
+      RButton { small: true; icon: "refresh"; text: "Look again"; enabled: !GamingBridge.prefixBusy; onClicked: gaming.refreshPrefixes() }
+    }
+
+    ColumnLayout {
+      Layout.fillWidth: true
+      spacing: 8
+      Repeater {
+        model: gaming.prefixRows
+        delegate: Rectangle {
+          id: prefixRow
+          required property var modelData
+          Layout.fillWidth: true
+          implicitHeight: rowColumn.implicitHeight + 22
+          radius: ThemeBridge.radiusSmall
+          color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.04)
+          border.color: gaming.backupOpenPath === modelData.path ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.5) : ThemeBridge.border
+          ColumnLayout {
+            id: rowColumn
+            x: 14
+            y: 11
+            width: parent.width - 28
+            spacing: 8
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: 8
+              ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Text {
+                    Layout.fillWidth: true
+                    text: prefixRow.modelData.displayName
+                    color: ThemeBridge.text
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                  }
+                  Badge { visible: prefixRow.modelData.isTemplate; label: "Template"; strong: true }
+                  Badge { visible: !prefixRow.modelData.exists; label: "Missing" }
+                  Badge { visible: prefixRow.modelData.exists; label: gaming.sizeText(prefixRow.modelData.sizeBytes) }
+                  Badge { visible: prefixRow.modelData.backupCount > 0; label: prefixRow.modelData.backupCount + (prefixRow.modelData.backupCount === 1 ? " backup" : " backups"); strong: gaming.backupOpenPath === prefixRow.modelData.path }
+                }
+                Text {
+                  Layout.fillWidth: true
+                  text: prefixRow.modelData.path
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 12
+                  elide: Text.ElideMiddle
+                }
+              }
+              RButton {
+                small: true
+                text: "Open"
+                enabled: prefixRow.modelData.exists
+                onClicked: GamingBridge.openFolder(prefixRow.modelData.path)
+              }
+              RButton {
+                small: true
+                text: "Backup"
+                visible: prefixRow.modelData.hasGame && prefixRow.modelData.exists
+                enabled: !GamingBridge.prefixBusy
+                tip: "Copy this prefix into the backup folder (needs as much free space as the prefix)"
+                onClicked: {
+                  gaming.prefixError = GamingBridge.backupPrefix(prefixRow.modelData.gameId)
+                  gaming.backupOpenPath = prefixRow.modelData.path
+                  gaming.backupOpenGame = prefixRow.modelData.gameId
+                }
+              }
+              RButton {
+                small: true
+                text: prefixRow.modelData.backupCount > 0 ? (gaming.backupOpenPath === prefixRow.modelData.path ? "Hide" : "Backups (" + prefixRow.modelData.backupCount + ")") : "Backups"
+                visible: prefixRow.modelData.hasGame
+                onClicked: gaming.toggleBackups(prefixRow.modelData)
+              }
+            }
+            ColumnLayout {
+              visible: gaming.backupOpenPath === prefixRow.modelData.path
+              Layout.fillWidth: true
+              spacing: 6
+              Repeater {
+                model: gaming.backupRows
+                delegate: Rectangle {
+                  required property var modelData
+                  Layout.fillWidth: true
+                  implicitHeight: 40
+                  radius: ThemeBridge.radiusSmall
+                  color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
+                  RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 6
+                    spacing: 8
+                    Text {
+                      Layout.fillWidth: true
+                      text: modelData.name + "   ·   " + new Date(Number(modelData.created) * 1000).toLocaleString() + "   ·   " + gaming.sizeText(modelData.sizeBytes)
+                      color: ThemeBridge.text
+                      font.pixelSize: 12
+                      elide: Text.ElideRight
+                    }
+                    RButton {
+                      small: true
+                      danger: gaming.confirmRestore === modelData.path
+                      text: gaming.confirmRestore === modelData.path ? "Replace the prefix for sure" : "Restore"
+                      enabled: !GamingBridge.prefixBusy
+                      tip: "Put this backup back as the game's prefix. The current prefix is kept aside until the copy has worked."
+                      onClicked: {
+                        if (gaming.confirmRestore !== modelData.path) { gaming.confirmRestore = modelData.path; return }
+                        gaming.confirmRestore = ""
+                        gaming.prefixError = GamingBridge.restorePrefixBackup(gaming.backupOpenGame, modelData.path)
+                      }
+                    }
+                    RButton {
+                      small: true
+                      danger: true
+                      icon: "trash"
+                      tip: "Delete this backup"
+                      enabled: !GamingBridge.prefixBusy
+                      onClicked: gaming.prefixError = GamingBridge.deletePrefixBackup(modelData.path)
+                    }
+                  }
+                }
+              }
+              Text {
+                visible: gaming.backupRows.length === 0
+                text: "No backups of this prefix yet. Press Backup to make one."
+                color: ThemeBridge.textDim
+                font.pixelSize: 12
+              }
+            }
+          }
+        }
+      }
+      Text {
+        visible: gaming.prefixRows.length === 0
+        Layout.fillWidth: true
+        text: "No prefixes found yet. A game's prefix is made the first time the game starts; folders in the prefixes folder above are listed here too."
+        color: ThemeBridge.textDim
+        font.pixelSize: 13
+        wrapMode: Text.WordWrap
+      }
+    }
   }
 
   SettingsCard {

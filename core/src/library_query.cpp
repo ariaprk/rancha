@@ -220,6 +220,9 @@ std::vector<std::size_t> sortItems(const std::vector<Item>& items, std::vector<s
       case SortMode::Type:
         if (kindOrder(a.kind) != kindOrder(b.kind)) return kindOrder(a.kind) - kindOrder(b.kind);
         return byName(a, b);
+      // The app refines these two on top of the core order (it knows the stores and the play times): name order here.
+      case SortMode::Played:
+      case SortMode::Store: return byName(a, b);
       case SortMode::Custom: return a.sortOrder - b.sortOrder;
     }
     return 0;

@@ -77,4 +77,22 @@ void testPlayback() {
   CHECK(formatTime(600) == "10:00");
   CHECK(formatTime(3600) == "1:00:00");
   CHECK(formatTime(3725) == "1:02:05");
+
+  // Equalizer presets: names, filter graphs, and safe fallbacks.
+  CHECK(isEqualizerPreset("off"));
+  CHECK(isEqualizerPreset("flat"));
+  CHECK(isEqualizerPreset("bass"));
+  CHECK(isEqualizerPreset("treble"));
+  CHECK(!isEqualizerPreset("custom"));
+  CHECK(!isEqualizerPreset("nope"));
+  CHECK(equalizerFilter("off").empty());
+  CHECK(equalizerFilter("flat").empty());
+  CHECK(equalizerFilter("nope").empty());
+  const std::string bass = equalizerFilter("bass");
+  CHECK(bass.find("equalizer=f=31:t=q:w=1.0:g=6.0") != std::string::npos);
+  CHECK(bass.find("equalizer=f=1000") == std::string::npos);  // zero bands are left out
+  CHECK(bass.find(",equalizer=f=62") != std::string::npos);
+  const std::string treble = equalizerFilter("TREBLE");
+  CHECK(treble.find("equalizer=f=16000:t=q:w=1.0:g=6.0") != std::string::npos);
+  CHECK(treble.find("equalizer=f=31") == std::string::npos);
 }

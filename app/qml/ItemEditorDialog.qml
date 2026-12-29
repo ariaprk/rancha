@@ -631,6 +631,14 @@ Popup {
                 tip: "Copy this prefix into each new game's prefix when it starts for the first time (Settings > Linux gaming > Prefixes)"
                 onClicked: root.prefixError = GamingBridge.useGamePrefixAsTemplate(root.original.id)
               }
+              RButton {
+                small: true
+                icon: "save"
+                text: GamingBridge.prefixBusy ? "Copying…" : "Back up"
+                enabled: !GamingBridge.prefixBusy
+                tip: "Copy this prefix into Rancha's backup folder (restore it from Settings > Linux gaming > Prefixes)"
+                onClicked: root.prefixError = GamingBridge.backupPrefix(root.original.id)
+              }
             }
             RowLayout {
               visible: root.original !== null && root.winePrefix !== "" && GamingBridge.folderExists(root.winePrefix)

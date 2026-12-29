@@ -12,6 +12,7 @@
 
 #include "AppInstall.h"
 #include "Autostart.h"
+#include "MusicPlayer.h"
 #include "SettingsAccess.h"
 #include "SingleInstance.h"
 #include "TrayBridge.h"
@@ -152,9 +153,13 @@ void SettingsBridge::setReaderPageTurnEffects(bool value) { save("readerPageTurn
 void SettingsBridge::setMusicOverlay(const QString& value) { save("musicOverlay", value.toStdString()); }
 void SettingsBridge::setMusicCorner(const QString& value) { save("musicCorner", value.toStdString()); }
 void SettingsBridge::setMusicAutoplayNext(bool value) { save("musicAutoplayNext", value); }
-void SettingsBridge::setMusicReplayGain(const QString& value) { save("musicReplayGain", value.toStdString()); }
+// Playback options are read by the player from the same settings store; tell it to pick them up at once.
+static void reloadMusicPlayer() {
+  if (MusicPlayer* player = MusicPlayer::instance()) player->reloadSettings();
+}
+void SettingsBridge::setMusicReplayGain(const QString& value) { save("musicReplayGain", value.toStdString()); reloadMusicPlayer(); }
 void SettingsBridge::setMusicLyricSize(const QString& value) { save("musicLyricSize", value.toStdString()); }
-void SettingsBridge::setMusicGapless(bool value) { save("musicGapless", value); }
+void SettingsBridge::setMusicGapless(bool value) { save("musicGapless", value); reloadMusicPlayer(); }
 void SettingsBridge::setMusicShowQueue(bool value) { save("musicShowQueue", value); }
 void SettingsBridge::setMusicShowLyrics(bool value) { save("musicShowLyrics", value); }
 void SettingsBridge::setBigPictureShowLyrics(bool value) { save("bigPictureShowLyrics", value); }
@@ -163,7 +168,19 @@ void SettingsBridge::setMusicPlayerHidden(bool value) { save("musicPlayerHidden"
 void SettingsBridge::setMusicUseQueue(bool value) { save("musicUseQueue", value); }
 void SettingsBridge::setMusicQueueWidth(int value) { save("musicQueueWidth", value); }
 void SettingsBridge::setMusicNowWidth(int value) { save("musicNowWidth", value); }
-void SettingsBridge::setMusicCrossfade(int value) { save("musicCrossfade", value); }
+void SettingsBridge::setMusicCrossfade(int value) { save("musicCrossfade", value); reloadMusicPlayer(); }
+void SettingsBridge::setMusicAudioDevice(const QString& value) { save("musicAudioDevice", value.toStdString()); reloadMusicPlayer(); }
+void SettingsBridge::setMusicAudioExclusive(bool value) { save("musicAudioExclusive", value); reloadMusicPlayer(); }
+void SettingsBridge::setMusicEqualizer(const QString& value) { save("musicEqualizer", value.toStdString()); reloadMusicPlayer(); }
+void SettingsBridge::setGamepadNavigation(bool value) { save("gamepadNavigation", value); }
+void SettingsBridge::setGamepadOpenBigPicture(bool value) { save("gamepadOpenBigPicture", value); }
+void SettingsBridge::setGamepadGlyphs(const QString& value) { save("gamepadGlyphs", value.toStdString()); }
+void SettingsBridge::setGamepadConfirm(const QString& value) { save("gamepadConfirm", value.toStdString()); }
+void SettingsBridge::setGamepadPreset(const QString& value) { save("gamepadPreset", value.toStdString()); }
+void SettingsBridge::setGamepadMapping(const QString& value) { save("gamepadMapping", value.toStdString()); }
+void SettingsBridge::setGamepadVibration(bool value) { save("gamepadVibration", value); }
+void SettingsBridge::setGamepadVibrationStrength(int value) { save("gamepadVibrationStrength", value); }
+void SettingsBridge::setGamepadDeadzone(int value) { save("gamepadDeadzone", value); }
 void SettingsBridge::setMusicLyricsAutoFetch(bool value) { save("musicLyricsAutoFetch", value); }
 void SettingsBridge::setMusicWatchFolders(bool value) { save("musicWatchFolders", value); }
 void SettingsBridge::setMusicTrackNotifications(bool value) { save("musicTrackNotifications", value); }

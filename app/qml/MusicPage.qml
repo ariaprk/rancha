@@ -41,8 +41,10 @@ Item {
       event.accepted = true
       return true
     }
-    // A printable character starts the search page with that character (Tauon style).
-    if (event.text.length > 0 && event.text !== " " && event.text.charCodeAt(0) >= 0x20) {
+    // A printable character starts the search page with that character (Tauon style). Control characters and
+    // Delete (0x7f) are keys, not text: they must never open the search page with an invisible character.
+    const code = event.text.length > 0 ? event.text.charCodeAt(0) : 0
+    if (code > 0x20 && code !== 0x7f) {
       page.openSearch(event.text)
       event.accepted = true
       return true
@@ -278,6 +280,14 @@ Item {
     if (SongListModel.query !== "") SongListModel.query = ""
   }
 
+  // Clear the queue and show the Undo note in the header (a click puts every cleared song back at the front).
+  function clearQueueWithUndo() {
+    const count = MusicPlayer.queue.length
+    if (count === 0) return
+    MusicPlayer.clearQueue()
+    queueToast.showUndo(count)
+  }
+
   // Mouse wheel over the player bar: volume in small steps (5% a notch, faster for a fast wheel spin).
   function stepVolume(deltaY) {
     if (!deltaY) return
@@ -286,11 +296,13 @@ Item {
     MusicPlayer.volume = Math.max(0, Math.min(100, MusicPlayer.volume + dir * amount * 5))
   }
 
-  // A click on the song in the bottom bar: show it in the list. Switches to a playlist that has the song when
-  // the open one does not, clears a search that hides it, then scrolls it to the middle.
+  // A click on the song in the bottom bar: show it in the list. Brings the player back when the song library is
+  // covering it, switches to a playlist that has the song when the open one does not, clears a search that hides
+  // it, then scrolls it to the middle.
   function locateCurrent() {
     const id = MusicPlayer.currentItemId
     if (id === "") return
+    if (page.playerHidden) SettingsBridge.musicPlayerHidden = false  // the song list is only shown with the player
     // the open playlist does not have the song: switch to the first playlist that does
     if (PlaylistModel.currentId === "" || PlaylistModel.songsOf(PlaylistModel.currentId).indexOf(id) < 0) {
       for (const pl of PlaylistModel.all()) {
@@ -300,13 +312,14 @@ Item {
     if (SongListModel.query !== "" && SongListModel.rowOfItem(id) < 0) SongListModel.query = ""
     let row = SongListModel.rowOfItem(id)
     if (row < 0) { page.showPlaylist(); row = SongListModel.rowOfItem(id) }
-    if (row >= 0) songView.positionViewAtIndex(row, ListView.Center)
+    if (row >= 0) Qt.callLater(() => songView.positionViewAtIndex(row, ListView.Center))
   }
 
   // "Go to song in Music page" from the mini player: same idea as locateCurrent, for a song picked in the
   // mini player's list (which may be in another playlist).
   function locateSong(itemId) {
     if (itemId === "") return
+    if (page.playerHidden) SettingsBridge.musicPlayerHidden = false  // the song list is only shown with the player
     if (PlaylistModel.currentId === "" || PlaylistModel.songsOf(PlaylistModel.currentId).indexOf(itemId) < 0) {
       for (const pl of PlaylistModel.all()) {
         if (PlaylistModel.songsOf(pl.id).indexOf(itemId) >= 0) { PlaylistModel.select(pl.id); break }
@@ -323,11 +336,21 @@ Item {
     }
   }
 
-  // the queue's total length, shown in the Queue header next to the song count
+  // the queue's total length, shown in the Queue header next to the song count. A song without a known length
+  // cannot be added up: the total then ends with "+" (or is "—" when no song has a length at all).
   readonly property real queueSeconds: {
     let total = 0
     for (const song of MusicPlayer.queue) total += song.duration || 0
     return total
+  }
+  readonly property bool queueLengthUnknown: {
+    for (const song of MusicPlayer.queue) if (!(song.duration > 0)) return true
+    return false
+  }
+  readonly property string queueLengthText: {
+    if (MusicPlayer.queue.length === 0) return ""
+    if (page.queueSeconds > 0) return MusicPlayer.formatTime(page.queueSeconds) + (page.queueLengthUnknown ? "+" : "")
+    return page.queueLengthUnknown ? "—" : "0:00"
   }
   readonly property color tint: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
   readonly property color accentSoft: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
@@ -939,13 +962,13 @@ Item {
             Icon { name: "queue"; size: 18; color: ThemeBridge.textDim }
             Text {
               Layout.fillWidth: true
-              text: "Queue" + (MusicPlayer.queue.length ? "  •  " + MusicPlayer.queue.length + "  •  " + MusicPlayer.formatTime(page.queueSeconds) : "")
+              text: "Queue" + (MusicPlayer.queue.length ? "  •  " + MusicPlayer.queue.length + "  •  " + page.queueLengthText : "")
               color: ThemeBridge.text
               font.family: ThemeBridge.fontBold
               font.weight: Font.DemiBold
               font.pixelSize: 15
             }
-            RButton { icon: "trash"; small: true; tip: "Clear the queue"; visible: MusicPlayer.queue.length > 0; onClicked: MusicPlayer.clearQueue() }
+            RButton { icon: "trash"; small: true; tip: "Clear the queue"; visible: MusicPlayer.queue.length > 0; onClicked: page.clearQueueWithUndo() }
           }
           ListView {
             id: queueView
@@ -1099,7 +1122,7 @@ Item {
           RMenuItem { text: "Repeat the list"; showCheck: true; on: MusicPlayer.repeat === "all"; onTriggered: MusicPlayer.repeat = MusicPlayer.repeat === "all" ? "off" : "all" }
           RMenuItem { text: "Stop after current song"; showCheck: true; on: MusicPlayer.stopAfterCurrent; enabled: MusicPlayer.loaded; onTriggered: MusicPlayer.stopAfterCurrent = !MusicPlayer.stopAfterCurrent }
           RMenuSeparator {}
-          RMenuItem { text: "Clear the queue"; danger: true; enabled: MusicPlayer.queue.length > 0; onTriggered: MusicPlayer.clearQueue() }
+          RMenuItem { text: "Clear the queue"; danger: true; enabled: MusicPlayer.queue.length > 0; onTriggered: page.clearQueueWithUndo() }
           RMenuItem { text: "Hide the queue"; onTriggered: SettingsBridge.musicShowQueue = false }
         }
       }
@@ -1173,10 +1196,18 @@ Item {
               border.color: ThemeBridge.border
               Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
 
+              property bool undoMode: false
               function show(title, count, next) {
+                undoMode = false
                 queueToastText.text = count === 1
                     ? "Added to queue" + (next ? " (next)" : "") + ": " + title
                     : count + " songs added to queue" + (next ? " (next)" : "")
+                opacity = 1
+                hideTimer.restart()
+              }
+              function showUndo(count) {
+                undoMode = true
+                queueToastText.text = count === 1 ? "Queue cleared: 1 song" : "Queue cleared: " + count + " songs"
                 opacity = 1
                 hideTimer.restart()
               }
@@ -1194,6 +1225,19 @@ Item {
                   elide: Text.ElideRight
                   color: ThemeBridge.text
                   font.pixelSize: 12
+                }
+                Text {  // Undo the clear: puts the songs back at the front of the queue
+                  visible: queueToast.undoMode
+                  text: "Undo"
+                  color: ThemeBridge.tint
+                  font.pixelSize: 12
+                  font.weight: Font.DemiBold
+                  MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -6
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { MusicPlayer.undoClearQueue(); queueToast.opacity = 0; hideTimer.stop() }
+                  }
                 }
               }
             }

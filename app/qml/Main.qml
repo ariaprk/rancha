@@ -681,6 +681,81 @@ ApplicationWindow {
     onActivated: { const row = LibraryModel.rowOf(window.singleId); if (row >= 0) LibraryModel.openRow(row) }
   }
 
+  // Controller in the library (Settings > Controller, "Use the controller outside Big Picture"): the pad keeps one
+  // card selected and moves it card by card (D-pad / left stick / shoulders for pages), confirm opens it, Back
+  // clears the selection or goes back, X toggles favourite. Big Picture and the game screen handle their own pad.
+  property int padRow: -1
+  function padColumns() { return window.viewMode === "list" ? 1 : Math.max(1, grid.columns) }
+  function padFocus(row) {
+    const view = window.viewMode === "list" ? list : grid
+    if (row < 0 || row >= view.count) return
+    window.padRow = row
+    const it = LibraryModel.itemAt(row)
+    if (it && it.id && !(LibraryModel.selectedCount === 1 && LibraryModel.selectedIds[0] === it.id))
+      LibraryModel.setSelection([it.id])
+    view.positionViewAtIndex(row, window.viewMode === "list" ? ListView.Contain : GridView.Contain)
+  }
+  function padStep(action) {
+    const view = window.viewMode === "list" ? list : grid
+    const count = view.count
+    if (count <= 0) return
+    const cols = window.padColumns()
+    let row = window.padRow
+    if (row < 0 && window.singleId !== "") row = LibraryModel.rowOf(window.singleId)
+    if (row < 0) row = 0
+    let next = row
+    const page = Math.max(1, Math.floor(view.height / (window.viewMode === "list" ? 62 : Math.max(1, grid.cellHeight))) - 1)
+    if (action === "left") { if (row % cols !== 0) next = row - 1 }
+    else if (action === "right") { if (row % cols !== cols - 1 && row + 1 < count) next = row + 1 }
+    else if (action === "up") next = Math.max(0, row - cols)
+    else if (action === "down") next = Math.min(count - 1, row + cols)
+    else if (action === "prev") next = Math.max(0, row - cols * page)
+    else if (action === "next") next = Math.min(count - 1, row + cols * page)
+    window.padFocus(next)
+  }
+  function padAction(action) {
+    if (!window.libraryKeys || window.dialogOpen) return
+    if (action === "confirm") {
+      const row = window.singleId !== "" ? LibraryModel.rowOf(window.singleId) : window.padRow
+      if (row >= 0) LibraryModel.openRow(row)
+    } else if (action === "back") {
+      if (window.singleId !== "") { LibraryModel.clearSelection(); window.padRow = -1 }
+      else LibraryModel.back()
+    } else if (action === "x") {
+      if (window.singleId !== "") LibraryModel.toggleFavoriteById(window.singleId)
+    } else if (["left", "right", "up", "down", "prev", "next"].indexOf(action) >= 0) {
+      window.padStep(action)
+    }
+  }
+  Connections {
+    target: LibraryModel
+    function onLocationChanged() { window.padRow = -1 }
+    function onSelectionChanged() {
+      if (LibraryModel.selectedCount === 1) window.padRow = LibraryModel.rowOf(LibraryModel.selectedIds[0])
+      else if (LibraryModel.selectedCount === 0) window.padRow = -1
+    }
+  }
+  Binding { target: GamepadWatcher; property: "navigation"; value: SettingsBridge.gamepadNavigation }
+  Connections {
+    target: SettingsBridge
+    function onChanged() { GamepadWatcher.reloadSettings() }
+  }
+  Connections {
+    target: GamepadWatcher
+    function onAction(action) {
+      if (!SettingsBridge.gamepadNavigation || bigPicture.opened || musicPage.visible) return
+      window.padAction(action)
+    }
+    function onControllerConnected(name) {
+      if (SettingsBridge.gamepadOpenBigPicture && !bigPicture.opened && !gameScreen.visible
+          && !LibraryModel.reader.active && !VideoPlayer.active && !window.dialogOpen)
+        bigPicture.open()
+      else if (SettingsBridge.gamepadNavigation && window.libraryKeys && !musicPage.visible
+               && LibraryModel.selectedCount === 0)
+        window.padFocus(0)
+    }
+  }
+
   // a short message after a change ("Added 3 items in 1 collection."), gone after a few seconds
   Rectangle {
     id: toast

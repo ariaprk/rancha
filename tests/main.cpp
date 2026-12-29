@@ -29,6 +29,7 @@ void testMusicTags();
 void testPlayback();
 void testPlayQueue();
 void testSongInfo();
+void testGameStats();
 void testMusicList();
 void testCoverSearch();
 void testTagLookup();
@@ -97,6 +98,7 @@ int main() {
   testPlayback();
   testPlayQueue();
   testSongInfo();
+  testGameStats();
   testMusicList();
   testCoverSearch();
   testTagLookup();

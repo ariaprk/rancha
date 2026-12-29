@@ -70,6 +70,7 @@ Popup {
     { id: "video", label: "Video player", icon: "film", note: "Player choice, subtitles, HDR, audio and shortcuts." },
     { id: "emulators", label: "Emulators", icon: "gamepad", note: "The programs that run your console games." },
     { id: "games", label: "Games", icon: "play", note: "How games and apps are started." },
+    { id: "controller", label: "Controller", icon: "gamepad", note: "Button glyphs, remaps and a live tester for gamepads." },
     { id: "tray", label: "Tray & startup", icon: "tray", note: "Tray icon, closing to the tray and starting with the system." }
   ].concat(GamingBridge.available ? [{ id: "gaming", label: "Linux gaming", icon: "wine", note: "Wine and Proton for Windows games." }] : [])
    .concat([
@@ -877,6 +878,44 @@ Popup {
               }
             }
 
+            // ===== Music: sound output and equalizer (Qt app only) =====
+            SettingsCard {
+              id: soundCard
+              visible: root.tab === "music"
+              title: "Sound"
+              // "Automatic" first, then mpv's outputs; the chosen device is kept even when it is unplugged right now.
+              readonly property var deviceChoices: {
+                const list = [{ v: "", l: "Automatic (system default)" }]
+                for (const d of MusicPlayer.audioDevices()) list.push({ v: d.name, l: d.label })
+                const chosen = SettingsBridge.musicAudioDevice
+                if (chosen !== "" && !list.some(x => x.v === chosen)) list.push({ v: chosen, l: chosen + " (not found)" })
+                return list
+              }
+              Choices {
+                name: "Output device"
+                note: "Which sound card or headset the player uses. Automatic follows the system default."
+                options: soundCard.deviceChoices
+                value: SettingsBridge.musicAudioDevice
+                onPicked: (value) => SettingsBridge.musicAudioDevice = value
+              }
+              ToggleRow {
+                Layout.topMargin: 4
+                name: "Exclusive audio output"
+                note: "The player takes the device for itself, so other programs and system sounds do not mix in. Can fail on some setups; turn it off if no sound plays."
+                checked: SettingsBridge.musicAudioExclusive
+                onToggled: (value) => SettingsBridge.musicAudioExclusive = value
+              }
+              Choices {
+                name: "Equalizer"
+                note: "A 10-band tone shape for every song. ReplayGain stays separate (above)."
+                options: [{ v: "off", l: "Off" }, { v: "flat", l: "Flat" }, { v: "bass", l: "Bass boost" },
+                          { v: "bassCut", l: "Less bass" }, { v: "treble", l: "Treble boost" }, { v: "vocal", l: "Vocal" },
+                          { v: "rock", l: "Rock" }, { v: "pop", l: "Pop" }, { v: "electronic", l: "Electronic" }]
+                value: SettingsBridge.musicEqualizer
+                onPicked: (value) => SettingsBridge.musicEqualizer = value
+              }
+            }
+
             // ===== Music: lyrics, the sources and their order =====
             SettingsCard {
               id: lyricCard
@@ -1559,6 +1598,9 @@ Popup {
 
             // ===== Games: how games are started (R10e, every platform) =====
             GameSettings { visible: root.tab === "games" }
+
+            // ===== Controller (R10): glyph style, confirm button, remaps and the live tester =====
+            ControllerSettings { visible: root.tab === "controller" }
 
             // ===== Tray and startup (R10): close/minimize to the tray, tray icon, login entry =====
             ColumnLayout {

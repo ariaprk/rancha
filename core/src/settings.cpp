@@ -128,6 +128,37 @@ std::map<std::string, int> musicColumnWidthList(const json* value, const std::ma
   return widths;
 }
 
+// gamepadMappingText(): 16 comma-separated button indexes, each 0..15 and each used once (logical -> physical).
+// Anything else gives the standard layout.
+std::string gamepadMappingText(const json* value, const std::string& fallback) {
+  static const std::string kDefault = "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15";
+  if (!value || !value->is_string()) return fallback;
+  const std::string text = value->get<std::string>();
+  std::vector<int> numbers;
+  std::size_t start = 0;
+  while (start <= text.size()) {
+    const std::size_t comma = text.find(',', start);
+    const std::string part = text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+    if (part.empty() || part.size() > 2) return kDefault;
+    for (const char c : part)
+      if (c < '0' || c > '9') return kDefault;
+    const int number = std::stoi(part);
+    if (number < 0 || number > 15) return kDefault;
+    numbers.push_back(number);
+    if (comma == std::string::npos) break;
+    start = comma + 1;
+  }
+  if (numbers.size() != 16) return kDefault;
+  bool seen[16] = {};
+  for (const int number : numbers) {
+    if (seen[number]) return kDefault;
+    seen[number] = true;
+  }
+  std::string out;
+  for (std::size_t i = 0; i < numbers.size(); ++i) out += (i ? "," : "") + std::to_string(numbers[i]);
+  return out;
+}
+
 // musicQueueList(): the saved user queue. Entries without a file path are dropped; the rest keep their text and length
 // (at most 500 songs).
 json musicQueueList(const json* value, const json& fallback) {
@@ -403,7 +434,7 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.viewMode = pick(f("viewMode"), {"covers", "compact", "list"}, base.viewMode);
   s.sectionViewModes = sectionViewModeList(f("sectionViewModes"), base.sectionViewModes);
   s.sectionCardSizes = sectionCardSizeList(f("sectionCardSizes"), base.sectionCardSizes);
-  s.sort = pick(f("sort"), {"custom", "name", "nameDesc", "added", "addedOld", "opened", "type"}, base.sort);
+  s.sort = pick(f("sort"), {"custom", "name", "nameDesc", "added", "addedOld", "opened", "type", "played", "store"}, base.sort);
   s.motion = pick(f("motion"), {"full", "subtle", "off"}, base.motion);
   s.sidebarCollapsed = boolean(f("sidebarCollapsed"), base.sidebarCollapsed);
   s.uiScale = number(f("uiScale"), kUiScaleRange.min, kUiScaleRange.max, base.uiScale);
@@ -472,6 +503,18 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.musicLyricSources = lyricSourceList(f("musicLyricSources"), base.musicLyricSources);
   s.musicLyricsAutoFetch = boolean(f("musicLyricsAutoFetch"), base.musicLyricsAutoFetch);
   s.musicWatchFolders = boolean(f("musicWatchFolders"), base.musicWatchFolders);
+  s.musicAudioDevice = plainText(f("musicAudioDevice"), 300, base.musicAudioDevice);
+  s.musicAudioExclusive = boolean(f("musicAudioExclusive"), base.musicAudioExclusive);
+  s.musicEqualizer = pick(f("musicEqualizer"), {"off", "flat", "bass", "bassCut", "treble", "vocal", "rock", "pop", "electronic"}, base.musicEqualizer);
+  s.gamepadNavigation = boolean(f("gamepadNavigation"), base.gamepadNavigation);
+  s.gamepadOpenBigPicture = boolean(f("gamepadOpenBigPicture"), base.gamepadOpenBigPicture);
+  s.gamepadGlyphs = pick(f("gamepadGlyphs"), {"auto", "xbox", "playstation", "nintendo", "steam"}, base.gamepadGlyphs);
+  s.gamepadConfirm = pick(f("gamepadConfirm"), {"auto", "south", "east"}, base.gamepadConfirm);
+  s.gamepadPreset = pick(f("gamepadPreset"), {"default", "bumperJumper", "souls", "nintendo", "custom"}, base.gamepadPreset);
+  s.gamepadMapping = gamepadMappingText(f("gamepadMapping"), base.gamepadMapping);
+  s.gamepadVibration = boolean(f("gamepadVibration"), base.gamepadVibration);
+  s.gamepadVibrationStrength = number(f("gamepadVibrationStrength"), 0, 100, base.gamepadVibrationStrength);
+  s.gamepadDeadzone = number(f("gamepadDeadzone"), 20, 90, base.gamepadDeadzone);
   s.musicQueue = musicQueueList(f("musicQueue"), base.musicQueue);
   s.closeToTray = boolean(f("closeToTray"), base.closeToTray);
   s.minimizeToTray = boolean(f("minimizeToTray"), base.minimizeToTray);
@@ -564,6 +607,18 @@ ordered_json toJson(const Settings& s) {
   out["showTrayIcon"] = s.showTrayIcon;
   out["musicTrackNotifications"] = s.musicTrackNotifications;
   out["gameEndNotifications"] = s.gameEndNotifications;
+  out["musicAudioDevice"] = s.musicAudioDevice;
+  out["musicAudioExclusive"] = s.musicAudioExclusive;
+  out["musicEqualizer"] = s.musicEqualizer;
+  out["gamepadNavigation"] = s.gamepadNavigation;
+  out["gamepadOpenBigPicture"] = s.gamepadOpenBigPicture;
+  out["gamepadGlyphs"] = s.gamepadGlyphs;
+  out["gamepadConfirm"] = s.gamepadConfirm;
+  out["gamepadPreset"] = s.gamepadPreset;
+  out["gamepadMapping"] = s.gamepadMapping;
+  out["gamepadVibration"] = s.gamepadVibration;
+  out["gamepadVibrationStrength"] = s.gamepadVibrationStrength;
+  out["gamepadDeadzone"] = s.gamepadDeadzone;
   // Qt app only: layout and cover size saved per sidebar tab.
   out["sectionViewModes"] = s.sectionViewModes;
   out["sectionCardSizes"] = s.sectionCardSizes;

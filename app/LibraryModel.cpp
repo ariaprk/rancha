@@ -135,10 +135,19 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
   setActiveReaderBridge(reader_);
   connect(reader_, &ReaderBridge::closed, this, [this] { refresh(); });
 
-  connect(&GameRunner::instance(), &GameRunner::itemStarted, this,
-          [this](const QString& id) { setItemRunning(id, true); });
-  connect(&GameRunner::instance(), &GameRunner::itemFinished, this,
-          [this](const QString& id) { setItemRunning(id, false); });
+  try {
+    gameStats_ = std::make_unique<rancha::GameStatsStore>(rancha::dataPaths().gameStats());
+  } catch (const std::exception&) {
+    gameStats_.reset();  // no data folder: playtime is not kept
+  }
+  connect(&GameRunner::instance(), &GameRunner::itemStarted, this, [this](const QString& id) {
+    if (!gameStartedMs_.contains(id)) gameStartedMs_.insert(id, QDateTime::currentMSecsSinceEpoch());
+    setItemRunning(id, true);
+  });
+  connect(&GameRunner::instance(), &GameRunner::itemFinished, this, [this](const QString& id) {
+    recordGameSession(id);
+    setItemRunning(id, false);
+  });
 
   // The sort chosen in the top bar is a saved setting (settings.json "sort"); the installed-first grouping
   // is applied on top of it in rebuild().
@@ -458,6 +467,26 @@ QString LibraryModel::searchPlaceholder() const {
   return QStringLiteral("Search in ") + name.toLower();
 }
 
+QStringList LibraryModel::availableStores() const {
+  QStringList stores;
+  for (auto it = storeStates_.constBegin(); it != storeStates_.constEnd(); ++it) {
+    const QString name = it.value().store.trimmed();
+    if (!name.isEmpty() && !stores.contains(name, Qt::CaseInsensitive)) stores << name;
+  }
+  std::sort(stores.begin(), stores.end(), [](const QString& a, const QString& b) {
+    return a.compare(b, Qt::CaseInsensitive) < 0;
+  });
+  return stores;
+}
+
+void LibraryModel::setStoreFilter(const QString& value) {
+  const QString next = value.trimmed();
+  if (next == storeFilter_) return;
+  storeFilter_ = next;
+  rebuild();
+  emit storeFilterChanged();
+}
+
 void LibraryModel::setSortMode(const QString& value) {
   const auto mode = rancha::sortModeFromString(value.toStdString());
   if (mode == sort_) return;
@@ -702,7 +731,8 @@ void LibraryModel::rebuild() {
   if (!currentId_.empty()) request.folderId = currentId_;
   request.query = query_.toStdString();
   request.filters.tags = tags_;
-  request.sort = sort_;
+  // played / store are refined below on top of the name order (the core does not know game stats or stores).
+  request.sort = (sort_ == rancha::SortMode::Played || sort_ == rancha::SortMode::Store) ? rancha::SortMode::Name : sort_;
   request.searchHere = searchHere_;
   const auto tabRoot = tabRootId();
   if (tabRoot) request.searchScopeFolderId = tabRoot;
@@ -711,8 +741,8 @@ void LibraryModel::rebuild() {
   // In Games (and any collection nested under it), installed games always come before entries that are only
   // owned in a connected store — in every sort mode. The chosen sort still decides the order inside each group.
   const bool globalSearch = !query_.trimmed().isEmpty() && !searchHere_ && !tabRoot;
+  bool inGames = false;
   if (viewType_ == rancha::ViewType::Folder && !currentId_.empty() && !globalSearch) {
-    bool inGames = false;
     std::string id = currentId_;
     for (int guard = 0; guard < 128 && !inGames; ++guard) {
       const auto found = byId_.find(id);
@@ -722,11 +752,64 @@ void LibraryModel::rebuild() {
       if (!folder.parentId) break;
       id = *folder.parentId;
     }
-    if (inGames) {
-      std::stable_partition(result.items.begin(), result.items.end(), [&](std::size_t index) {
-        return !storeStateFor(items_[index]).notInstalled;
-      });
-    }
+  }
+  const bool flatView = viewType_ != rancha::ViewType::Folder;
+
+  // Store filter (Games section and flat lists): "", "__manual__" or a store name. Only the games' store decides.
+  if (!storeFilter_.isEmpty() && (inGames || flatView)) {
+    const bool manual = storeFilter_ == QLatin1String("__manual__");
+    result.items.erase(
+        std::remove_if(result.items.begin(), result.items.end(),
+                       [&](std::size_t index) {
+                         const rancha::Item& item = items_[index];
+                         if (item.kind != rancha::ItemKind::Launchable) return false;
+                         const QString store = storeStateFor(item).store;
+                         if (manual) return !store.isEmpty();
+                         return store.compare(storeFilter_, Qt::CaseInsensitive) != 0;
+                       }),
+        result.items.end());
+  }
+
+  // Store sort: groups of Steam, Epic Games, other stores and finally the games added by hand, each in name order.
+  if (sort_ == rancha::SortMode::Store) {
+    auto storeRank = [&](const rancha::Item& item) -> int {
+      const QString store = storeStateFor(item).store;
+      if (store.isEmpty()) return 3;
+      if (store.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0) return 0;
+      if (store.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0) return 1;
+      return 2;
+    };
+    std::stable_sort(result.items.begin(), result.items.end(), [&](std::size_t a, std::size_t b) {
+      const rancha::Item& ia = items_[a];
+      const rancha::Item& ib = items_[b];
+      const bool fa = ia.kind == rancha::ItemKind::Collection, fb = ib.kind == rancha::ItemKind::Collection;
+      if (fa != fb) return fa;
+      const int ra = storeRank(ia), rb = storeRank(ib);
+      if (ra != rb) return ra < rb;
+      if (ra == 2) return storeStateFor(ia).store.compare(storeStateFor(ib).store, Qt::CaseInsensitive) < 0;
+      return false;
+    });
+  }
+
+  // Most played (game-stats.json): longest played first; never played games keep the name order at the end.
+  if (sort_ == rancha::SortMode::Played) {
+    const rancha::GameStatsStore* stats = gameStats_.get();
+    auto seconds = [stats](const rancha::Item& item) -> std::int64_t {
+      return stats ? stats->get(item.id).playSeconds : 0;
+    };
+    std::stable_sort(result.items.begin(), result.items.end(), [&](std::size_t a, std::size_t b) {
+      const rancha::Item& ia = items_[a];
+      const rancha::Item& ib = items_[b];
+      const bool fa = ia.kind == rancha::ItemKind::Collection, fb = ib.kind == rancha::ItemKind::Collection;
+      if (fa != fb) return fa;
+      return seconds(ia) > seconds(ib);
+    });
+  }
+
+  if (inGames && viewType_ == rancha::ViewType::Folder && !globalSearch) {
+    std::stable_partition(result.items.begin(), result.items.end(), [&](std::size_t index) {
+      return !storeStateFor(items_[index]).notInstalled;
+    });
   }
 
   beginResetModel();

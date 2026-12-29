@@ -97,8 +97,21 @@ Rectangle {
 
   readonly property var sortNames: ({
     "custom": "Custom order", "name": "Name A-Z", "nameDesc": "Name Z-A", "added": "Newest added",
-    "addedOld": "Oldest added", "opened": "Recently opened", "type": "Type"
+    "addedOld": "Oldest added", "opened": "Recently opened", "type": "Type",
+    "played": "Most played", "store": "Store"
   })
+  // The Games section (and the flat lists): where the store filter button is offered.
+  readonly property bool gamesSection: {
+    const crumbs = LibraryModel.breadcrumb
+    return LibraryModel.viewType === "folder" && crumbs.length > 0 && String(crumbs[0].id) === "games"
+  }
+  readonly property bool showStoreFilter: !root.musicMode && (root.gamesSection || LibraryModel.availableStores.length > 0)
+  readonly property string storeFilterName: {
+    const f = LibraryModel.storeFilter
+    if (f === "") return "All stores"
+    if (f === "__manual__") return "Added by hand"
+    return f
+  }
 
   // The Add menu fits where you are: Home gets collections and the bulk adds, each built-in section only its own
   // kind of item (and the bulk adds), Favorites / Recent / All items / search get no Add button at all.
@@ -485,6 +498,45 @@ Rectangle {
       MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { SoundBridge.play("tap"); LibraryModel.searchHere = !LibraryModel.searchHere } }
     }
 
+    Rectangle {  // store filter (Games section): Steam, Epic Games, other connected stores or the games added by hand
+      id: storeButton
+      visible: root.showStoreFilter && root.width > 1150
+      implicitWidth: 36
+      implicitHeight: 36
+      radius: ThemeBridge.radiusSmall
+      readonly property bool active: LibraryModel.storeFilter !== ""
+      color: active ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
+                    : root.buttonBg(storeArea.containsMouse)
+      Icon { anchors.centerIn: parent; name: "store"; size: 20; lineWidth: 2; color: storeButton.active ? ThemeBridge.tint : ThemeBridge.textDim }
+      MouseArea {
+        id: storeArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: storeMenu.popup()
+      }
+      RToolTip { shown: storeArea.containsMouse && !storeMenu.opened; text: "Store: " + root.storeFilterName; delay: 600 }
+      RMenu {
+        id: storeMenu
+        RMenuItem { text: "All stores"; showCheck: true; on: LibraryModel.storeFilter === ""; onTriggered: LibraryModel.storeFilter = "" }
+        RMenuSeparator {}
+        Instantiator {
+          model: LibraryModel.availableStores
+          delegate: RMenuItem {
+            required property string modelData
+            showCheck: true
+            on: LibraryModel.storeFilter === modelData
+            text: modelData
+            onTriggered: LibraryModel.storeFilter = modelData
+          }
+          onObjectAdded: (index, object) => storeMenu.insertItem(index + 2, object)
+          onObjectRemoved: (index, object) => storeMenu.removeItem(object)
+        }
+        RMenuSeparator {}
+        RMenuItem { text: "Added by hand (no store)"; showCheck: true; on: LibraryModel.storeFilter === "__manual__"; onTriggered: LibraryModel.storeFilter = "__manual__" }
+      }
+    }
+
     Rectangle {  // tag filter (compact icon button)
       id: tagButton
       visible: root.width > 1150 && !root.musicMode
@@ -542,6 +594,9 @@ Rectangle {
         RMenuItem { text: "Oldest added"; showCheck: true; on: LibraryModel.sortMode === "addedOld"; onTriggered: LibraryModel.sortMode = "addedOld" }
         RMenuItem { text: "Recently opened"; showCheck: true; on: LibraryModel.sortMode === "opened"; onTriggered: LibraryModel.sortMode = "opened" }
         RMenuItem { text: "Type"; showCheck: true; on: LibraryModel.sortMode === "type"; onTriggered: LibraryModel.sortMode = "type" }
+        RMenuSeparator {}
+        RMenuItem { text: "Most played"; showCheck: true; on: LibraryModel.sortMode === "played"; onTriggered: LibraryModel.sortMode = "played" }
+        RMenuItem { text: "Store"; showCheck: true; on: LibraryModel.sortMode === "store"; onTriggered: LibraryModel.sortMode = "store" }
       }
     }
 

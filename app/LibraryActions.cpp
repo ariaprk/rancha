@@ -548,6 +548,13 @@ std::string startWithEmulator(const rancha::Item& item, const std::vector<rancha
     job.start = rancha::applyGameOptions(std::move(plan), options, rancha::kPlatform, false);
     job.extraEnv = job.start.env;
     job.failText = "The emulator could not be started: " + command.command;
+    job.logPath = gameLogPath(itemId);
+    if (!job.logPath.empty()) {
+      job.logHeader = rancha::systemInfoLines(currentSystemInfo());
+      std::string cmd = "Command: " + command.command;
+      for (const std::string& arg : command.args) cmd += " " + arg;
+      job.logHeader.push_back(cmd);
+    }
     return GameRunner::instance().run(std::move(job));
   };
   deps.home = QDir::homePath().toStdString();
@@ -1587,6 +1594,16 @@ QString LibraryModel::launch(const QString& id) {
     job.itemId = it.id;
     job.start = rancha::applyGameOptions(plan, options, rancha::kPlatform, false);
     job.extraEnv = job.start.env;
+    // The last-start log (R10): every game and app Rancha starts keeps its output, native ones too.
+    if (it.kind == rancha::ItemKind::Launchable) {
+      job.logPath = gameLogPath(it.id);
+      if (!job.logPath.empty()) {
+        job.logHeader = rancha::systemInfoLines(currentSystemInfo());
+        std::string cmd = "Command: " + plan.command;
+        for (const std::string& arg : plan.args) cmd += " " + arg;
+        job.logHeader.push_back(cmd);
+      }
+    }
     return GameRunner::instance().run(std::move(job));
   };
   deps.markOpened = [this](const std::string& itemId) -> std::int64_t {
@@ -1653,6 +1670,21 @@ QString LibraryModel::stop(const QString& id) {
 bool LibraryModel::opensGameScreen(const QString& id) const {
   const rancha::Item* item = find(id.toStdString());
   return item && rancha::opensGameScreen(items_, byId_, *item);
+}
+
+QString LibraryModel::playtimeText(const QString& id) const {
+  const rancha::GameStats stats = gameStats_ ? gameStats_->get(id.toStdString()) : rancha::GameStats{};
+  return QString::fromStdString(rancha::playtimeText(stats.playSeconds));
+}
+
+// The game closed: add how long it ran to its total (kept in game-stats.json between launches).
+void LibraryModel::recordGameSession(const QString& id) {
+  const qint64 started = gameStartedMs_.take(id);
+  if (started <= 0 || !gameStats_) return;
+  const qint64 seconds = (QDateTime::currentMSecsSinceEpoch() - started) / 1000;
+  if (seconds <= 0) return;  // a launcher that closed at once is not a session
+  gameStats_->recordSession(id.toStdString(), seconds);
+  gameStats_->save();
 }
 
 QString LibraryModel::lastPlayedText(const QString& id) const {
@@ -2174,6 +2206,7 @@ void LibraryModel::storeStateChanged() {
     emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1),
                      {StoreRole, StoreNotInstalledRole, CoverUrlRole});
   emit bigPictureChanged();
+  emit storeFilterChanged();  // the store list (and the filter menu) may have changed
 }
 
 QVariantList LibraryModel::hiddenItems() const { return hiddenEntries_; }

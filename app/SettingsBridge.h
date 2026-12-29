@@ -58,6 +58,19 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(int musicQueueWidth READ musicQueueWidth WRITE setMusicQueueWidth NOTIFY changed)
   Q_PROPERTY(int musicNowWidth READ musicNowWidth WRITE setMusicNowWidth NOTIFY changed)
   Q_PROPERTY(int musicCrossfade READ musicCrossfade WRITE setMusicCrossfade NOTIFY changed)  // seconds 0..12, 0 = off
+  // Output device, exclusive audio and equalizer (mpv), and the controller (Settings > Controller).
+  Q_PROPERTY(QString musicAudioDevice READ musicAudioDevice WRITE setMusicAudioDevice NOTIFY changed)  // "" = automatic
+  Q_PROPERTY(bool musicAudioExclusive READ musicAudioExclusive WRITE setMusicAudioExclusive NOTIFY changed)
+  Q_PROPERTY(QString musicEqualizer READ musicEqualizer WRITE setMusicEqualizer NOTIFY changed)
+  Q_PROPERTY(bool gamepadNavigation READ gamepadNavigation WRITE setGamepadNavigation NOTIFY changed)
+  Q_PROPERTY(bool gamepadOpenBigPicture READ gamepadOpenBigPicture WRITE setGamepadOpenBigPicture NOTIFY changed)
+  Q_PROPERTY(QString gamepadGlyphs READ gamepadGlyphs WRITE setGamepadGlyphs NOTIFY changed)
+  Q_PROPERTY(QString gamepadConfirm READ gamepadConfirm WRITE setGamepadConfirm NOTIFY changed)
+  Q_PROPERTY(QString gamepadPreset READ gamepadPreset WRITE setGamepadPreset NOTIFY changed)
+  Q_PROPERTY(QString gamepadMapping READ gamepadMapping WRITE setGamepadMapping NOTIFY changed)
+  Q_PROPERTY(bool gamepadVibration READ gamepadVibration WRITE setGamepadVibration NOTIFY changed)
+  Q_PROPERTY(int gamepadVibrationStrength READ gamepadVibrationStrength WRITE setGamepadVibrationStrength NOTIFY changed)
+  Q_PROPERTY(int gamepadDeadzone READ gamepadDeadzone WRITE setGamepadDeadzone NOTIFY changed)  // percent 20..90
   // Lyric sources switched on, in priority order (ids from lyricSourceChoices).
   Q_PROPERTY(QStringList musicLyricSources READ musicLyricSources WRITE setMusicLyricSources NOTIFY changed)
   Q_PROPERTY(bool musicLyricsAutoFetch READ musicLyricsAutoFetch WRITE setMusicLyricsAutoFetch NOTIFY changed)
@@ -142,6 +155,18 @@ class SettingsBridge : public QObject {
   void setMusicNowWidth(int value);
   void setMusicShowQueue(bool value);
   int musicCrossfade() const { return settings_.musicCrossfade; }
+  QString musicAudioDevice() const { return QString::fromStdString(settings_.musicAudioDevice); }
+  bool musicAudioExclusive() const { return settings_.musicAudioExclusive; }
+  QString musicEqualizer() const { return QString::fromStdString(settings_.musicEqualizer); }
+  bool gamepadNavigation() const { return settings_.gamepadNavigation; }
+  bool gamepadOpenBigPicture() const { return settings_.gamepadOpenBigPicture; }
+  QString gamepadGlyphs() const { return QString::fromStdString(settings_.gamepadGlyphs); }
+  QString gamepadConfirm() const { return QString::fromStdString(settings_.gamepadConfirm); }
+  QString gamepadPreset() const { return QString::fromStdString(settings_.gamepadPreset); }
+  QString gamepadMapping() const { return QString::fromStdString(settings_.gamepadMapping); }
+  bool gamepadVibration() const { return settings_.gamepadVibration; }
+  int gamepadVibrationStrength() const { return settings_.gamepadVibrationStrength; }
+  int gamepadDeadzone() const { return settings_.gamepadDeadzone; }
   QStringList musicLyricSources() const;
   bool musicLyricsAutoFetch() const { return settings_.musicLyricsAutoFetch; }
   bool musicWatchFolders() const { return settings_.musicWatchFolders; }
@@ -186,6 +211,18 @@ class SettingsBridge : public QObject {
   void setMusicReplayGain(const QString& value);
   void setMusicGapless(bool value);
   void setMusicCrossfade(int value);
+  void setMusicAudioDevice(const QString& value);
+  void setMusicAudioExclusive(bool value);
+  void setMusicEqualizer(const QString& value);
+  void setGamepadNavigation(bool value);
+  void setGamepadOpenBigPicture(bool value);
+  void setGamepadGlyphs(const QString& value);
+  void setGamepadConfirm(const QString& value);
+  void setGamepadPreset(const QString& value);
+  void setGamepadMapping(const QString& value);
+  void setGamepadVibration(bool value);
+  void setGamepadVibrationStrength(int value);
+  void setGamepadDeadzone(int value);
   void setMusicLyricSources(const QStringList& value);
   void setMusicLyricsAutoFetch(bool value);
   void setMusicWatchFolders(bool value);

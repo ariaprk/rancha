@@ -65,6 +65,34 @@ ColumnLayout {
     { key: "PROTON_USE_WINED3D", value: "1", tip: "Proton: run DirectX through Wine's OpenGL instead of Vulkan" },
     { key: "WINEDEBUG", value: "-all", tip: "Quiet Wine's own error messages" }
   ]
+  // One click sets the usual choices together (launch presets, inspired by Irori); everything stays editable below.
+  function applyPreset(id) {
+    const next = Object.assign({}, options)
+    const w = Object.assign({}, wrappers())
+    if (id === "default") {
+      next.esync = true; next.fsync = true; next.ntsync = false; next.fsr = false; next.fsrStrength = 2
+      next.showFps = false; next.vsync = true; next.hdr = false; next.wayland = false; next.wow64 = false
+      next.verboseLogs = false; next.nvidiaOffload = false
+      w.gamescope = false; w.gamescopeFullscreen = true; w.gamescopeWidth = 0; w.gamescopeHeight = 0
+      w.gamescopeGameWidth = 0; w.gamescopeGameHeight = 0; w.gamescopeArgs = ""
+      w.mangohud = false; w.gamemode = false; w.fpsLimit = 0; w.limiter = "auto"
+    } else if (id === "performance") {
+      next.esync = true; next.fsync = true; next.ntsync = true; next.fsr = false; next.showFps = false
+      next.vsync = false; next.verboseLogs = false
+      w.gamemode = true; w.mangohud = false; w.gamescope = false; w.fpsLimit = 0; w.limiter = "auto"
+    } else if (id === "720p") {
+      next.fsr = true; next.fsrStrength = 2; next.vsync = false
+      w.gamescope = true; w.gamescopeFullscreen = true; w.gamescopeWidth = 1920; w.gamescopeHeight = 1080
+      w.gamescopeGameWidth = 1280; w.gamescopeGameHeight = 720; w.gamemode = true
+    } else if (id === "1080p") {
+      next.fsr = false; w.gamescope = true; w.gamescopeFullscreen = true
+      w.gamescopeWidth = 1920; w.gamescopeHeight = 1080; w.gamescopeGameWidth = 0; w.gamescopeGameHeight = 0
+    } else if (id === "diagnose") {
+      next.verboseLogs = true; next.showFps = false; w.mangohud = true
+    }
+    next.wrappers = w
+    edited(next)
+  }
   Component.onCompleted: loadRows()
 
   // gamescope, MangoHud, GameMode and the frame limit live in options.wrappers.
@@ -120,7 +148,19 @@ ColumnLayout {
     HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
   }
 
-  Heading { text: "Speed"; Layout.topMargin: 0 }
+  Heading { text: "Presets"; Layout.topMargin: 0 }
+  Note { text: "One click sets the usual choices together; everything can still be changed below. The game keeps its own copy when it has one, otherwise it follows Settings > Linux gaming." }
+  Flow {
+    Layout.fillWidth: true
+    spacing: 6
+    Chip { label: "Default"; tip: "Esync and Fsync on, VSync on, no wrappers"; onClicked: { editor.applyPreset("default"); SoundBridge.play("tap") } }
+    Chip { label: "Performance"; tip: "NTsync on, VSync off, GameMode on"; onClicked: { editor.applyPreset("performance"); SoundBridge.play("tap") } }
+    Chip { label: "720p upscaled to 1080p"; tip: "gamescope renders at 1280×720 and upscales to 1080p with FSR"; onClicked: { editor.applyPreset("720p"); SoundBridge.play("tap") } }
+    Chip { label: "1080p fullscreen"; tip: "gamescope in 1080p full screen"; onClicked: { editor.applyPreset("1080p"); SoundBridge.play("tap") } }
+    Chip { label: "Find problems"; tip: "Verbose Wine logs and an FPS / frame time overlay"; onClicked: { editor.applyPreset("diagnose"); SoundBridge.play("tap") } }
+  }
+
+  Heading { text: "Speed" }
   ToggleRow {
     name: "Esync"
     note: "Faster syncing between a game's threads. Leave it on unless a game freezes or crashes."

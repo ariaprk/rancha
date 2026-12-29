@@ -69,7 +69,8 @@ bool repeats(PadAction action) {
 
 }  // namespace
 
-std::set<PadAction> heldPadActions(const PadSnapshot& snapshot) {
+std::set<PadAction> heldPadActions(const PadSnapshot& snapshot, double stickThreshold) {
+  const double threshold = std::isfinite(stickThreshold) ? std::clamp(stickThreshold, 0.05, 0.99) : kPadStickThreshold;
   std::set<PadAction> held;
   for (int index = 0; index < static_cast<int>(snapshot.buttons.size()); ++index) {
     if (!snapshot.buttons[static_cast<std::size_t>(index)]) continue;
@@ -79,11 +80,11 @@ std::set<PadAction> heldPadActions(const PadSnapshot& snapshot) {
   const double y = snapshot.axes[1];
   // The stick moves along its stronger direction only (no diagonals).
   if (std::abs(x) >= std::abs(y)) {
-    if (x <= -kPadStickThreshold) held.insert(PadAction::Left);
-    else if (x >= kPadStickThreshold) held.insert(PadAction::Right);
-  } else if (y <= -kPadStickThreshold) {
+    if (x <= -threshold) held.insert(PadAction::Left);
+    else if (x >= threshold) held.insert(PadAction::Right);
+  } else if (y <= -threshold) {
     held.insert(PadAction::Up);
-  } else if (y >= kPadStickThreshold) {
+  } else if (y >= threshold) {
     held.insert(PadAction::Down);
   }
   return held;

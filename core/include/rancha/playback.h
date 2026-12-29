@@ -46,4 +46,13 @@ bool previousRestartsTrack(double position);
 // mm:ss, or h:mm:ss from one hour. Negative or NaN gives "0:00".
 std::string formatTime(double seconds);
 
+// Equalizer preset names the settings offer (besides "custom" which is never stored here).
+// "off" and "flat" give no filter at all; the others are 10-band curves.
+bool isEqualizerPreset(std::string_view preset);
+
+// The mpv audio filter graph for a preset (a chain of ffmpeg "equalizer" filters, for mpv's
+// `af=lavfi=[...]`): "equalizer=f=31:t=q:w=1:g=4.0,equalizer=...". Empty for off, flat or an
+// unknown name (the player then clears its audio filters).
+std::string equalizerFilter(std::string_view preset);
+
 } // namespace rancha::playback

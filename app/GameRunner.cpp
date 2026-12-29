@@ -46,6 +46,25 @@ QProcessEnvironment environmentWith(const rancha::EnvVars& extra) {
 }
 
 #ifdef Q_OS_WIN
+// Posts WM_CLOSE to every visible top-level window of the process (the same as pressing its X button), so the game
+// can save and quit cleanly. False when it has no window to ask (a console tool, or a launcher that hides itself).
+bool requestClose(DWORD pid) {
+  struct Search {
+    DWORD pid;
+    bool posted;
+  } search{pid, false};
+  EnumWindows(
+      [](HWND window, LPARAM param) -> BOOL {
+        auto* s = reinterpret_cast<Search*>(param);
+        DWORD owner = 0;
+        GetWindowThreadProcessId(window, &owner);
+        if (owner == s->pid && IsWindowVisible(window) && PostMessageW(window, WM_CLOSE, 0, 0)) s->posted = true;
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&search));
+  return search.posted;
+}
+
 DWORD priorityClass(rancha::ProcessPriority priority) {
   switch (priority) {
     case rancha::ProcessPriority::High: return HIGH_PRIORITY_CLASS;
@@ -182,12 +201,31 @@ std::string GameRunner::run(Job job) {
     auto* setup = new QProcess(this);
     setup->setProgram(q(job.setup.front()));
     setup->setArguments(qtArgs(job.setup, 1));
+    if (!job.start.plan.cwd.empty()) setup->setWorkingDirectory(q(job.start.plan.cwd));
     setup->setProcessEnvironment(environmentWith(job.setupEnv));
-    setup->setProcessChannelMode(QProcess::ForwardedChannels);
     const QString name = q(job.setupName.empty() ? job.setup.front() : job.setupName);
+    // Its output goes into the start's log under the header; without a log it is forwarded as before.
+    bool headerWritten = false;
+    if (!job.logPath.empty()) {
+      const QString path = q(job.logPath);
+      QDir().mkpath(QFileInfo(path).absolutePath());
+      QFile log(path);
+      if (log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        for (const std::string& line : job.logHeader) log.write(QByteArray::fromStdString(line + "\n"));
+        log.write("----\n");
+        headerWritten = log.error() == QFileDevice::NoError;
+        log.close();
+      }
+      if (headerWritten) {
+        setup->setStandardOutputFile(path, QIODevice::Append);
+        setup->setStandardErrorFile(path, QIODevice::Append);
+      }
+    }
+    if (!headerWritten) setup->setProcessChannelMode(QProcess::ForwardedChannels);
     Job rest = job;
     rest.setup.clear();
     rest.setupEnv.clear();
+    rest.logHeaderWritten = headerWritten;
     connect(setup, &QProcess::finished, this, [this, setup, rest, name](int code, QProcess::ExitStatus status) {
       setup->deleteLater();
       if (status != QProcess::NormalExit || code != 0)
@@ -222,7 +260,11 @@ std::string GameRunner::run(Job job) {
   connect(process, &QProcess::errorOccurred, this, [this, process, job](QProcess::ProcessError error) {
     if (error != QProcess::FailedToStart) return;  // a crash still ends in finished()
     process->deleteLater();
-    emit failed(QStringLiteral("Could not run the command before the game: %1").arg(q(job.start.before.front())));
+    // Like a failed setup step: the failure is told and the game still starts without it.
+    emit failed(QStringLiteral("Could not run the command before the game: %1; the game starts without it.")
+                    .arg(q(job.start.before.front())));
+    const std::string message = startGame(job);
+    if (!message.empty()) emit failed(q(message));
   });
   process->start();
   return {};
@@ -283,14 +325,21 @@ std::string GameRunner::startNormal(const Job& job, qint64* pid) {
   process.setWorkingDirectory(q(plan.cwd));
   process.setProcessEnvironment(environmentWith(job.extraEnv));
   if (!job.logPath.empty()) {
-    // The header first (replacing the last start's log), then the game's stdout and stderr after it.
+    // The header first (replacing the last start's log), then the game's stdout and stderr after it. When the setup
+    // step ran first (winetricks), the header and its output are already at the top of the file.
     const QString path = q(job.logPath);
     QDir().mkpath(QFileInfo(path).absolutePath());
-    QFile log(path);
-    if (log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-      for (const std::string& line : job.logHeader) log.write(QByteArray::fromStdString(line + "\n"));
-      log.write("----\n");
-      log.close();
+    bool ready = job.logHeaderWritten;
+    if (!ready) {
+      QFile log(path);
+      if (log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        for (const std::string& line : job.logHeader) log.write(QByteArray::fromStdString(line + "\n"));
+        log.write("----\n");
+        ready = log.error() == QFileDevice::NoError;
+        log.close();
+      }
+    }
+    if (ready) {
       process.setStandardOutputFile(path, QIODevice::Append);
       process.setStandardErrorFile(path, QIODevice::Append);
     }
@@ -462,10 +511,26 @@ bool GameRunner::stopItem(const std::string& itemId) {
       continue;
     }
 #ifdef Q_OS_WIN
-    bool ended = false;
-    if (watch.handle) ended = TerminateProcess(static_cast<HANDLE>(watch.handle), 1) != 0;
-    if (!ended && watch.pid > 0) {
-      if (HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(watch.pid))) {
+    // Ask the game's windows to close first (it can save); a game that does not close within 3 seconds is ended.
+    const qint64 pid = watch.pid;
+    if (pid > 0 && requestClose(static_cast<DWORD>(pid))) {
+      QTimer::singleShot(3000, this, [this, itemId, pid] {
+        bool stillRunning = false;
+        for (const Watch& current : watches_) {
+          if (current.itemId == itemId && !current.external && current.pid == pid) {
+            stillRunning = true;
+            break;
+          }
+        }
+        if (!stillRunning) return;
+        if (HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid))) {
+          TerminateProcess(process, 1);
+          CloseHandle(process);
+        }
+        QTimer::singleShot(300, this, [this] { poll(); });
+      });
+    } else if (pid > 0) {  // no window to ask (a console tool): end it at once
+      if (HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid))) {
         TerminateProcess(process, 1);
         CloseHandle(process);
       }
@@ -512,10 +577,10 @@ bool GameRunner::minimizeWindow() {
     }
   }
   while (window && window->transientParent()) window = window->transientParent();
-  if (!window) return false;
-  if (minimizedGames_ == 0 && window->visibility() != QWindow::Minimized) {
+  if (!window || !window->isVisible()) return false;  // hidden in the tray: there is nothing to minimize
+  if (minimizedGames_ == 0) {
     window_ = window;
-    savedVisibility_ = window->visibility();
+    savedVisibility_ = window->visibility();  // also when it was already minimized, so it stays minimized afterwards
   }
   window->showMinimized();
   return true;
@@ -587,9 +652,9 @@ void GameRunner::poll() {
 
 void GameRunner::restoreWindow() {
   if (!window_) return;
-  const bool hidden = savedVisibility_ == QWindow::Minimized || savedVisibility_ == QWindow::Hidden ||
-                      savedVisibility_ == QWindow::AutomaticVisibility;
-  window_->setVisibility(hidden ? QWindow::Windowed : savedVisibility_);
+  if (savedVisibility_ == QWindow::Minimized) return;  // already minimized before the game: leave it as it was
+  const bool unknown = savedVisibility_ == QWindow::Hidden || savedVisibility_ == QWindow::AutomaticVisibility;
+  window_->setVisibility(unknown ? QWindow::Windowed : savedVisibility_);
   window_->raise();
   window_->requestActivate();
 }

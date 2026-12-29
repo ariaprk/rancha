@@ -29,6 +29,7 @@ class GameRunner : public QObject {
     // (the system info and the launch command). "" = the output is not kept.
     std::string logPath;
     std::vector<std::string> logHeader;
+    bool logHeaderWritten = false;  // the header is already at the top of the log (written before the setup step)
     // Run before everything else (the winetricks verbs the prefix still lacks): the command and its arguments, and
     // its own variables. The rest of the job follows once it has finished, also when it failed. Empty = none.
     std::vector<std::string> setup;
@@ -41,7 +42,8 @@ class GameRunner : public QObject {
   /// "" = started, or it will start once the command before it is done (a later failure is sent as failed()).
   std::string run(Job job);
   /// Stops a running watched game of this library item (SIGTERM to its process group, then SIGKILL after a while
-  /// on Linux; TerminateProcess on Windows). True when a watched game of that item was found.
+  /// on Linux; on Windows its windows get WM_CLOSE first, then TerminateProcess after 3 seconds). True when a
+  /// watched game of that item was found.
   bool stopItem(const std::string& itemId);
 
  signals:

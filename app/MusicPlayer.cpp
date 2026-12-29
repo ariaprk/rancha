@@ -47,6 +47,9 @@ MusicPlayer::MusicPlayer(QObject* parent) : QObject(parent) {
     replayGain_ = pb::parseReplayGain(s.musicReplayGain);
     gapless_ = s.musicGapless;
     crossfade_ = pb::clampCrossfadeSeconds(s.musicCrossfade);
+    audioDevice_ = s.musicAudioDevice;
+    audioExclusive_ = s.musicAudioExclusive;
+    equalizer_ = s.musicEqualizer;
     restoreQueue(s.musicQueue);
   }
 
@@ -284,6 +287,12 @@ void MusicPlayer::applyPlaybackOptions(int deck) {
   if (!h) return;
   mpv_set_property_string(h, "replaygain", pb::replayGainToMpv(replayGain_));
   mpv_set_property_string(h, "gapless-audio", gapless_ ? "yes" : "no");
+  // Output device ("auto" lets mpv pick the system default), exclusive mode and the equalizer preset.
+  mpv_set_property_string(h, "audio-device", audioDevice_.empty() ? "auto" : audioDevice_.c_str());
+  mpv_set_property_string(h, "audio-exclusive", audioExclusive_ ? "yes" : "no");
+  const std::string eq = pb::equalizerFilter(equalizer_);
+  const std::string af = eq.empty() ? std::string() : "lavfi=[" + eq + "]";
+  mpv_set_property_string(h, "af", af.c_str());
 #else
   (void)deck;
 #endif
@@ -370,6 +379,11 @@ void MusicPlayer::onSongEnded(int deck) {
     if (stopAfter_) {
       stopAfter_ = false;
       emit modeChanged();
+    }
+    if (fromUser_) {
+      // The queued song has played: it must not come back as the queue's first song at the next launch.
+      fromUser_ = false;
+      saveQueue();
     }
     stopDeck(deck);
     loaded_ = false;
@@ -792,7 +806,8 @@ QVariantMap MusicPlayer::nextUp() const {
     return QVariantMap{{QStringLiteral("path"), path},
                        {QStringLiteral("itemId"), fromStd(e.itemId)},
                        {QStringLiteral("title"), label.value(0).isEmpty() ? fileTitle(path) : label.value(0)},
-                       {QStringLiteral("artist"), label.value(1)}};
+                       {QStringLiteral("artist"), label.value(1)},
+                       {QStringLiteral("duration"), e.duration}};
   };
   // A queued song comes first, even over repeat-one (the same order the player follows).
   if (queueOn() && !upNext_.empty()) return mapEntry(upNext_.front());
@@ -845,10 +860,57 @@ void MusicPlayer::moveEntry(int from, int to) {
 }
 
 void MusicPlayer::clearQueue() {  // the playing song goes on
+  if (upNext_.empty()) return;
+  cleared_ = upNext_;  // kept for undoClearQueue() (the queue pane's Undo button)
+  hasCleared_ = true;
   upNext_.clear();
   refreshPreload();
   saveQueue();
   emit queueChanged();
+}
+
+void MusicPlayer::undoClearQueue() {
+  if (!hasCleared_ || cleared_.empty()) return;
+  std::vector<rancha::QueueEntry> restored = std::move(cleared_);
+  cleared_.clear();
+  hasCleared_ = false;
+  // Songs queued since the clear stay behind the restored ones; queued ids never repeat (nextUserId_ only grows).
+  for (rancha::QueueEntry& e : upNext_) restored.push_back(std::move(e));
+  upNext_ = std::move(restored);
+  refreshPreload();
+  saveQueue();
+  emit queueChanged();
+}
+
+QVariantList MusicPlayer::audioDevices() const {
+  QVariantList out;
+#if RANCHA_HAVE_MPV
+  mpv_handle* h = decks_[0].handle;
+  if (!h) return out;
+  mpv_node node;
+  if (mpv_get_property(h, "audio-device-list", MPV_FORMAT_NODE, &node) < 0) return out;
+  if (node.format == MPV_FORMAT_NODE_ARRAY && node.u.list) {
+    for (int i = 0; i < node.u.list->num; ++i) {
+      mpv_node& item = node.u.list->values[i];
+      if (item.format != MPV_FORMAT_NODE_MAP || !item.u.list) continue;
+      QString name;
+      QString label;
+      for (int j = 0; j < item.u.list->num; ++j) {
+        if (!item.u.list->keys || !item.u.list->keys[j]) continue;
+        const std::string key = item.u.list->keys[j];
+        mpv_node& value = item.u.list->values[j];
+        if (value.format != MPV_FORMAT_STRING || !value.u.string) continue;
+        if (key == "name") name = fromStd(value.u.string);
+        else if (key == "description") label = fromStd(value.u.string);
+      }
+      if (name.isEmpty() || name == QLatin1String("auto")) continue;  // Automatic is the first choice in QML
+      out.append(QVariantMap{{QStringLiteral("name"), name},
+                             {QStringLiteral("label"), label.isEmpty() ? name : label}});
+    }
+  }
+  mpv_free_node_contents(&node);
+#endif
+  return out;
 }
 
 void MusicPlayer::togglePause() {
@@ -963,6 +1025,9 @@ void MusicPlayer::reloadSettings() {
   replayGain_ = pb::parseReplayGain(s.musicReplayGain);
   gapless_ = s.musicGapless;
   crossfade_ = pb::clampCrossfadeSeconds(s.musicCrossfade);
+  audioDevice_ = s.musicAudioDevice;
+  audioExclusive_ = s.musicAudioExclusive;
+  equalizer_ = s.musicEqualizer;
   for (int i = 0; i < 2; ++i) applyPlaybackOptions(i);
   if (crossfadeOn()) {
     ticker_.start();

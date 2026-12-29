@@ -22,6 +22,7 @@
 #include "ReaderBridge.h"
 #include "rancha/cover_store.h"
 #include "rancha/database.h"
+#include "rancha/game_stats.h"
 #include "rancha/item.h"
 #include "rancha/item_repository.h"
 #include "rancha/library_query.h"
@@ -45,6 +46,9 @@ class LibraryModel : public QAbstractListModel {
   Q_PROPERTY(QVariantList breadcrumb READ breadcrumb NOTIFY locationChanged)  // [{id, name}] from the top down
   Q_PROPERTY(QVariantList sections READ sections NOTIFY dataReset)            // the top-level folders [{id, name, hue}]
   Q_PROPERTY(QString sortMode READ sortMode WRITE setSortMode NOTIFY sortModeChanged)
+  // Store filter of the Games section: "" = all, "__manual__" = games added by hand (no store), else a store name.
+  Q_PROPERTY(QString storeFilter READ storeFilter WRITE setStoreFilter NOTIFY storeFilterChanged)
+  Q_PROPERTY(QStringList availableStores READ availableStores NOTIFY storeFilterChanged)
   Q_PROPERTY(int totalCount READ totalCount NOTIFY dataReset)  // all items in the library
   Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY locationChanged)        // the history has a place behind
   Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY locationChanged)  // a Back can be undone
@@ -110,6 +114,9 @@ class LibraryModel : public QAbstractListModel {
   QVariantList sections() const;
   QString sortMode() const { return QString::fromLatin1(rancha::toString(sort_)); }
   void setSortMode(const QString& value);
+  QString storeFilter() const { return storeFilter_; }
+  void setStoreFilter(const QString& value);
+  QStringList availableStores() const;
   int totalCount() const { return static_cast<int>(items_.size()); }
   bool canGoBack() const { return !history_.back.empty(); }
   bool canGoForward() const { return !history_.forward.empty(); }
@@ -229,6 +236,7 @@ class LibraryModel : public QAbstractListModel {
   // ---- the game screen and missing files
   Q_INVOKABLE bool opensGameScreen(const QString& id) const;    // a game (not an app in the Applications section)
   Q_INVOKABLE QString lastPlayedText(const QString& id) const;  // "Not played yet", "Played 3 days ago"...
+  Q_INVOKABLE QString playtimeText(const QString& id) const;       // "2 h 15 min", "—" when never played
   Q_INVOKABLE void checkMissing();                              // looks again which files are gone (window focus)
   // "Locate file…" / "Locate folder…": points the item at its new place. Returns "" or the error text.
   Q_INVOKABLE QString relocate(const QString& id, const QUrl& url);
@@ -287,6 +295,7 @@ class LibraryModel : public QAbstractListModel {
  signals:
   void locationChanged();
   void sortModeChanged();
+  void storeFilterChanged();
   void dataReset();
   // A folder import finished (after dataReset) / files were added: the music page puts these songs
   // in the open playlist (also songs that were in the library already).
@@ -330,6 +339,7 @@ class LibraryModel : public QAbstractListModel {
   bool saveHidden(QString* error);         // writes hidden-games.json atomically
   std::vector<rancha::Item> withoutHidden(std::vector<rancha::Item> items);
   void setItemRunning(const QString& id, bool running);
+  void recordGameSession(const QString& id);  // the game closed: its running time goes into game-stats.json
   void selectionUpdated();
   struct StoreUiState {
     bool known = false;
@@ -375,6 +385,7 @@ class LibraryModel : public QAbstractListModel {
   QString title_;
   bool flat_ = false;
   rancha::SortMode sort_ = rancha::SortMode::Custom;
+  QString storeFilter_;
   rancha::Selection selection_;
   std::unique_ptr<rancha::db::Database> db_;  // open while the real library is shown
   std::unique_ptr<rancha::ItemRepository> repo_;
@@ -390,6 +401,8 @@ class LibraryModel : public QAbstractListModel {
   QSet<QString> hiddenKeys_;            // pathKey(target) of hidden launchable items
   QVariantList hiddenEntries_;          // [{key, name, target, store, cover, itemId}] shown by HiddenGamesDialog
   QSet<QString> runningIds_;            // item ids of games GameRunner is watching
+  std::unique_ptr<rancha::GameStatsStore> gameStats_;  // playtime per item (game-stats.json)
+  QHash<QString, qint64> gameStartedMs_;  // when each running game started (ms since 1970)
   QString lastSavedId_;  // saveItem's last item (lastSavedId)
   QString pendingVideoChoiceId_;  // waiting for answerVideoChoice()
   QString pendingVideoChoicePath_;

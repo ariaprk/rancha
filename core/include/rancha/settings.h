@@ -75,7 +75,7 @@ struct Settings {
   // The fields above are the defaults for tabs that have no entry yet.
   std::map<std::string, std::string> sectionViewModes;
   std::map<std::string, int> sectionCardSizes;
-  std::string sort = "custom";      // custom | name | nameDesc | added | addedOld | opened | type
+  std::string sort = "custom";      // custom | name | nameDesc | added | addedOld | opened | type | played | store
   std::string motion = "full";      // full | subtle | off
   bool sidebarCollapsed = false;
   int uiScale = 100;
@@ -134,6 +134,20 @@ struct Settings {
   std::vector<std::string> musicLyricSources{"local", "lrclib", "lrcmux", "lyricsovh"};  // order = priority
   bool musicLyricsAutoFetch = false;  // look online when a song has no lyrics
   bool musicWatchFolders = true;     // songs added to imported folders show up on their own
+  // Qt app only: mpv audio output and equalizer.
+  std::string musicAudioDevice;           // mpv audio-device name; "" = automatic
+  bool musicAudioExclusive = false;       // exclusive audio output (no mixing with other programs)
+  std::string musicEqualizer = "off";     // off | flat | bass | bassCut | treble | vocal | rock | pop | electronic
+  // Qt app only: the controller (Settings > Controller).
+  bool gamepadNavigation = false;         // the controller also drives the library and the game screen
+  bool gamepadOpenBigPicture = false;     // open Big Picture when a controller connects
+  std::string gamepadGlyphs = "auto";     // auto | xbox | playstation | nintendo | steam
+  std::string gamepadConfirm = "auto";    // auto | south | east
+  std::string gamepadPreset = "default";  // default | bumperJumper | souls | nintendo | custom
+  std::string gamepadMapping = "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15";  // logical button -> physical button
+  bool gamepadVibration = true;
+  int gamepadVibrationStrength = 100;     // 0..100
+  int gamepadDeadzone = 55;               // left stick threshold in percent (20..90)
   // Qt app only: the user queue (songs added with Add to queue / Play next and not played yet, and the queued song
   // that was playing), kept between launches: [{path, itemId, title, artist, duration}].
   nlohmann::json musicQueue = nlohmann::json::array();

@@ -60,6 +60,8 @@ class MusicPlayer : public QObject {
   // The user queue, only what the user added: [{id, path, itemId, title, artist, current}] (ids are strings: QML numbers cannot hold every
   // 64-bit id).
   Q_PROPERTY(QVariantList queue READ queue NOTIFY queueChanged)
+  // True right after "Clear the queue": the cleared songs can be put back with undoClearQueue().
+  Q_PROPERTY(bool canUndoClearQueue READ canUndoClearQueue NOTIFY queueChanged)
   Q_PROPERTY(int currentIndex READ currentIndex NOTIFY queueChanged)
   Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
@@ -105,6 +107,10 @@ class MusicPlayer : public QObject {
   Q_INVOKABLE void removeAt(int index);
   Q_INVOKABLE void moveEntry(int from, int to);
   Q_INVOKABLE void clearQueue();
+  Q_INVOKABLE void undoClearQueue();  // puts the songs cleared last back at the front of the queue
+  bool canUndoClearQueue() const { return hasCleared_ && !cleared_.empty(); }
+  // mpv's audio outputs: [{name, label}] (the label is the description mpv shows). Empty without libmpv.
+  Q_INVOKABLE QVariantList audioDevices() const;
 
   Q_INVOKABLE void togglePause();
   Q_INVOKABLE void play();
@@ -200,6 +206,8 @@ class MusicPlayer : public QObject {
 
   rancha::PlayQueue queue_;                 // the list playback goes on with when the user queue is empty
   std::vector<rancha::QueueEntry> upNext_;  // the user queue
+  std::vector<rancha::QueueEntry> cleared_;  // the songs "Clear the queue" removed, for undo
+  bool hasCleared_ = false;
   std::uint64_t nextUserId_ = std::uint64_t{1} << 62;  // user queue ids, apart from queue_'s
   rancha::QueueEntry cur_;
   bool hasCur_ = false;
@@ -216,6 +224,9 @@ class MusicPlayer : public QObject {
   rancha::playback::ReplayGain replayGain_ = rancha::playback::ReplayGain::Track;
   bool gapless_ = true;
   int crossfade_ = 0;
+  std::string audioDevice_;      // mpv audio-device; "" = automatic
+  bool audioExclusive_ = false;
+  std::string equalizer_ = "off";
 
   QString title_, artist_, album_;
   bool hasCover_ = false;

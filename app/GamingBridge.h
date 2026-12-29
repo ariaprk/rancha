@@ -6,6 +6,7 @@
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
+#include <atomic>
 #include <vector>
 
 #include "rancha/gaming_settings.h"
@@ -44,6 +45,8 @@ class GamingBridge : public QObject {
   Q_PROPERTY(int fsrMin READ fsrMin CONSTANT)
   Q_PROPERTY(int fsrMax READ fsrMax CONSTANT)
   Q_PROPERTY(int maxEnvVars READ maxEnvVars CONSTANT)
+  Q_PROPERTY(bool prefixBusy READ prefixBusy NOTIFY prefixesChanged)
+  Q_PROPERTY(QString prefixError READ prefixError NOTIFY prefixesChanged)
 
  public:
   explicit GamingBridge(QObject* parent = nullptr);
@@ -103,6 +106,25 @@ class GamingBridge : public QObject {
   Q_INVOKABLE QString clearGameShaderCache(const QString& id) const;
   Q_INVOKABLE QString clearGlobalShaderCache() const;
 
+  // ---- last log (R10): the output of a game's last start, shown on the game screen
+  /// The game's last log (tail if very long), "" when it has not been started through Rancha yet.
+  Q_INVOKABLE QString lastLog(const QString& id) const;
+  Q_INVOKABLE QString logPath(const QString& id) const;
+  Q_INVOKABLE void copyText(const QString& text) const;
+
+  // ---- prefix manager (R10, Irori-inspired): list prefixes, back them up and restore them
+  // [{name, gameId, path, exists, sizeBytes, files, template}]
+  Q_INVOKABLE QVariantList prefixes() const;
+  // [{path, name, created (unix seconds), sizeBytes}] newest first.
+  Q_INVOKABLE QVariantList listPrefixBackups(const QString& id) const;
+  /// Starts copying the game's prefix into the backup folder. "" = started; the result arrives with prefixesChanged.
+  Q_INVOKABLE QString backupPrefix(const QString& id);
+  /// Starts putting a backup back as the game's prefix (the current prefix is kept aside until the copy works).
+  Q_INVOKABLE QString restorePrefixBackup(const QString& id, const QString& backupPath);
+  Q_INVOKABLE QString deletePrefixBackup(const QString& backupPath);
+  bool prefixBusy() const { return prefixBusy_.load(); }
+  QString prefixError() const { return prefixError_; }
+
   Q_INVOKABLE bool runsWithWine(const QString& path) const;  // a Windows program (.exe)
   Q_INVOKABLE bool isEnvName(const QString& key) const;
   Q_INVOKABLE bool folderExists(const QString& path) const;
@@ -119,6 +141,7 @@ class GamingBridge : public QObject {
  signals:
   void changed();
   void buildsChanged();
+  void prefixesChanged();
 
  private:
   QString commit(const rancha::GamingSettings& next);
@@ -130,4 +153,6 @@ class GamingBridge : public QObject {
                             {QStringLiteral("gamemode"), QString()}};
   bool scanned_ = false;
   int scannedGeneration_ = 0;  // toolsGeneration() at the last scan
+  std::atomic<bool> prefixBusy_{false};
+  QString prefixError_;
 };
