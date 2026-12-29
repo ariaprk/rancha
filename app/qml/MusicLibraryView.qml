@@ -213,7 +213,7 @@ Item {
     readonly property bool hot: cardDrop.containsDrag
     width: 176
     height: 84
-    radius: 12
+    radius: ThemeBridge.radius
     color: hot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
                : cardArea.containsMouse ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.15)
                : ThemeBridge.surface

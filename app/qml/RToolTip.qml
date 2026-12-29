@@ -62,9 +62,22 @@ Popup {
     font.weight: Font.Medium
   }
   background: Rectangle {
-    radius: 8
+    radius: ThemeBridge.radiusSmall
     color: ThemeBridge.surface2
     border.width: 1
     border.color: ThemeBridge.border
+    Rectangle {  // the aero look: a gloss over the top half (ThemeBridge.buttonLook / surfaceLook)
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.margins: 1
+      height: parent.height * 0.5
+      radius: ThemeBridge.radiusSmall
+      visible: ThemeBridge.surfaceLook === "aero"
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.3) }
+        GradientStop { position: 1.0; color: "transparent" }
+      }
+    }
   }
 }

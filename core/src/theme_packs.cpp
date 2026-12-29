@@ -28,6 +28,32 @@ std::string textOf(const json& object, const char* key, std::size_t max) {
   return clip(it->get<std::string>(), max);
 }
 
+// An asset path inside the pack: relative, no "..", no backslash or drive colon, no hidden name, and a picture or font extension.
+bool validThemeAssetPath(const std::string& p) {
+  if (p.empty() || p.size() > 128 || p.front() == '/' || p.front() == '.') return false;
+  for (const char c : p) {
+    if (c == '\\' || c == ':' || static_cast<unsigned char>(c) < 0x20) return false;
+  }
+  if (p.find("..") != std::string::npos) return false;
+  for (const char* ext : {".ttf", ".otf", ".png", ".jpg", ".jpeg", ".webp", ".svg"}) {
+    const std::string e(ext);
+    if (p.size() <= e.size()) continue;
+    bool same = true;
+    for (std::size_t i = 0; i < e.size() && same; ++i) {
+      const std::size_t at = p.size() - e.size() + i;
+      same = std::tolower(static_cast<unsigned char>(p[at])) == e[i];
+    }
+    if (same) return true;
+  }
+  return false;
+}
+
+bool validSha256(const std::string& text) {
+  return text.size() == 64 && std::all_of(text.begin(), text.end(), [](char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+  });
+}
+
 int hexDigit(char c) {
   if (c >= '0' && c <= '9') return c - '0';
   if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -76,6 +102,64 @@ Rgba withAlpha(const Rgba& c, double alpha) {
   Rgba out = c;
   out.a = alpha;
   return out;
+}
+
+// Reads the optional "style" object of a variant: font family, radii, border width, spacing, text sizes and
+// control heights. Values are clamped to sane ranges. Returns the reason when a value is wrong, or "" when all is fine.
+std::string readStyle(const json& style, ThemeDesign& d) {
+  const auto number = [](const json& object, const char* key, double low, double high, double& out) -> std::string {
+    const auto it = object.find(key);
+    if (it == object.end()) return {};
+    if (!it->is_number() || !std::isfinite(it->get<double>())) return std::string(key) + " must be a number.";
+    out = std::clamp(it->get<double>(), low, high);
+    return {};
+  };
+  const auto optionalNumber = [&number](const json& object, const char* key, double low, double high,
+                                        std::optional<double>& out) -> std::string {
+    double v = 0;
+    const std::string why = number(object, key, low, high, v);
+    if (!why.empty()) return why;
+    if (object.find(key) != object.end()) out = v;
+    return {};
+  };
+
+  const auto font = style.find("fontFamily");
+  if (font != style.end()) {
+    if (!font->is_string()) return "fontFamily must be the name of an installed font, as text.";
+    const std::string name = font->get<std::string>();
+    const bool ok = !name.empty() && name.size() <= 64 && std::all_of(name.begin(), name.end(), [](char c) {
+      const auto u = static_cast<unsigned char>(c);
+      return std::isalnum(u) || u >= 0x80 || c == ' ' || c == '-' || c == '_' || c == '.';
+    });
+    if (!ok) return "fontFamily can only use letters, digits, spaces and - _ . (up to 64 characters).";
+    d.fontFamily = name;
+  }
+  if (auto w = optionalNumber(style, "radius", 0, 32, d.radius); !w.empty()) return w;
+  if (auto w = optionalNumber(style, "radiusSmall", 0, 32, d.radiusSmall); !w.empty()) return w;
+  if (auto w = number(style, "borderWidth", 0, 4, d.borderWidth); !w.empty()) return w;
+
+  const auto spacing = style.find("spacing");
+  if (spacing != style.end()) {
+    if (!spacing->is_object()) return "spacing must be an object (xs, sm, md, lg, xl).";
+    if (auto w = number(*spacing, "xs", 0, 64, d.spacing.xs); !w.empty()) return w;
+    if (auto w = number(*spacing, "sm", 0, 64, d.spacing.sm); !w.empty()) return w;
+    if (auto w = number(*spacing, "md", 0, 64, d.spacing.md); !w.empty()) return w;
+    if (auto w = number(*spacing, "lg", 0, 64, d.spacing.lg); !w.empty()) return w;
+    if (auto w = number(*spacing, "xl", 0, 64, d.spacing.xl); !w.empty()) return w;
+  }
+  const auto text = style.find("text");
+  if (text != style.end()) {
+    if (!text->is_object()) return "text must be an object (small, body).";
+    if (auto w = number(*text, "small", 6, 40, d.type.small); !w.empty()) return w;
+    if (auto w = number(*text, "body", 6, 40, d.type.body); !w.empty()) return w;
+  }
+  const auto controls = style.find("controls");
+  if (controls != style.end()) {
+    if (!controls->is_object()) return "controls must be an object (buttonSmall, button).";
+    if (auto w = number(*controls, "buttonSmall", 16, 80, d.controls.buttonSmall); !w.empty()) return w;
+    if (auto w = number(*controls, "button", 16, 80, d.controls.button); !w.empty()) return w;
+  }
+  return {};
 }
 
 }  // namespace
@@ -254,7 +338,38 @@ std::optional<ThemePack> parseThemePack(std::string_view id, std::string_view te
         if (std::string(key) == "accentFrom") d.accentFrom = *c; else d.accentTo = *c;
       }
     }
+    const auto style = value.find("style");
+    if (style != value.end()) {
+      if (!style->is_object()) return fail("Variant " + variant.id + ": style must be an object.");
+      const std::string styleWhy = readStyle(*style, d);
+      if (!styleWhy.empty()) return fail("Variant " + variant.id + ": " + styleWhy);
+    }
     pack.variants.push_back(std::move(variant));
+  }
+  const auto assets = doc.find("assets");
+  if (assets != doc.end()) {
+    if (format == doc.end() || format->get<long long>() < 3) return fail("\"assets\" needs \"format\": 3.");
+    if (!assets->is_array()) return fail("\"assets\" must be a list.");
+    for (const auto& item : *assets) {
+      if (!item.is_object()) return fail("An asset in \"assets\" is not an object.");
+      ThemeAsset asset;
+      const auto path = item.find("path");
+      if (path == item.end() || !path->is_string() || !validThemeAssetPath(path->get_ref<const std::string&>()))
+        return fail("An asset has no valid \"path\" (a file in the pack folder: .ttf, .otf, .png, .jpg, .webp or .svg).");
+      asset.path = path->get<std::string>();
+      const auto size = item.find("size");
+      if (size == item.end() || !size->is_number_unsigned() || size->get<unsigned long long>() == 0 ||
+          size->get<unsigned long long>() > kThemeAssetLimit)
+        return fail("Asset \"" + asset.path + "\" needs a \"size\" in bytes (1 to 8 MB).");
+      asset.size = size->get<unsigned long long>();
+      const auto sha = item.find("sha256");
+      if (sha == item.end() || !sha->is_string() || !validSha256(sha->get_ref<const std::string&>()))
+        return fail("Asset \"" + asset.path + "\" needs a \"sha256\" (64 lowercase hex digits).");
+      asset.sha256 = sha->get<std::string>();
+      for (const ThemeAsset& other : pack.assets)
+        if (other.path == asset.path) return fail("Two assets have the same path.");
+      pack.assets.push_back(std::move(asset));
+    }
   }
   if (error) error->clear();
   return pack;

@@ -723,7 +723,7 @@ Item {
       visible: head.linkText !== ""
       width: linkRow.implicitWidth + 12
       height: 24
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       color: linkMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08) : "transparent"
       Layout.alignment: Qt.AlignVCenter
       Row {

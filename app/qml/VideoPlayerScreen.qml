@@ -2736,7 +2736,7 @@ Item {
     visible: root.toastVisible
     width: Math.min(toastLabel.implicitWidth + 32, root.width - 48)
     height: toastLabel.implicitHeight + 18
-    radius: 12
+    radius: ThemeBridge.radius
     color: "#f018181f"
     border.width: 1
     border.color: Qt.rgba(1, 1, 1, 0.15)

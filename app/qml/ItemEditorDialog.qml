@@ -676,7 +676,7 @@ Popup {
               Layout.fillWidth: true
               Layout.topMargin: 6
               implicitHeight: acColumn.implicitHeight + 16
-              radius: 8
+              radius: ThemeBridge.radiusSmall
               color: "transparent"
               border.width: 1
               border.color: info.blocks === true ? "#e5484d" : ThemeBridge.border

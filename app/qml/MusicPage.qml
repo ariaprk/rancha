@@ -1749,7 +1749,7 @@ Item {
               Layout.preferredWidth: 52
               Layout.preferredHeight: 52
               Layout.alignment: Qt.AlignVCenter
-              radius: 8
+              radius: ThemeBridge.radiusSmall
               color: page.tint
               clip: true
               Image {

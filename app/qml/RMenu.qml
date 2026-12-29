@@ -28,9 +28,9 @@ Menu {
 
   background: Rectangle {
     implicitWidth: 210
-    radius: 12
+    radius: ThemeBridge.radius
     color: ThemeBridge.surface
-    border.width: 1
+    border.width: ThemeBridge.borderWidth
     border.color: ThemeBridge.surfaceLook === "aero" ? Qt.rgba(1, 1, 1, 0.5) : ThemeBridge.glassBorder
     // box-shadow: 0 18px 44px rgba(0,0,0,.5)
     Rectangle {  // the aero look: a gloss over the top half of the menu (ThemeBridge.surfaceLook)

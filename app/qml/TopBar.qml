@@ -39,6 +39,9 @@ Rectangle {
 
   readonly property bool darkLook: ThemeBridge.isDark
   readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
+  // The aero look (Windows 7): the blue glass title bar is AeroTitleBar above this toolbar; this bar becomes the
+  // pale glass toolbar under it, as in Windows 7 Explorer.
+  readonly property bool aero: ThemeBridge.surfaceLook === "aero"
   readonly property color searchBg: darkLook ? "#1F1F1F" : "#FFFFFF"
   readonly property color searchFg: darkLook ? "#FFFFFF" : ThemeBridge.text
   readonly property color searchDim: darkLook ? "#999999" : ThemeBridge.textDim
@@ -57,6 +60,27 @@ Rectangle {
   implicitHeight: 60
   color: ThemeBridge.topBarColor
   Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
+  Rectangle {  // the aero look (Windows 7): the pale glass toolbar under the blue glass title bar
+    anchors.fill: parent
+    visible: root.aero
+    gradient: Gradient {
+      GradientStop { position: 0.0; color: "#fbfdff" }
+      GradientStop { position: 0.45; color: "#eff6fd" }
+      GradientStop { position: 1.0; color: "#ddeaf8" }
+    }
+  }
+  Rectangle {  // aero: the bright top line of the toolbar glass
+    visible: root.aero
+    anchors { left: parent.left; right: parent.right; top: parent.top }
+    height: 1
+    color: "#ffffff"
+  }
+  Rectangle {  // aero: the blue line under the toolbar
+    visible: root.aero
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+    height: 1
+    color: "#8fb0d0"
+  }
   Rectangle {  // the soft fade under the light bar
     visible: !root.darkLook
     anchors.top: parent.bottom
@@ -160,6 +184,7 @@ Rectangle {
       height: 28
       Icon {
         anchors.centerIn: parent
+        visible: !root.aero
         name: "home"
         size: 26
         lineWidth: 2.3
@@ -168,6 +193,18 @@ Rectangle {
                : ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.tint
         opacity: root.darkStyle ? (homeButton.active || homeArea.containsMouse ? 1.0 : 0.9)
                                 : (homeButton.active || homeArea.containsMouse ? 1.0 : 0.8)
+      }
+      AeroIconBadge {  // the aero look: the Home entry gets the same glass tile as the sidebar entries
+        anchors.centerIn: parent
+        visible: root.aero
+        active: homeButton.active
+        Icon {
+          anchors.centerIn: parent
+          name: "home"
+          size: 17
+          color: "#ffffff"
+          opacity: homeButton.active || homeArea.containsMouse ? 1.0 : 0.92
+        }
       }
     }
     Text {
@@ -260,7 +297,7 @@ Rectangle {
       visible: !root.homeMode
       implicitWidth: 36
       implicitHeight: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       color: root.buttonBg(backArea.containsMouse)
       opacity: LibraryModel.canGoBack ? 1 : (root.darkLook ? 0.35 : 0.4)
       Icon { anchors.centerIn: parent; name: "chevL"; size: 22; lineWidth: 2.4; color: ThemeBridge.text }
@@ -270,7 +307,7 @@ Rectangle {
       visible: !root.homeMode
       implicitWidth: 36
       implicitHeight: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       color: root.buttonBg(forwardArea.containsMouse)
       opacity: LibraryModel.canGoForward ? 1 : (root.darkLook ? 0.35 : 0.4)
       Icon { anchors.centerIn: parent; name: "chevR"; size: 22; lineWidth: 2.4; color: ThemeBridge.text }
@@ -352,7 +389,7 @@ Rectangle {
       visible: root.addSection === "games"
       implicitWidth: 36
       implicitHeight: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       color: root.buttonBg(hiddenArea.containsMouse)
       Icon { anchors.centerIn: parent; name: "eye"; size: 22; lineWidth: 2; color: ThemeBridge.text }
       MouseArea { id: hiddenArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.hiddenGamesClicked() }
@@ -362,7 +399,7 @@ Rectangle {
       visible: root.addSection === "games"
       implicitWidth: 36
       implicitHeight: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       color: root.buttonBg(storesArea.containsMouse)
       Icon { anchors.centerIn: parent; name: "store"; size: 22; lineWidth: 2; color: ThemeBridge.text }
       MouseArea { id: storesArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.manageStoresClicked() }
@@ -379,11 +416,12 @@ Rectangle {
       Layout.maximumWidth: 270
       Layout.minimumWidth: 64
       implicitHeight: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       color: root.searchBg
       Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
       border.width: searchField.activeFocus ? 2 : 0
       border.color: ThemeBridge.accentColor
+      AeroGloss { }  // the aero look: a gloss on the search box
       Icon { id: searchIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 20; color: root.searchDim }
       TextField {
         id: searchField
@@ -434,7 +472,7 @@ Rectangle {
       visible: inFolder && !LibraryModel.tabSearch && LibraryModel.query.trim() !== ""
       implicitWidth: hereText.implicitWidth + 20
       implicitHeight: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       color: LibraryModel.searchHere ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.25)
                                      : root.buttonBg(false)
       Text {
@@ -452,7 +490,7 @@ Rectangle {
       visible: root.width > 1150 && !root.musicMode
       implicitWidth: 36
       implicitHeight: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       readonly property int chosen: LibraryModel.selectedTags.length
       color: chosen > 0 ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
                         : root.buttonBg(tagArea.containsMouse)
@@ -490,7 +528,7 @@ Rectangle {
       visible: !root.musicMode
       implicitWidth: 36
       implicitHeight: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       color: root.buttonBg(sortArea.containsMouse)
       Icon { anchors.centerIn: parent; name: "sort"; size: 22; lineWidth: 2; color: ThemeBridge.textDim }
       MouseArea { id: sortArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sortMenu.popup() }
@@ -520,7 +558,7 @@ Rectangle {
       visible: root.addVisible
       implicitWidth: root.width < 1010 ? 36 : addRow.implicitWidth + 24
       implicitHeight: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       gradient: Gradient {
         GradientStop { position: 0.0; color: ThemeBridge.accentFrom }
         GradientStop { position: 1.0; color: ThemeBridge.accentTo }
@@ -567,6 +605,7 @@ Rectangle {
     }
 
     MiniPlayer { open: root.miniPlayerOn; compact: root.width < 1150; Layout.alignment: Qt.AlignVCenter; Layout.leftMargin: 2 }
-    WindowControls { Layout.leftMargin: root.miniPlayerOn ? 4 : 10 }
+    // In the aero look the window buttons live in the blue glass title bar (AeroTitleBar), as on Windows 7.
+    WindowControls { visible: !root.aero; Layout.leftMargin: root.miniPlayerOn ? 4 : 10 }
   }
 }

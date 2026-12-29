@@ -136,10 +136,17 @@ qt_add_qml_module(rancha
     qml/MoveDialog.qml
     qml/HiddenGamesDialog.qml
     qml/DeleteDialog.qml
+    qml/RestartThemeDialog.qml
     qml/BulkTagDialog.qml
     qml/ItemMenu.qml
     qml/RMenu.qml
     qml/SurfaceGloss.qml
+    qml/AeroGloss.qml
+    qml/AeroIconBadge.qml
+    qml/AeroTitleBar.qml
+    qml/AeroFrame.qml
+    qml/GlassBlur.qml
+    qml/RProgressBar.qml
     qml/RMenuItem.qml
     qml/RMenuSeparator.qml
     qml/GameScreen.qml
@@ -296,6 +303,14 @@ if(WIN32)
   endif()
 endif()
 target_link_libraries(rancha PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Pdf Qt6::Network Qt6::GuiPrivate Qt6::Widgets Qt6::OpenGL rancha_core)
+
+# Dev builds only: with -DRANCHA_DEV_THEME_LOADING=ON, the RANCHA_DEV_THEMES environment variable can point at a
+# folder of theme packs (for example rancha-store/themes) that is loaded from the working tree, without a release.
+option(RANCHA_DEV_THEME_LOADING "Dev builds: load theme packs from the folder in the RANCHA_DEV_THEMES variable" OFF)
+if(RANCHA_DEV_THEME_LOADING)
+  target_compile_definitions(rancha PRIVATE RANCHA_DEV_THEMES_ENABLED=1)
+  message(STATUS "Rancha: dev theme loading is on (RANCHA_DEV_THEMES folder)")
+endif()
 
 # SDL2 for the game controller (zlib license). Optional: without it Big Picture still works with
 # the keyboard and the mouse, and GamepadWatcher reports `available: false`.

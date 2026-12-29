@@ -1,8 +1,11 @@
 #include "ThemeBridge.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QPalette>
 #include <QStandardPaths>
@@ -13,6 +16,7 @@
 #include <algorithm>
 
 #include "SettingsAccess.h"
+#include "rancha/skin.h"
 #include "rancha/version.h"
 
 namespace {
@@ -84,20 +88,19 @@ void ThemeBridge::rescanPacks() {
 }
 
 void ThemeBridge::scanPacks() {
+  for (const int fontId : packFontIds_) QFontDatabase::removeApplicationFont(fontId);
+  packFontIds_.clear();
   loaded_.clear();
   packs_.clear();
   addPack(QStringLiteral(":/themes/rancha"), QStringLiteral("rancha"), true);
-  const QDir dir(themesFolder());
-  for (const QFileInfo& folder : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-    const QString id = folder.fileName();
-    if (id == QLatin1String("rancha")) {
-      packs_.append(QVariantMap{{"id", id}, {"name", id}, {"author", QString()}, {"description", QString()},
-                                {"builtIn", false}, {"error", tr("Rancha's own theme pack has this name; rename the folder.")},
-                                {"variants", QVariantList{}}});
-      continue;
-    }
-    addPack(folder.absoluteFilePath(), id, false);
-  }
+#ifdef RANCHA_DEV_THEMES_ENABLED
+  // Dev builds only (CMake RANCHA_DEV_THEME_LOADING=ON): RANCHA_DEV_THEMES=<folder> loads the packs in that folder,
+  // for example rancha-store/themes from a working tree, before the installed ones. Their minRancha is not checked,
+  // so a theme can be tested before its release is published. Packs from there are marked "(dev)".
+  const QString devFolder = QString::fromLocal8Bit(qgetenv("RANCHA_DEV_THEMES"));
+  if (!devFolder.isEmpty()) scanFolder(devFolder, true);
+#endif
+  scanFolder(themesFolder(), false);
   // Rancha's pack first, then by name; the broken ones last.
   if (packs_.size() > 1) {
     std::stable_sort(packs_.begin() + 1, packs_.end(), [](const QVariant& a, const QVariant& b) {
@@ -109,7 +112,27 @@ void ThemeBridge::scanPacks() {
   }
 }
 
-void ThemeBridge::addPack(const QString& folder, const QString& id, bool builtIn) {
+void ThemeBridge::scanFolder(const QString& root, bool dev) {
+  const QDir dir(root);
+  for (const QFileInfo& folder : dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    const QString id = folder.fileName();
+    // Dev folder: skip templates ("_template") and Rancha's own pack, which is always the built-in one.
+    if (dev && (id.startsWith(QLatin1Char('_')) || id == QLatin1String("rancha"))) continue;
+    if (id == QLatin1String("rancha")) {
+      packs_.append(QVariantMap{{"id", id}, {"name", id}, {"author", QString()}, {"description", QString()},
+                                {"builtIn", false}, {"error", tr("Rancha's own theme pack has this name; rename the folder.")},
+                                {"variants", QVariantList{}}});
+      continue;
+    }
+    // A dev pack with this id is loaded first, so the installed pack with the same id is skipped.
+    const bool taken = std::any_of(packs_.begin(), packs_.end(), [&id](const QVariant& v) {
+      return v.toMap().value(QStringLiteral("id")).toString() == id;
+    });
+    if (!taken) addPack(folder.absoluteFilePath(), id, false, dev);
+  }
+}
+
+void ThemeBridge::addPack(const QString& folder, const QString& id, bool builtIn, bool dev) {
   QVariantMap entry{{"id", id}, {"name", id}, {"author", QString()}, {"description", QString()},
                     {"builtIn", builtIn}, {"error", QString()}, {"variants", QVariantList{}}};
   QString error;
@@ -133,10 +156,10 @@ void ThemeBridge::addPack(const QString& folder, const QString& id, bool builtIn
     }
   }
   if (ok) {
-    entry["name"] = QString::fromStdString(parsed.name);
+    entry["name"] = QString::fromStdString(parsed.name) + (dev ? QStringLiteral(" (dev)") : QString());
     entry["author"] = QString::fromStdString(parsed.author);
     entry["description"] = QString::fromStdString(parsed.description);
-    if (!rancha::themePackCompatible(parsed, rancha::kVersion)) {
+    if (!dev && !rancha::themePackCompatible(parsed, rancha::kVersion)) {
       error = tr("This theme pack needs Rancha %1 or newer. Update Rancha to use it.")
                   .arg(QString::fromStdString(parsed.minRancha));
       ok = false;
@@ -152,6 +175,29 @@ void ThemeBridge::addPack(const QString& folder, const QString& id, bool builtIn
                                   {"preview", sourceFor(folder, builtIn, id, preview)}});
     }
     entry["variants"] = variants;
+    if (!builtIn) {
+      // Format 3: the fonts a pack ships with are registered here, so its family name resolves. Each file is checked
+      // against its listed size and sha256 first; a file that fails is skipped and the bundled font stays in use.
+      for (const auto& asset : parsed.assets) {
+        const QString assetPath = QString::fromStdString(asset.path);
+        const QString ext = assetPath.section(QLatin1Char('.'), -1).toLower();
+        if (ext != QLatin1String("ttf") && ext != QLatin1String("otf")) continue;
+        QFile file(folder + QLatin1Char('/') + assetPath);
+        if (!file.open(QIODevice::ReadOnly) || qint64(file.size()) != qint64(asset.size)) continue;
+        const QByteArray data = file.readAll();
+        const QString digest = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+        if (digest != QString::fromStdString(asset.sha256)) continue;
+        const int fontId = QFontDatabase::addApplicationFontFromData(data);
+        if (fontId < 0) {
+          qWarning("Theme pack \"%s\": font %s could not be registered", qPrintable(id), qPrintable(assetPath));
+          continue;
+        }
+        packFontIds_.push_back(fontId);
+        const QStringList families = QFontDatabase::applicationFontFamilies(fontId);
+        qInfo("Theme pack \"%s\": font %s registered as \"%s\"", qPrintable(id), qPrintable(assetPath),
+              qPrintable(families.isEmpty() ? QStringLiteral("?") : families.first()));
+      }
+    }
     loaded_.push_back(LoadedPack{std::move(parsed), builtIn, folder});
   }
   entry["error"] = error;
@@ -220,7 +266,56 @@ void ThemeBridge::load() {
   applyActive();
 }
 
-void ThemeBridge::applyActive() {
+// Only the Rancha pack takes the personalization (accent, corners, glass, motion, glow, color style, icon color).
+// Any other pack uses its own look, with the defaults where the pack sets nothing, so the saved choices stay out.
+bool ThemeBridge::personalized() const {
+  return activePack_.isEmpty() || activePack_ == QString::fromLatin1(rancha::kDefaultThemePack);
+}
+
+rancha::ThemeSettings ThemeBridge::paletteSettings() const {
+  if (personalized()) return settings_;
+  rancha::ThemeSettings defaults;  // Soft corners, normal glass, full motion, glow on, gradient, the default accent
+  defaults.mode = settings_.mode;
+  return defaults;
+}
+
+QVariantMap ThemeBridge::rendererStyle(const QString& renderer, const QString& look) const {
+  std::string name = look.toStdString();
+  if (look.isEmpty()) {
+    name = "flat";
+    if (renderer == QLatin1String("button")) name = palette_.buttonLook;
+    else if (renderer == QLatin1String("card")) name = palette_.cardLook;
+    else if (renderer == QLatin1String("surface")) name = palette_.surfaceLook;
+  }
+  const rancha::LookStyle style = rancha::rendererLook(renderer.toStdString(), name);
+  return QVariantMap{{"look", QString::fromStdString(style.look)},
+                     {"sheen", style.sheen},
+                     {"edge", style.edge},
+                     {"edgeAlpha", style.edgeAlpha}};
+}
+
+QString ThemeBridge::packAssetUrl(const QString& relativePath) const {
+  const LoadedPack* pack = findUsable(activePack_);
+  if (!pack || pack->builtIn || relativePath.isEmpty()) return {};
+  const std::string rel = relativePath.toStdString();
+  const rancha::ThemeAsset* asset = nullptr;
+  for (const auto& a : pack->pack.assets)
+    if (a.path == rel) { asset = &a; break; }
+  if (!asset) return {};
+  const QString full = pack->folder + QLatin1Char('/') + relativePath;
+  QFile file(full);
+  if (!file.open(QIODevice::ReadOnly) || qint64(file.size()) != qint64(asset->size)) return {};
+  const QByteArray data = file.readAll();
+  const QString digest = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+  if (digest != QString::fromStdString(asset->sha256)) return {};
+  return QUrl::fromLocalFile(full).toString();
+}
+
+QString ThemeBridge::iconToneInUse() const {
+  return personalized() ? iconTone_ : QStringLiteral("accent");
+}
+
+void ThemeBridge::applyActivePalette() {
   const LoadedPack* chosen = findUsable(pack_);
   if (!chosen) {
     pack_ = QString::fromLatin1(rancha::kDefaultThemePack);
@@ -261,12 +356,32 @@ void ThemeBridge::applyActive() {
     variant_ = wanted;
     activeVariant_ = wanted;
     settings_.mode = v->isDark ? rancha::ThemeMode::Dark : rancha::ThemeMode::Light;
-    palette_ = rancha::makePalette(settings_, v->design);
+    palette_ = rancha::makePalette(paletteSettings(), v->design);
   } else {
     variant_.clear();
     activeVariant_.clear();
-    palette_ = rancha::makePalette(settings_);
+    palette_ = rancha::makePalette(paletteSettings());
   }
+}
+
+void ThemeBridge::applyActive() {
+  applyActivePalette();
+  applyFont();
+}
+
+// The app font: the bundled family (main.cpp), or the family the active pack names. Only the family changes, so the
+// size and weight that main.cpp set stay the same.
+void ThemeBridge::applyFont() {
+  QFont font = QGuiApplication::font();
+  const QString family = palette_.fontFamily.empty() ? s_fontMedium : QString::fromStdString(palette_.fontFamily);
+  if (font.family() != family) {
+    font.setFamily(family);
+    QGuiApplication::setFont(font);
+  }
+}
+
+QString ThemeBridge::packFont(const QString& bundled) const {
+  return palette_.fontFamily.empty() ? bundled : QString::fromStdString(palette_.fontFamily);
 }
 
 bool ThemeBridge::usePack(const QString& id, const QString& variant) {
@@ -290,6 +405,7 @@ bool ThemeBridge::usePack(const QString& id, const QString& variant) {
                        {"theme", std::string(rancha::toString(v->isDark ? rancha::ThemeMode::Dark : rancha::ThemeMode::Light))},
                        {"themeFollowSystem", false}};
   savePatch(patch);
+  restartPending_ = true;
   applyActive();
   emit changed();
   return true;
@@ -328,6 +444,7 @@ void ThemeBridge::setPack(const QString& v) {
   if (!chosen) return;
   if (followSystem_) {
     pack_ = v;
+    restartPending_ = true;
     applyActive();
     nlohmann::json patch{{"themePack", pack_.toStdString()}};
     if (!activeVariant_.isEmpty()) {
@@ -408,14 +525,14 @@ void ThemeBridge::setIconTone(const QString& v) {
 // As the Electron styles.css: white #fff -> #dfe4f0, black #2b2f3a -> #0b0d12, otherwise the accent gradient
 // (also for "colorful": icons that belong to no section, such as Big Picture's, keep the accent).
 QColor ThemeBridge::iconFrom() const {
-  if (iconTone_ == QLatin1String("white")) return QColor(0xff, 0xff, 0xff);
-  if (iconTone_ == QLatin1String("black")) return QColor(0x2b, 0x2f, 0x3a);
+  if (iconToneInUse() == QLatin1String("white")) return QColor(0xff, 0xff, 0xff);
+  if (iconToneInUse() == QLatin1String("black")) return QColor(0x2b, 0x2f, 0x3a);
   return accentFrom();
 }
 QColor ThemeBridge::iconTo() const {
-  if (settings_.colorStyle == rancha::ColorStyle::Flat) return iconFrom();  // one flat color, not a gradient
-  if (iconTone_ == QLatin1String("white")) return QColor(0xdf, 0xe4, 0xf0);
-  if (iconTone_ == QLatin1String("black")) return QColor(0x0b, 0x0d, 0x12);
+  if (paletteSettings().colorStyle == rancha::ColorStyle::Flat) return iconFrom();  // one flat color, not a gradient
+  if (iconToneInUse() == QLatin1String("white")) return QColor(0xdf, 0xe4, 0xf0);
+  if (iconToneInUse() == QLatin1String("black")) return QColor(0x0b, 0x0d, 0x12);
   return accentTo();
 }
 
@@ -433,7 +550,7 @@ QVariantMap ThemeBridge::sectionTones() const {
   all[QStringLiteral("video")] = tone("#fb9a85", "#ef3f6f");
   all[QStringLiteral("apps")] = tone("#7be8a8", "#13a86b");
   all[QStringLiteral("music")] = tone("#d946ef", "#6d7ff0");
-  if (settings_.colorStyle == rancha::ColorStyle::Flat) {
+  if (paletteSettings().colorStyle == rancha::ColorStyle::Flat) {
     for (auto it = all.begin(); it != all.end(); ++it) {
       QVariantMap pair = it.value().toMap();
       pair[QStringLiteral("to")] = pair[QStringLiteral("from")];
@@ -447,15 +564,15 @@ QVariantMap ThemeBridge::sectionTones() const {
 // with. "white"/"black" override the accent everywhere; "accent" and "colorful" (when no particular section's
 // own tone applies, e.g. a generic button) keep the accent, same as the Electron icons without a section.
 QColor ThemeBridge::tint() const {
-  if (iconTone_ == QLatin1String("white") || iconTone_ == QLatin1String("black")) return iconFrom();
+  if (iconToneInUse() == QLatin1String("white") || iconToneInUse() == QLatin1String("black")) return iconFrom();
   return accentColor();
 }
 QColor ThemeBridge::tintFrom() const {
-  if (iconTone_ == QLatin1String("white") || iconTone_ == QLatin1String("black")) return iconFrom();
+  if (iconToneInUse() == QLatin1String("white") || iconToneInUse() == QLatin1String("black")) return iconFrom();
   return accentFrom();
 }
 QColor ThemeBridge::tintTo() const {
-  if (iconTone_ == QLatin1String("white") || iconTone_ == QLatin1String("black")) return iconTo();
+  if (iconToneInUse() == QLatin1String("white") || iconToneInUse() == QLatin1String("black")) return iconTo();
   return accentTo();
 }
 QColor ThemeBridge::tintInk() const {

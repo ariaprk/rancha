@@ -332,6 +332,12 @@ ApplicationWindow {
   }
 
   ResizeEdges { anchors.fill: parent; z: 2000 }
+  // Aero look: the Windows 7 glass window frame around the whole window (hidden while maximized / full screen).
+  AeroFrame {
+    anchors.fill: parent
+    visible: ThemeBridge.surfaceLook === "aero" && window.visibility !== Window.Maximized
+             && window.visibility !== Window.FullScreen
+  }
 
   // ---- Maximize / restore motion ----------------------------------------------------------------
   // On Windows the real window is resized a little every displayed frame (CoreInfo.animateWindow): the Qt
@@ -395,7 +401,7 @@ ApplicationWindow {
   readonly property real cardInsetY: viewMode === "compact" ? 11 : 16
 
   // soft light and shade behind everything, as in the Electron app (values come from the core)
-  AmbientBackground {}
+  AmbientBackground { id: ambientBackground }
   StartupSplash {
     id: startupSplash
     onFinished: window.onSplashFinished()
@@ -408,6 +414,7 @@ ApplicationWindow {
 
   ContentTypeDialog { id: contentDialog }  // "What are you adding?", then the folder picker
   UpdateDialog { id: updateDialog }
+  RestartThemeDialog { id: themeRestartDialog }
   // A newer release on GitHub, a finished download, or a failed download: the popup. A failed
   // check: the small red snackbar at the bottom. Both wait for the startup splash to finish.
   Connections {
@@ -1280,7 +1287,7 @@ ApplicationWindow {
           y: (ghostBody.card ? window.cardInsetY : 0) - 8
           width: Math.max(24, countText.implicitWidth + 14)
           height: 24
-          radius: 12
+          radius: ThemeBridge.radius
           color: ThemeBridge.tint
           Text {
             id: countText
@@ -1346,6 +1353,15 @@ ApplicationWindow {
   ColumnLayout {
     anchors.fill: parent
     spacing: 0
+
+    // The aero look (Windows 7): the blue glass title bar with the app icon, "Rancha" and the caption buttons,
+    // above the toolbar. In every other look this is hidden and the TopBar keeps the window buttons itself.
+    AeroTitleBar {
+      id: aeroTitleBar
+      visible: ThemeBridge.surfaceLook === "aero"
+      Layout.fillWidth: true
+      backdrop: ambientBackground
+    }
 
     TopBar {
       id: topBar

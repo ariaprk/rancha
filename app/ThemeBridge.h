@@ -59,6 +59,7 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(QVariantList packs READ packs NOTIFY packsChanged)
   Q_PROPERTY(QString activePack READ activePack NOTIFY changed)
   Q_PROPERTY(QString activeVariant READ activeVariant NOTIFY changed)
+  Q_PROPERTY(bool restartPending READ restartPending NOTIFY changed)
   Q_PROPERTY(QString activePackName READ activePackName NOTIFY changed)
   Q_PROPERTY(QString activePackAuthor READ activePackAuthor NOTIFY changed)
   Q_PROPERTY(QVariantList variants READ variants NOTIFY changed)  // variants of the active pack
@@ -96,8 +97,8 @@ class ThemeBridge : public QObject {
   Q_PROPERTY(QString buttonLook READ buttonLook NOTIFY changed)  // "flat" | "aero": the look RButton uses by default
   Q_PROPERTY(QString cardLook READ cardLook NOTIFY changed)  // "flat" | "aero": the look SettingsCard and CoverCard use
   Q_PROPERTY(QString surfaceLook READ surfaceLook NOTIFY changed)  // "flat" | "aero": the look of dialogs, menus and panels
-  Q_PROPERTY(QString fontBold READ fontBold CONSTANT)  // family for bold text (the normal family is the app font)
-  Q_PROPERTY(QString fontMedium READ fontMedium CONSTANT)  // Inter 500, for text that is a little stronger than the normal (Regular) text
+  Q_PROPERTY(QString fontBold READ fontBold NOTIFY changed)  // family for bold text: the pack font, or the bundled one
+  Q_PROPERTY(QString fontMedium READ fontMedium NOTIFY changed)  // family for medium text: the pack font, or the bundled one
 
  public:
   explicit ThemeBridge(QObject* parent = nullptr);
@@ -125,7 +126,7 @@ class ThemeBridge : public QObject {
   void setGlass(const QString& value);
   void setMotion(const QString& value);
   void setAmbientGlow(bool value);
-  QString iconTone() const { return iconTone_; }
+  QString iconTone() const { return iconToneInUse(); }  // the tone in use: the saved one for Rancha, "accent" for other packs
   void setIconTone(const QString& value);
   QColor iconFrom() const;
   QColor iconTo() const;
@@ -134,6 +135,7 @@ class ThemeBridge : public QObject {
   QVariantList packs() const { return packs_; }
   QString activePack() const { return activePack_; }
   QString activeVariant() const { return activeVariant_; }
+  bool restartPending() const { return restartPending_; }
   QString activePackName() const;
   QString activePackAuthor() const;
   QVariantList variants() const;
@@ -185,16 +187,23 @@ class ThemeBridge : public QObject {
   }
 
   // The accent presets as a list of { name, main, from, to } for the color buttons.
-  QString fontBold() const { return s_fontBold; }
-  QString fontMedium() const { return s_fontMedium; }
-  // main.cpp: the family names the bundled Inter files really registered as (before QML is loaded)
+  QString fontBold() const { return packFont(s_fontBold); }
+  QString fontMedium() const { return packFont(s_fontMedium); }
+  // main.cpp: the family names the bundled Poppins files really registered as (before QML is loaded)
   static void setFonts(const QString& bold, const QString& medium) {
     if (!bold.isEmpty()) s_fontBold = bold;
     if (!medium.isEmpty()) s_fontMedium = medium;
   }
-  static inline QString s_fontBold = QStringLiteral("Inter");
-  static inline QString s_fontMedium = QStringLiteral("Inter");
+  static inline QString s_fontBold = QStringLiteral("Poppins");
+  static inline QString s_fontMedium = QStringLiteral("Poppins");
 
+  // The skin engine: the style of one renderer ("button", "card", "surface"). An empty look means the active pack's
+  // look for that renderer; a look name is used as given. Gives { look, sheen, edge, edgeAlpha } (rancha/skin.h).
+  Q_INVOKABLE QVariantMap rendererStyle(const QString& renderer, const QString& look) const;
+  // A picture or font the active pack ships with, as a URL the QML Image type and C++ can load: the path is listed
+  // in the pack's "assets" (format 3), inside the pack folder, and is checked against its listed size and sha256.
+  // Empty when the active pack has no such asset (the built-in pack and other packs without assets).
+  Q_INVOKABLE QString packAssetUrl(const QString& relativePath) const;
   Q_INVOKABLE QVariantList accentPresets() const;
   // Adds a custom color ("#rrggbb"; invalid text is ignored) to the front of customAccents and makes it the
   // accent. Already-present colors move to the front instead of duplicating; the list is capped (oldest dropped).
@@ -217,9 +226,19 @@ class ThemeBridge : public QObject {
     QString folder;
   };
   void scanPacks();
-  void addPack(const QString& folder, const QString& id, bool builtIn);
+  // Font ids of the installed packs' fonts, so a rescan removes them before it registers them again.
+  std::vector<int> packFontIds_;
+  void addPack(const QString& folder, const QString& id, bool builtIn, bool dev = false);
+  void scanFolder(const QString& root, bool dev);
   void load();
   void applyActive();
+  void applyActivePalette();
+  // Only the Rancha pack takes the personalization. Other packs use their own look (the defaults where they set nothing).
+  bool personalized() const;
+  rancha::ThemeSettings paletteSettings() const;  // the saved settings, or the defaults when the active pack is not Rancha
+  QString iconToneInUse() const;  // the icon tone, or "accent" when the active pack is not Rancha
+  void applyFont();
+  QString packFont(const QString& bundled) const;
   void recompute();
   const LoadedPack* findUsable(const QString& id) const;
   static const rancha::ThemeVariant* findVariant(const LoadedPack& pack, const QString& id);
@@ -237,5 +256,6 @@ class ThemeBridge : public QObject {
   bool followSystem_ = false;
   QString activePack_;
   QString activeVariant_;
+  bool restartPending_ = false;
   static inline ThemeBridge* s_instance = nullptr;
 };

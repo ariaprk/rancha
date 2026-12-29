@@ -321,7 +321,7 @@ Popup {
                 Divider {}
                 OptionLabel {
                   text: "Theme pack"
-                  note: "Each pack brings one or more looks. The Rancha pack comes with the app; download more packs from the Store. Your accent color, corners and effects still shape the look."
+                  note: "Each pack brings one or more looks. The Rancha pack comes with the app; download more packs from the Store. The Rancha pack lets you change its accent color, corners and effects. Other packs use their own look."
                 }
                 ToggleRow {
                   name: "System default"
@@ -460,8 +460,10 @@ Popup {
                   }
                 }
                 Divider {}
-                OptionLabel { text: "Accent color"; note: "Used for highlights, selection and glow." }
+                OptionLabel { text: "Accent color"; note: "Used for highlights, selection and glow."; enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha"); opacity: enabled ? 1 : 0.4 }
                 Flow {
+                  enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha")
+                  opacity: enabled ? 1 : 0.4
                   Layout.fillWidth: true
                   spacing: 10
                   Repeater {
@@ -487,8 +489,10 @@ Popup {
                   }
                 }
                 Divider {}
-                OptionLabel { text: "Custom colors"; note: "Pick any color you like; right-click one to remove it." }
+                OptionLabel { text: "Custom colors"; note: "Pick any color you like; right-click one to remove it."; enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha"); opacity: enabled ? 1 : 0.4 }
                 Flow {
+                  enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha")
+                  opacity: enabled ? 1 : 0.4
                   Layout.fillWidth: true
                   spacing: 10
                   Repeater {
@@ -557,6 +561,8 @@ Popup {
                 Choices {
                   Layout.topMargin: 6
                   name: "Color style"
+                  enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha")
+                  opacity: enabled ? 1 : 0.4
                   note: "Render the accent — and the icon tone it drives everywhere — as a two-tone gradient or one flat color."
                   options: [{ v: "gradient", l: "Gradient" }, { v: "flat", l: "Flat" }]
                   value: ThemeBridge.colorStyle
@@ -565,6 +571,8 @@ Popup {
                 Choices {
                   Layout.topMargin: 6
                   name: "Icon color"
+                  enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha")
+                  opacity: enabled ? 1 : 0.4
                   note: "Applies everywhere an accent is used — highlights, selection borders, buttons, links and icons. White or black makes them all white or black; Colorful gives each section its own color."
                   options: [{ v: "accent", l: "Accent" }, { v: "white", l: "White" }, { v: "black", l: "Black" }, { v: "colorful", l: "Colorful" }]
                   value: ThemeBridge.iconTone
@@ -573,6 +581,8 @@ Popup {
               }
               SettingsCard {
                 title: "Shape and effects"
+                enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha")
+                opacity: enabled ? 1 : 0.4
                 Choices {
                   name: "Corners"
                   note: "How rounded covers, buttons and panels are."
@@ -1917,7 +1927,7 @@ Popup {
                     Layout.fillWidth: true
                     spacing: 6
                     visible: UpdateBridge.status === "downloading"
-                    ProgressBar {
+                    RProgressBar {
                       id: aboutDownloadProgress
                       Layout.fillWidth: true
                       Layout.preferredHeight: 8

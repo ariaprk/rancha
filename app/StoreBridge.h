@@ -102,6 +102,7 @@ class StoreBridge : public QObject {
   const SoundItem* findSound(const QString& id) const;
   bool beginStaging(const QString& id, const QByteArray& manifest, QString* error);
   void downloadNext();
+  void downloadAsset(int assetIndex);
   void finishInstall();
   void failInstall(const QString& error);
 
@@ -116,5 +117,12 @@ class StoreBridge : public QObject {
   QString installStaging_;
   QString installPath_;
   QStringList installFiles_;
+  // Format 3 assets of a theme pack (fonts, pictures): each is checked by size and sha256 before it is kept.
+  struct InstallAsset {
+    QString path;
+    qint64 size = 0;
+    QString sha256;
+  };
+  QVector<InstallAsset> installAssets_;
   int installIndex_ = 0;
 };

@@ -155,7 +155,7 @@ Popup {
       visible: root.downloading
       Layout.fillWidth: true
       spacing: 8
-      ProgressBar {
+      RProgressBar {
         id: downloadProgress
         Layout.fillWidth: true
         Layout.preferredHeight: 8

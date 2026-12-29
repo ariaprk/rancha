@@ -70,6 +70,19 @@ ComboBox {
     color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.hovered ? 0.10 : 0.06)
     border.width: root.activeFocus || root.popup.visible ? 1.5 : 1
     border.color: root.activeFocus || root.popup.visible ? ThemeBridge.tint : ThemeBridge.border
+    Rectangle {  // the aero look: a gloss over the top half (ThemeBridge.buttonLook / surfaceLook)
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.margins: 1
+      height: parent.height * 0.5
+      radius: ThemeBridge.radiusSmall
+      visible: ThemeBridge.buttonLook === "aero"
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.35) }
+        GradientStop { position: 1.0; color: "transparent" }
+      }
+    }
   }
 
   popup: Popup {

@@ -204,7 +204,7 @@ Item {
       Rectangle {  // favorite badge
         width: 24
         height: 24
-        radius: 12
+        radius: ThemeBridge.radius
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: 8

@@ -358,6 +358,7 @@ Item {
         background: Rectangle {
           radius: height / 2
           color: Qt.rgba(1, 1, 1, backButton.hovered ? 0.22 : 0.12)
+          AeroGloss { }  // the aero look: a gloss on the Back button
         }
         FocusRing { visible: backButton.visualFocus }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -501,6 +502,7 @@ Item {
             background: Rectangle {
               radius: height / 2
               color: 'white'
+              AeroGloss { }  // the aero look: a gloss on the Play button
               layer.enabled: true
               layer.effect: MultiEffect {  // box-shadow: 0 10px 34px rgba(0,0,0,.45)
                 shadowEnabled: true
@@ -566,7 +568,7 @@ Item {
           visible: root.problem !== ''
           width: Math.min(640, parent.width)
           height: problemText.implicitHeight + 20
-          radius: 12
+          radius: ThemeBridge.radius
           color: Qt.rgba(200 / 255, 40 / 255, 50 / 255, 0.55)
           Accessible.role: Accessible.AlertMessage
           Accessible.name: root.problem

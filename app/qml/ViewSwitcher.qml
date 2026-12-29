@@ -160,7 +160,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredWidth: 108
             Layout.preferredHeight: 116
-            radius: 12
+            radius: ThemeBridge.radius
             color: selected
                    ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.17)
                    : optionMouse.containsMouse

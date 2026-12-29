@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -62,6 +63,7 @@ struct Palette {
   std::string buttonLook = "flat";     // button look name: "flat" or "aero" (theme token)
   std::string cardLook = "flat";       // card and cover look name: "flat" or "aero" (theme token)
   std::string surfaceLook = "flat";    // dialog, menu and panel surface look name: "flat" or "aero" (theme token)
+  std::string fontFamily;              // the pack's font family (theme token); empty = the bundled font
 };
 
 /// The colors a theme pack's variant brings (see rancha/theme_packs.h). The user's accent (unless the variant fixes
@@ -82,6 +84,9 @@ struct ThemeDesign {
   std::string buttonLook = "flat";
   std::string cardLook = "flat";
   std::string surfaceLook = "flat";
+  std::string fontFamily;              // the pack's font family; empty = the bundled font
+  std::optional<double> radius;        // the pack's radius for cards and panels (unset = the corners setting)
+  std::optional<double> radiusSmall;   // the pack's radius for buttons and small things (unset = the corners setting)
 };
 
 // The button looks a theme can name: "flat" (the default) or "aero". Any other name gives "flat".

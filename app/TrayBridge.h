@@ -2,6 +2,7 @@
 // TRAY (R10): a system tray icon for Windows and Linux, with music controls, hide/show and quit.
 // Closing the window can hide Rancha in the tray instead of quitting (Settings > Tray & startup),
 // so music and running tasks keep going. A game's "while playing" choice can hide the window here too.
+#include <QIcon>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -52,6 +53,8 @@ class TrayBridge : public QObject {
 
   /// Settings changed (showTrayIcon, closeToTray, autostart): refresh the tray icon and login entry.
   void applySettings();
+  /// The window icon follows the active theme: the aero look uses the glass Rancha icon (main.cpp calls this).
+  void setIcon(const QIcon& icon);
 
   /// GameRunner: hide the window for a game. False when no tray is available (the caller minimizes instead).
   bool hideForGame();
@@ -77,6 +80,7 @@ class TrayBridge : public QObject {
 
   QPointer<QWindow> window_;
   QSystemTrayIcon* tray_ = nullptr;
+  QIcon icon_;
   QMenu* menu_ = nullptr;
   QAction* showAction_ = nullptr;
   QAction* runningAction_ = nullptr;

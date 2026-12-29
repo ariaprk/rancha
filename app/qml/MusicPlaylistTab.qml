@@ -16,7 +16,7 @@ Rectangle {
 
   height: 34
   width: tabContent.implicitWidth + 26
-  radius: 8
+  radius: ThemeBridge.radiusSmall
   color: tabDrop.containsDrag ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
          : active ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.14)
          : tabArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.06) : "transparent"

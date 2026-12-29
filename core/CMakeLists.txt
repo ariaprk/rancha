@@ -4,6 +4,7 @@ add_library(rancha_core STATIC
   src/color.cpp
   src/theme.cpp
   src/theme_packs.cpp
+  src/skin.cpp
   src/cover.cpp
   src/library_view.cpp
   src/library_query.cpp

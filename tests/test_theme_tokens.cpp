@@ -99,4 +99,38 @@ void testThemeTokens() {
   ThemeDesign surfaceUnknown;
   surfaceUnknown.surfaceLook = "acrylic";
   CHECK(makePalette(settings, surfaceUnknown).surfaceLook == "flat");
+
+  // pack.json: an optional "style" object on a variant (font family, radii, border width, spacing, text sizes,
+  // control heights). Missing keys keep today's values; a wrong type or an unsafe font name rejects the pack.
+  {
+    ThemeSettings s;
+    const auto plainStyle = parseThemePack("p", packWith(""), &error);
+    CHECK(plainStyle.has_value() && plainStyle->variants[0].design.fontFamily.empty());
+    CHECK(plainStyle.has_value() && !plainStyle->variants[0].design.radius.has_value());
+    const auto styled = parseThemePack("p", packWith(R"(, "style": {"fontFamily": "Tahoma", "radius": 0, "radiusSmall": 2, "borderWidth": 1.5, "spacing": {"md": 14}, "text": {"body": 12}, "controls": {"button": 30}})"), &error);
+    CHECK(styled.has_value());
+    if (styled) {
+      const ThemeDesign& d = styled->variants[0].design;
+      CHECK(d.fontFamily == "Tahoma");
+      CHECK(d.radius.has_value() && *d.radius == 0.0);
+      CHECK(d.radiusSmall.has_value() && *d.radiusSmall == 2.0);
+      CHECK(d.borderWidth == 1.5);
+      CHECK(d.spacing.md == 14.0 && d.spacing.xs == 4.0);
+      CHECK(d.type.body == 12.0 && d.type.small == 12.0);
+      CHECK(d.controls.button == 30.0 && d.controls.buttonSmall == 28.0);
+      const Palette p = makePalette(s, d);
+      CHECK(p.fontFamily == "Tahoma");
+      CHECK(p.radius == 0.0 && p.radiusSmall == 2.0);
+      CHECK(p.borderWidth == 1.5 && p.spacing.md == 14.0);
+      CHECK(p.type.body == 12.0 && p.controls.button == 30.0);
+    }
+    CHECK(!parseThemePack("p", packWith(R"(, "style": {"fontFamily": "Tahoma; drop"})"), &error).has_value());
+    CHECK(error.find("fontFamily") != std::string::npos);
+    CHECK(!parseThemePack("p", packWith(R"(, "style": {"radius": "big"})"), &error).has_value());
+    CHECK(!parseThemePack("p", packWith(R"(, "style": "flat")"), &error).has_value());
+    CHECK(!parseThemePack("p", packWith(R"(, "style": {"spacing": 3})"), &error).has_value());
+    const auto wide = parseThemePack("p", packWith(R"(, "style": {"borderWidth": 9, "radius": 500})"), &error);
+    CHECK(wide.has_value() && wide->variants[0].design.borderWidth == 4.0);
+    CHECK(wide.has_value() && wide->variants[0].design.radius.has_value() && *wide->variants[0].design.radius == 32.0);
+  }
 }

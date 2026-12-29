@@ -7,7 +7,9 @@ import Rancha
 // makes a quarter turn); pressing squeezes the button a little.
 Row {
   id: root
-  spacing: 4
+  property bool captionStyle: false   // the Windows 7 title-bar group (AeroTitleBar): compact, flush in the corner
+  spacing: root.captionStyle ? 0 : 4
+  readonly property bool aero: ThemeBridge.buttonLook === "aero"
   readonly property var win: Window.window
   readonly property bool maximized: win !== null && win.visibility === Window.Maximized
 
@@ -17,24 +19,52 @@ Row {
     default property alias glyphs: glyph.data
     readonly property bool darkLook: ThemeBridge.isDark
     readonly property bool hot: area.containsMouse
-    readonly property color glyphColor: hot ? (isClose ? "white" : ThemeBridge.text) : ThemeBridge.textDim
+    // Windows 7 caption glyphs are dark navy on the glass; the close cross turns white on the red hover
+    readonly property color glyphColor: root.captionStyle && root.aero
+                                        ? (btn.isClose && btn.hot ? "white" : "#16365c")
+                                        : (hot ? (isClose ? "white" : ThemeBridge.text) : ThemeBridge.textDim)
     signal clicked
-    width: 36
-    height: 36
-    scale: area.pressed ? 0.9 : 1.0
+    width: root.captionStyle ? (btn.isClose ? 46 : 30) : 36
+    height: root.captionStyle ? 22 : 36
+    scale: area.pressed ? (root.captionStyle ? 0.97 : 0.9) : 1.0
     Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
     Rectangle {  // the 36x36 rounded button behind the glyph
       anchors.centerIn: parent
       width: 36
       height: 36
-      radius: 8
+      radius: ThemeBridge.radiusSmall
       antialiasing: true
+      visible: !root.aero
       color: btn.isClose && btn.hot
              ? (area.pressed ? "#c93a3f" : "#e5484d")
              : btn.darkLook
                ? Qt.rgba(1, 1, 1, (btn.hot || area.pressed) ? 0.08 : 0.04)
                : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, (btn.hot || area.pressed) ? 0.12 : 0.06)
+    }
+    Rectangle {  // the aero look: a Windows 7 caption button, blue glass; the close button turns red when hot
+      anchors.centerIn: parent
+      width: root.captionStyle ? btn.width : 36
+      height: root.captionStyle ? btn.height : 36
+      radius: root.captionStyle ? 2 : 3
+      antialiasing: true
+      visible: root.aero
+      border.width: 1
+      border.color: btn.isClose && btn.hot ? "#7a2a1e" : (btn.hot || area.pressed ? "#4f86bf" : "#7f9db9")
+      gradient: Gradient {
+        GradientStop {
+          position: 0.0
+          color: btn.isClose && btn.hot
+                 ? (area.pressed ? "#c4543a" : (root.captionStyle ? "#f0a080" : "#e98a6a"))
+                 : (area.pressed ? "#b5d8f3" : (btn.hot ? "#e4f4ff" : (root.captionStyle ? "#eef5fb" : "#eef4fa")))
+        }
+        GradientStop {
+          position: 1.0
+          color: btn.isClose && btn.hot
+                 ? (area.pressed ? "#a8331b" : (root.captionStyle ? "#c23a1e" : "#b43c20"))
+                 : (area.pressed ? "#7fb2de" : (btn.hot ? "#9fd3f5" : (root.captionStyle ? "#c4d8ec" : "#c9d9e8")))
+        }
+      }
     }
     Rectangle {  // the aero look: a gloss over the top of the button (ThemeBridge.buttonLook)
       anchors.horizontalCenter: parent.horizontalCenter
@@ -42,8 +72,8 @@ Row {
       anchors.topMargin: 3
       width: 30
       height: 14
-      radius: 7
-      visible: ThemeBridge.buttonLook === "aero"
+      radius: Math.min(7, ThemeBridge.radiusSmall)
+      visible: root.aero && !root.captionStyle
       gradient: Gradient {
         GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.4) }
         GradientStop { position: 1.0; color: "transparent" }
@@ -54,6 +84,7 @@ Row {
       anchors.centerIn: parent
       width: 14
       height: 14
+      scale: root.captionStyle ? 0.85 : 1.0
       rotation: btn.isClose && btn.hot ? 90 : 0
       Behavior on rotation { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
     }

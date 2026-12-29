@@ -1340,7 +1340,7 @@ Item {
     signal clicked
     implicitWidth: buttonText.implicitWidth + 22
     implicitHeight: 30
-    radius: 8
+    radius: ThemeBridge.radiusSmall
     color: area.containsMouse && button.enabled ? Qt.rgba(button.textColor.r, button.textColor.g, button.textColor.b, 0.12) : "transparent"
     RToolTip { shown: button.tip !== "" && area.containsMouse; text: button.tip; delay: 600 }
     Text {

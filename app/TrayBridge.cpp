@@ -149,9 +149,15 @@ bool showWindowsToast(const QString& title, const QString& body, const QString& 
 
 TrayBridge* TrayBridge::instance() { return g_instance; }
 
-TrayBridge::TrayBridge(QObject* parent) : QObject(parent) {
+TrayBridge::TrayBridge(QObject* parent)
+    : QObject(parent), icon_(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png")) {
   g_instance = this;
   connectRunner();
+}
+
+void TrayBridge::setIcon(const QIcon& icon) {
+  icon_ = icon;
+  if (tray_) tray_->setIcon(icon_);
 }
 
 TrayBridge::~TrayBridge() {
@@ -163,7 +169,7 @@ TrayBridge::~TrayBridge() {
 
 void TrayBridge::ensureTray() {
   if (tray_) return;
-  tray_ = new QSystemTrayIcon(QIcon(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png")), this);
+  tray_ = new QSystemTrayIcon(icon_, this);
   tray_->setToolTip(QStringLiteral("Rancha"));
   menu_ = new QMenu();
   showAction_ = menu_->addAction(QStringLiteral("Hide Rancha"), this, &TrayBridge::toggleWindow);

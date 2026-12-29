@@ -8,6 +8,7 @@
 #include <QIcon>
 #include <QPointer>
 #include <QStyleHints>
+#include <QUrl>
 #include <QThread>
 #ifdef RANCHA_HAVE_MULTIMEDIA
 #include <QAudioDevice>
@@ -205,7 +206,23 @@ int main(int argc, char* argv[]) {
     if (ownRhiBackend) qunsetenv("QSG_RHI_BACKEND");
   };
   if (auto* quickWindow = engine.rootObjects().isEmpty() ? nullptr : qobject_cast<QQuickWindow*>(engine.rootObjects().first())) {
-    quickWindow->setIcon(appIcon);
+    // The window and tray icon follow the active theme: the aero look (Windows 7 pack) uses the glass Rancha icon,
+    // which ships with the pack as a picture asset. Without that asset (or in every other look) the bundled icon stays.
+    auto applyAppIcon = [quickWindow] {
+      ThemeBridge* bridge = ThemeBridge::instance();
+      const bool aero = bridge && bridge->property("surfaceLook").toString() == QLatin1String("aero");
+      QIcon icon;
+      if (aero && bridge) {
+        const QString url = bridge->packAssetUrl(QStringLiteral("icons/rancha-aero-256.png"));
+        if (!url.isEmpty()) icon = QIcon(QUrl(url).toLocalFile());
+      }
+      if (icon.isNull()) icon = QIcon(QStringLiteral(":/qt/qml/Rancha/assets/icons/rancha-256.png"));
+      quickWindow->setIcon(icon);
+      if (TrayBridge* tray = TrayBridge::instance()) tray->setIcon(icon);
+    };
+    if (ThemeBridge* bridge = ThemeBridge::instance())
+      QObject::connect(bridge, &ThemeBridge::changed, quickWindow, applyAppIcon);
+    applyAppIcon();
     new ClickFocusFilter(quickWindow);
     QObject::connect(quickWindow, &QQuickWindow::sceneGraphInitialized, &app, dropRenderVariables, Qt::QueuedConnection);
   } else {

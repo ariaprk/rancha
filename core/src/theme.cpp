@@ -206,6 +206,10 @@ Palette makePalette(const ThemeSettings& s, const ThemeDesign& design) {
   }
   if (s.colorStyle == ColorStyle::Flat) p.accentFrom = p.accentTo = p.accent;
   applyShapeAndMotion(s, p);
+  // A pack may set its own radii (a theme with square corners, for example). They win over the corners setting.
+  if (design.radius) p.radius = *design.radius;
+  if (design.radiusSmall) p.radiusSmall = *design.radiusSmall;
+  p.fontFamily = design.fontFamily;
   return p;
 }
 

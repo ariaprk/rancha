@@ -21,13 +21,9 @@ Rectangle {
   readonly property bool hovered: area.containsMouse
   readonly property color ink: primary ? ThemeBridge.tintInk : danger ? "white" : ThemeBridge.text
 
-  // One row per look name (rancha::buttonLookNames() in core). sheen: opacity of the glossy top half (0 = none).
-  // edge: whether a bright border is drawn, in edgeColor. A look missing from this table is drawn as 'flat'.
-  readonly property var lookTable: ({
-    "flat": { sheen: 0.0, edge: false, edgeColor: "transparent" },
-    "aero": { sheen: 0.45, edge: true, edgeColor: Qt.rgba(1, 1, 1, 0.55) }
-  })
-  readonly property var lookStyle: lookTable.hasOwnProperty(look) ? lookTable[look] : lookTable["flat"]
+  // The look's numbers come from the skin engine (core/src/skin.cpp, through ThemeBridge.rendererStyle). Reading
+  // ThemeBridge.buttonLook keeps this binding up to date when the pack changes.
+  readonly property var lookStyle: { ThemeBridge.buttonLook; return ThemeBridge.rendererStyle("button", look) }
 
   function press() {
     if (root.sound !== "")
@@ -43,14 +39,28 @@ Rectangle {
   color: danger ? (hovered ? "#d94b4b" : "#c0392b")
          : primary ? (hovered ? Qt.lighter(ThemeBridge.tint, 1.12) : ThemeBridge.tint)
          : Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, hovered ? 0.13 : 0.07)
-  border.width: activeFocus ? 2 : (primary || danger ? 0 : 1)
+  border.width: activeFocus ? 2 : (primary || danger ? 0 : ThemeBridge.borderWidth)
   border.color: activeFocus ? Qt.lighter(ThemeBridge.tint, 1.3)
-              : root.lookStyle.edge ? root.lookStyle.edgeColor : ThemeBridge.border
+              : root.lookStyle.edge ? Qt.rgba(1, 1, 1, root.lookStyle.edgeAlpha) : ThemeBridge.border
   scale: area.pressed ? 0.97 : 1
   Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
   Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
 
-  // The sheen of the look: a glossy top half over the fill. Drawn first, so the label and the mouse area sit above it.
+  // The Aero fill: a gradient over the button color. Its states are Normal, Hover (the lighter base color from the
+  // binding above), Pressed (a darker gradient) and Disabled (the opacity above). Only the aero look shows it.
+  Rectangle {
+    visible: root.lookStyle.look === "aero"
+    anchors.fill: parent
+    anchors.margins: 1
+    radius: root.radius
+    gradient: Gradient {
+      GradientStop { position: 0.0; color: area.pressed ? Qt.darker(root.color, 1.05) : Qt.lighter(root.color, 1.18) }
+      GradientStop { position: 0.5; color: area.pressed ? Qt.darker(root.color, 1.12) : root.color }
+      GradientStop { position: 1.0; color: area.pressed ? Qt.darker(root.color, 1.25) : Qt.darker(root.color, 1.06) }
+    }
+  }
+
+  // The sheen of the look: a glossy top half over the fill. Drawn above the Aero fill, so the label and the mouse area sit above both.
   Rectangle {
     visible: root.lookStyle.sheen > 0
     anchors.left: parent.left

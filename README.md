@@ -96,14 +96,20 @@ changes, run `git submodule set-url rancha-store <url>` and update `kStoreBaseUr
 1. Inside `rancha-store/`, copy `themes/_template/` to `themes/<pack-id>/` for a theme. For a sound pack, copy
    `sounds/_template/` to `sounds/<pack-id>/`. The folder name (`<pack-id>`) is lowercase
    `a-z`, `0-9`, `-`, `_`, up to 64 characters.
-2. Edit that folder's `pack.json` (name, author, description, `format: 2` and `minRancha` plus variant colors and
-   preview names for themes; sound map and optional preview for sounds) and add the files:
-   - themes: `format: 2` and `minRancha` (the oldest Rancha version that has every panel and setting the theme
-     expects; for example `2.2.5` for a theme made in 2.2.5; required for every store theme except the built-in
-     `rancha` pack), variant entries with `id`, `name`, `dark` and optional `preview`, the required colors (listed
-     in the template README), and preview pictures (`.png`, `.jpg`, `.jpeg`, `.webp` or `.svg`, 16:10 looks best).
-     On an older Rancha the Store card shows an update-required message with a **Check for updates** button, and the
-     pack is refused; old releases that only know format 1 also reject the new pack file;
+2. Edit that folder's `pack.json` (name, author, description and the variants/sounds) and add the files. The complete
+   rules are in [`rancha-store/README.md`](rancha-store/README.md) ("Add a theme pack" and "Develop and test a theme
+   before publishing"); the short version:
+   - themes: a `format` of `2` for a colors-only pack, or `3` when the pack also ships fonts or pictures in `assets`
+     (each entry `{ "path", "size", "sha256" }`; `.ttf`/`.otf` fonts are registered at startup so
+     `style.fontFamily` can name them, pictures are read by QML through `ThemeBridge.packAssetUrl("…")`), and
+     `minRancha` (the oldest Rancha version that has every panel and setting the theme expects; for example `2.2.5`
+     for a theme made in 2.2.5; required for every store theme except the built-in `rancha` pack). Variant entries
+     need `id`, `name`, `dark` and the required colors (listed in the template README), and may set `preview`,
+     `ambientStrength`, `buttonLook`/`cardLook`/`surfaceLook` (`flat` or `aero`), `style` (font, radii, sizes — see
+     [`docs/THEME_STYLES.md`](docs/THEME_STYLES.md)) and a fixed accent (`accent`, `accentFrom`, `accentTo`).
+     Preview pictures are `.png`, `.jpg`, `.jpeg`, `.webp` or `.svg`; 16:10 looks best. On an older Rancha the Store
+     card shows an update-required message with a **Check for updates** button, and the pack is refused; old
+     releases that only know format 1 also reject the new pack file;
    - sounds: `.wav` files (plain names; 48 kHz 16-bit mono is ideal, each under 4 MB) and an optional `preview.wav`
      sample made from a few of the sounds. Any sound a pack leaves out comes from Soft Marimba.
 3. From the `rancha-store/` submodule root, rebuild the catalog, push to the store repository, then record the new
@@ -120,23 +126,72 @@ changes, run `git submodule set-url rancha-store <url>` and update `kStoreBaseUr
        git commit -m "Update Rancha Store packs"
 
 `tools/build_catalog.py` skips folders starting with `_`/`.` and refuses to write `catalog.json` if a named preview or
-sound file is missing. Never edit `catalog.json` by hand; regenerate it after every pack change and commit it with the
-pack. To remove a pack, delete its folder, run the script, and commit both the deletion and `catalog.json` (then update
-the submodule pointer in the main repository as above).
+sound file is missing, if a format 3 asset file is missing or does not match its listed `size`/`sha256`, or if a
+store theme uses format 1. Never edit `catalog.json` by hand; regenerate it after every pack change and commit it with
+the pack. To remove a pack, delete its folder, run the script, and commit both the deletion and `catalog.json` (then
+update the submodule pointer in the main repository as above).
 
-### Try it locally before pushing
+### Develop and test a theme pack without publishing
 
+A theme pack is a folder; you can test it in Rancha before committing, before pushing `rancha-store`, and before the
+Rancha version in its `minRancha` is released. Packs are read when Rancha starts, so after changing `pack.json`, a
+font or a picture, close the app and start it again (picking a theme inside the app also offers **Restart now**).
+`rancha-store/README.md` has the same steps from the pack author's side.
+
+**Choice 1 — copy the folder into the installed packs folder (any build, no rebuild).** Rancha loads every pack in:
+
+- Linux: `$XDG_DATA_HOME/rancha/themes/<pack-id>/` or `~/.local/share/rancha/themes/<pack-id>/`
+- Windows: `%LOCALAPPDATA%\rancha\themes\<pack-id>\`
+
+Copy the whole pack folder there (with its `fonts/`, `icons/` subfolders as listed in `assets`), start Rancha and
+pick the pack — and one of its variants — in **Settings → Appearance**. The Store's **Refresh** shows it as
+Installed too. This path is the real install path, so `minRancha` is checked: a pack that needs a newer Rancha shows
+the "needs Rancha … or newer" error instead. Delete the folder to uninstall.
+
+**Choice 2 — dev build that reads the working tree.** Make a dev build once in its own gitignored folder,
+`build/dev_themes` (release builds ignore this option):
+
+    cmake -S . -B build/dev_themes -DRANCHA_DEV_THEME_LOADING=ON
+    cmake --build build/dev_themes --target rancha -j2
+
+Check the option (`grep RANCHA_DEV_THEME_LOADING build/dev_themes/CMakeCache.txt` must show `ON`), then start the app
+with the folder that holds the packs:
+
+    RANCHA_DEV_THEMES=$PWD/rancha-store/themes ./build/dev_themes/app/rancha
+
+Windows (PowerShell, from the repository folder):
+
+    cmake -S . -B build/dev_themes -DRANCHA_DEV_THEME_LOADING=ON
+    cmake --build build/dev_themes --config Release --target rancha -j2
+    $env:RANCHA_DEV_THEMES = "$PWD\rancha-store\themes"
+    .\build\dev_themes\app\Release\rancha.exe
+
+Choose the pack in **Settings → Appearance**; it is marked with **(dev)** after its name, for example
+**Windows 7 (dev)**. Editing a pack only needs an app restart. Notes:
+
+- `minRancha` is not checked for dev packs, so a pack made for an unreleased Rancha still loads.
+- A dev pack with the same id as an installed pack is used for that run instead.
+- Folders starting with `_` (the template) and the `rancha` folder are skipped.
+- The Store page shows only published packs and installed Store packs, not dev packs.
+
+**Choice 3 — point the Store at your local `rancha-store` checkout.** This tests the Store card, **Download**, the
+preview and asset checks and **Use** without pushing anything:
+
+    cd rancha-store
+    python3 tools/build_catalog.py
+    python3 tools/build_catalog.py --check
+    cd ..
     RANCHA_STORE_DIR=$PWD/rancha-store ./build/linux/app/rancha
 
-`RANCHA_STORE_DIR` makes the Store read the catalog and packs from a local folder; `RANCHA_STORE_URL` overrides the
-remote base URL instead. In the Store, **Download** installs a pack into `<data>/rancha/themes/<id>/` or
-`<data>/rancha/sounds/<id>/` and **Use** switches to it immediately. Installed theme packs also appear under Settings →
-Appearance; installed sound packs under Settings → Size and motion → Sound pack. Offline, the Store still lists the
-built-in packs and everything already installed.
+Open **Settings → Store → Refresh**: the pack is listed and installs into the installed packs folder exactly like the
+real Store. `RANCHA_STORE_URL` overrides the remote base URL instead (for example a fork or branch). Offline, the
+Store still lists the built-in packs and everything already installed; installed theme packs also appear under
+Settings → Appearance, installed sound packs under Settings → Size and motion → Sound pack.
 
 ## Build (needs Qt 6.8 or newer, CMake 3.21 or newer, a C++20 compiler)
 
 ### Core and tests only (no Qt needed)
+
     cmake --preset core-only
     cmake --build build/core-only
     ctest --test-dir build/core-only --output-on-failure
@@ -166,6 +221,7 @@ built-in packs and everything already installed.
        .\build\windows\app\Release\rancha.exe
 
 ### Linux
+
 - Arch: `sudo pacman -S base-devel cmake ninja qt6-base qt6-declarative qt6-shadertools`
 - Fedora: `sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel`
 - Debian/Ubuntu: their Qt may be older than 6.8; use `aqtinstall` as above (`aqt install-qt linux desktop 6.8 linux_gcc_64 -m qtpdf qtshadertools`)

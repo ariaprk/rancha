@@ -1,5 +1,6 @@
 #include "StoreBridge.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -476,11 +477,19 @@ void StoreBridge::installTheme(const QString& id) {
       return;
     }
     installFiles_.clear();
+    installAssets_.clear();
     for (const auto& variant : pack->variants) {
       if (!variant.preview.empty()) {
         const QString file = QString::fromStdString(variant.preview);
         if (!installFiles_.contains(file)) installFiles_.append(file);
       }
+    }
+    for (const auto& asset : pack->assets) {
+      InstallAsset item;
+      item.path = QString::fromStdString(asset.path);
+      item.size = qint64(asset.size);
+      item.sha256 = QString::fromStdString(asset.sha256);
+      installAssets_.append(item);
     }
     installIndex_ = 0;
     const ThemeItem* current = findTheme(id);
@@ -516,6 +525,7 @@ void StoreBridge::installSound(const QString& id) {
       return;
     }
     installFiles_.clear();
+    installAssets_.clear();
     for (const auto& entry : pack->files) {
       QString file;
       for (char c : entry.second) file.append(QChar(static_cast<unsigned char>(c)));
@@ -554,8 +564,12 @@ bool StoreBridge::beginStaging(const QString& id, const QByteArray& manifest, QS
 
 void StoreBridge::downloadNext() {
   if (busyKind_.isEmpty()) return;
-  if (installIndex_ >= installFiles_.size()) {
+  if (installIndex_ >= installFiles_.size() + installAssets_.size()) {
     finishInstall();
+    return;
+  }
+  if (installIndex_ >= installFiles_.size()) {
+    downloadAsset(installIndex_ - int(installFiles_.size()));
     return;
   }
   const QString file = installFiles_.at(installIndex_);
@@ -572,6 +586,50 @@ void StoreBridge::downloadNext() {
       return;
     }
     const QString target = installStaging_ + QLatin1Char('/') + file;
+    QSaveFile out(target);
+    if (!out.open(QIODevice::WriteOnly) || out.write(data) != data.size() || !out.commit()) {
+      failInstall(tr("Could not save the downloaded file."));
+      return;
+    }
+    ++installIndex_;
+    downloadNext();
+  });
+}
+
+void StoreBridge::downloadAsset(int assetIndex) {
+  if (assetIndex < 0 || assetIndex >= installAssets_.size()) {
+    failInstall(tr("A file of the theme is not valid."));
+    return;
+  }
+  const InstallAsset asset = installAssets_.at(assetIndex);
+  // The parser already rejects ".." and absolute paths; this is a second check before anything is written.
+  if (asset.path.contains(QStringLiteral("..")) || asset.path.startsWith(QLatin1Char('/'))) {
+    failInstall(tr("A file of the theme has a path that is not allowed."));
+    return;
+  }
+  const QString id = busyId_;
+  const QString kind = busyKind_;
+  const QString relative = installPath_ + QLatin1Char('/') + asset.path;
+  fetchBytes(relative, asset.size, [this, id, kind, asset](bool ok, const QByteArray& data, const QString& why) {
+    if (busyKind_ != kind || busyId_ != id) return;
+    if (!ok) {
+      failInstall(tr("Could not download a file of the theme: %1").arg(why));
+      return;
+    }
+    if (qint64(data.size()) != asset.size) {
+      failInstall(tr("A file of the theme does not have the size listed in its pack."));
+      return;
+    }
+    const QByteArray digest = QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex();
+    if (QString::fromLatin1(digest) != asset.sha256) {
+      failInstall(tr("A file of the theme failed its checksum, so it was not installed."));
+      return;
+    }
+    const QString target = installStaging_ + QLatin1Char('/') + asset.path;
+    if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
+      failInstall(tr("Could not save the downloaded file."));
+      return;
+    }
     QSaveFile out(target);
     if (!out.open(QIODevice::WriteOnly) || out.write(data) != data.size() || !out.commit()) {
       failInstall(tr("Could not save the downloaded file."));
@@ -604,6 +662,7 @@ void StoreBridge::finishInstall() {
   QDir(backup).removeRecursively();
   installStaging_.clear();
   installFiles_.clear();
+  installAssets_.clear();
   installPath_.clear();
   installIndex_ = 0;
   busyKind_.clear();
@@ -625,6 +684,7 @@ void StoreBridge::failInstall(const QString& message) {
   if (!installStaging_.isEmpty()) QDir(installStaging_).removeRecursively();
   installStaging_.clear();
   installFiles_.clear();
+  installAssets_.clear();
   installPath_.clear();
   installIndex_ = 0;
   busyKind_.clear();

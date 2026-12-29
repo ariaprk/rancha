@@ -42,7 +42,8 @@ namespace rancha {
 
 inline constexpr const char* kDefaultThemePack = "rancha";
 inline constexpr const char* kDefaultThemeVariant = "dark";
-inline constexpr int kThemePackFormat = 2;
+inline constexpr int kThemePackFormat = 3;
+inline constexpr unsigned long long kThemeAssetLimit = 8ULL * 1024 * 1024;  // one font or picture of a pack, at most 8 MB
 inline constexpr unsigned long long kThemePackJsonLimit = 64ULL * 1024;
 inline constexpr unsigned long long kThemePreviewLimit = 4ULL * 1024 * 1024;
 
@@ -61,12 +62,19 @@ struct ThemeVariant {
   ThemeDesign design;
 };
 
+struct ThemeAsset {
+  std::string path;  // relative path inside the pack folder, for example "fonts/Selawik-Regular.ttf"
+  unsigned long long size = 0;  // bytes, as listed in the store catalog
+  std::string sha256;  // 64 lowercase hex digits
+};
+
 struct ThemePack {
   std::string id;  // the folder name
   std::string name;
   std::string author;
   std::string description;
   std::string minRancha;  // oldest Rancha version that can use this pack; empty for legacy packs
+  std::vector<ThemeAsset> assets;  // format 3: fonts and pictures the pack ships with (each checked by sha256)
   std::vector<ThemeVariant> variants;
 };
 

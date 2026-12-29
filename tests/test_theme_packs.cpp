@@ -124,18 +124,18 @@ void testThemePacks() {
   auto future = parseThemePack("aurora", gated.dump(), &error);
   CHECK(future.has_value() && error.empty() && future->minRancha == "9.0.0");
   if (future) {
-    CHECK(!themePackCompatible(*future, "2.2.4"));
+    CHECK(!themePackCompatible(*future, "2.2.5"));
     CHECK(!themePackCompatible(*future, "8.9.9"));
     CHECK(themePackCompatible(*future, "9.0.0"));
     CHECK(themePackCompatible(*future, "9.1.0"));
   }
   if (pack) CHECK(themePackCompatible(*pack, "0.0.1"));  // legacy format 1 / no minRancha: always usable
-  gated["minRancha"] = "v2.2.4";
+  gated["minRancha"] = "v2.2.5";
   auto gatedV = parseThemePack("aurora", gated.dump(), &error);
-  CHECK(gatedV.has_value() && gatedV->minRancha == "2.2.4" && themePackCompatible(*gatedV, "2.2.4"));
-  gated["minRancha"] = "2.2.4";
+  CHECK(gatedV.has_value() && gatedV->minRancha == "2.2.5" && themePackCompatible(*gatedV, "2.2.5"));
+  gated["minRancha"] = "2.2.5";
   auto gatedOk = parseThemePack("aurora", gated.dump(), &error);
-  CHECK(gatedOk.has_value() && gatedOk->minRancha == "2.2.4" && themePackCompatible(*gatedOk, "2.2.4"));
+  CHECK(gatedOk.has_value() && gatedOk->minRancha == "2.2.5" && themePackCompatible(*gatedOk, "2.2.5"));
   gated.erase("minRancha");
   CHECK(!parseThemePack("aurora", gated.dump(), &error).has_value() && !error.empty());
   gated["minRancha"] = "not a version";
@@ -146,13 +146,34 @@ void testThemePacks() {
   json legacyMin = packJson(json::array({darkVariant()}));
   legacyMin["minRancha"] = "9.0.0";
   auto legacyFuture = parseThemePack("aurora", legacyMin.dump(), &error);
-  CHECK(legacyFuture.has_value() && !themePackCompatible(*legacyFuture, "2.2.4"));
+  CHECK(legacyFuture.has_value() && !themePackCompatible(*legacyFuture, "2.2.5"));
+
+  // Format 3 assets: a font or picture with its size and sha256 (the store checks them before install)
+  json asset = {{"path", "fonts/Selawik-Regular.ttf"}, {"size", 1234}, {"sha256", std::string(64, 'a')}};
+  json withAssets = packJson(json::array({darkVariant()}));
+  withAssets["format"] = 3;
+  withAssets["minRancha"] = "2.2.5";
+  withAssets["assets"] = json::array({asset});
+  auto assetsOk = parseThemePack("aurora", withAssets.dump(), &error);
+  CHECK(assetsOk.has_value() && assetsOk->assets.size() == 1 && assetsOk->assets[0].size == 1234);
+  auto assetRejected = [&](json a) {
+    json p = withAssets;
+    p["assets"] = json::array({a});
+    return !parseThemePack("aurora", p.dump(), &error).has_value();
+  };
+  CHECK(assetRejected({{"path", "../evil.ttf"}, {"size", 1}, {"sha256", std::string(64, 'a')}}));
+  CHECK(assetRejected({{"path", "fonts/a.exe"}, {"size", 1}, {"sha256", std::string(64, 'a')}}));
+  CHECK(assetRejected({{"path", "fonts/a.ttf"}, {"size", 0}, {"sha256", std::string(64, 'a')}}));
+  CHECK(assetRejected({{"path", "fonts/a.ttf"}, {"size", 1}, {"sha256", "ABC"}}));
+  json noFormat = withAssets;
+  noFormat["format"] = 2;
+  CHECK(!parseThemePack("aurora", noFormat.dump(), &error).has_value());
 
   // Bad packs
   CHECK(!parseThemePack("Bad Id", good, &error).has_value() && !error.empty());
   CHECK(!parseThemePack("p", "not json", &error).has_value() && !error.empty());
   CHECK(!parseThemePack("p", "[1, 2]").has_value());
-  CHECK(!parseThemePack("p", R"({"format": 3, "name": "P", "variants": []})").has_value());
+  CHECK(!parseThemePack("p", R"({"format": 4, "name": "P", "variants": []})").has_value());
   CHECK(!parseThemePack("p", R"({"format": "1", "name": "P"})").has_value());
   CHECK(!parseThemePack("p", R"({"format": 0, "name": "P"})").has_value());
   CHECK(!parseThemePack("p", R"({"format": 1, "variants": []})").has_value());  // no name

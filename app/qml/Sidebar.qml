@@ -30,6 +30,9 @@ Rectangle {
   readonly property bool expanded: !SettingsBridge.sidebarCollapsed
   // Dark restyle (built-in Rancha dark variant only; light and theme packs keep their look).
   readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
+  // The aero look (Windows 7 navigation pane): the open entry gets a blue glass highlight. Read from the skin engine.
+  readonly property var skin: { ThemeBridge.surfaceLook; return ThemeBridge.rendererStyle("surface", "") }
+  readonly property bool aero: skin.look === "aero"
   implicitWidth: expanded ? expandedWidth : collapsedWidth
   color: "transparent"
   z: 100   // above the library, below the drag ghost (900), game screen (1100) and reader (1200)
@@ -39,6 +42,24 @@ Rectangle {
   readonly property var sectionIcons: ({
     "games": "video-game", "reading": "book", "video": "play", "apps": "apps", "music": "music"
   })
+  // Windows 7 icon colors (Aero look): every entry keeps its own color on a glass tile, like the Windows 7
+  // navigation pane: gold star for Favorites, orange note for Music, pink gamepad for Games, yellow folders...
+  readonly property var aeroSectionTones: ({
+    "games": { from: "#ff9aa8", to: "#c92f4e" },
+    "reading": { from: "#8fd0fb", to: "#1c63b8" },
+    "video": { from: "#9ea8ff", to: "#3f46c2" },
+    "apps": { from: "#6fd3ff", to: "#1577cc" },
+    "music": { from: "#ffbe6b", to: "#d2700e" }
+  })
+  readonly property var aeroIconTones: ({
+    "star": { from: "#ffe07a", to: "#cf8f0c" },
+    "clock": { from: "#8fd0fb", to: "#1f66bd" },
+    "list": { from: "#9be0ff", to: "#1f7fd0" },
+    "film": { from: "#b59cff", to: "#4b3bc7" },
+    "sliders": { from: "#c4d0dd", to: "#56718f" },
+    "folder": { from: "#ffd27a", to: "#cf8a12" }
+  })
+  readonly property var aeroDefaultTone: ({ from: "#8fd0fb", to: "#1a5eb0" })
 
   function isCustomSection(id) {
     return id !== "" && sectionIcons[id] === undefined
@@ -60,6 +81,7 @@ Rectangle {
     property string section: ""    // a section's id: its own colors when the icon color is "Colorful"
     property string sectionId: ""  // the section shown by this entry (for its right-click menu); "" = built-in page
     readonly property var tone: ThemeBridge.iconTone === "colorful" && section !== "" ? (ThemeBridge.sectionTones[section] || null) : null
+    readonly property var aeroTone: root.aeroSectionTones[item.section] || root.aeroIconTones[item.iconName] || root.aeroDefaultTone
     readonly property bool dropHot: dropId !== "" && root.dropHot === dropId
     signal clicked
     signal contextRequested(real x, real y)
@@ -74,6 +96,18 @@ Rectangle {
                      ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, root.darkStyle ? 0.05 : 0.07)
                      : "transparent")
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+    Rectangle {  // the aero look: the open entry gets a blue glass highlight
+      anchors.fill: parent
+      radius: item.radius
+      visible: root.aero && item.active
+      border.width: 1
+      border.color: "#7eb4ea"
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: "#e6f3fd" }
+        GradientStop { position: 0.5; color: "#c8e3fa" }
+        GradientStop { position: 1.0; color: "#aed5f6" }
+      }
+    }
     Item {
       id: iconBox
       x: 14
@@ -82,7 +116,7 @@ Rectangle {
       height: 28
       Icon {
         anchors.centerIn: parent
-        visible: item.pngName === ""
+        visible: !root.aero && item.pngName === ""
         name: item.iconName
         size: 26
         lineWidth: 2.3   // as the Electron .nav-icon svg (24 px, stroke 2.3): as bold as the designed section icons
@@ -95,13 +129,37 @@ Rectangle {
       }
       SectionIcon {
         anchors.centerIn: parent
-        visible: item.pngName !== ""
+        visible: !root.aero && item.pngName !== ""
         size: 28
         source: item.pngName === "" ? "" : "../assets/icons/" + item.pngName + ".png"
         tint: root.darkStyle ? ThemeBridge.accentFrom : item.tone ? item.tone.from : ThemeBridge.iconFrom
         tint2: root.darkStyle ? ThemeBridge.accentTo : item.tone ? item.tone.to : ThemeBridge.iconTo
         opacity: root.darkStyle ? (item.active || area.containsMouse ? 1.0 : 0.9)
                                 : (item.active || area.containsMouse ? 1.0 : 0.8)
+      }
+      AeroIconBadge {  // the aero look: a colored glass tile behind the icon (Windows 7 style)
+        anchors.centerIn: parent
+        visible: root.aero
+        from: item.aeroTone.from
+        to: item.aeroTone.to
+        active: item.active
+        Icon {
+          anchors.centerIn: parent
+          visible: item.pngName === ""
+          name: item.iconName
+          size: 17
+          color: "#ffffff"
+          opacity: item.active || area.containsMouse ? 1.0 : 0.92
+        }
+        SectionIcon {
+          anchors.centerIn: parent
+          visible: item.pngName !== ""
+          size: 19
+          source: item.pngName === "" ? "" : "../assets/icons/" + item.pngName + ".png"
+          tint: "#ffffff"
+          tint2: "#d9edff"
+          opacity: item.active || area.containsMouse ? 1.0 : 0.92
+        }
       }
     }
     Text {

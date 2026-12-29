@@ -79,6 +79,18 @@ MenuItem {
     color: !control.highlighted || !control.enabled || control.separator ? "transparent"
            : control.danger ? Qt.rgba(1, 0.36, 0.36, 0.22)
            : Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.24)
+    Rectangle {  // the aero look: a gloss over the top half of a lit row (ThemeBridge.buttonLook)
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      height: parent.height * 0.5
+      radius: parent.radius
+      visible: ThemeBridge.buttonLook === "aero" && control.highlighted && control.enabled && !control.separator
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.35) }
+        GradientStop { position: 1.0; color: "transparent" }
+      }
+    }
     Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
   }
 }

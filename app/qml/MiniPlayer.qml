@@ -212,6 +212,19 @@ Item {
              : btnArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.14)
              : "transparent"
     }
+    Rectangle {  // the aero look: a gloss over the top half of the round button (ThemeBridge.buttonLook)
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      anchors.margins: 2
+      height: parent.height * 0.5
+      radius: Math.min(width, height) / 2
+      visible: ThemeBridge.buttonLook === "aero"
+      gradient: Gradient {
+        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.4) }
+        GradientStop { position: 1.0; color: "transparent" }
+      }
+    }
     Icon {
       anchors.centerIn: parent
       name: btn.iconName
@@ -275,7 +288,7 @@ Item {
   component CoverImage: Item {
     id: coverRoot
     property string url: ""
-    property real radius: 8
+    property real radius: ThemeBridge.radiusSmall
     property int pixelSize: 96
     property int iconSize: 15
 
@@ -414,7 +427,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 30
                 height: 30
-                radius: 8
+                radius: ThemeBridge.radiusSmall
                 url: root.upNextCoverUrl
                 pixelSize: 90
                 iconSize: 14
@@ -478,7 +491,7 @@ Item {
                 readonly property bool current: MusicPlayer.currentItemId !== "" && MusicPlayer.currentItemId === itemId
                 width: songList.width
                 height: 50
-                radius: 8
+                radius: ThemeBridge.radiusSmall
                 color: rowArea.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.08)
                        : current ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.16)
                        : "transparent"
@@ -490,7 +503,7 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   width: 36
                   height: 36
-                  radius: 8
+                  radius: ThemeBridge.radiusSmall
                   url: songItem.hasCover && songItem.path !== ""
                        ? "image://rancha-songcover/" + encodeURIComponent(songItem.path) : ""
                   pixelSize: 108
