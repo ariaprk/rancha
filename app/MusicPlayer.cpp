@@ -47,6 +47,7 @@ MusicPlayer::MusicPlayer(QObject* parent) : QObject(parent) {
     replayGain_ = pb::parseReplayGain(s.musicReplayGain);
     gapless_ = s.musicGapless;
     crossfade_ = pb::clampCrossfadeSeconds(s.musicCrossfade);
+    restoreQueue(s.musicQueue);
   }
 
   decks_[0].handle = createHandle();
@@ -573,6 +574,7 @@ std::vector<rancha::QueueEntry> MusicPlayer::makeEntries(const QVariantList& son
   out.reserve(static_cast<std::size_t>(songs.size()));
   for (const QVariant& v : songs) {
     QString path, itemId, title, artist;
+    double duration = 0;
     if (v.typeId() == QMetaType::QString || v.typeId() == QMetaType::QUrl) {
       path = v.toString();
     } else {
@@ -581,16 +583,51 @@ std::vector<rancha::QueueEntry> MusicPlayer::makeEntries(const QVariantList& son
       itemId = m.value(QStringLiteral("itemId")).toString();
       title = m.value(QStringLiteral("title")).toString();
       artist = m.value(QStringLiteral("artist")).toString();
+      duration = m.value(QStringLiteral("duration")).toDouble();
     }
     if (path.startsWith(QLatin1String("file:"))) path = QUrl(path).toLocalFile();
     if (path.isEmpty()) continue;
     if (!title.isEmpty()) labels_.insert(path, {title, artist});
-    out.push_back(rancha::QueueEntry{0, path.toStdString(), itemId.toStdString()});
+    out.push_back(rancha::QueueEntry{0, path.toStdString(), itemId.toStdString(), duration});
   }
   return out;
 }
 
 // ---- QML ------------------------------------------------------------------------------------------------------
+
+// The user queue as settings.json keeps it: the song that plays from the queue first (it was taken out of the queue
+// when it started), then the songs still waiting. List songs are not saved.
+void MusicPlayer::saveQueue() {
+  nlohmann::json list = nlohmann::json::array();
+  const auto add = [this, &list](const rancha::QueueEntry& e) {
+    const QStringList label = labels_.value(fromStd(e.path));
+    list.push_back(nlohmann::json{{"path", e.path},
+                                  {"itemId", e.itemId},
+                                  {"title", label.value(0).toStdString()},
+                                  {"artist", label.value(1).toStdString()},
+                                  {"duration", e.duration}});
+  };
+  if (hasCur_ && fromUser_) add(cur_);
+  for (const rancha::QueueEntry& e : upNext_) add(e);
+  saveSetting("musicQueue", list);
+}
+
+void MusicPlayer::restoreQueue(const nlohmann::json& saved) {
+  if (!saved.is_array()) return;
+  for (const nlohmann::json& item : saved) {
+    if (!item.is_object()) continue;
+    rancha::QueueEntry e;
+    e.path = item.value("path", std::string());
+    if (e.path.empty()) continue;
+    e.id = nextUserId_++;
+    e.itemId = item.value("itemId", std::string());
+    e.duration = item.value("duration", 0.0);
+    const std::string title = item.value("title", std::string());
+    const std::string artist = item.value("artist", std::string());
+    if (!title.empty()) labels_.insert(fromStd(e.path), {fromStd(title), fromStd(artist)});
+    upNext_.push_back(std::move(e));
+  }
+}
 
 QString MusicPlayer::currentPath() const {
   const rancha::QueueEntry* e = cur();
@@ -614,6 +651,7 @@ QVariantList MusicPlayer::queue() const {
         {QStringLiteral("itemId"), fromStd(e.itemId)},
         {QStringLiteral("title"), label.value(0).isEmpty() ? fileTitle(path) : label.value(0)},
         {QStringLiteral("artist"), label.value(1)},
+        {QStringLiteral("duration"), e.duration},
         {QStringLiteral("current"), false},
     });
   }
@@ -681,6 +719,7 @@ void MusicPlayer::enqueue(const QVariantList& songs) {
     upNext_.push_back(std::move(e));
   }
   refreshPreload();
+  saveQueue();
   emit queueChanged();
   emit queued(title, count, false);
 }
@@ -693,6 +732,7 @@ void MusicPlayer::enqueueNext(const QVariantList& songs) {
   for (auto& e : entries) e.id = nextUserId_++;
   upNext_.insert(upNext_.begin(), entries.begin(), entries.end());
   refreshPreload();
+  saveQueue();
   emit queueChanged();
   emit queued(title, count, true);
 }
@@ -716,6 +756,7 @@ void MusicPlayer::setCurFromContext() {
   hasCur_ = e != nullptr;
   fromUser_ = false;
   if (e) cur_ = *e;
+  saveQueue();
 }
 
 // The queue switch (right-click in the queue pane, saved as musicUseQueue). On: queued songs come first, even over
@@ -770,6 +811,7 @@ bool MusicPlayer::takeEntry(std::uint64_t id) {
     upNext_.erase(it);
     hasCur_ = true;
     fromUser_ = true;
+    saveQueue();
     return true;
   }
   const int index = queue_.indexOf(id);
@@ -787,6 +829,7 @@ void MusicPlayer::removeAt(int index) {
   if (index < 0 || index >= static_cast<int>(upNext_.size())) return;
   upNext_.erase(upNext_.begin() + index);
   refreshPreload();
+  saveQueue();
   emit queueChanged();
 }
 
@@ -797,12 +840,14 @@ void MusicPlayer::moveEntry(int from, int to) {
   upNext_.erase(upNext_.begin() + from);
   upNext_.insert(upNext_.begin() + to, std::move(e));
   refreshPreload();
+  saveQueue();
   emit queueChanged();
 }
 
 void MusicPlayer::clearQueue() {  // the playing song goes on
   upNext_.clear();
   refreshPreload();
+  saveQueue();
   emit queueChanged();
 }
 

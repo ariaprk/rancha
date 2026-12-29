@@ -128,6 +128,29 @@ std::map<std::string, int> musicColumnWidthList(const json* value, const std::ma
   return widths;
 }
 
+// musicQueueList(): the saved user queue. Entries without a file path are dropped; the rest keep their text and length
+// (at most 500 songs).
+json musicQueueList(const json* value, const json& fallback) {
+  if (!value || !value->is_array()) return fallback;
+  json out = json::array();
+  for (const json& entry : *value) {
+    if (out.size() >= 500) break;
+    if (!entry.is_object()) continue;
+    const json* path = field(entry, "path");
+    if (!path || !path->is_string() || path->get_ref<const std::string&>().empty()) continue;
+    json item{{"path", *path}};
+    for (const char* key : {"itemId", "title", "artist"}) {
+      const json* text = field(entry, key);
+      item[key] = (text && text->is_string()) ? *text : json(std::string());
+    }
+    const json* length = field(entry, "duration");
+    const bool known = length && length->is_number() && std::isfinite(length->get<double>());
+    item["duration"] = known ? length->get<double>() : 0.0;
+    out.push_back(item);
+  }
+  return out;
+}
+
 // sectionViewModeList(): per-tab layout names, valid modes only; keys are short plain strings.
 std::map<std::string, std::string> sectionViewModeList(const json* value,
                                                       const std::map<std::string, std::string>& fallback) {
@@ -449,6 +472,7 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.musicLyricSources = lyricSourceList(f("musicLyricSources"), base.musicLyricSources);
   s.musicLyricsAutoFetch = boolean(f("musicLyricsAutoFetch"), base.musicLyricsAutoFetch);
   s.musicWatchFolders = boolean(f("musicWatchFolders"), base.musicWatchFolders);
+  s.musicQueue = musicQueueList(f("musicQueue"), base.musicQueue);
   s.closeToTray = boolean(f("closeToTray"), base.closeToTray);
   s.minimizeToTray = boolean(f("minimizeToTray"), base.minimizeToTray);
   s.startInTray = boolean(f("startInTray"), base.startInTray);
@@ -526,6 +550,7 @@ ordered_json toJson(const Settings& s) {
   out["musicLyricSources"] = s.musicLyricSources;
   out["musicLyricsAutoFetch"] = s.musicLyricsAutoFetch;
   out["musicWatchFolders"] = s.musicWatchFolders;
+  out["musicQueue"] = s.musicQueue;
   // Qt app only (theme packs); the Electron app does not know these fields.
   out["themePack"] = s.themePack;
   out["themeVariant"] = s.themeVariant;

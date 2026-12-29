@@ -153,6 +153,8 @@ class SongListModel : public QAbstractListModel {
   std::vector<rancha::SongRow> rows_;
   std::unordered_map<std::string, std::size_t> rowById_;  // item id -> index in rows_
   std::vector<std::size_t> view_;  // indexes into rows_, in the order shown
+  mutable std::vector<std::string> searchText_;  // songSearchText() of every row of rows_, built on the first search
+  mutable bool searchTextDirty_ = true;          // the library changed since searchText_ was built
   std::unique_ptr<rancha::SongInfoCache> infoCache_;
   std::unique_ptr<rancha::SongStatsStore> stats_;
 

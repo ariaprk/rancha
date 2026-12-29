@@ -323,6 +323,12 @@ Item {
     }
   }
 
+  // the queue's total length, shown in the Queue header next to the song count
+  readonly property real queueSeconds: {
+    let total = 0
+    for (const song of MusicPlayer.queue) total += song.duration || 0
+    return total
+  }
   readonly property color tint: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.07)
   readonly property color accentSoft: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.22)
   readonly property string coverUrl: MusicPlayer.hasCover && MusicPlayer.currentPath !== ""
@@ -933,7 +939,7 @@ Item {
             Icon { name: "queue"; size: 18; color: ThemeBridge.textDim }
             Text {
               Layout.fillWidth: true
-              text: "Queue" + (MusicPlayer.queue.length ? "  •  " + MusicPlayer.queue.length : "")
+              text: "Queue" + (MusicPlayer.queue.length ? "  •  " + MusicPlayer.queue.length + "  •  " + MusicPlayer.formatTime(page.queueSeconds) : "")
               color: ThemeBridge.text
               font.family: ThemeBridge.fontBold
               font.weight: Font.DemiBold
@@ -2048,6 +2054,15 @@ Item {
       }
       noticeTimer.restart()
     }
+    // A right click on a result: the page closes and the playlist shows that song, scrolled to it (the playlist that
+    // has the song is opened first when the open one does not have it).
+    function locateAt(index) {
+      if (index < 0 || index >= results.length) return
+      const itemId = results[index].itemId
+      if (!itemId) return
+      close()
+      page.locateSong(itemId)
+    }
     Timer { id: noticeTimer; interval: 2400; onTriggered: searchOverlay.notice = "" }
 
     Rectangle {
@@ -2158,9 +2173,30 @@ Item {
                 border.color: ThemeBridge.tint
                 Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
               }
-              Column {
+              Rectangle {
+                id: resultCover
                 anchors.left: parent.left
-                anchors.leftMargin: 14
+                anchors.leftMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                width: 36
+                height: 36
+                radius: 4
+                color: page.tint
+                clip: true
+                Icon { anchors.centerIn: parent; name: "note"; size: 16; color: ThemeBridge.textDim; visible: resultImage.status !== Image.Ready }
+                Image {
+                  id: resultImage
+                  anchors.fill: parent
+                  asynchronous: true
+                  cache: true
+                  fillMode: Image.PreserveAspectCrop
+                  sourceSize: Qt.size(72, 72)
+                  source: resultRow.modelData.hasCover ? "image://rancha-songcover/" + encodeURIComponent(resultRow.modelData.path) : ""
+                }
+              }
+              Column {
+                anchors.left: resultCover.right
+                anchors.leftMargin: 12
                 anchors.right: durationText.left
                 anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
@@ -2196,13 +2232,14 @@ Item {
                 id: resultArea
                 anchors.fill: parent
                 hoverEnabled: true
-                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                 onPressed: (mouse) => {
                   if (mouse.button === Qt.LeftButton) searchOverlay.searchIndex = resultRow.index
                   searchField.forceActiveFocus()
                 }
                 onClicked: (mouse) => {
                   if (mouse.button === Qt.MiddleButton) searchOverlay.enqueueAt(resultRow.index)
+                  if (mouse.button === Qt.RightButton) searchOverlay.locateAt(resultRow.index)
                 }
                 onDoubleClicked: (mouse) => {
                   if (mouse.button === Qt.LeftButton) searchOverlay.playAt(resultRow.index)

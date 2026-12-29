@@ -192,6 +192,7 @@ void SongListModel::refreshLyricFlags(rancha::SongRow& row) const {
 
 void SongListModel::rebuildView() {
   view_.clear();
+  searchTextDirty_ = true;  // the rows may have changed: the search text is built again
   const std::string needle = query_.toStdString();
   if (playlistId_.isEmpty()) {
     for (std::size_t i = 0; i < rows_.size(); ++i)
@@ -465,9 +466,17 @@ QVariantList SongListModel::searchSongs(const QString& text) const {
   QVariantList out;
   const std::string needle = text.trimmed().toStdString();
   if (needle.empty()) return out;
+  // The lower-cased text of every song is built once and kept until the library changes: each keystroke then only
+  // compares strings.
+  if (searchTextDirty_ || searchText_.size() != rows_.size()) {
+    searchText_.clear();
+    searchText_.reserve(rows_.size());
+    for (const rancha::SongRow& row : rows_) searchText_.push_back(rancha::songSearchText(row));
+    searchTextDirty_ = false;
+  }
   for (std::size_t i : view_) {
     const rancha::SongRow& row = rows_[i];
-    if (row.missing || !rancha::songMatches(row, needle)) continue;
+    if (row.missing || !rancha::searchTextMatches(searchText_[i], needle)) continue;
     out << songMap(row);
   }
   return out;

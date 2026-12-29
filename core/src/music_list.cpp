@@ -162,21 +162,25 @@ std::vector<std::size_t> sortedSongOrder(const std::vector<SongRow>& rows, std::
   return order;
 }
 
-bool songMatches(const SongRow& row, std::string_view query) {
-  const std::string hay = lower(songTitle(row) + '\n' + row.info.artist + '\n' + row.info.album + '\n' +
-                                row.info.albumArtist + '\n' + row.info.genre + '\n' +
-                                songColumnText(row, "fileName") + '\n' + joinTags(row.tags));
+std::string songSearchText(const SongRow& row) {
+  return lower(songTitle(row) + '\n' + row.info.artist + '\n' + row.info.album + '\n' + row.info.albumArtist + '\n' +
+               row.info.genre + '\n' + songColumnText(row, "fileName") + '\n' + joinTags(row.tags));
+}
+
+bool searchTextMatches(std::string_view text, std::string_view query) {
   const std::string q = lower(query);
   std::size_t i = 0;
   while (i < q.size()) {
     while (i < q.size() && (q[i] == ' ' || q[i] == '\t')) ++i;
     std::size_t j = i;
     while (j < q.size() && q[j] != ' ' && q[j] != '\t') ++j;
-    if (j > i && hay.find(q.substr(i, j - i)) == std::string::npos) return false;
+    if (j > i && text.find(q.substr(i, j - i)) == std::string_view::npos) return false;
     i = j;
   }
   return true;
 }
+
+bool songMatches(const SongRow& row, std::string_view query) { return searchTextMatches(songSearchText(row), query); }
 
 std::string lyricFileFor(const std::string& songPath) {
   const std::size_t slash = songPath.find_last_of("/\\");

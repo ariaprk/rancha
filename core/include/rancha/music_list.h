@@ -47,6 +47,10 @@ int compareSongs(const SongRow& a, const SongRow& b, std::string_view column);
 std::vector<std::size_t> sortedSongOrder(const std::vector<SongRow>& rows, std::string_view column, bool desc);
 
 // The instant search. An empty (or blank) query matches every song.
+// The lower-cased text the search looks through for a song: title, artist, album, album artist, genre, file name, tags.
+std::string songSearchText(const SongRow& row);
+// True when every word of `query` (blanks split the words, case is ignored) is inside `text`, a songSearchText() result.
+bool searchTextMatches(std::string_view text, std::string_view query);
 bool songMatches(const SongRow& row, std::string_view query);
 
 // The lyric file next to a song: "/music/a.flac" -> "/music/a.lrc".

@@ -163,6 +163,8 @@ class MusicPlayer : public QObject {
   void readCurrentInfo();
   void setError(const QString& text);
   void saveSetting(const char* key, const nlohmann::json& value);
+  void saveQueue();                                // the user queue, and the song it plays from it, into settings.json
+  void restoreQueue(const nlohmann::json& saved);  // the queue saved last time (at start, nothing is played)
   std::vector<rancha::QueueEntry> makeEntries(const QVariantList& songs);
   QString entryTitle(const rancha::QueueEntry& entry) const;  // label for the queue / popup, file name as fallback
   void startPositionTimer();

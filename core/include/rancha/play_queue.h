@@ -18,6 +18,7 @@ struct QueueEntry {
   std::uint64_t id = 0;  // unique inside one queue, never reused
   std::string path;      // the song file
   std::string itemId;    // its library item ("" for a file that is not in the library)
+  double duration = 0;   // seconds, when known (the Queue pane's total)
   bool operator==(const QueueEntry&) const = default;
 };
 

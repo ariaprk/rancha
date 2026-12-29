@@ -134,6 +134,9 @@ struct Settings {
   std::vector<std::string> musicLyricSources{"local", "lrclib", "lrcmux", "lyricsovh"};  // order = priority
   bool musicLyricsAutoFetch = false;  // look online when a song has no lyrics
   bool musicWatchFolders = true;     // songs added to imported folders show up on their own
+  // Qt app only: the user queue (songs added with Add to queue / Play next and not played yet, and the queued song
+  // that was playing), kept between launches: [{path, itemId, title, artist, duration}].
+  nlohmann::json musicQueue = nlohmann::json::array();
   // Qt app only (R10): tray and startup behaviour; the Electron app does not know these fields.
   bool closeToTray = true;      // the window's close button hides to the tray instead of quitting
   bool minimizeToTray = false;  // the minimize button hides to the tray
