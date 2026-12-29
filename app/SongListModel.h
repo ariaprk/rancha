@@ -107,6 +107,9 @@ class SongListModel : public QAbstractListModel {
   Q_INVOKABLE QVariantList songsAt(const QVariantList& rows) const;  // the selection
   Q_INVOKABLE QVariantList allShown() const;                         // "Play all" / double-click: the whole view
   Q_INVOKABLE QVariantList allSongs() const;                         // every song of the library (title order)
+  // The songs of the current view whose title, artist, album, genre, file name or tags match the text
+  // (the same matching as the playlist search). Used by the player's search page; does not touch the view.
+  Q_INVOKABLE QVariantList searchSongs(const QString& text) const;
   Q_INVOKABLE int rowOfItem(const QString& itemId) const;            // -1 when not shown
 
   Q_INVOKABLE void setRating(const QString& itemId, int stars);  // 0..5, saved in song-stats.json

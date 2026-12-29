@@ -12,35 +12,46 @@ import Rancha
 // The three panes are a SplitView, so their widths can be dragged.
 Item {
   id: page
-  // Keyboard on the song list while the player is shown: Up/Down move the highlighted row, Space/Enter
-  // play it. The search box is a normal text field: a click focuses it, and a click on any other panel
-  // gives the keyboard back to the list.
+  // Keyboard on the song list while the player is shown: Up/Down move the highlighted row, Enter (only) plays
+  // it, Space only pauses / resumes. Typing a letter opens the temporary search page (Tauon Music Box style)
+  // with that letter already in its field; the playlist's own rows and scroll never move.
   function handleListKey(event) {
-    if (page.playerHidden || page.dialogsOpen()) return false
+    if (page.playerHidden || page.dialogsOpen() || searchOverlay.visible) return false
     if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
     if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
       page.navigateSongs(event.key === Qt.Key_Down ? 1 : -1)
       event.accepted = true
       return true
     }
-    if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+    if (event.key === Qt.Key_Space) {
       if (event.isAutoRepeat) {
         event.accepted = true
         return true
       }
-      if (event.key === Qt.Key_Space && page.highlightedRow() < 0) {
-        MusicPlayer.togglePause()  // nothing highlighted: Space keeps its play / pause role
-      } else if (!page.playHighlighted()) {
-        return false
+      MusicPlayer.togglePause()  // Space only pauses / resumes; Enter plays the highlighted song
+      event.accepted = true
+      return true
+    }
+    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      if (event.isAutoRepeat) {
+        event.accepted = true
+        return true
       }
+      if (!page.playHighlighted()) return false
+      event.accepted = true
+      return true
+    }
+    // A printable character starts the search page with that character (Tauon style).
+    if (event.text.length > 0 && event.text !== " " && event.text.charCodeAt(0) >= 0x20) {
+      page.openSearch(event.text)
       event.accepted = true
       return true
     }
     return false
   }
   Keys.onPressed: (event) => { page.handleListKey(event) }
-  // A press anywhere in the page except the search box returns the keyboard to the song list; the press
-  // itself is rejected so the control under the pointer still gets it (rows, buttons, sliders, scrollbars).
+  // A press anywhere in the page returns the keyboard to the song list; the press itself is rejected so the
+  // control under the pointer still gets it (rows, buttons, sliders, scrollbars).
   MouseArea {
     anchors.fill: parent
     z: 900
@@ -48,7 +59,7 @@ Item {
     acceptedButtons: Qt.AllButtons
     propagateComposedEvents: true
     onPressed: (mouse) => {
-      if (!page.pressInSearch(mouse.x, mouse.y)) page.focusSongList()
+      page.focusSongList()
       mouse.accepted = false
     }
   }
@@ -248,20 +259,23 @@ Item {
     page.playFrom(row)
     return true
   }
-  function pressInSearch(x, y) {
-    const p = songSearch.mapToItem(page, 0, 0)
-    return x >= p.x && x <= p.x + songSearch.width && y >= p.y && y <= p.y + songSearch.height
+  function openSearch(initial) {
+    searchOverlay.open(initial)
+  }
+  function closeSearch() {
+    searchOverlay.close()
   }
   onPlayerHiddenChanged: {
     if (!page.visible) return
+    if (page.playerHidden) page.closeSearch()
     if (!page.playerHidden) Qt.callLater(page.focusPrimary)
     else page.forceActiveFocus()
     page.refreshLibrary()
   }
-  // Clear the search box and show the whole playlist again (Esc, or a searched song starts playing).
+  // The old inline list filter is no longer used by the player (the search page does not touch the list);
+  // kept for the callers that still end a filter when a song starts playing.
   function clearSearch() {
     if (SongListModel.query !== "") SongListModel.query = ""
-    if (songSearch.text !== "") songSearch.text = ""
   }
 
   // Mouse wheel over the player bar: volume in small steps (5% a notch, faster for a fast wheel spin).
@@ -414,8 +428,9 @@ Item {
       page.anchorRow = row
     }
   }
-  // Playing a song from the list (double-click, or Play in the right-click menu) ends the search: the box is
-  // cleared and the whole playlist shows again, so the playing song is in the list.
+  // Playing a song from the list (double-click, Enter on the highlighted row, Play in the right-click menu, or
+  // Enter on a song in the search page): the whole playlist plays on from there and any old list filter ends.
+  // The list's own scroll position is left as it is.
   function playFrom(row) {
     const song = SongListModel.songAt(row)
     if (!song || !song.itemId) return
@@ -658,6 +673,7 @@ Item {
     sequence: "Space"
     enabled: page.visible && !page.songListFocused && !(page.Window.activeFocusItem instanceof TextInput)
              && !(page.Window.activeFocusItem instanceof TextEdit) && !tagEditor.opened && !lyricEditor.opened
+             && !searchOverlay.visible
     onActivated: MusicPlayer.togglePause()
   }
 
@@ -1176,33 +1192,12 @@ Item {
               }
             }
             Item { Layout.fillWidth: true }
-            RTextField {
-              id: songSearch
-              Layout.preferredWidth: 200
-              focusRing: false
-              placeholderText: "Search title, artist, album…"
-              text: SongListModel.query
-              onTextChanged: if (text !== SongListModel.query) SongListModel.query = text
-              Keys.onPressed: (event) => {
-                if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
-                  if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-                  page.navigateSongs(event.key === Qt.Key_Down ? 1 : -1)
-                  page.focusSongList()
-                  event.accepted = true
-                  return
-                }
-                if (event.key === Qt.Key_Escape) {
-                  page.clearSearch()
-                  page.focusSongList()
-                  event.accepted = true
-                }
-              }
-              // the model can clear or change the query itself (Esc, playing a song, locating the current
-              // song): keep the box in step, since editing its text breaks the binding above
-              Connections {
-                target: SongListModel
-                function onViewChanged() { if (songSearch.text !== SongListModel.query) songSearch.text = SongListModel.query }
-              }
+            // The search page (Tauon style): type letters on the keyboard or press this button.
+            RButton {
+              icon: "search"
+              small: true
+              tip: "Search songs (or just type on the keyboard)"
+              onClicked: page.openSearch("")
             }
             // row height, covers, striped rows and the column widths (the same dialog as the header menu)
             RButton {
@@ -1907,9 +1902,9 @@ Item {
   Connections {
     target: page
     function onVisibleChanged() {
-      if (!page.visible) { page.openedRescan = false; return }
+      if (!page.visible) { page.openedRescan = false; page.closeSearch(); return }
       SongListModel.refreshChanged()
-      // every time the Music section opens: the keyboard goes to the player's song search (or the page in
+      // every time the Music section opens: the keyboard goes to the player's song list (or the page in
       // the song library view) and the columns are fitted to the list width again
       page.fittedColumns = SongListModel.columns.join(",")
       page.focusPrimary()
@@ -1965,6 +1960,271 @@ Item {
     }
     RMenuSeparator { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0 }
     RMenuItem { visible: tabMenu.tabId !== ""; height: visible ? implicitHeight : 0; text: "Delete playlist"; danger: true; onTriggered: PlaylistModel.remove(tabMenu.tabId) }
+  }
+
+  // THE SEARCH PAGE (Tauon Music Box style). Typing a letter in the player (or pressing the search button) opens
+  // this temporary full-page search over the player instead of filtering the song list, so the playlist's rows
+  // and scroll position never move. Songs appear from the second character; Up/Down move through the matches,
+  // Enter plays the selected song and closes the page, a middle click adds it to the queue, Esc (or Backspace
+  // on an empty field) closes it.
+  Item {
+    id: searchOverlay
+    anchors.fill: parent
+    z: 1500
+    visible: false
+    property var results: []
+    property int searchIndex: -1
+    property string notice: ""
+    readonly property string trimmedQuery: searchField.text.trim()
+    readonly property bool enough: trimmedQuery.length >= 2
+
+    function open(initial) {
+      if (!page.visible || page.playerHidden) return
+      notice = ""
+      noticeTimer.stop()
+      searchField.text = initial && initial.length === 1 ? initial : ""
+      visible = true
+      refresh()
+      searchField.forceActiveFocus()
+      searchField.cursorPosition = searchField.text.length
+    }
+    function close() {
+      if (!visible) return
+      visible = false
+      results = []
+      searchIndex = -1
+      notice = ""
+      noticeTimer.stop()
+      searchField.text = ""
+      if (page.visible && !page.playerHidden) songView.forceActiveFocus()
+    }
+    function refresh() {
+      if (!enough) {
+        results = []
+        searchIndex = -1
+        resultView.positionViewAtBeginning()
+        return
+      }
+      results = SongListModel.searchSongs(trimmedQuery)
+      searchIndex = results.length > 0 ? 0 : -1
+      resultView.positionViewAtBeginning()
+    }
+    function move(delta) {
+      const n = results.length
+      if (n === 0) return
+      if (searchIndex < 0) searchIndex = delta > 0 ? 0 : n - 1
+      else searchIndex = (searchIndex + delta + n) % n
+      resultView.positionViewAtIndex(searchIndex, ListView.Contain)
+    }
+    function playAt(index) {
+      if (index < 0 || index >= results.length) return
+      const song = results[index]
+      if (!song || !song.itemId) return
+      // Stat the file again: a song that went missing is not played and the page stays open to say so.
+      SongListModel.refreshSong(song.itemId)
+      const fresh = SongListModel.songById(song.itemId)
+      if (!fresh || fresh.missing) {
+        notice = "That song's file is missing"
+        noticeTimer.restart()
+        return
+      }
+      const itemId = song.itemId
+      close()
+      const row = SongListModel.rowOfItem(itemId)
+      if (row >= 0) page.playFrom(row)
+      else MusicPlayer.playList([fresh], 0)
+    }
+    function enqueueAt(index) {
+      if (index < 0 || index >= results.length) return
+      const song = results[index]
+      if (!song || !song.itemId) return
+      SongListModel.refreshSong(song.itemId)
+      const fresh = SongListModel.songById(song.itemId)
+      if (!fresh || fresh.missing) {
+        notice = "That song's file is missing"
+      } else {
+        MusicPlayer.enqueue([fresh])
+        notice = "Added to queue: " + (fresh.title || fresh.fileName || "")
+      }
+      noticeTimer.restart()
+    }
+    Timer { id: noticeTimer; interval: 2400; onTriggered: searchOverlay.notice = "" }
+
+    Rectangle {
+      anchors.fill: parent
+      color: ThemeBridge.surface
+      SurfaceGloss {}
+      // clicks on the empty parts of the page keep the keyboard in the search field (and never reach the
+      // controls of the player behind this page)
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        onPressed: (mouse) => { searchField.forceActiveFocus(); mouse.accepted = true }
+        onWheel: (wheel) => { wheel.accepted = true }
+      }
+      ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 28
+        spacing: 12
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: 12
+          Icon { name: "search"; size: 26; color: ThemeBridge.tint; Layout.alignment: Qt.AlignVCenter }
+          RTextField {
+            id: searchField
+            Layout.fillWidth: true
+            implicitHeight: 48
+            leftPadding: 14
+            rightPadding: 14
+            font.pixelSize: 21
+            placeholderText: "Search songs in this playlist…"
+            onTextChanged: if (searchOverlay.visible) searchOverlay.refresh()
+            Keys.onPressed: (event) => {
+              if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+                searchOverlay.move(event.key === Qt.Key_Down ? 1 : -1)
+                event.accepted = true
+                return
+              }
+              if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+                searchOverlay.playAt(searchOverlay.searchIndex)
+                event.accepted = true
+                return
+              }
+              if (event.key === Qt.Key_Escape) {
+                searchOverlay.close()
+                event.accepted = true
+                return
+              }
+              if (event.key === Qt.Key_Backspace && searchField.text === "") {
+                searchOverlay.close()
+                event.accepted = true
+              }
+            }
+          }
+          RButton {
+            icon: "close"
+            small: true
+            tip: "Close search (Esc)"
+            onClicked: searchOverlay.close()
+          }
+        }
+        Text {
+          Layout.fillWidth: true
+          elide: Text.ElideRight
+          color: searchOverlay.notice !== "" ? ThemeBridge.tint : ThemeBridge.textDim
+          font.pixelSize: 13
+          text: {
+            if (searchOverlay.notice !== "") return searchOverlay.notice
+            if (searchOverlay.trimmedQuery.length === 0) return "Type to search this playlist · ↑ ↓ to move · Enter to play · Esc to close"
+            if (!searchOverlay.enough) return "Type at least 2 characters…"
+            if (searchOverlay.results.length === 0) return "No songs match “" + searchOverlay.trimmedQuery + "”"
+            return searchOverlay.results.length + (searchOverlay.results.length === 1 ? " song" : " songs")
+                 + " · ↑ ↓ to move · Enter to play · middle click to add to queue"
+          }
+        }
+        Rectangle {
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          radius: ThemeBridge.radiusSmall
+          color: ThemeBridge.cardColor
+          border.width: 1
+          border.color: ThemeBridge.border
+          clip: true
+          ListView {
+            id: resultView
+            anchors.fill: parent
+            anchors.margins: 2
+            visible: searchOverlay.results.length > 0
+            model: searchOverlay.results
+            currentIndex: searchOverlay.searchIndex
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: RScrollBar {}
+            SmoothWheel { flickable: resultView }
+            delegate: Item {
+              id: resultRow
+              required property var modelData
+              required property int index
+              width: resultView.width
+              height: 48
+              Rectangle {
+                anchors.fill: parent
+                anchors.margins: 2
+                radius: ThemeBridge.radiusSmall
+                color: resultRow.index === searchOverlay.searchIndex ? page.accentSoft
+                       : resultArea.containsMouse ? page.tint : "transparent"
+                border.width: resultRow.index === searchOverlay.searchIndex ? 1 : 0
+                border.color: ThemeBridge.tint
+                Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
+              }
+              Column {
+                anchors.left: parent.left
+                anchors.leftMargin: 14
+                anchors.right: durationText.left
+                anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 1
+                Text {
+                  width: parent.width
+                  elide: Text.ElideRight
+                  text: resultRow.modelData.title || resultRow.modelData.fileName || ""
+                  color: ThemeBridge.text
+                  font.pixelSize: 15
+                  font.weight: resultRow.index === searchOverlay.searchIndex ? Font.DemiBold : Font.Normal
+                }
+                Text {
+                  width: parent.width
+                  elide: Text.ElideRight
+                  text: resultRow.modelData.artist && resultRow.modelData.album
+                        ? resultRow.modelData.artist + " — " + resultRow.modelData.album
+                        : (resultRow.modelData.artist || resultRow.modelData.album || "")
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 12
+                }
+              }
+              Text {
+                id: durationText
+                anchors.right: parent.right
+                anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                text: resultRow.modelData.duration > 0 ? MusicPlayer.formatTime(resultRow.modelData.duration) : ""
+                color: ThemeBridge.textDim
+                font.pixelSize: 12
+              }
+              MouseArea {
+                id: resultArea
+                anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                onPressed: (mouse) => {
+                  if (mouse.button === Qt.LeftButton) searchOverlay.searchIndex = resultRow.index
+                  searchField.forceActiveFocus()
+                }
+                onClicked: (mouse) => {
+                  if (mouse.button === Qt.MiddleButton) searchOverlay.enqueueAt(resultRow.index)
+                }
+                onDoubleClicked: (mouse) => {
+                  if (mouse.button === Qt.LeftButton) searchOverlay.playAt(resultRow.index)
+                }
+              }
+            }
+          }
+          Text {
+            anchors.centerIn: parent
+            width: parent.width - 48
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            visible: searchOverlay.results.length === 0
+            color: ThemeBridge.textDim
+            font.pixelSize: 14
+            text: searchOverlay.trimmedQuery.length === 0 ? "Start typing to search the songs of this playlist."
+                  : !searchOverlay.enough ? "Keep typing — songs appear from the second character."
+                  : "No song matches “" + searchOverlay.trimmedQuery + "”."
+          }
+        }
+      }
+    }
   }
 
   Popup {

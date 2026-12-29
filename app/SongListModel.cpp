@@ -461,6 +461,18 @@ QVariantList SongListModel::allSongs() const {
   return out;
 }
 
+QVariantList SongListModel::searchSongs(const QString& text) const {
+  QVariantList out;
+  const std::string needle = text.trimmed().toStdString();
+  if (needle.empty()) return out;
+  for (std::size_t i : view_) {
+    const rancha::SongRow& row = rows_[i];
+    if (row.missing || !rancha::songMatches(row, needle)) continue;
+    out << songMap(row);
+  }
+  return out;
+}
+
 int SongListModel::rowOfItem(const QString& itemId) const {
   const std::string id = itemId.toStdString();
   for (std::size_t r = 0; r < view_.size(); ++r)
