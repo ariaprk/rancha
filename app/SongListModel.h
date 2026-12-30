@@ -110,6 +110,8 @@ class SongListModel : public QAbstractListModel {
   // The songs of the current view whose title, artist, album, genre, file name or tags match the text
   // (the same matching as the playlist search). Used by the player's search page; does not touch the view.
   Q_INVOKABLE QVariantList searchSongs(const QString& text) const;
+  // The whole library searched the same way (the song library shown while the player is hidden).
+  Q_INVOKABLE QVariantList searchAllSongs(const QString& text) const;
   Q_INVOKABLE int rowOfItem(const QString& itemId) const;            // -1 when not shown
 
   Q_INVOKABLE void setRating(const QString& itemId, int stars);  // 0..5, saved in song-stats.json
@@ -145,6 +147,7 @@ class SongListModel : public QAbstractListModel {
   QStringList dirtyDirs_;
   QHash<QString, QString> watchRootOf_;  // watched folder -> its root
   void rebuildView();  // rows_ -> view_ (playlist, search, sort)
+  QVariantList searchOrdered(const std::vector<std::size_t>& order, const QString& text) const;
   void refreshLyricFlags(rancha::SongRow& row) const;
   void saveColumns();
   void emitRowChanged(const std::string& itemId);

@@ -291,6 +291,10 @@ QVariantMap LibraryModel::cardAt(int row) const {
 }
 
 void LibraryModel::refreshAudioMetadata() {
+  if (!query_.trimmed().isEmpty()) {
+    rebuild();  // the song tags an active search matches just changed
+    return;
+  }
   if (view_.empty()) return;
   emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1),
                    {NameRole, InitialsRole, CoverUrlRole, SubtitleRole});
@@ -801,6 +805,24 @@ void LibraryModel::rebuild() {
   request.searchHere = searchHere_;
   const auto tabRoot = tabRootId();
   if (tabRoot) request.searchScopeFolderId = tabRoot;
+  // Audio rows are named after their file; let the search also see the song's own tags (title, artist, album)
+  // wherever the library is searched (Home, Favorites, searches outside the Music page).
+  if (SongListModel* songs = SongListModel::instance()) {
+    request.songText = [songs](const std::string& id) -> std::optional<rancha::SongText> {
+      const QVariantMap song = songs->songById(QString::fromStdString(id));
+      if (song.isEmpty()) return std::nullopt;
+      rancha::SongText text;
+      text.title = song.value(QStringLiteral("title")).toString().toStdString();
+      QString extra = song.value(QStringLiteral("artist")).toString();
+      const QString album = song.value(QStringLiteral("album")).toString();
+      if (!album.isEmpty()) {
+        if (!extra.isEmpty()) extra += QLatin1Char(' ');
+        extra += album;
+      }
+      text.extra = extra.toStdString();
+      return text;
+    };
+  }
   auto result = rancha::buildView(items_, byId_, request);
 
   const bool globalSearch = !query_.trimmed().isEmpty() && !searchHere_ && !tabRoot;

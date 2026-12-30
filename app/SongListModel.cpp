@@ -462,7 +462,7 @@ QVariantList SongListModel::allSongs() const {
   return out;
 }
 
-QVariantList SongListModel::searchSongs(const QString& text) const {
+QVariantList SongListModel::searchOrdered(const std::vector<std::size_t>& order, const QString& text) const {
   QVariantList out;
   const std::string needle = text.trimmed().toStdString();
   if (needle.empty()) return out;
@@ -474,12 +474,34 @@ QVariantList SongListModel::searchSongs(const QString& text) const {
     for (const rancha::SongRow& row : rows_) searchText_.push_back(rancha::songSearchText(row));
     searchTextDirty_ = false;
   }
-  for (std::size_t i : view_) {
+  struct Hit {
+    std::size_t row;
+    int score;
+    std::size_t order;
+  };
+  std::vector<Hit> hits;
+  for (std::size_t at = 0; at < order.size(); ++at) {
+    const std::size_t i = order[at];
     const rancha::SongRow& row = rows_[i];
     if (row.missing || !rancha::searchTextMatches(searchText_[i], needle)) continue;
-    out << songMap(row);
+    const int score = rancha::songSearchScore(row, needle);
+    if (score <= 0) continue;
+    hits.push_back({i, score, at});
   }
+  // Best match first (title before artist before album); equal scores keep the order the list is shown in, so
+  // typing the same query always returns the same list.
+  std::stable_sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) {
+    return a.score != b.score ? a.score > b.score : a.order < b.order;
+  });
+  out.reserve(static_cast<int>(hits.size()));
+  for (const Hit& hit : hits) out << songMap(rows_[hit.row]);
   return out;
+}
+
+QVariantList SongListModel::searchSongs(const QString& text) const { return searchOrdered(view_, text); }
+
+QVariantList SongListModel::searchAllSongs(const QString& text) const {
+  return searchOrdered(rancha::sortedSongOrder(rows_, "title", false), text);
 }
 
 int SongListModel::rowOfItem(const QString& itemId) const {

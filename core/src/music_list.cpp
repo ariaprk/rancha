@@ -182,6 +182,63 @@ bool searchTextMatches(std::string_view text, std::string_view query) {
 
 bool songMatches(const SongRow& row, std::string_view query) { return searchTextMatches(songSearchText(row), query); }
 
+namespace {
+
+bool asciiAlphaNumeric(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+}
+
+// A word's score inside one lower-cased field; 0 when the word is not there. The field's weight keeps a title match
+// above an artist match, an artist match above an album match, and so on.
+int fieldMatchScore(const std::string& field, const std::string& word, int weight) {
+  if (field.empty() || word.empty()) return 0;
+  const std::size_t at = field.find(word);
+  if (at == std::string::npos) return 0;
+  int bonus = 30;  // anywhere inside the field
+  if (field.size() == word.size()) bonus = 120;  // the whole field
+  else if (at == 0) bonus = 90;  // the start of the field
+  else if (!asciiAlphaNumeric(field[at - 1])) bonus = 65;  // the start of a word inside the field
+  bonus += std::max(0, 10 - static_cast<int>(at));  // earlier in the field wins a tie
+  return weight + bonus;
+}
+
+}  // namespace
+
+int songSearchScore(const SongRow& row, std::string_view query) {
+  const std::string q = lower(query);
+  std::vector<std::string> words;
+  std::size_t i = 0;
+  while (i < q.size()) {
+    while (i < q.size() && (q[i] == ' ' || q[i] == '\t')) ++i;
+    std::size_t j = i;
+    while (j < q.size() && q[j] != ' ' && q[j] != '\t') ++j;
+    if (j > i) words.push_back(q.substr(i, j - i));
+    i = j;
+  }
+  if (words.empty()) return 0;
+  const std::string title = lower(songTitle(row));
+  const std::string artist = lower(row.info.artist);
+  const std::string albumArtist = lower(row.info.albumArtist);
+  const std::string album = lower(row.info.album);
+  const std::string genre = lower(row.info.genre);
+  const std::string fileName = lower(songColumnText(row, "fileName"));
+  const std::string tags = lower(joinTags(row.tags));
+  int total = 0;
+  for (const std::string& word : words) {
+    int best = 0;
+    best = std::max(best, fieldMatchScore(title, word, 10000));
+    best = std::max(best, fieldMatchScore(artist, word, 6000));
+    best = std::max(best, fieldMatchScore(albumArtist, word, 5000));
+    best = std::max(best, fieldMatchScore(album, word, 4000));
+    best = std::max(best, fieldMatchScore(genre, word, 1500));
+    best = std::max(best, fieldMatchScore(fileName, word, 1200));
+    best = std::max(best, fieldMatchScore(tags, word, 800));
+    if (best == 0) return 0;
+    total += best;
+  }
+  return total;
+}
+
 std::string lyricFileFor(const std::string& songPath) {
   const std::size_t slash = songPath.find_last_of("/\\");
   const std::size_t dot = songPath.find_last_of('.');

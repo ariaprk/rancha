@@ -135,6 +135,30 @@ void testMusicList() {
     CHECK(!songMatches(r, "beatles stones"));
   }
 
+  // Search scoring: the title comes before the artist, the artist before the album; an exact or starting match
+  // inside a field beats one in the middle of it.
+  {
+    SongRow unethical = song("UNETHICAL", "Faouzia", "UNETHICAL");
+    SongRow solitude = song("Solitude", "Karunesh", "Global Spirit");
+    SongRow bruno = song("24K Magic", "Bruno Mars", "24K Magic");
+    SongRow soundtrack = song("Free", "Various Artists", "Original Motion Picture Soundtrack");
+    CHECK(songSearchScore(unethical, "unet") > 0);
+    CHECK(songSearchScore(solitude, "unet") == 0);
+    CHECK(songSearchScore(unethical, "une") > songSearchScore(solitude, "une"));
+    CHECK(songSearchScore(unethical, "un") > songSearchScore(bruno, "un"));
+    CHECK(songSearchScore(bruno, "un") > songSearchScore(soundtrack, "un"));
+    CHECK(songSearchScore(unethical, "UN") == songSearchScore(unethical, "un"));
+    CHECK(songSearchScore(unethical, "unethical faouzia") > 0);
+    CHECK(songSearchScore(unethical, "unethical stones") == 0);
+    CHECK(songSearchScore(unethical, "   ") == 0);
+    const int exact = songSearchScore(song("un", "x", "y"), "un");
+    const int prefix = songSearchScore(song("united", "x", "y"), "un");
+    const int inside = songSearchScore(song("fun", "x", "y"), "un");
+    CHECK(exact > prefix);
+    CHECK(prefix > inside);
+    CHECK(inside > 0);
+  }
+
   // The .lrc next to a song.
   CHECK(lyricFileFor("/music/a.flac") == "/music/a.lrc");
   CHECK(lyricFileFor("/music/a.b.mp3") == "/music/a.b.lrc");

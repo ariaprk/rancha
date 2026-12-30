@@ -52,6 +52,10 @@ std::string songSearchText(const SongRow& row);
 // True when every word of `query` (blanks split the words, case is ignored) is inside `text`, a songSearchText() result.
 bool searchTextMatches(std::string_view text, std::string_view query);
 bool songMatches(const SongRow& row, std::string_view query);
+// How well `row` matches `query`: 0 when a word of `query` is missing, otherwise a positive score.
+// The title weighs most, then the artist / album artist, then the album, then the other searchable fields;
+// an exact or starting match in a field beats one in the middle of it. Used to order search results.
+int songSearchScore(const SongRow& row, std::string_view query);
 
 // The lyric file next to a song: "/music/a.flac" -> "/music/a.lrc".
 std::string lyricFileFor(const std::string& songPath);

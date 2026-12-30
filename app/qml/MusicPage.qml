@@ -400,19 +400,13 @@ Item {
   // ----- the song library shown while the player is hidden -----
   function refreshLibrary() {
     const all = SongListModel.allSongs()
-    const q = LibraryModel.query.trim().toLowerCase()
+    const trimmed = LibraryModel.query.trim()
+    const q = trimmed.toLowerCase()
     const keep = q === page.libraryScrollQuery && page.visible && page.playerHidden
     if (keep && musicLibraryView) musicLibraryView.captureSongsScroll()
     page.libraryScrollQuery = q
-    if (q === "") {
-      page.librarySongs = all
-    } else {
-      const words = q.split(/\s+/)
-      page.librarySongs = all.filter(s => {
-        const hay = ((s.title || "") + " " + (s.artist || "") + " " + (s.album || "")).toLowerCase()
-        return words.every(w => hay.indexOf(w) >= 0)
-      })
-    }
+    // The same search as the player's search page: every song metadata field, ranked title > artist > album.
+    page.librarySongs = q === "" ? all : SongListModel.searchAllSongs(trimmed)
     if (keep && musicLibraryView) musicLibraryView.restoreSongsScroll()
   }
   function librarySelectedIds() { return musicLibraryView ? musicLibraryView.selectedIds() : [] }
@@ -2025,14 +2019,21 @@ Item {
     property var results: []
     property int searchIndex: -1
     property string notice: ""
-    readonly property string trimmedQuery: searchField.text.trim()
+    // The query the results belong to. Kept as a plain property updated in refresh(): reading a QML binding of
+    // searchField.text inside onTextChanged still sees the previous text (bindings update after the handler), which
+    // made every keystroke show the results of the one before it.
+    property string trimmedQuery: ""
     readonly property bool enough: trimmedQuery.length >= 2
 
     function open(initial) {
       if (!page.visible || page.playerHidden) return
       notice = ""
       noticeTimer.stop()
-      searchField.text = initial && initial.length === 1 ? initial : ""
+      results = []
+      searchIndex = -1
+      const seed = initial && initial.length === 1 ? initial : ""
+      searchField.text = seed
+      trimmedQuery = seed.trim()
       visible = true
       refresh()
       searchField.forceActiveFocus()
@@ -2044,18 +2045,19 @@ Item {
       results = []
       searchIndex = -1
       notice = ""
+      trimmedQuery = ""
       noticeTimer.stop()
       searchField.text = ""
       if (page.visible && !page.playerHidden) songView.forceActiveFocus()
     }
-    function refresh() {
-      if (!enough) {
-        results = []
-        searchIndex = -1
-        resultView.positionViewAtBeginning()
-        return
-      }
-      results = SongListModel.searchSongs(trimmedQuery)
+    function refresh(text) {
+      const raw = text === undefined ? searchField.text : text
+      const query = raw.trim()
+      trimmedQuery = query
+      // Like Tauon, a query shorter than two characters does not run a new search: while letters are being deleted
+      // the list keeps the results of the last full query instead of flashing empty.
+      if (query.length < 2) return
+      results = SongListModel.searchSongs(query)
       searchIndex = results.length > 0 ? 0 : -1
       resultView.positionViewAtBeginning()
     }
@@ -2137,7 +2139,7 @@ Item {
             rightPadding: 14
             font.pixelSize: 21
             placeholderText: "Search songs in this playlist…"
-            onTextChanged: if (searchOverlay.visible) searchOverlay.refresh()
+            onTextChanged: if (searchOverlay.visible) searchOverlay.refresh(searchField.text)
             Keys.onPressed: (event) => {
               if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
                 if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
@@ -2176,6 +2178,9 @@ Item {
           font.pixelSize: 13
           text: {
             if (searchOverlay.notice !== "") return searchOverlay.notice
+            if (searchOverlay.trimmedQuery.length < 2 && searchOverlay.results.length > 0)
+              return searchOverlay.results.length + (searchOverlay.results.length === 1 ? " song" : " songs")
+                   + " · type at least 2 characters to refine"
             if (searchOverlay.trimmedQuery.length === 0) return "Type to search this playlist · ↑ ↓ to move · Enter to play · Esc to close"
             if (!searchOverlay.enough) return "Type at least 2 characters…"
             if (searchOverlay.results.length === 0) return "No songs match “" + searchOverlay.trimmedQuery + "”"

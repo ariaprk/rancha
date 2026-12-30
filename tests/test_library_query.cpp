@@ -54,6 +54,21 @@ void testLibraryQuery() {
   CHECK(search(items, byId, "dark souls").empty());
   CHECK(search(items, byId, "episode", "skyward-s1") == (std::vector<std::string>{"Episode 1", "Episode 2", "Episode 3"}));
 
+  // The same search works in every section: videos, reading/manga, apps, favorites and Home.
+  CHECK(search(items, byId, "LANTERN") == (std::vector<std::string>{"Paper Lanterns"}));
+  CHECK(search(items, byId, "airships", "video") == (std::vector<std::string>{"Skyward Academy"}));
+  CHECK(search(items, byId, "dungeon", "games") == (std::vector<std::string>{"Ember Keep"}));
+  CHECK(search(items, byId, "action", "reading") == (std::vector<std::string>{"Blade of Dawn"}));
+  CHECK(search(items, byId, "editor", "apps") ==
+        (std::vector<std::string>{"Image Editors", "Pixel Forge", "Sketchbook Lite"}));
+  {
+    ViewRequest request;
+    request.type = ViewType::Favorites;
+    request.query = "rpg";
+    const auto view = buildView(items, byId, request);
+    CHECK(names(items, view.items) == (std::vector<std::string>{"Moonlit Vale", "Starfall Chronicles"}));
+  }
+
   // tags, most used first, then by name
   const auto tags = collectTags(items);
   CHECK(!tags.empty() && tags[0] == (TagCount{"rpg", 3}));
