@@ -150,6 +150,8 @@ void SettingsBridge::setReaderDirection(const QString& value) { save("readerDire
 void SettingsBridge::setReaderPageTurn(const QString& value) { save("readerPageTurn", value.toStdString()); }
 void SettingsBridge::setReaderPageTurnSpeed(const QString& value) { save("readerPageTurnSpeed", value.toStdString()); }
 void SettingsBridge::setReaderPageTurnEffects(bool value) { save("readerPageTurnEffects", value); }
+void SettingsBridge::setReaderCoverAlone(bool value) { save("readerCoverAlone", value); }
+void SettingsBridge::setReaderHideBars(bool value) { save("readerHideBars", value); }
 void SettingsBridge::setMusicOverlay(const QString& value) { save("musicOverlay", value.toStdString()); }
 void SettingsBridge::setMusicCorner(const QString& value) { save("musicCorner", value.toStdString()); }
 void SettingsBridge::setMusicAutoplayNext(bool value) { save("musicAutoplayNext", value); }

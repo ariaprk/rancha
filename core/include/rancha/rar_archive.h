@@ -7,6 +7,7 @@
 // everywhere else in the reader.
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@ class RarArchive {
   /// Opens `path` and lists its entries. Throws std::runtime_error with a readable message when
   /// the file cannot be opened, is encrypted, or is not a valid RAR archive.
   static RarArchive open(const std::filesystem::path& path);
+  ~RarArchive();
 
   const std::vector<RarEntry>& entries() const { return entries_; }
 
@@ -30,10 +32,16 @@ class RarArchive {
   std::vector<std::uint8_t> read(std::size_t index);
 
  private:
-  explicit RarArchive(std::filesystem::path path) : path_(std::move(path)) {}
+  struct Impl;
+  explicit RarArchive(std::filesystem::path path);
+  RarArchive(RarArchive&&) noexcept;
+  RarArchive& operator=(RarArchive&&) noexcept;
+  RarArchive(const RarArchive&) = delete;
+  RarArchive& operator=(const RarArchive&) = delete;
 
   std::filesystem::path path_;
   std::vector<RarEntry> entries_;
+  std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace rancha

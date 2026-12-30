@@ -28,6 +28,8 @@ class SubtitleBridge : public QObject {
   Q_PROPERTY(QVariantList cachedResults READ cachedResults NOTIFY localChanged)
   Q_PROPERTY(QString downloadStatus READ downloadStatus NOTIFY downloadChanged)  // idle | downloading | done | error
   Q_PROPERTY(QString downloadError READ downloadError NOTIFY downloadChanged)
+  Q_PROPERTY(int downloadingIndex READ downloadingIndex NOTIFY downloadChanged)  // result row being downloaded, -1 = none
+  Q_PROPERTY(bool downloadingSecondary READ downloadingSecondary NOTIFY downloadChanged)
 
  public:
   explicit SubtitleBridge(QObject* parent = nullptr);
@@ -40,6 +42,8 @@ class SubtitleBridge : public QObject {
   QVariantList cachedResults() const { return cachedResults_; }
   QString downloadStatus() const { return downloadStatus_; }
   QString downloadError() const { return downloadError_; }
+  int downloadingIndex() const { return downloadingIndex_; }
+  bool downloadingSecondary() const { return downloadingSecondary_; }
 
   // A starting search text for the open video: its clean title (or file name without episode tags).
   Q_INVOKABLE QString suggestedQuery() const;
@@ -88,4 +92,6 @@ class SubtitleBridge : public QObject {
   QVariantList cachedResults_;
   QString downloadStatus_ = QStringLiteral("idle");
   QString downloadError_;
+  int downloadingIndex_ = -1;
+  bool downloadingSecondary_ = false;
 };

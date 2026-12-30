@@ -867,6 +867,8 @@ void SubtitleBridge::downloadSubDl(int index, bool asSecondary) {
   const QString videoPath = player->currentPath();
   downloadStatus_ = QStringLiteral("downloading");
   downloadError_.clear();
+  downloadingIndex_ = index;
+  downloadingSecondary_ = asSecondary;
   emit downloadChanged();
   QNetworkRequest request(url);
   request.setRawHeader("Authorization", "Bearer " + key.toUtf8());
@@ -1074,6 +1076,8 @@ bool SubtitleBridge::saveSubtitleBytes(const QByteArray& bytes, const QString& f
   }
   downloadStatus_ = QStringLiteral("done");
   downloadError_.clear();
+  downloadingIndex_ = -1;
+  downloadingSecondary_ = false;
   emit downloadChanged();
   emit notice(asSecondary ? tr("Downloaded and loaded as the second subtitle: %1").arg(clean)
                           : tr("Downloaded and loaded: %1").arg(clean));
@@ -1083,6 +1087,8 @@ bool SubtitleBridge::saveSubtitleBytes(const QByteArray& bytes, const QString& f
 void SubtitleBridge::finishDownloadError(const QString& error) {
   downloadStatus_ = QStringLiteral("error");
   downloadError_ = error;
+  downloadingIndex_ = -1;
+  downloadingSecondary_ = false;
   emit downloadChanged();
   emit notice(error);
 }

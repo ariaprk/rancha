@@ -29,10 +29,13 @@ int prevStart(int start, ReaderLayout layout);
 /// stage, and so is the page that would have been its partner in the pair; the pairing of the
 /// other pages does not move. Without `isWide` no page is wide (the Electron app's behaviour).
 using PageIsWide = std::function<bool(int page)>;
-int spreadStart(int page, ReaderLayout layout, const PageIsWide& isWide);
-std::vector<int> pagesInSpread(int start, int count, ReaderLayout layout, const PageIsWide& isWide);
-int nextStart(int start, int count, ReaderLayout layout, const PageIsWide& isWide);
-int prevStart(int start, ReaderLayout layout, const PageIsWide& isWide);
+/// `coverAlone` (default true) keeps the printed-book rule that page 0 is shown alone; false
+/// pairs the first two pages like every other pair (useful for webtoon-style double scans).
+int spreadStart(int page, ReaderLayout layout, const PageIsWide& isWide, bool coverAlone = true);
+std::vector<int> pagesInSpread(int start, int count, ReaderLayout layout, const PageIsWide& isWide,
+                               bool coverAlone = true);
+int nextStart(int start, int count, ReaderLayout layout, const PageIsWide& isWide, bool coverAlone = true);
+int prevStart(int start, ReaderLayout layout, const PageIsWide& isWide, bool coverAlone = true);
 
 /// What the page counter says: "5 / 40" or, for a pair, "5-6 / 40".
 std::string pageLabel(const std::vector<int>& shown, int count);

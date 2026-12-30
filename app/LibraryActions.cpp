@@ -1471,7 +1471,8 @@ QString LibraryModel::launch(const QString& id) {
 
   // Comics, manga and PDFs open in the built-in reader (R6), not in the system's PDF viewer.
   if (item.kind == rancha::ItemKind::Readable) {
-    const QVariantMap opened = reader_ ? reader_->open(QString::fromStdString(item.id)) : QVariantMap();
+    // Opening runs on a worker thread; chapter conversion and load failures arrive as signals.
+    const QVariantMap opened = reader_ ? reader_->openAsync(QString::fromStdString(item.id)) : QVariantMap();
     const QString status = opened.value(QStringLiteral("status")).toString();
     if (status == QLatin1String("reader")) {
       if (missingIds_.erase(item.id)) missingChanged(item.id);

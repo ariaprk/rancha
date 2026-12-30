@@ -41,6 +41,8 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(QString readerPageTurn READ readerPageTurn WRITE setReaderPageTurn NOTIFY changed)        // full | subtle | off
   Q_PROPERTY(QString readerPageTurnSpeed READ readerPageTurnSpeed WRITE setReaderPageTurnSpeed NOTIFY changed)  // slow | normal | fast
   Q_PROPERTY(bool readerPageTurnEffects READ readerPageTurnEffects WRITE setReaderPageTurnEffects NOTIFY changed)
+  Q_PROPERTY(bool readerCoverAlone READ readerCoverAlone WRITE setReaderCoverAlone NOTIFY changed)
+  Q_PROPERTY(bool readerHideBars READ readerHideBars WRITE setReaderHideBars NOTIFY changed)
 
   Q_PROPERTY(QString musicOverlay READ musicOverlay WRITE setMusicOverlay NOTIFY changed)      // hidden | compact | expanded
   Q_PROPERTY(QString musicCorner READ musicCorner WRITE setMusicCorner NOTIFY changed)          // top-left...
@@ -131,6 +133,8 @@ class SettingsBridge : public QObject {
   QString readerPageTurn() const { return QString::fromStdString(settings_.readerPageTurn); }
   QString readerPageTurnSpeed() const { return QString::fromStdString(settings_.readerPageTurnSpeed); }
   bool readerPageTurnEffects() const { return settings_.readerPageTurnEffects; }
+  bool readerCoverAlone() const { return settings_.readerCoverAlone; }
+  bool readerHideBars() const { return settings_.readerHideBars; }
   QString musicOverlay() const { return QString::fromStdString(settings_.musicOverlay); }
   QString musicCorner() const { return QString::fromStdString(settings_.musicCorner); }
   bool musicAutoplayNext() const { return settings_.musicAutoplayNext; }
@@ -205,6 +209,8 @@ class SettingsBridge : public QObject {
   void setReaderPageTurn(const QString& value);
   void setReaderPageTurnSpeed(const QString& value);
   void setReaderPageTurnEffects(bool value);
+  void setReaderCoverAlone(bool value);
+  void setReaderHideBars(bool value);
   void setMusicOverlay(const QString& value);
   void setMusicCorner(const QString& value);
   void setMusicAutoplayNext(bool value);

@@ -40,6 +40,9 @@ class PageSource {
   virtual const std::vector<std::string>& pageNames() const = 0;
   virtual const std::vector<PageChapter>& chapters() const = 0;
   virtual std::vector<std::uint8_t> readPage(std::size_t index) = 0;
+  /// The first `maxBytes` of a page: enough for an image header (size/format) without reading
+  /// a whole uncompressed folder picture into memory. The default reads the page and truncates.
+  virtual std::vector<std::uint8_t> readHeader(std::size_t index, std::size_t maxBytes);
 };
 
 /// Opens a folder of pictures, a ZIP/CBZ or a RAR/CBR as a list of pages.

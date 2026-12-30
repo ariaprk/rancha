@@ -134,6 +134,13 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
   reader_ = new ReaderBridge(std::move(readerHooks), this);
   setActiveReaderBridge(reader_);
   connect(reader_, &ReaderBridge::closed, this, [this] { refresh(); });
+  connect(reader_, &ReaderBridge::converted, this, [this](const QString& id, const QString& name) {
+    setStatus(QStringLiteral("“%1” has several chapters. Each one is an item now; open the one you want.").arg(name));
+    open(id);
+  });
+  connect(reader_, &ReaderBridge::openFailed, this, [this](const QString& message) {
+    setStatus(QStringLiteral("Could not open the book: %1").arg(message));
+  });
 
   try {
     gameStats_ = std::make_unique<rancha::GameStatsStore>(rancha::dataPaths().gameStats());

@@ -98,6 +98,8 @@ struct Settings {
   std::string readerPageTurn = "full";       // full | subtle | off
   std::string readerPageTurnSpeed = "normal";  // slow | normal | fast
   bool readerPageTurnEffects = false;        // soft shadow, paper edge highlight and blur under the leaf
+  bool readerCoverAlone = true;              // two-page layout: show the first page alone (printed-book rule)
+  bool readerHideBars = false;               // full screen: fade the bars away after a moment of no input
   std::vector<EmulatorProfile> emulators;
   std::string iconTone = "accent";  // accent | white | black | colorful
   std::string steamGridDbKey;

@@ -74,6 +74,7 @@ class VideoPlayer : public QObject {
   Q_PROPERTY(bool skipIntroAvailable READ skipIntroAvailable NOTIFY skipChanged)
   Q_PROPERTY(bool skipOutroAvailable READ skipOutroAvailable NOTIFY skipChanged)
   Q_PROPERTY(bool audioOnly READ audioOnly WRITE setAudioOnly NOTIFY displayModeChanged)
+  Q_PROPERTY(QString subSearchLang READ subSearchLang WRITE setSubSearchLang NOTIFY settingsChanged)
   Q_PROPERTY(bool mpvLog READ mpvLog WRITE setMpvLog NOTIFY settingsChanged)
   Q_PROPERTY(QString logPath READ logPath CONSTANT)
   Q_PROPERTY(double subScale READ subScale WRITE setSubScale NOTIFY subtitleStyleChanged)
@@ -189,7 +190,8 @@ class VideoPlayer : public QObject {
   bool rememberTracks() const { return settings_.rememberTracks; }
   bool skipIntroAvailable() const;
   bool skipOutroAvailable() const;
-  bool audioOnly() const { return audioOnly_; }
+  bool audioOnly() const { return settings_.audioOnly; }
+  QString subSearchLang() const { return QString::fromStdString(settings_.subSearchLang); }
   bool mpvLog() const { return settings_.mpvLog; }
   QString logPath() const;
   double subScale() const { return settings_.subScale; }
@@ -266,6 +268,7 @@ class VideoPlayer : public QObject {
   void setSkipOutroAuto(bool value);
   void setRememberTracks(bool value);
   void setAudioOnly(bool value);
+  void setSubSearchLang(const QString& value);
   void setMpvLog(bool value);
   void setSubScale(double value);
   void setSubPos(double value);
@@ -318,6 +321,8 @@ class VideoPlayer : public QObject {
   Q_INVOKABLE void stop();
   Q_INVOKABLE void next();
   Q_INVOKABLE void previous();
+  Q_INVOKABLE bool canNext() const;
+  Q_INVOKABLE QString nextTitle() const;
   Q_INVOKABLE void seek(double seconds);
   Q_INVOKABLE void seekBy(double delta);
   Q_INVOKABLE void restart();
@@ -482,6 +487,10 @@ class VideoPlayer : public QObject {
   bool eofHandled_ = false;
   bool switching_ = false;
   QString error_;
+  QString mpvPath_;
+  double loadedResumeAt_ = 0.0;
+  QString previewRequestPath_;
+  int loadToken_ = 0;
 
   double position_ = 0.0;
   double duration_ = 0.0;
@@ -531,7 +540,6 @@ class VideoPlayer : public QObject {
   QString screenshotPath_;
   VideoPreview* preview_ = nullptr;
 
-  bool audioOnly_ = false;
   bool applyingPrefs_ = false;
   bool autoSkippedIntro_ = false;
   bool autoSkippedOutro_ = false;

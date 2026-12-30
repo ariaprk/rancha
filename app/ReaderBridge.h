@@ -7,6 +7,8 @@
 // ItemRepository (saved reading position, chapter conversion). The interface never learns the
 // file's real path: QML asks for "page N" of the open book, not for a file.
 #include <QImage>
+#include <QCache>
+#include <QSet>
 #include <QObject>
 #include <QSize>
 #include <QString>
@@ -32,7 +34,8 @@ class ReaderBridge : public QObject {
   QML_ELEMENT
   QML_UNCREATABLE("Owned by LibraryModel; use LibraryModel.reader")
 
-  Q_PROPERTY(bool active READ active NOTIFY changed)  // a book is open
+  Q_PROPERTY(bool active READ active NOTIFY changed)  // a book is open (or being opened)
+  Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)  // the current book is still loading
   Q_PROPERTY(QString itemId READ itemId NOTIFY changed)
   Q_PROPERTY(QString title READ title NOTIFY changed)
   Q_PROPERTY(QString format READ format NOTIFY changed)  // "images" | "pdf"
@@ -40,6 +43,10 @@ class ReaderBridge : public QObject {
   Q_PROPERTY(int startPage READ startPage NOTIFY changed)  // where reading stopped (0-based)
   Q_PROPERTY(QString direction READ direction WRITE setDirection NOTIFY directionChanged)  // ltr | rtl
   Q_PROPERTY(QString error READ error NOTIFY changed)
+  Q_PROPERTY(QVariantList chapters READ chapters NOTIFY changed)  // [{name, start, count}]
+  Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY bookmarksChanged)  // page indexes
+  Q_PROPERTY(int dimensionsVersion READ dimensionsVersion NOTIFY dimensionsChanged)
+  Q_PROPERTY(int renderVersion READ renderVersion NOTIFY renderVersionChanged)
 
  public:
   struct Hooks {
@@ -60,21 +67,34 @@ class ReaderBridge : public QObject {
   ~ReaderBridge() override;
 
   bool active() const;
-  QString itemId() const { return itemId_; }
-  QString title() const { return title_; }
-  QString format() const { return format_; }
-  int pageCount() const { return pageCount_; }
-  int startPage() const { return startPage_; }
-  QString direction() const { return direction_; }
+  bool loading() const { return loading_.load(); }
+  QString itemId() const;
+  QString title() const;
+  QString format() const;
+  int pageCount() const;
+  int startPage() const;
+  QString direction() const;
   void setDirection(const QString& value);
-  QString error() const { return error_; }
+  QString error() const;
+  QVariantList chapters() const;
+  QVariantList bookmarks() const;
+  int dimensionsVersion() const { return dimensionsVersion_.load(); }
+  int renderVersion() const { return renderVersion_.load(); }
+  quint64 serial() const { return serial_.load(); }
 
-  /// Opens an item. Returns { status: "reader" | "chapters" | "missing" | "failed", ... }.
-  /// "reader": a book is now open (title/format/pageCount/startPage/direction are filled).
-  /// "chapters": the comic became a collection (the caller should enter it).
+  /// Opens an item synchronously (used by tests and callers that can wait). Returns
+  /// { status: "reader" | "chapters" | "missing" | "failed", ... }.
   Q_INVOKABLE QVariantMap open(const QString& itemId);
+  /// Opens an item without blocking the UI: scanning the archive/folder, loading a PDF and
+  /// reading the cover happen on worker threads. Returns the same immediate statuses; a book
+  /// that is still loading reports { status: "reader", loading: true }. When the chapter
+  /// conversion finishes, `converted` is emitted instead of opening a page view.
+  Q_INVOKABLE QVariantMap openAsync(const QString& itemId);
   Q_INVOKABLE void close();
   Q_INVOKABLE void saveState(int page, int pageCount);
+
+  Q_INVOKABLE void toggleBookmark(int page);
+  Q_INVOKABLE void clearBookmarks();
 
   /// QML asks by page number only; `serial` in the URL keeps a new book from showing old pages.
   Q_INVOKABLE QString pageUrl(int index) const;
@@ -87,29 +107,45 @@ class ReaderBridge : public QObject {
   Q_INVOKABLE int prevStart(int start, const QString& layout) const;
   Q_INVOKABLE QString pageLabel(const QVariantList& shown, int count) const;
   Q_INVOKABLE int clampPage(int page, int count) const;
-  /// True when the page picture is wider than it is tall (a double-page spread scan). Only the
-  /// picture header is read, and the answer is kept for the rest of the book's session.
+  /// True when the page picture is wider than it is tall (a double-page spread scan).
   Q_INVOKABLE bool pageIsWide(int index) const;
 
-  /// For PageImageProvider. PDF pages are rendered on the bridge's own thread (QPdfDocument is
-  /// not thread-safe); comic pages are decoded wherever the image loader asks.
+  /// For PageImageProvider. Thread-safe: comic pages are decoded on the calling loader thread
+  /// and PDF pages are rendered on the bridge's dedicated PDF thread, without blocking the GUI.
   QImage pageImage(int index, const QSize& requested, bool thumb);
   bool pdfMode() const { return pdfMode_.load(); }
 
  signals:
   void changed();
+  void loadingChanged();
   void directionChanged();
   void closed();  // LibraryModel refreshes the library (the last page marks a book as read)
+  void openFailed(const QString& message);
+  void converted(const QString& itemId, const QString& name);
+  void bookmarksChanged();
+  void dimensionsChanged();
+  void renderVersionChanged();
 
  private:
+  struct PdfWorker;
+  struct LoadResult;
   void reset();
   void setError(const QString& text);
+  void finishOpen(std::shared_ptr<void> result);
+  void startDimensionPrefetch(const std::shared_ptr<rancha::PageSource>& source, quint64 generation);
+  bool coverAlone() const;
+  void loadBookmarks(const QString& itemId);
+  void saveBookmarks();
 
   Hooks hooks_;
   mutable std::mutex mutex_;
-  std::unique_ptr<rancha::PageSource> source_;
-  std::unique_ptr<QPdfDocument> pdf_;
+  std::shared_ptr<rancha::PageSource> source_;
+  std::unique_ptr<PdfWorker> pdfWorker_;
+  mutable QCache<QString, QImage> pdfCache_;
+  QSet<QString> pdfPending_;
   std::atomic<bool> pdfMode_{false};
+  std::atomic<bool> loading_{false};
+  std::vector<QSizeF> pdfSizes_;
   QString itemId_;
   QString title_;
   QString format_;
@@ -117,6 +153,12 @@ class ReaderBridge : public QObject {
   QString error_;
   int pageCount_ = 0;
   int startPage_ = 0;
-  quint64 serial_ = 0;
+  std::atomic<quint64> serial_{0};
+  std::atomic<quint64> generation_{0};
   mutable std::map<int, bool> wideCache_;
+  std::shared_ptr<std::atomic<bool>> dimsAlive_;
+  QVariantList chapters_;
+  QVariantList bookmarks_;
+  std::atomic<int> dimensionsVersion_{0};
+  std::atomic<int> renderVersion_{0};
 };

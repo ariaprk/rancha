@@ -17,11 +17,12 @@ bool neverWide(int) { return false; }
 
 int spreadStart(int page, ReaderLayout layout) { return spreadStart(page, layout, neverWide); }
 
-int spreadStart(int page, ReaderLayout layout, const PageIsWide& isWide) {
+int spreadStart(int page, ReaderLayout layout, const PageIsWide& isWide, bool coverAlone) {
   if (layout != ReaderLayout::Double) return page;
   if (page <= 0) return 0;
   if (isWide(page)) return page;                 // a wide page stands alone
-  if (page % 2 == 1) return page;                // the first page of a pair
+  const int firstParity = coverAlone ? 1 : 0;
+  if (page % 2 == firstParity) return page;      // the first page of a pair
   return isWide(page - 1) ? page : page - 1;     // a wide partner leaves this page alone too
 }
 
@@ -29,27 +30,32 @@ std::vector<int> pagesInSpread(int start, int count, ReaderLayout layout) {
   return pagesInSpread(start, count, layout, neverWide);
 }
 
-std::vector<int> pagesInSpread(int start, int count, ReaderLayout layout, const PageIsWide& isWide) {
-  if (layout != ReaderLayout::Double || start == 0 || start >= count - 1) return {start};
-  if (start % 2 == 0) return {start};            // only valid as the lone half of a split pair or the cover
+std::vector<int> pagesInSpread(int start, int count, ReaderLayout layout, const PageIsWide& isWide,
+                               bool coverAlone) {
+  if (layout != ReaderLayout::Double || start >= count - 1) return {start};
+  if (coverAlone && start == 0) return {start};
+  const int firstParity = coverAlone ? 1 : 0;
+  if (start % 2 != firstParity) return {start};  // only valid as the lone half of a split pair or the cover
   if (isWide(start) || isWide(start + 1)) return {start};
   return {start, start + 1};
 }
 
 int nextStart(int start, int count, ReaderLayout layout) { return nextStart(start, count, layout, neverWide); }
 
-int nextStart(int start, int count, ReaderLayout layout, const PageIsWide& isWide) {
-  const int next = start + static_cast<int>(pagesInSpread(start, count, layout, isWide).size());
+int nextStart(int start, int count, ReaderLayout layout, const PageIsWide& isWide, bool coverAlone) {
+  const int next = start + static_cast<int>(pagesInSpread(start, count, layout, isWide, coverAlone).size());
   return next >= count ? start : next;
 }
 
 int prevStart(int start, ReaderLayout layout) { return prevStart(start, layout, neverWide); }
 
-int prevStart(int start, ReaderLayout layout, const PageIsWide& isWide) {
+int prevStart(int start, ReaderLayout layout, const PageIsWide& isWide, bool coverAlone) {
   if (start <= 0) return 0;
   if (layout != ReaderLayout::Double) return start - 1;
-  if (start % 2 == 0) return start - 1;  // the second page of a pair that was split (or page 2 after a wide page 1)
-  if (start == 1) return 0;
+  const int firstParity = coverAlone ? 1 : 0;
+  if (start % 2 != firstParity) return start - 1;  // the second page of a pair that was split (or page 2 after a wide page 1)
+  if (coverAlone && start == 1) return 0;
+  if (!coverAlone && start == 1) return 0;
   return (isWide(start - 1) || isWide(start - 2)) ? start - 1 : start - 2;
 }
 

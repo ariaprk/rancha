@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
@@ -22,7 +23,6 @@
 #include <thread>
 
 #if RANCHA_HAVE_MPV
-#include <clocale>
 #include <mpv/client.h>
 #endif
 
@@ -37,6 +37,18 @@ QString previewCacheDir() {
   const QString dir = QDir(base).filePath(QStringLiteral("previews"));
   QDir().mkpath(dir);
   return dir;
+}
+
+// Keeps the preview cache small: old thumbnails go after two weeks, and at most 400 files are kept.
+void prunePreviewCache() {
+  QDir dir(previewCacheDir());
+  QFileInfoList files = dir.entryInfoList(QStringList{QStringLiteral("preview-*.jpg")},
+                                          QDir::Files | QDir::NoSymLinks, QDir::Time);
+  const QDateTime cutoff = QDateTime::currentDateTime().addDays(-14);
+  for (int i = 0; i < files.size(); ++i) {
+    const QFileInfo& info = files.at(i);
+    if (i >= 400 || info.lastModified() < cutoff) dir.remove(info.fileName());
+  }
 }
 
 QString previewKey(const QString& path) {
@@ -93,7 +105,8 @@ class VideoPreview::Worker {
 
 #if RANCHA_HAVE_MPV
   mpv_handle* createHandle() {
-    std::setlocale(LC_NUMERIC, "C");
+    // Locale is set to "C" once on the main thread in VideoPlayer::createHandle; do not call the
+    // process-wide setlocale() from this worker thread.
     mpv_handle* handle = mpv_create();
     if (!handle) return nullptr;
     mpv_set_option_string(handle, "config", "no");
@@ -186,17 +199,33 @@ class VideoPreview::Worker {
       }
     }
 
-    QImage scaled;
-    if (width > 0 && height > 0 && stride >= width * 4 && data &&
-        dataSize >= static_cast<std::size_t>(stride) * static_cast<std::size_t>(height)) {
-      QImage::Format format = QImage::Format_Invalid;
-      if (pixelFormat == QLatin1String("bgr0")) format = QImage::Format_RGB32;
-      else if (pixelFormat == QLatin1String("rgb0")) format = QImage::Format_RGBX8888;
-      if (format != QImage::Format_Invalid) {
-        const QImage raw(static_cast<const uchar*>(data), width, height, stride, format);
-        if (!raw.isNull()) scaled = raw.scaledToWidth(240, Qt::SmoothTransformation);
+    QImage raw;
+    const QString fmt = pixelFormat.toLower();
+    QImage::Format format = QImage::Format_Invalid;
+    int bpp = 4;
+    if (fmt == QLatin1String("bgr0")) format = QImage::Format_RGB32;
+    else if (fmt == QLatin1String("rgb0")) format = QImage::Format_RGBX8888;
+    else if (fmt == QLatin1String("rgba")) format = QImage::Format_RGBA8888;
+    else if (fmt == QLatin1String("bgra")) format = QImage::Format_ARGB32;
+    else if (fmt == QLatin1String("bgr24")) { format = QImage::Format_BGR888; bpp = 3; }
+    else if (fmt == QLatin1String("rgb24")) { format = QImage::Format_RGB888; bpp = 3; }
+    const int absStride = std::abs(stride);
+    if (format != QImage::Format_Invalid && width > 0 && height > 0 && bpp > 0 &&
+        absStride >= width * bpp && data &&
+        dataSize >= static_cast<std::size_t>(absStride) * static_cast<std::size_t>(height)) {
+      raw = QImage(width, height, format);
+      if (!raw.isNull()) {
+        const auto* base = static_cast<const uchar*>(data);
+        const int rowBytes = width * bpp;
+        for (int y = 0; y < height; ++y) {
+          const uchar* src = stride > 0 ? base + static_cast<qint64>(y) * stride
+                                        : base + static_cast<qint64>(height - 1 - y) * (-stride);
+          std::memcpy(raw.scanLine(y), src, static_cast<std::size_t>(rowBytes));
+        }
       }
     }
+    QImage scaled;
+    if (!raw.isNull()) scaled = raw.scaledToWidth(240, Qt::SmoothTransformation);
     mpv_free_node_contents(&result);
     if (scaled.isNull()) return false;
 
@@ -220,6 +249,7 @@ class VideoPreview::Worker {
 
   void run() {
 #if RANCHA_HAVE_MPV
+    prunePreviewCache();
     mpv_handle* handle = nullptr;
     QString loadedPath;
     while (!stopping()) {

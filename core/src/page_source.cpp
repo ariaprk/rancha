@@ -77,14 +77,19 @@ void listFolder(const std::filesystem::path& root, const std::string& relative, 
   }
 }
 
-std::vector<std::uint8_t> readWholeFile(const std::filesystem::path& path) {
+std::vector<std::uint8_t> readWholeFile(const std::filesystem::path& path, std::size_t maxBytes = 200u * 1024 * 1024) {
   std::ifstream file(path, std::ios::binary);
   if (!file) throw std::runtime_error("A page could not be read.");
   file.seekg(0, std::ios::end);
   const auto size = file.tellg();
+  if (size > static_cast<std::streamoff>(maxBytes) && maxBytes >= 200u * 1024 * 1024) {
+    throw std::runtime_error("A page is unreasonably large.");
+  }
+  const std::size_t wanted = size > 0 ? std::min(static_cast<std::size_t>(size), maxBytes) : 0;
   file.seekg(0, std::ios::beg);
-  std::vector<std::uint8_t> data(size > 0 ? static_cast<std::size_t>(size) : 0);
+  std::vector<std::uint8_t> data(wanted);
   if (!data.empty()) file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
+  data.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, file.gcount())));
   return data;
 }
 
@@ -101,6 +106,10 @@ class FolderPageSource final : public PageSource {
   std::vector<std::uint8_t> readPage(std::size_t index) override {
     if (index >= pageNames_.size()) throw std::runtime_error("A page could not be found.");
     return readWholeFile(root_ / pathFromUtf8(pageNames_[index]));
+  }
+  std::vector<std::uint8_t> readHeader(std::size_t index, std::size_t maxBytes) override {
+    if (index >= pageNames_.size()) throw std::runtime_error("A page could not be found.");
+    return readWholeFile(root_ / pathFromUtf8(pageNames_[index]), maxBytes);
   }
 
  private:
@@ -129,6 +138,12 @@ class ZipPageSource final : public PageSource {
     const auto it = byName_.find(pageNames_[index]);
     if (it == byName_.end()) throw std::runtime_error("A page could not be found in this archive.");
     return archive_.read(*it->second);
+  }
+  std::vector<std::uint8_t> readHeader(std::size_t index, std::size_t maxBytes) override {
+    if (index >= pageNames_.size()) throw std::runtime_error("A page could not be found.");
+    const auto it = byName_.find(pageNames_[index]);
+    if (it == byName_.end()) throw std::runtime_error("A page could not be found in this archive.");
+    return archive_.readPrefix(*it->second, maxBytes);
   }
 
  private:
@@ -278,6 +293,12 @@ std::vector<PageChapter> findChapters(const std::vector<std::string>& names) {
     out.push_back(std::move(chapter));
   }
   return out;
+}
+
+std::vector<std::uint8_t> PageSource::readHeader(std::size_t index, std::size_t maxBytes) {
+  std::vector<std::uint8_t> bytes = readPage(index);
+  if (bytes.size() > maxBytes) bytes.resize(maxBytes);
+  return bytes;
 }
 
 std::unique_ptr<PageSource> openPageSource(const std::string& target) {

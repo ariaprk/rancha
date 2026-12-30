@@ -4,9 +4,9 @@
 // 500 MB comic never has to be loaded into memory. Uses zlib's raw inflate for "deflate" entries;
 // "stored" (uncompressed) entries are returned as-is.
 //
-// Port of the Electron app's src/main/reader/zipReader.ts. Not supported (a readable
-// std::runtime_error is thrown instead): encrypted archives, ZIP64 (archives over 4 GB or with
-// more than 65,535 entries), exotic compression methods other than stored/deflate.
+// Port of the Electron app's src/main/reader/zipReader.ts, with ZIP64 support and CRC checks.
+// Not supported (a readable std::runtime_error is thrown instead): encrypted archives and exotic
+// compression methods other than stored/deflate.
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -19,9 +19,10 @@ struct ZipEntry {
   std::string name;
   std::uint16_t method = 0;
   std::uint16_t flags = 0;
-  std::uint32_t compressedSize = 0;
-  std::uint32_t size = 0;    // uncompressed size
-  std::uint32_t offset = 0;  // where this entry's local header starts
+  std::uint32_t crc = 0;
+  std::uint64_t compressedSize = 0;
+  std::uint64_t size = 0;    // uncompressed size
+  std::uint64_t offset = 0;  // where this entry's local header starts
 };
 
 class ZipArchive {
@@ -36,6 +37,10 @@ class ZipArchive {
   /// Extracts one entry into memory. Throws std::runtime_error for a password-protected entry,
   /// an unsupported compression method, an oversized page (zip-bomb guard) or a damaged local header.
   std::vector<std::uint8_t> read(const ZipEntry& entry);
+
+  /// Reads only the first `maxBytes` of an entry (enough for an image header). Does not verify
+  /// the CRC because the rest of the page is never decompressed.
+  std::vector<std::uint8_t> readPrefix(const ZipEntry& entry, std::size_t maxBytes);
 
  private:
   explicit ZipArchive(std::filesystem::path path) : path_(std::move(path)) {}

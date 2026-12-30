@@ -43,17 +43,36 @@ Item {
   property real renderZoom: 1
   readonly property real wantedRenderZoom: Math.min(zoom, reader.format === "pdf" ? 6 : 2)
   property bool syncingScroll: false
+  property real savedZoom: 1
+  property bool barsHidden: false
+  property int preFullscreenVisibility: Window.Windowed
+  readonly property bool bookmarked: reader.bookmarks.indexOf(at) >= 0
 
   // `page` is the first page of the spread. In two-page mode the cover stays alone and the rest
   // are paired, exactly as in the tested core (rancha::reader_math).
-  readonly property int at: count > 0 ? reader.spreadStart(page, layout) : 0
-  readonly property var shown: count > 0 ? (layout === "scroll" ? [page] : reader.pagesInSpread(at, count, layout)) : []
+  readonly property int at: currentSpreadStart()
+  readonly property var shown: currentShown()
+  function currentSpreadStart() {
+    void reader.dimensionsVersion
+    void SettingsBridge.readerCoverAlone
+    return count > 0 ? reader.spreadStart(page, layout) : 0
+  }
+  function currentShown() {
+    void reader.dimensionsVersion
+    void SettingsBridge.readerCoverAlone
+    if (count <= 0) return []
+    return layout === "scroll" ? [page] : reader.pagesInSpread(at, count, layout)
+  }
   readonly property var ordered: rtl ? shown.slice().reverse() : shown
   readonly property string pageText: count > 0 ? reader.pageLabel(shown, count) : ""
 
   Rectangle {
     anchors.fill: parent
     color: root.readerBg
+  }
+
+  function pageUrlP(index) {
+    return reader.pageUrl(index) + (reader.format === "pdf" ? "&v=" + reader.renderVersion : "")
   }
 
   function startReading() {
@@ -63,7 +82,11 @@ Item {
     page = reader.startPage
     zoom = 1
     renderZoom = 1
+    savedZoom = 1
+    barsHidden = false
+    preFullscreenVisibility = Window.window ? Window.window.visibility : Window.Windowed
     zoomSettle.stop()
+    if (SettingsBridge.readerHideBars && isFullscreen) barHideTimer.restart()
     Qt.callLater(function () {
       if (!visible) return
       if (layout === "scroll") strip.positionViewAtIndex(page, ListView.Beginning)
@@ -137,10 +160,17 @@ Item {
     if (reader.active && count > 0) reader.saveState(at, count)
   }
 
+  function restoreWindow() {
+    const win = Window.window
+    if (!win) return
+    if (preFullscreenVisibility === Window.Maximized) win.showMaximized()
+    else win.showNormal()
+  }
+
   function closeReader() {
     finishFlip()
     save()
-    if (isFullscreen && Window.window) Window.window.showNormal()
+    if (isFullscreen && Window.window) restoreWindow()
     reader.close()
   }
 
@@ -168,13 +198,25 @@ Item {
   function toggleFullscreen() {
     const win = Window.window
     if (!win) return
-    if (win.visibility === Window.FullScreen) win.showNormal()
-    else win.showFullScreen()
+    if (win.visibility === Window.FullScreen) {
+      restoreWindow()
+      barsHidden = false
+    } else {
+      preFullscreenVisibility = win.visibility
+      win.showFullScreen()
+      if (SettingsBridge.readerHideBars) barHideTimer.restart()
+    }
   }
   function toggleDirection() {
+    if (layout === "scroll") return
     finishFlip()
     reader.direction = rtl ? "ltr" : "rtl"
     saveTimer.restart()
+  }
+  function showBars() {
+    barsHidden = false
+    if (isFullscreen && SettingsBridge.readerHideBars && !marksPopup.visible && !pageSlider.pressed)
+      barHideTimer.restart()
   }
 
   onVisibleChanged: if (visible) {
@@ -185,19 +227,36 @@ Item {
     finishFlip()
     knownSizes = ({})
     targetSizes = ({})
-    zoom = 1
-    renderZoom = 1
+    if (layout === "scroll") {
+      if (zoom > 1) savedZoom = zoom
+      zoom = 1
+      renderZoom = 1
+    } else if (savedZoom > 1) {
+      zoom = savedZoom
+      savedZoom = 1
+      renderZoom = wantedRenderZoom
+    }
     zoomSettle.stop()
     saveTimer.restart()
+    // Keep the reading position when switching between the page and strip layouts.
+    Qt.callLater(function () {
+      if (!visible || count <= 0) return
+      if (layout === "scroll") strip.positionViewAtIndex(root.page, ListView.Beginning)
+      else root.page = root.reader.spreadStart(root.page, layout)
+    })
   }
   onFitChanged: {
     finishFlip()
     knownSizes = ({})
     targetSizes = ({})
-    zoom = 1
-    renderZoom = 1
+    renderZoom = wantedRenderZoom
     zoomSettle.stop()
     saveTimer.restart()
+  }
+  onIsFullscreenChanged: {
+    barsHidden = false
+    if (isFullscreen && SettingsBridge.readerHideBars) barHideTimer.restart()
+    else barHideTimer.stop()
   }
   onZoomChanged: zoomSettle.restart()
   onRtlChanged: finishFlip()
@@ -224,6 +283,34 @@ Item {
     id: saveTimer
     interval: 600
     onTriggered: root.save()
+  }
+
+  HoverHandler {
+    id: readerHover
+    onPointChanged: {
+      if (!root.visible) return
+      root.showBars()
+    }
+  }
+
+  Timer {
+    id: barHideTimer
+    interval: 3200
+    onTriggered: {
+      if (!root.isFullscreen || !SettingsBridge.readerHideBars || marksPopup.visible || pageSlider.pressed)
+        return
+      const y = readerHover.point.position.y
+      if (readerHover.hovered && (y < 56 || y > root.height - 52)) {
+        barHideTimer.restart()
+        return
+      }
+      if (readerHover.hovered && !root.barsHidden) {
+        // Keep the bars up while the pointer is resting on them.
+        barHideTimer.restart()
+        return
+      }
+      root.barsHidden = true
+    }
   }
 
   Timer {
@@ -718,7 +805,7 @@ Item {
         required property var modelData
         width: modelData.slotWidth
         height: root.fit === "page" ? stage.height : implicitHeight
-        source: root.reader.pageUrl(modelData.page)
+        source: root.pageUrlP(modelData.page)
         sourceSize.width: Math.ceil(width * root.dpr)
         sourceSize.height: root.fit === "page" ? Math.ceil(height * root.dpr) : 0
         fillMode: Image.PreserveAspectFit
@@ -739,7 +826,7 @@ Item {
         required property var modelData
         width: stage.width / Math.max(1, root.flipTargetPages.length)
         height: root.fit === "page" ? stage.height : implicitHeight
-        source: root.reader.pageUrl(modelData)
+        source: root.pageUrlP(modelData)
         sourceSize.width: Math.ceil(width * root.dpr)
         sourceSize.height: root.fit === "page" ? Math.ceil(height * root.dpr) : 0
         fillMode: Image.PreserveAspectFit
@@ -812,7 +899,7 @@ Item {
       id: stayReveal
       info: flipOverlay.stayInfo
       passValue: flipOverlay.pass
-      url: flipOverlay.stayInfo && flipOverlay.stayInfo.page >= 0 ? root.reader.pageUrl(flipOverlay.stayInfo.page) : ""
+      url: flipOverlay.stayInfo && flipOverlay.stayInfo.page >= 0 ? root.pageUrlP(flipOverlay.stayInfo.page) : ""
       slotWidth: stage.width / Math.max(1, flipOverlay.stayInfo ? flipOverlay.stayInfo.count : 1)
       boxHeight: stage.height
       fitPage: root.fit === "page"
@@ -824,7 +911,7 @@ Item {
       id: turnReveal
       info: flipOverlay.turnInfo
       passValue: flipOverlay.pass
-      url: flipOverlay.turnInfo && flipOverlay.turnInfo.page >= 0 ? root.reader.pageUrl(flipOverlay.turnInfo.page) : ""
+      url: flipOverlay.turnInfo && flipOverlay.turnInfo.page >= 0 ? root.pageUrlP(flipOverlay.turnInfo.page) : ""
       slotWidth: stage.width / Math.max(1, flipOverlay.turnInfo ? flipOverlay.turnInfo.count : 1)
       boxHeight: stage.height
       fitPage: root.fit === "page"
@@ -838,7 +925,7 @@ Item {
       id: overReveal
       info: flipOverlay.overInfo
       passValue: flipOverlay.pass
-      url: flipOverlay.overInfo && flipOverlay.overInfo.page >= 0 ? root.reader.pageUrl(flipOverlay.overInfo.page) : ""
+      url: flipOverlay.overInfo && flipOverlay.overInfo.page >= 0 ? root.pageUrlP(flipOverlay.overInfo.page) : ""
       slotWidth: stage.width / Math.max(1, flipOverlay.overInfo ? flipOverlay.overInfo.count : 1)
       boxHeight: stage.height
       fitPage: root.fit === "page"
@@ -852,7 +939,7 @@ Item {
       id: staticClip1
       info: flipOverlay.static1
       passValue: flipOverlay.pass
-      url: flipOverlay.static1 && flipOverlay.static1.page >= 0 ? root.reader.pageUrl(flipOverlay.static1.page) : ""
+      url: flipOverlay.static1 && flipOverlay.static1.page >= 0 ? root.pageUrlP(flipOverlay.static1.page) : ""
       slotWidth: stage.width / Math.max(1, flipOverlay.static1 ? flipOverlay.static1.count : 1)
       boxHeight: stage.height
       fitPage: root.fit === "page"
@@ -864,7 +951,7 @@ Item {
       id: staticClip2
       info: flipOverlay.static2
       passValue: flipOverlay.pass
-      url: flipOverlay.static2 && flipOverlay.static2.page >= 0 ? root.reader.pageUrl(flipOverlay.static2.page) : ""
+      url: flipOverlay.static2 && flipOverlay.static2.page >= 0 ? root.pageUrlP(flipOverlay.static2.page) : ""
       slotWidth: stage.width / Math.max(1, flipOverlay.static2 ? flipOverlay.static2.count : 1)
       boxHeight: stage.height
       fitPage: root.fit === "page"
@@ -882,7 +969,7 @@ Item {
       layer.enabled: true
       width: flipOverlay.turnRect ? Math.max(1, flipOverlay.turnRect.w) : 1
       height: flipOverlay.turnRect ? Math.max(1, flipOverlay.turnRect.h) : 1
-      source: flipOverlay.frontPage >= 0 ? root.reader.pageUrl(flipOverlay.frontPage) : ""
+      source: flipOverlay.frontPage >= 0 ? root.pageUrlP(flipOverlay.frontPage) : ""
       sourceSize.width: Math.ceil((stage.width / Math.max(1, flipOverlay.frontCount)) * root.dpr * root.renderZoom)
       sourceSize.height: root.fit === "page" ? Math.ceil(stage.height * root.dpr * root.renderZoom) : 0
       fillMode: Image.PreserveAspectFit
@@ -895,7 +982,7 @@ Item {
       layer.enabled: true
       width: flipOverlay.stayRect ? Math.max(1, flipOverlay.stayRect.w) : 1
       height: flipOverlay.stayRect ? Math.max(1, flipOverlay.stayRect.h) : 1
-      source: flipOverlay.backPage >= 0 ? root.reader.pageUrl(flipOverlay.backPage) : ""
+      source: flipOverlay.backPage >= 0 ? root.pageUrlP(flipOverlay.backPage) : ""
       sourceSize.width: Math.ceil((stage.width / Math.max(1, flipOverlay.backCount)) * root.dpr * root.renderZoom)
       sourceSize.height: root.fit === "page" ? Math.ceil(stage.height * root.dpr * root.renderZoom) : 0
       fillMode: Image.PreserveAspectFit
@@ -965,6 +1052,10 @@ Item {
     anchors.right: parent.right
     anchors.top: parent.top
     height: 52
+    z: 40
+    opacity: root.barsHidden ? 0 : 1
+    enabled: !root.barsHidden
+    Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
     color: readerBar
 
     DragArea { anchors.fill: parent }
@@ -1082,6 +1173,25 @@ Item {
       }
 
       BarButton {
+        label: root.bookmarked ? "★" : "☆"
+        tip: root.bookmarked ? "Remove bookmark from this page" : "Bookmark this page"
+        textColor: root.readerText
+        onClicked: root.reader.toggleBookmark(root.at)
+      }
+      BarButton {
+        label: "Marks"
+        tip: "Bookmarks" + (root.reader.bookmarks.length > 0 ? " (" + root.reader.bookmarks.length + ")" : "")
+        textColor: root.readerText
+        onClicked: root.openMarks(false)
+      }
+      BarButton {
+        visible: root.reader.chapters.length > 1
+        label: "Chapters"
+        tip: "Jump to a chapter"
+        textColor: root.readerText
+        onClicked: root.openMarks(true)
+      }
+      BarButton {
         label: root.isFullscreen ? "Exit" : "Full"
         tip: "Full screen (F or F11)"
         textColor: root.readerText
@@ -1095,8 +1205,8 @@ Item {
     id: stage
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.top: bar.bottom
-    anchors.bottom: foot.top
+    anchors.top: root.barsHidden ? parent.top : bar.bottom
+    anchors.bottom: root.barsHidden ? parent.bottom : foot.top
     anchors.margins: 4   // a small gap, so a page never looks like it slides under a bar
     clip: true
     onWidthChanged: root.stageSizeChanged()
@@ -1141,7 +1251,7 @@ Item {
               // exactly like the Electron reader; a lone cover stays centred.
               horizontalAlignment: root.ordered.length < 2 ? Image.AlignHCenter
                                    : index === 0 ? Image.AlignRight : Image.AlignLeft
-              source: root.reader.pageUrl(modelData)
+              source: root.pageUrlP(modelData)
               sourceSize.width: Math.ceil(width * root.dpr * root.renderZoom)
               sourceSize.height: root.fit === "page" ? Math.ceil(height * root.dpr * root.renderZoom) : 0
               fillMode: Image.PreserveAspectFit
@@ -1194,7 +1304,7 @@ Item {
       model: root.count
       clip: true
       boundsBehavior: Flickable.StopAtBounds
-      cacheBuffer: 2000
+      cacheBuffer: Math.max(3000, height * 2)
       delegate: Image {
         id: stripPage
         required property int index
@@ -1202,7 +1312,7 @@ Item {
         // A page is as tall as its picture once loaded; before that, a 2:3 placeholder keeps the
         // strip scrollable so the visible pages actually get requested.
         height: implicitHeight > 0 ? implicitHeight : width * 1.5
-        source: root.reader.pageUrl(index)
+        source: root.pageUrlP(index)
         sourceSize.width: Math.ceil(width * root.dpr * root.renderZoom)
         fillMode: Image.PreserveAspectFit
         asynchronous: true
@@ -1238,6 +1348,10 @@ Item {
     anchors.right: parent.right
     anchors.bottom: parent.bottom
     height: 46
+    z: 40
+    opacity: root.barsHidden ? 0 : 1
+    enabled: !root.barsHidden
+    Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
     color: readerBar
 
     RSlider {
@@ -1245,13 +1359,170 @@ Item {
       anchors.fill: parent
       anchors.leftMargin: 18
       anchors.rightMargin: 18
+      hoverEnabled: true
       from: 0
       to: Math.max(0, root.count - 1)
       value: root.at
       enabled: root.count > 1
       LayoutMirroring.enabled: root.rtl
       LayoutMirroring.childrenInherit: true
-      onMoved: root.goTo(value)
+      onMoved: if (!pressed) root.goTo(value)
+      onPressedChanged: if (!pressed) root.goTo(value)
+    }
+
+    // A small page preview above the slider while dragging (or hovering): the target page is
+    // loaded through the thumbnail provider, so the slider feels like a scrubber.
+    Rectangle {
+      id: sliderPreview
+      visible: root.count > 1 && (pageSlider.pressed || pageSlider.hovered) && !root.barsHidden
+      x: Math.max(8, Math.min(root.width - width - 8,
+             (pageSlider.x + pageSlider.leftPadding + pageSlider.visualPosition * pageSlider.availableWidth) - width / 2))
+      y: -height - 6
+      width: 132
+      height: 188
+      radius: 8
+      color: root.paper
+      border.width: 1
+      border.color: ThemeBridge.border
+      clip: true
+      Image {
+        anchors.fill: parent
+        anchors.margins: 3
+        source: root.count > 0 ? root.reader.thumbUrl(Math.round(pageSlider.value)) : ""
+        sourceSize.width: 260
+        sourceSize.height: 370
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        cache: true
+      }
+      Text {
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottomMargin: 4
+        text: Math.round(pageSlider.value) + 1 + " / " + root.count
+        color: "white"
+        font.pixelSize: 11
+        style: Text.Outline
+        styleColor: "#cc000000"
+      }
+    }
+  }
+
+  function openMarks(chaptersMode) {
+    const rows = []
+    if (chaptersMode) {
+      for (let i = 0; i < reader.chapters.length; ++i) {
+        const c = reader.chapters[i]
+        rows.push({ label: c.name, detail: c.count + " pages", value: c.start })
+      }
+    } else {
+      for (let i = 0; i < reader.bookmarks.length; ++i) {
+        const p = reader.bookmarks[i]
+        rows.push({ label: "Page " + (p + 1), detail: reader.pageLabel([p], count), value: p })
+      }
+    }
+    marksPopup.chaptersMode = chaptersMode
+    marksPopup.rows = rows
+    marksPopup.open()
+  }
+
+  Popup {
+    id: marksPopup
+    z: 60
+    modal: false
+    focus: false
+    padding: 10
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    x: Math.round((root.width - width) / 2)
+    y: bar.height + 6
+    width: 300
+    height: Math.min(380, 24 + Math.max(1, rows.length) * 42)
+    property bool chaptersMode: false
+    property var rows: []
+    onAboutToHide: root.showBars()
+    background: Rectangle { radius: ThemeBridge.radius; color: ThemeBridge.surface; border.width: 1; border.color: ThemeBridge.border }
+    contentItem: Column {
+      spacing: 2
+      Text {
+        visible: marksPopup.rows.length === 0
+        text: marksPopup.chaptersMode ? "This book has no chapters." : "No bookmarked pages yet. Press ☆ on a page to add it."
+        color: ThemeBridge.textDim
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
+        width: parent.width
+        padding: 10
+      }
+      Repeater {
+        model: marksPopup.rows
+        delegate: Rectangle {
+          required property var modelData
+          width: parent.width
+          height: 38
+          radius: ThemeBridge.radiusSmall
+          color: markMouse.containsMouse ? Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.09) : "transparent"
+          Text {
+            anchors.left: parent.left
+            anchors.leftMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            text: modelData.label
+            color: ThemeBridge.text
+            font.pixelSize: 13
+            elide: Text.ElideRight
+            width: parent.width - 100
+          }
+          Text {
+            anchors.right: parent.right
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            text: modelData.detail
+            color: ThemeBridge.textDim
+            font.pixelSize: 11
+          }
+          MouseArea {
+            id: markMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              marksPopup.close()
+              root.goTo(modelData.value)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ---- loading overlay: opening a big archive or a PDF happens in the background, with a way out
+  Rectangle {
+    id: loadingOverlay
+    anchors.fill: parent
+    z: 100
+    visible: root.reader.loading
+    color: root.readerBg
+    Column {
+      anchors.centerIn: parent
+      spacing: 14
+      Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        text: "Opening " + root.reader.title + "…"
+        color: root.readerText
+        font.pixelSize: 16
+        font.family: ThemeBridge.fontMedium
+      }
+      Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        visible: root.reader.format !== ""
+        text: "Preparing the pages"
+        color: root.readerDim
+        font.pixelSize: 12
+      }
+      BarButton {
+        anchors.horizontalCenter: parent.horizontalCenter
+        label: "Cancel"
+        textColor: root.readerText
+        onClicked: root.closeReader()
+      }
     }
   }
 
@@ -1270,7 +1541,7 @@ Item {
   Shortcut { sequence: "End"; enabled: root.visible; onActivated: root.goTo(root.count - 1) }
   Shortcut { sequence: "F"; enabled: root.visible; onActivated: root.toggleFullscreen() }
   Shortcut { sequence: "F11"; enabled: root.visible; onActivated: root.toggleFullscreen() }
-  Shortcut { sequence: "D"; enabled: root.visible; onActivated: root.toggleDirection() }
+  Shortcut { sequence: "D"; enabled: root.visible && root.layout !== "scroll"; onActivated: root.toggleDirection() }
   Shortcut { sequence: "Ctrl+="; enabled: root.visible; onActivated: root.zoomIn() }
   Shortcut { sequence: "Ctrl+-"; enabled: root.visible; onActivated: root.zoomOut() }
   Shortcut { sequence: "Ctrl+0"; enabled: root.visible; onActivated: root.setZoom(1) }

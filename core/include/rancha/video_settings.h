@@ -35,7 +35,7 @@ struct VideoSettings {
   std::string sub2Color = "#FFFFFF";  // "#RRGGBB"
   int sub2Background = 0;          // 0..100 % opacity of the box behind the second subtitle
   // HDR / 10-bit output. mpv's libplacebo tone-maps HDR to the SDR screen; "auto" picks the best curve for the file.
-  std::string toneMapping = "auto";  // auto | clip | mobius | reinhard | hable | bt.2390 | bt.2446a | spline | no
+  std::string toneMapping = "auto";  // auto | clip | mobius | reinhard | hable | gamma | linear | spline | bt.2390 | bt.2446a | st2094-40 | st2094-10
   int targetPeak = 0;                // nits; 0 = let mpv detect/use its default, otherwise 100..4000
   bool hdrComputePeak = true;        // measure the brightest scene while playing for better tone mapping
   // Audio output. Device "" or "auto" = system default; anything else is an mpv audio-device id (saved per PC).
@@ -49,6 +49,8 @@ struct VideoSettings {
   bool rememberTracks = true;  // remember the subtitle/audio language chosen for a show and reuse it next episode
   // Stability / diagnostics.
   bool mpvLog = false;         // write libmpv's diagnostic messages to logs/mpv.log in the data folder
+  bool audioOnly = false;      // audio-only mode (picture off), remembered like the other player preferences
+  std::string subSearchLang = "en";  // last language filter used in the subtitle search popup
   bool operator==(const VideoSettings&) const = default;
 };
 

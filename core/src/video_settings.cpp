@@ -92,7 +92,8 @@ VideoSettings sanitizeVideoSettings(const json& raw, const VideoSettings& base) 
   out.sub2Color = colorHex(field(raw, "sub2Color"), base.sub2Color);
   out.sub2Background = whole(field(raw, "sub2Background"), 0, 100, base.sub2Background);
   out.toneMapping = oneOf(field(raw, "toneMapping"),
-                          {"auto", "clip", "mobius", "reinhard", "hable", "bt.2390", "bt.2446a", "spline", "no"},
+                          {"auto", "clip", "mobius", "reinhard", "hable", "gamma", "linear", "spline",
+                           "bt.2390", "bt.2446a", "st2094-40", "st2094-10"},
                           base.toneMapping);
   {
     const int peak = whole(field(raw, "targetPeak"), 0, 4000, base.targetPeak);
@@ -123,6 +124,10 @@ VideoSettings sanitizeVideoSettings(const json& raw, const VideoSettings& base) 
   out.skipOutroAuto = flag(field(raw, "skipOutroAuto"), base.skipOutroAuto);
   out.rememberTracks = flag(field(raw, "rememberTracks"), base.rememberTracks);
   out.mpvLog = flag(field(raw, "mpvLog"), base.mpvLog);
+  out.audioOnly = flag(field(raw, "audioOnly"), base.audioOnly);
+  out.subSearchLang = oneOf(field(raw, "subSearchLang"),
+                            {"en", "fa", "en,fa", "ar", "tr", "fr", "es", "de", "ru", "ja", "ko", "zh"},
+                            base.subSearchLang);
   return out;
 }
 
@@ -163,6 +168,8 @@ ordered_json videoSettingsToJson(const VideoSettings& settings) {
   out["skipOutroAuto"] = settings.skipOutroAuto;
   out["rememberTracks"] = settings.rememberTracks;
   out["mpvLog"] = settings.mpvLog;
+  out["audioOnly"] = settings.audioOnly;
+  out["subSearchLang"] = settings.subSearchLang;
   return out;
 }
 

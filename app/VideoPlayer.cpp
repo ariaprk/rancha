@@ -346,7 +346,11 @@ VideoPlayer::VideoPlayer(QObject* parent) : QObject(parent) {
   handle_ = createHandle();
 #endif
   preview_ = new VideoPreview(this);
-  connect(preview_, &VideoPreview::ready, this, &VideoPlayer::previewReady);
+  connect(preview_, &VideoPreview::ready, this, [this](double seconds, const QString& fileUrl) {
+    // Drop a thumbnail that belongs to a file the user already left.
+    if (previewRequestPath_.isEmpty() || previewRequestPath_ != currentPath()) return;
+    emit previewReady(seconds, fileUrl);
+  });
   if (!handle_) {
     error_ = tr("The video player could not start (libmpv is missing or failed).");
   } else {
@@ -490,12 +494,12 @@ mpv_handle* VideoPlayer::createHandle() {
   static constexpr const char* kObserved[] = {
       "time-pos", "duration", "pause", "paused-for-cache", "eof-reached",
       "track-list", "chapter-list", "chapter", "sid", "aid", "secondary-sid", "secondary-sub-text",
-      "hwdec-current",
+      "hwdec-current", "path",
   };
   for (const char* name : kObserved) {
     const bool text = std::string_view(name) == "sid" || std::string_view(name) == "aid" ||
                       std::string_view(name) == "secondary-sid" || std::string_view(name) == "hwdec-current" ||
-                      std::string_view(name) == "secondary-sub-text";
+                      std::string_view(name) == "secondary-sub-text" || std::string_view(name) == "path";
     const bool none = std::string_view(name) == "track-list" || std::string_view(name) == "chapter-list";
     const bool flag = std::string_view(name) == "pause" || std::string_view(name) == "paused-for-cache" ||
                       std::string_view(name) == "eof-reached";
@@ -636,8 +640,13 @@ void VideoPlayer::applySettingsToMpv() {
 
 void VideoPlayer::applyHdrAndToneMapping() {
   if (!handle_) return;
-  const QString curve = fromStd(settings_.toneMapping);
-  setString("tone-mapping", curve == QLatin1String("auto") ? QStringLiteral("auto") : curve);
+  static const QStringList allowed{QStringLiteral("auto"),    QStringLiteral("clip"),   QStringLiteral("mobius"),
+                                   QStringLiteral("reinhard"), QStringLiteral("hable"), QStringLiteral("gamma"),
+                                   QStringLiteral("linear"),   QStringLiteral("spline"), QStringLiteral("bt.2390"),
+                                   QStringLiteral("bt.2446a"), QStringLiteral("st2094-40"), QStringLiteral("st2094-10")};
+  QString curve = fromStd(settings_.toneMapping);
+  if (!allowed.contains(curve)) curve = QStringLiteral("auto");
+  setString("tone-mapping", curve);
   setString("target-peak", settings_.targetPeak > 0 ? QString::number(settings_.targetPeak) : QStringLiteral("auto"));
   setFlag("hdr-compute-peak", settings_.hdrComputePeak);
 }
@@ -672,7 +681,7 @@ void VideoPlayer::applyAudioFilters() {
 
 void VideoPlayer::applyAudioOnly() {
   if (!handle_) return;
-  setString("vid", audioOnly_ ? QStringLiteral("no") : QStringLiteral("auto"));
+  setString("vid", settings_.audioOnly ? QStringLiteral("no") : QStringLiteral("auto"));
 }
 
 void VideoPlayer::setError(const QString& text) {
@@ -824,7 +833,10 @@ void VideoPlayer::drain() {
 
 void VideoPlayer::handleProperty(const char* name, int format, void* data) {
   const std::string_view n(name);
-  if (n == "time-pos") {
+  if (n == "path") {
+    const char* text = format == MPV_FORMAT_STRING && data ? *static_cast<char* const*>(data) : nullptr;
+    mpvPath_ = text ? QString::fromUtf8(text) : QString();
+  } else if (n == "time-pos") {
     if (!loaded_ || loading_) return;
     const double v = (format == MPV_FORMAT_DOUBLE && data) ? *static_cast<double*>(data) : 0.0;
     if (!std::isfinite(v)) return;
@@ -1173,7 +1185,7 @@ void VideoPlayer::applySnapshot(const Snapshot& snap, bool resumeAfterLoad) {
     positionDirty = true;
   }
   bool resumedNow = false;
-  if (resumeAfterLoad && settings_.resumePlayback) {
+  if (resumeAfterLoad && settings_.resumePlayback && loadedResumeAt_ <= 0.0) {
     const double resume = rancha::videoResumeAt(positions_, currentPath().toStdString(), duration_);
     if (resume > 0 && (!(duration_ > 0) || resume < duration_ - 0.5)) {
       position_ = resume;
@@ -1246,6 +1258,8 @@ void VideoPlayer::applySnapshot(const Snapshot& snap, bool resumeAfterLoad) {
 
 void VideoPlayer::resetPerFileState() {
   invalidateSnapshot();
+  loadedResumeAt_ = 0.0;
+  previewRequestPath_.clear();
   pendingSecondaryPath_.clear();
   pendingMainPath_.clear();
   if (!secondarySubtitleText_.isEmpty()) {
@@ -1305,13 +1319,16 @@ void VideoPlayer::resetPerFileState() {
 }
 
 void VideoPlayer::handleFileLoaded() {
+  // A FILE_LOADED left over from the previous file (for example right after removing the current item)
+  // must not mark the new file as loaded: mpv reports which file it actually loaded.
+  if (!mpvPath_.isEmpty() && QDir::cleanPath(mpvPath_) != QDir::cleanPath(currentPath())) return;
   loading_ = false;
   eofHandled_ = false;
   ended_ = false;
   buffering_ = false;
   paused_ = false;
   duration_ = 0.0;
-  position_ = 0.0;
+  position_ = loadedResumeAt_ > 0.0 ? loadedResumeAt_ : 0.0;
   loaded_ = true;
   autoSkippedIntro_ = false;
   autoSkippedOutro_ = false;
@@ -1327,6 +1344,10 @@ void VideoPlayer::handleFileLoaded() {
   emit chapterChanged();
   emit mediaInfoChanged();
   emit frameReady();
+  if (loadedResumeAt_ > 0.0 && settings_.resumePlayback) {
+    emit resumed(loadedResumeAt_);
+    emit positionChanged();
+  }
   requestSnapshot(true);
 }
 
@@ -1346,6 +1367,7 @@ void VideoPlayer::handleEof() {
     eofHandled_ = false;
     paused_ = false;
     position_ = 0.0;
+    invalidateSnapshot();
     setDouble("time-pos", 0.0);
     setFlag("pause", false);
     emit positionChanged();
@@ -1357,7 +1379,9 @@ void VideoPlayer::handleEof() {
   }
   int next = -1;
   const int count = static_cast<int>(playlist_.size());
-  if (settings_.autoPlayNext && count > 0) {
+  // "Repeat all" keeps the playlist going even when auto-play next is off.
+  const bool advance = settings_.autoPlayNext || settings_.repeat == "all";
+  if (advance && count > 0) {
     if (settings_.shuffle && count > 1) {
       next = QRandomGenerator::global()->bounded(count - 1);
       if (next >= currentIndex_) ++next;
@@ -1404,6 +1428,8 @@ void VideoPlayer::close() {
   if (preview_) preview_->unload();
   loadWait_.stop();
   invalidateSnapshot();
+  loadedResumeAt_ = 0.0;
+  previewRequestPath_.clear();
   if (loaded_ && !loading_) saveCurrentProgress();
   if (handle_) command({QStringLiteral("stop")});
   const bool hadError = !error_.isEmpty();
@@ -1444,6 +1470,8 @@ void VideoPlayer::stop() {
   if (preview_) preview_->unload();
   loadWait_.stop();
   invalidateSnapshot();
+  loadedResumeAt_ = 0.0;
+  previewRequestPath_.clear();
   if (loaded_ && !loading_) saveCurrentProgress();
   if (handle_) command({QStringLiteral("stop")});
   const bool hadError = !error_.isEmpty();
@@ -1611,7 +1639,6 @@ void VideoPlayer::playAt(int index) {
     emit activeChanged();
   }
   emit currentChanged();
-  emit playlistChanged();
   emit positionChanged();
   emit stateChanged();
   requestLoad();
@@ -1635,10 +1662,21 @@ void VideoPlayer::loadCurrent() {
   setString("sid", QStringLiteral("auto"));
   setString("aid", QStringLiteral("auto"));
   setString("secondary-sid", QStringLiteral("no"));
-  const int rc = command({QStringLiteral("loadfile"), entry.path, QStringLiteral("replace")});
+  // Resume through mpv's own `start=` load option so playback never starts at 0 for a moment and
+  // then jumps (no audio blip / flash of the opening frame).
+  double startAt = 0.0;
+  if (settings_.resumePlayback) startAt = rancha::videoResumeAt(positions_, entry.path.toStdString(), 0.0);
+  loadedResumeAt_ = startAt;
+  previewRequestPath_.clear();
+  QStringList args{QStringLiteral("loadfile"), entry.path, QStringLiteral("replace")};
+  if (startAt > 0.0) {
+    args << QStringLiteral("-1") << QStringLiteral("start=%1").arg(startAt, 0, 'f', 3);
+  }
+  const int rc = command(args);
   if (rc < 0) {
     loading_ = false;
     loaded_ = false;
+    loadedResumeAt_ = 0.0;
     setError(tr("Could not open “%1”: %2").arg(entry.title, mpvErrorText(rc)));
     emit stateChanged();
     emit positionChanged();
@@ -1752,6 +1790,7 @@ void VideoPlayer::play() {
   }
   if (loading_) return;
   if (ended_ || eofHandled_) {
+    invalidateSnapshot();
     ended_ = false;
     eofHandled_ = false;
     paused_ = false;
@@ -1763,6 +1802,7 @@ void VideoPlayer::play() {
     return;
   }
   if (paused_) {
+    invalidateSnapshot();
     paused_ = false;
     setFlag("pause", false);
     emit stateChanged();
@@ -1771,6 +1811,7 @@ void VideoPlayer::play() {
 
 void VideoPlayer::pause() {
   if (!loaded_ || loading_ || paused_ || ended_) return;
+  invalidateSnapshot();
   paused_ = true;
   setFlag("pause", true);
   emit stateChanged();
@@ -1778,6 +1819,7 @@ void VideoPlayer::pause() {
 
 void VideoPlayer::restart() {
   if (!loaded_ || loading_) return;
+  invalidateSnapshot();
   ended_ = false;
   eofHandled_ = false;
   paused_ = false;
@@ -1786,6 +1828,25 @@ void VideoPlayer::restart() {
   setFlag("pause", false);
   emit positionChanged();
   emit stateChanged();
+}
+
+bool VideoPlayer::canNext() const {
+  const int count = static_cast<int>(playlist_.size());
+  if (count <= 0) return false;
+  if (settings_.shuffle && count > 1) return true;
+  if (currentIndex_ + 1 < count) return true;
+  if (settings_.repeat == QLatin1String("all") && count > 1) return true;
+  return count == 1 && loaded_;
+}
+
+QString VideoPlayer::nextTitle() const {
+  const int count = static_cast<int>(playlist_.size());
+  if (count <= 0 || (settings_.shuffle && count > 1)) return {};
+  int target = -1;
+  if (currentIndex_ + 1 < count) target = currentIndex_ + 1;
+  else if (settings_.repeat == QLatin1String("all")) target = 0;
+  if (target < 0 || target == currentIndex_) return {};
+  return playlist_[static_cast<std::size_t>(target)].title;
 }
 
 void VideoPlayer::next() {
@@ -1797,7 +1858,7 @@ void VideoPlayer::next() {
     if (target >= currentIndex_) ++target;
   } else if (currentIndex_ + 1 < count) {
     target = currentIndex_ + 1;
-  } else if (settings_.repeat == QLatin1String("all")) {
+  } else if (settings_.repeat == QLatin1String("all") && count > 1) {
     target = 0;
   }
   if (target >= 0) playAt(target);
@@ -1826,6 +1887,7 @@ void VideoPlayer::previous() {
 
 void VideoPlayer::seek(double seconds) {
   if (!loaded_ || loading_ || !std::isfinite(seconds)) return;
+  invalidateSnapshot();
   double target = std::max(0.0, seconds);
   if (duration_ > 0) target = std::min(target, duration_);
   if (ended_ && (duration_ <= 0 || target < duration_ - 0.25)) {
@@ -2193,12 +2255,14 @@ void VideoPlayer::takeScreenshot() {
 }
 
 void VideoPlayer::requestPreview(double seconds) {
-  if (!loaded_ || loading_ || audioOnly_ || currentIndex_ < 0 || currentIndex_ >= static_cast<int>(playlist_.size()))
+  if (!loaded_ || loading_ || settings_.audioOnly || currentIndex_ < 0 ||
+      currentIndex_ >= static_cast<int>(playlist_.size()))
     return;
   if (!preview_) return;
   double target = std::max(0.0, seconds);
   if (duration_ > 0) target = std::min(target, std::max(0.0, duration_ - 0.05));
-  preview_->request(playlist_[currentIndex_].path, target);
+  previewRequestPath_ = playlist_[currentIndex_].path;
+  preview_->request(previewRequestPath_, target);
 }
 
 void VideoPlayer::resetVideoAdjustments() {
@@ -2296,6 +2360,8 @@ void VideoPlayer::setHwdec(const QString& value) {
   setString("hwdec", hwdecQueue_.value(0, QStringLiteral("no")).toUtf8().constData());
   scheduleSettingsSave();
   emit settingsChanged();
+  if (loaded_ && !loading_)
+    emit notice(tr("Hardware decoding will change the next time this video is opened."));
 }
 
 void VideoPlayer::setHwdecFallback(bool value) {
@@ -2309,8 +2375,9 @@ void VideoPlayer::setHwdecFallback(bool value) {
 
 void VideoPlayer::setToneMapping(const QString& value) {
   static const QStringList allowed{QStringLiteral("auto"),    QStringLiteral("clip"),   QStringLiteral("mobius"),
-                                   QStringLiteral("reinhard"), QStringLiteral("hable"), QStringLiteral("bt.2390"),
-                                   QStringLiteral("bt.2446a"), QStringLiteral("spline"), QStringLiteral("no")};
+                                   QStringLiteral("reinhard"), QStringLiteral("hable"), QStringLiteral("gamma"),
+                                   QStringLiteral("linear"),   QStringLiteral("spline"), QStringLiteral("bt.2390"),
+                                   QStringLiteral("bt.2446a"), QStringLiteral("st2094-40"), QStringLiteral("st2094-10")};
   const QString clean = allowed.contains(value) ? value : QStringLiteral("auto");
   if (clean.toStdString() == settings_.toneMapping) return;
   settings_.toneMapping = clean.toStdString();
@@ -2397,12 +2464,25 @@ void VideoPlayer::setRememberTracks(bool value) {
 }
 
 void VideoPlayer::setAudioOnly(bool value) {
-  if (value == audioOnly_) return;
-  audioOnly_ = value;
+  if (value == settings_.audioOnly) return;
+  settings_.audioOnly = value;
   applyAudioOnly();
+  scheduleSettingsSave();
   emit displayModeChanged();
   emit stateChanged();
   emit frameReady();
+}
+
+void VideoPlayer::setSubSearchLang(const QString& value) {
+  static const QStringList allowed{QStringLiteral("en"), QStringLiteral("fa"), QStringLiteral("en,fa"),
+                                   QStringLiteral("ar"), QStringLiteral("tr"), QStringLiteral("fr"),
+                                   QStringLiteral("es"), QStringLiteral("de"), QStringLiteral("ru"),
+                                   QStringLiteral("ja"), QStringLiteral("ko"), QStringLiteral("zh")};
+  const QString clean = allowed.contains(value) ? value : QStringLiteral("en");
+  if (clean.toStdString() == settings_.subSearchLang) return;
+  settings_.subSearchLang = clean.toStdString();
+  scheduleSettingsSave();
+  emit settingsChanged();
 }
 
 void VideoPlayer::setMpvLog(bool value) {

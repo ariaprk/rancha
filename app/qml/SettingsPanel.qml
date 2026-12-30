@@ -82,7 +82,7 @@ Popup {
   readonly property var current: tabs.find(t => t.id === tab) || tabs[0]
   readonly property var videoShortcuts: [
     { keys: "Space / K", what: "Play or pause" },
-    { keys: "← / →", what: "Seek 5 seconds back or forward" },
+    { keys: "← / →", what: "Seek 10 seconds back or forward" },
     { keys: "Shift + ← / →", what: "Seek 30 seconds back or forward" },
     { keys: "↑ / ↓", what: "Volume up or down" },
     { keys: "M", what: "Mute or unmute" },
@@ -97,7 +97,8 @@ Popup {
     { keys: ", / .", what: "Step one frame back or forward (pauses)" },
     { keys: "Ctrl + O", what: "Open video files" },
     { keys: "0 – 9", what: "Jump to 0% – 90% of the video" },
-    { keys: "Esc", what: "Close the panel, leave full screen, leave the mini player, or close the player" }
+    { keys: "? / F1", what: "Show or hide the keyboard shortcuts" },
+    { keys: "Esc", what: "Close shortcuts, the panel, full screen, the mini player, or the player" }
   ]
 
   // ---- small building blocks
@@ -784,6 +785,13 @@ Popup {
                 value: SettingsBridge.readerFit
                 onPicked: (value) => SettingsBridge.readerFit = value
               }
+              ToggleRow {
+                Layout.topMargin: 4
+                name: "First page alone"
+                note: "Two-page layout keeps the cover by itself and pairs the pages after it, like a printed book."
+                checked: SettingsBridge.readerCoverAlone
+                onToggled: (value) => SettingsBridge.readerCoverAlone = value
+              }
               Choices {
                 Layout.topMargin: 6
                 name: "Reading direction for new comics"
@@ -817,6 +825,13 @@ Popup {
                 note: "A softer shadow under the leaf, a light edge on the paper and a short blur on the page beneath it at the top of the turn."
                 checked: SettingsBridge.readerPageTurnEffects
                 onToggled: (value) => SettingsBridge.readerPageTurnEffects = value
+              }
+              ToggleRow {
+                Layout.topMargin: 4
+                name: "Hide the bars in full screen"
+                note: "The title bar and page slider fade away while reading and come back when the mouse moves."
+                checked: SettingsBridge.readerHideBars
+                onToggled: (value) => SettingsBridge.readerHideBars = value
               }
             }
 
@@ -1441,7 +1456,8 @@ Popup {
                   options: [
                     { v: "auto", l: "Auto" }, { v: "bt.2390", l: "BT.2390" }, { v: "bt.2446a", l: "BT.2446a" },
                     { v: "spline", l: "Spline" }, { v: "hable", l: "Hable" }, { v: "mobius", l: "Mobius" },
-                    { v: "reinhard", l: "Reinhard" }, { v: "clip", l: "Clip" }, { v: "no", l: "Off" }
+                    { v: "reinhard", l: "Reinhard" }, { v: "clip", l: "Clip" }, { v: "gamma", l: "Gamma" },
+                    { v: "linear", l: "Linear" }, { v: "st2094-40", l: "ST 2094-40" }, { v: "st2094-10", l: "ST 2094-10" }
                   ]
                   value: VideoPlayer.toneMapping
                   onPicked: (v) => VideoPlayer.toneMapping = v
