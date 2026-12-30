@@ -698,8 +698,12 @@ void ReaderBridge::finishOpen(std::shared_ptr<void> raw) {
     if (direction_ != QLatin1String("ltr") && direction_ != QLatin1String("rtl")) direction_ = QStringLiteral("ltr");
   }
   loading_.store(false);
+  // A request that arrived while the book was still opening was refused by the image provider.
+  // Bumping the version changes every page URL once the book is ready, so QML asks again.
+  renderVersion_.fetch_add(1);
   loadBookmarks(itemId_);
   emit loadingChanged();
+  emit renderVersionChanged();
   emit changed();
   emit directionChanged();
   if (result->source) startDimensionPrefetch(result->source, result->gen);

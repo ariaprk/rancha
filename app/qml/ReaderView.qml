@@ -72,7 +72,11 @@ Item {
   }
 
   function pageUrlP(index) {
-    return reader.pageUrl(index) + (reader.format === "pdf" ? "&v=" + reader.renderVersion : "")
+    void reader.serial
+    void reader.renderVersion
+    // The version changes when a book finishes opening, so a picture that failed while the book
+    // was still loading is requested again instead of staying blank until the page is turned.
+    return reader.pageUrl(index) + "&v=" + reader.renderVersion
   }
 
   function startReading() {

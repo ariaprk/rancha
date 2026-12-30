@@ -3,9 +3,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <filesystem>
+#include <mutex>
 
 #include <fileref.h>
+#include <tdebuglistener.h>
 #include <tfile.h>
 #include <tpropertymap.h>
 #include <tstring.h>
@@ -19,6 +22,24 @@ namespace fs = std::filesystem;
 
 TagLib::String tl(const std::string& s) { return TagLib::String(s, TagLib::String::UTF8); }
 std::string utf8(const TagLib::String& s) { return s.to8Bit(true); }
+
+// TagLib prints a line to stderr for every obsolete ID3 frame it discards (for example TDAT in
+// ID3v2.4 files). Those are harmless, and a music library easily has thousands of them, so the
+// listener drops just those lines and keeps every other TagLib message.
+class QuietTagLibListener final : public TagLib::DebugListener {
+ public:
+  void printMessage(const TagLib::String& message) override {
+    const std::string text = utf8(message);
+    if (text.find("no longer supports the frame type") != std::string::npos) return;
+    std::fprintf(stderr, "%s\n", text.c_str());
+  }
+};
+
+void quietTagLib() {
+  static QuietTagLibListener listener;
+  static std::once_flag once;
+  std::call_once(once, [] { TagLib::setDebugListener(&listener); });
+}
 
 // Paths arrive as UTF-8 (from QString::toStdString). On Windows fs::path(std::string) and TagLib's const char* overloads
 // read them with the ANSI code page, so a non-ASCII name (Persian, Arabic, ...) can't be opened. Build the path from
@@ -158,6 +179,7 @@ std::string imageMimeType(const std::vector<unsigned char>& d) {
 }
 
 MusicInfo readMusicInfo(const std::string& path) {
+  quietTagLib();
   MusicInfo info;
   std::error_code ec;
   const fs::path native = pathOf(path);
@@ -204,6 +226,7 @@ MusicInfo readMusicInfo(const std::string& path) {
 }
 
 MusicCover readMusicCover(const std::string& path) {
+  quietTagLib();
   MusicCover cover;
   std::error_code ec;
   const fs::path native = pathOf(path);
@@ -224,6 +247,7 @@ MusicCover readMusicCover(const std::string& path) {
 }
 
 bool writeMusicTags(const std::string& path, const MusicTags& t) {
+  quietTagLib();
   std::error_code ec;
   const fs::path native = pathOf(path);
   if (!fs::is_regular_file(native, ec)) return false;
@@ -250,6 +274,7 @@ bool writeMusicTags(const std::string& path, const MusicTags& t) {
 }
 
 bool writeMusicCover(const std::string& path, const MusicCover& cover) {
+  quietTagLib();
   std::error_code ec;
   const fs::path native = pathOf(path);
   if (!fs::is_regular_file(native, ec)) return false;

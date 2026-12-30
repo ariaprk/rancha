@@ -47,6 +47,7 @@ class ReaderBridge : public QObject {
   Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY bookmarksChanged)  // page indexes
   Q_PROPERTY(int dimensionsVersion READ dimensionsVersion NOTIFY dimensionsChanged)
   Q_PROPERTY(int renderVersion READ renderVersion NOTIFY renderVersionChanged)
+  Q_PROPERTY(quint64 serial READ serial NOTIFY changed)  // changes with every book open
 
  public:
   struct Hooks {
