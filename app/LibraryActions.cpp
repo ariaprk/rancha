@@ -2171,17 +2171,13 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
     }
     states.insert(target, state);
   }
-  bool orderChanged = false;
-  for (auto it = states.constBegin(); it != states.constEnd(); ++it) {
-    const auto old = storeStates_.constFind(it.key());
-    if (old == storeStates_.constEnd() || old->notInstalled != it->notInstalled) {
-      orderChanged = true;
-      break;
-    }
-  }
+  bool orderChanged = states.size() != storeStates_.size();
   if (!orderChanged) {
-    for (auto it = storeStates_.constBegin(); it != storeStates_.constEnd(); ++it) {
-      if (!states.contains(it.key()) && it->notInstalled) {
+    for (auto it = states.constBegin(); it != states.constEnd(); ++it) {
+      const auto old = storeStates_.constFind(it.key());
+      if (old == storeStates_.constEnd() || old->known != it->known ||
+          old->notInstalled != it->notInstalled || old->store != it->store ||
+          old->storeId != it->storeId || old->cover != it->cover) {
         orderChanged = true;
         break;
       }
@@ -2203,9 +2199,8 @@ QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
 }
 
 void LibraryModel::storeStateChanged() {
-  if (!view_.empty())
-    emit dataChanged(index(0), index(static_cast<int>(view_.size()) - 1),
-                     {StoreRole, StoreNotInstalledRole, CoverUrlRole});
+  // Store names and the installed flag decide the grouping/order, so a full rebuild keeps them in sync.
+  rebuild();
   emit bigPictureChanged();
   emit storeFilterChanged();  // the store list (and the filter menu) may have changed
 }
@@ -2321,7 +2316,7 @@ QString LibraryModel::deleteItems(const QStringList& ids) {
 }
 
 bool LibraryModel::canReorder() const {
-  return repo_ && viewType_ == rancha::ViewType::Folder && sort_ == rancha::SortMode::Custom && !flat_;
+  return repo_ && viewType_ == rancha::ViewType::Folder && sort_ == rancha::SortMode::Custom && !flat_ && !grouped_;
 }
 
 void LibraryModel::reorder(const QString& id, bool later) {

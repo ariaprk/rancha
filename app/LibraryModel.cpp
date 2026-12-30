@@ -173,7 +173,8 @@ QHash<int, QByteArray> LibraryModel::roleNames() const {
           {CountRole, "childCount"}, {SubtitleRole, "subtitle"}, {LocationRole, "location"},
           {CoverUrlRole, "coverUrl"}, {TargetRole, "target"},  {ParentIdRole, "parentId"},
           {ProtectedRole, "isProtected"}, {SelectedRole, "isSelected"}, {MissingRole, "isMissing"},
-          {StoreRole, "store"}, {StoreNotInstalledRole, "storeNotInstalled"}, {RunningRole, "isRunning"}};
+          {StoreRole, "store"}, {StoreNotInstalledRole, "storeNotInstalled"}, {RunningRole, "isRunning"},
+          {GroupKeyRole, "groupKey"}};
 }
 
 namespace {
@@ -246,6 +247,7 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
     case StoreRole: return storeStateFor(item).store;
     case StoreNotInstalledRole: return storeStateFor(item).notInstalled;
     case RunningRole: return runningIds_.contains(QString::fromStdString(item.id));
+    case GroupKeyRole: return index.row() < static_cast<int>(rowGroupKeys_.size()) ? rowGroupKeys_[index.row()] : QString();
     case SubtitleRole: {
       // A song shows its artist / album like in the Music page, in every view (All, Recent, Favorites, folders).
       if (item.kind == rancha::ItemKind::Audio) {
@@ -263,6 +265,29 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
     }
     default: return {};
   }
+}
+
+QVariantMap LibraryModel::cardAt(int row) const {
+  QVariantMap map;
+  if (row < 0 || row >= static_cast<int>(view_.size())) return map;
+  const QModelIndex idx = index(row, 0);
+  auto put = [&](const char* name, int role) { map.insert(QString::fromLatin1(name), data(idx, role)); };
+  put("id", IdRole);
+  put("name", NameRole);
+  put("kind", KindRole);
+  put("initials", InitialsRole);
+  put("subtitle", SubtitleRole);
+  put("coverUrl", CoverUrlRole);
+  put("topColor", TopColorRole);
+  put("bottomColor", BottomColorRole);
+  put("glowColor", GlowColorRole);
+  put("isFolder", IsFolderRole);
+  put("isFavorite", FavoriteRole);
+  put("isSelected", SelectedRole);
+  put("isMissing", MissingRole);
+  put("storeNotInstalled", StoreNotInstalledRole);
+  put("isRunning", RunningRole);
+  return map;
 }
 
 void LibraryModel::refreshAudioMetadata() {
@@ -492,6 +517,39 @@ void LibraryModel::setStoreFilter(const QString& value) {
   storeFilter_ = next;
   rebuild();
   emit storeFilterChanged();
+}
+
+void LibraryModel::setGameFilter(const QString& value) {
+  QString next = value.trimmed().toLower();
+  if (next != QLatin1String("installed") && next != QLatin1String("emulated")) next = QStringLiteral("all");
+  if (next == gameFilter_) return;
+  gameFilter_ = next;
+  rebuild();
+  emit gameFilterChanged();
+}
+
+QString LibraryModel::groupLabel(const QString& key) const {
+  for (const QVariant& entry : groups_) {
+    const QVariantMap map = entry.toMap();
+    if (map.value(QStringLiteral("key")).toString() == key) return map.value(QStringLiteral("label")).toString();
+  }
+  return {};
+}
+
+QString LibraryModel::groupKind(const QString& key) const {
+  for (const QVariant& entry : groups_) {
+    const QVariantMap map = entry.toMap();
+    if (map.value(QStringLiteral("key")).toString() == key) return map.value(QStringLiteral("kind")).toString();
+  }
+  return {};
+}
+
+int LibraryModel::groupCount(const QString& key) const {
+  for (const QVariant& entry : groups_) {
+    const QVariantMap map = entry.toMap();
+    if (map.value(QStringLiteral("key")).toString() == key) return map.value(QStringLiteral("count")).toInt();
+  }
+  return 0;
 }
 
 void LibraryModel::setSortMode(const QString& value) {
@@ -745,8 +803,6 @@ void LibraryModel::rebuild() {
   if (tabRoot) request.searchScopeFolderId = tabRoot;
   auto result = rancha::buildView(items_, byId_, request);
 
-  // In Games (and any collection nested under it), installed games always come before entries that are only
-  // owned in a connected store — in every sort mode. The chosen sort still decides the order inside each group.
   const bool globalSearch = !query_.trimmed().isEmpty() && !searchHere_ && !tabRoot;
   bool inGames = false;
   if (viewType_ == rancha::ViewType::Folder && !currentId_.empty() && !globalSearch) {
@@ -761,6 +817,7 @@ void LibraryModel::rebuild() {
     }
   }
   const bool flatView = viewType_ != rancha::ViewType::Folder;
+  const bool grouping = inGames && viewType_ == rancha::ViewType::Folder && !globalSearch;
 
   // Store filter (Games section and flat lists): "", "__manual__" or a store name. Only the games' store decides.
   if (!storeFilter_.isEmpty() && (inGames || flatView)) {
@@ -777,25 +834,64 @@ void LibraryModel::rebuild() {
         result.items.end());
   }
 
-  // Store sort: groups of Steam, Epic Games, other stores and finally the games added by hand, each in name order.
-  if (sort_ == rancha::SortMode::Store) {
-    auto storeRank = [&](const rancha::Item& item) -> int {
-      const QString store = storeStateFor(item).store;
-      if (store.isEmpty()) return 3;
-      if (store.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0) return 0;
-      if (store.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0) return 1;
-      return 2;
-    };
-    std::stable_sort(result.items.begin(), result.items.end(), [&](std::size_t a, std::size_t b) {
-      const rancha::Item& ia = items_[a];
-      const rancha::Item& ib = items_[b];
-      const bool fa = ia.kind == rancha::ItemKind::Collection, fb = ib.kind == rancha::ItemKind::Collection;
-      if (fa != fb) return fa;
-      const int ra = storeRank(ia), rb = storeRank(ib);
-      if (ra != rb) return ra < rb;
-      if (ra == 2) return storeStateFor(ia).store.compare(storeStateFor(ib).store, Qt::CaseInsensitive) < 0;
-      return false;
-    });
+  // Game filter (All games / Installed / Emulated): independent from tags and the store filter.
+  // Only the Games section is filtered (its bar is hidden elsewhere), including searches inside Games.
+  if (gameFilter_ != QLatin1String("all") && inGames) {
+    result.items.erase(
+        std::remove_if(result.items.begin(), result.items.end(),
+                       [&](std::size_t index) {
+                         const rancha::Item& item = items_[index];
+                         if (item.kind != rancha::ItemKind::Launchable) return false;
+                         if (gameFilter_ == QLatin1String("emulated")) {
+                           const bool hasEmulator = item.emulator.has_value() && !item.emulator->empty();
+                           const bool hasCore = item.core.has_value() && !item.core->empty();
+                           return !(hasEmulator || hasCore);
+                         }
+                         // Installed: not a store-only entry and not a missing local file.
+                         if (storeStateFor(item).notInstalled) return true;
+                         if (missingIds_.count(item.id)) return true;
+                         return false;
+                       }),
+        result.items.end());
+  }
+
+  // Store grouping helpers. Collections stay first, then stores alphabetically (Epic Games, Steam, ...), then
+  // games added by hand. Within a group the chosen sort order is kept, with installed games before not installed.
+  auto storeGroupFor = [&](const rancha::Item& item) -> QPair<QString, QString> {
+    if (item.kind == rancha::ItemKind::Collection) return {QStringLiteral("__collections__"), QStringLiteral("Collections")};
+    if (item.kind != rancha::ItemKind::Launchable) return {QStringLiteral("__other__"), QStringLiteral("Other")};
+    const QString store = storeStateFor(item).store.trimmed();
+    if (store.isEmpty()) return {QStringLiteral("__manual__"), QStringLiteral("Added manually")};
+    if (store.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0)
+      return {QStringLiteral("__steam__"), QStringLiteral("Steam")};
+    if (store.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0)
+      return {QStringLiteral("__epic__"), QStringLiteral("Epic Games")};
+    return {QStringLiteral("store:") + store.toLower(), store};
+  };
+  auto storeGroupRank = [&](const QPair<QString, QString>& group) -> int {
+    if (group.first == QLatin1String("__collections__")) return 0;
+    if (group.first == QLatin1String("__other__")) return 999;
+    if (group.first == QLatin1String("__manual__")) return 1000;
+    return 1;
+  };
+  auto groupKindFor = [](const QString& key) -> QString {
+    if (key == QLatin1String("__collections__")) return QStringLiteral("collections");
+    if (key == QLatin1String("__manual__")) return QStringLiteral("manual");
+    if (key == QLatin1String("__other__")) return QStringLiteral("other");
+    return QStringLiteral("store");
+  };
+  auto storeGroupCompare = [&](std::size_t a, std::size_t b) -> bool {
+    const auto ga = storeGroupFor(items_[a]);
+    const auto gb = storeGroupFor(items_[b]);
+    const int ra = storeGroupRank(ga), rb = storeGroupRank(gb);
+    if (ra != rb) return ra < rb;
+    if (ra == 1) return QString::compare(ga.second, gb.second, Qt::CaseInsensitive) < 0;
+    return false;
+  };
+
+  // Store sort (flat views too): groups of stores alphabetically and games added by hand last.
+  if (sort_ == rancha::SortMode::Store && !grouping) {
+    std::stable_sort(result.items.begin(), result.items.end(), storeGroupCompare);
   }
 
   // Most played (game-stats.json): longest played first; never played games keep the name order at the end.
@@ -813,20 +909,60 @@ void LibraryModel::rebuild() {
     });
   }
 
-  if (inGames && viewType_ == rancha::ViewType::Folder && !globalSearch) {
+  std::vector<QString> nextRowGroups;
+  QVariantList nextGroups;
+  bool nextGrouped = false;
+  if (grouping) {
+    std::stable_sort(result.items.begin(), result.items.end(), storeGroupCompare);
+    // Installed-first inside each store group so a group stays together (unlike the old global partition).
+    for (std::size_t i = 0; i < result.items.size();) {
+      const QString key = storeGroupFor(items_[result.items[i]]).first;
+      std::size_t j = i + 1;
+      while (j < result.items.size() && storeGroupFor(items_[result.items[j]]).first == key) ++j;
+      if (key != QLatin1String("__collections__") && key != QLatin1String("__manual__") &&
+          key != QLatin1String("__other__")) {
+        std::stable_partition(result.items.begin() + static_cast<std::ptrdiff_t>(i),
+                              result.items.begin() + static_cast<std::ptrdiff_t>(j),
+                              [&](std::size_t index) { return !storeStateFor(items_[index]).notInstalled; });
+      }
+      i = j;
+    }
+    nextGrouped = true;
+    nextRowGroups.assign(result.items.size(), QString());
+    for (std::size_t i = 0; i < result.items.size();) {
+      const auto group = storeGroupFor(items_[result.items[i]]);
+      std::size_t j = i + 1;
+      while (j < result.items.size() && storeGroupFor(items_[result.items[j]]).first == group.first) ++j;
+      QVariantMap entry;
+      entry[QStringLiteral("key")] = group.first;
+      entry[QStringLiteral("label")] = group.second;
+      entry[QStringLiteral("kind")] = groupKindFor(group.first);
+      entry[QStringLiteral("start")] = static_cast<int>(i);
+      entry[QStringLiteral("count")] = static_cast<int>(j - i);
+      nextGroups.append(entry);
+      for (std::size_t k = i; k < j; ++k) nextRowGroups[k] = group.first;
+      i = j;
+    }
+  } else if (inGames && viewType_ == rancha::ViewType::Folder && !globalSearch) {
+    // Not grouped only when global search is active; installed first still applies to search results.
     std::stable_partition(result.items.begin(), result.items.end(), [&](std::size_t index) {
       return !storeStateFor(items_[index]).notInstalled;
     });
   }
 
+  const bool groupsChangedNow = (nextGrouped != grouped_) || (nextGroups != groups_);
   beginResetModel();
   view_ = std::move(result.items);
+  rowGroupKeys_ = std::move(nextRowGroups);
+  groups_ = std::move(nextGroups);
+  grouped_ = nextGrouped;
   const QString title = QString::fromStdString(result.title);
   const bool changed = title != title_ || result.flat != flat_;
   title_ = title;
   flat_ = result.flat;
   endResetModel();
   if (changed) emit viewChanged();
+  if (groupsChangedNow) emit groupsChanged();
 }
 
 void LibraryModel::reindex() {

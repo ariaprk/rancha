@@ -39,23 +39,8 @@ Item {
       if (w <= 0 || h <= 0) return
       const c0 = root.accentA, c1 = root.accentB
 
-      ctx.save()
-      // A soft halo under the capsule so it lifts off the background.
-      ctx.shadowColor = Qt.rgba(c0.r, c0.g, c0.b, 0.35)
-      ctx.shadowBlur = h * 1.1
-      ctx.shadowOffsetY = 0
-      ctx.beginPath()
-      ctx.moveTo(r, 0)
-      ctx.lineTo(w - r, 0)
-      ctx.arc(w - r, r, r, -Math.PI / 2, Math.PI / 2, false)
-      ctx.lineTo(r, h)
-      ctx.arc(r, r, r, Math.PI / 2, Math.PI * 1.5, false)
-      ctx.closePath()
-      ctx.fillStyle = Qt.rgba(0.5, 0.5, 0.5, 0.10)
-      ctx.fill()
-      ctx.restore()
-
       // The capsule track: a faint fill and a hairline edge.
+      // (No canvas shadowBlur here: it was re-blurred on every animation frame and made the capsule stutter.)
       ctx.beginPath()
       ctx.moveTo(r, 0)
       ctx.lineTo(w - r, 0)

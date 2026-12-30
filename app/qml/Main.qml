@@ -17,14 +17,20 @@ ApplicationWindow {
   property int libraryScrollSeq: 0
   property real libraryGridY: 0
   property real libraryListY: 0
+  property real libraryGroupY: 0
   property string libraryGridId: ""
   property string libraryListId: ""
   property real libraryGridItemY: 0
   property real libraryListItemY: 0
+  property int cardRefresh: 0
+  function cardInfo(row) {
+    void window.cardRefresh
+    return LibraryModel.cardAt(row)
+  }
   function libraryContextKey() {
     return LibraryModel.viewType + "\n" + LibraryModel.currentId + "\n" + LibraryModel.query + "\n"
          + LibraryModel.sortMode + "\n" + (LibraryModel.searchHere ? "1" : "0") + "\n"
-         + LibraryModel.selectedTags.join(",")
+         + LibraryModel.selectedTags.join(",") + "\n" + LibraryModel.storeFilter + "\n" + LibraryModel.gameFilter
   }
   function cancelLibraryScroll() {
     window.libraryScrollKeep = false
@@ -48,6 +54,7 @@ ApplicationWindow {
         if (item) window.libraryGridItemY = item.mapToItem(grid, 0, 0).y
       }
     }
+    if (groupView.visible && groupView.count > 0) window.libraryGroupY = groupView.contentY
     if (list.visible && list.count > 0) {
       window.libraryListY = list.contentY
       window.libraryListId = ""
@@ -83,6 +90,7 @@ ApplicationWindow {
     if (!keep || !libraryArea.visible) return
     const gy = window.libraryGridY
     const ly = window.libraryListY
+    const gyy = window.libraryGroupY
     const gid = window.libraryGridId
     const lid = window.libraryListId
     const giy = window.libraryGridItemY
@@ -91,6 +99,7 @@ ApplicationWindow {
     Qt.callLater(function() {
       if (seq !== window.libraryScrollSeq || window.libraryContextKey() !== key || !libraryArea.visible) return
       window.restoreLibraryView(grid, grid.visible && (gid !== "" || gy > 0), gy, gid, giy, GridView.Beginning)
+      window.restoreLibraryView(groupView, groupView.visible && gyy > 0, gyy, "", 0, ListView.Beginning)
       window.restoreLibraryView(list, list.visible && (lid !== "" || ly > 0), ly, lid, liy, ListView.Beginning)
     })
   }
@@ -653,11 +662,13 @@ ApplicationWindow {
       if (musicPage.visible) LibraryModel.addFolders(paths, "music")
       else contentDialog.askFor(paths)
     }
+    function onDataChanged() { window.cardRefresh++ }
     function onModelAboutToBeReset() { window.captureLibraryScroll() }
     function onModelReset() { window.restoreLibraryScroll() }
     function onRevealRow(row) {
       window.cancelLibraryScroll()
       grid.positionViewAtIndex(row, GridView.Contain)
+      window.revealGroupedRow(row)
       list.positionViewAtIndex(row, ListView.Contain)
     }
     function onGameScreenRequested(id) { gameScreen.openFor(id) }
@@ -686,6 +697,17 @@ ApplicationWindow {
   // clears the selection or goes back, X toggles favourite. Big Picture and the game screen handle their own pad.
   property int padRow: -1
   function padColumns() { return window.viewMode === "list" ? 1 : Math.max(1, grid.columns) }
+  function revealGroupedRow(row) {
+    if (!groupView.visible) return
+    const rows = groupView.rowModel || []
+    for (let i = 0; i < rows.length; ++i) {
+      const entry = rows[i]
+      if (entry.type === "cards" && entry.rows.indexOf(row) >= 0) {
+        groupView.positionViewAtIndex(i, ListView.Contain)
+        return
+      }
+    }
+  }
   function padFocus(row) {
     const view = window.viewMode === "list" ? list : grid
     if (row < 0 || row >= view.count) return
@@ -693,7 +715,8 @@ ApplicationWindow {
     const it = LibraryModel.itemAt(row)
     if (it && it.id && !(LibraryModel.selectedCount === 1 && LibraryModel.selectedIds[0] === it.id))
       LibraryModel.setSelection([it.id])
-    view.positionViewAtIndex(row, window.viewMode === "list" ? ListView.Contain : GridView.Contain)
+    if (window.viewMode !== "list" && LibraryModel.groupedView) window.revealGroupedRow(row)
+    else view.positionViewAtIndex(row, window.viewMode === "list" ? ListView.Contain : GridView.Contain)
   }
   function padStep(action) {
     const view = window.viewMode === "list" ? list : grid
@@ -895,6 +918,55 @@ ApplicationWindow {
     onCanceled: {
       dragging = false
       if (host) host.marqueeActive = false
+    }
+  }
+
+  // A section header in the Games page ("Epic Games 24", "Steam 116", "Added manually 12").
+  component GroupHeader: Item {
+    id: groupHeader
+    property string groupKey: ""
+    property real topGap: 0
+    readonly property string label: { void window.cardRefresh; return LibraryModel.groupLabel(groupKey) }
+    readonly property int count: { void window.cardRefresh; return LibraryModel.groupCount(groupKey) }
+    readonly property string kind: { void window.cardRefresh; return LibraryModel.groupKind(groupKey) }
+    readonly property string iconName: kind === "collections" ? "folder" : kind === "manual" ? "gamepad" : "store"
+    Row {
+      anchors.left: parent.left
+      anchors.leftMargin: 0
+      y: groupHeader.topGap + Math.max(0, (groupHeader.height - groupHeader.topGap - 24) / 2)
+      height: 24
+      spacing: 8
+      Icon {
+        anchors.verticalCenter: parent.verticalCenter
+        name: groupHeader.iconName
+        size: 16
+        color: ThemeBridge.textDim
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        text: groupHeader.label
+        color: ThemeBridge.text
+        font.family: ThemeBridge.fontBold
+        font.weight: Font.DemiBold
+        font.pixelSize: 15
+      }
+      Rectangle {
+        anchors.verticalCenter: parent.verticalCenter
+        visible: groupHeader.count > 0
+        width: countText.implicitWidth + 14
+        height: 20
+        radius: 10
+        color: ThemeBridge.isDark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.06)
+        Text {
+          id: countText
+          anchors.centerIn: parent
+          text: groupHeader.count
+          color: ThemeBridge.textDim
+          font.pixelSize: 12
+          font.family: ThemeBridge.fontBold
+          font.weight: Font.DemiBold
+        }
+      }
     }
   }
 
@@ -1519,6 +1591,14 @@ ApplicationWindow {
         }
       }
 
+      // Single-select All games / Installed / Emulated filter, above the Games page and below the top bar.
+      GamesFilterBar {
+        visible: !musicPage.visible && !window.homeMode && topBar.gamesSection
+        Layout.fillWidth: true
+        Layout.preferredHeight: visible ? implicitHeight : 0
+        Layout.maximumHeight: visible ? implicitHeight : 0
+      }
+
       // the items of the open folder
       Item {
         id: libraryArea
@@ -1541,7 +1621,7 @@ ApplicationWindow {
           anchors.leftMargin: 15
           anchors.rightMargin: 6
           anchors.topMargin: 4
-          visible: window.viewMode !== "list"
+          visible: window.viewMode !== "list" && !LibraryModel.groupedView
           clip: false
           interactive: false   // no click-drag scrolling: dragging on empty space draws the selection rectangle
           boundsBehavior: Flickable.StopAtBounds
@@ -1585,6 +1665,102 @@ ApplicationWindow {
           }
         }
 
+        // Games grouped by store: full-width section headers (Epic Games / Steam / Added manually), with the
+        // cards of each group laid out in the same columns as the normal grid.
+        ListView {
+          id: groupView
+          anchors.fill: parent
+          anchors.leftMargin: 15
+          anchors.rightMargin: 6
+          anchors.topMargin: 4
+          visible: LibraryModel.groupedView && window.viewMode !== "list"
+          clip: false
+          interactive: false
+          boundsBehavior: Flickable.StopAtBounds
+          spacing: 0
+          ScrollBar.vertical: RScrollBar {}
+          SmoothWheel {
+            flickable: groupView
+            notchPixels: Math.min(2.5 * groupView.cellHeight, 0.5 * groupView.height)
+          }
+          readonly property bool compactView: window.viewMode === "compact"
+          readonly property real wanted: compactView ? window.cardWidth * 0.62 : window.cardWidth
+          readonly property int columns: Math.max(1, Math.floor(width / wanted))
+          readonly property real cellWidth: Math.floor(width / columns)
+          readonly property real cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 20 : 40)
+          // Full-width header rows + card rows. Rebuilt automatically when the groups, columns or view mode change.
+          property var rowModel: {
+            const groups = LibraryModel.viewGroups || []
+            const cols = Math.max(1, columns)
+            const out = []
+            for (let gi = 0; gi < groups.length; ++gi) {
+              const group = groups[gi]
+              out.push({ type: "header", key: group.key, first: gi === 0 })
+              for (let i = 0; i < group.count; i += cols) {
+                const row = []
+                for (let j = 0; j < cols && i + j < group.count; ++j) row.push(group.start + i + j)
+                out.push({ type: "cards", rows: row })
+              }
+            }
+            return out
+          }
+          model: rowModel
+          delegate: Item {
+            id: groupedRow
+            required property var modelData
+            width: ListView.view ? ListView.view.width : 0
+            height: groupedRow.modelData.type === "cards"
+                    ? groupView.cellHeight
+                    : (groupedRow.modelData.first ? 42 : 60)
+            GroupHeader {
+              visible: groupedRow.modelData.type === "header"
+              anchors.fill: parent
+              anchors.leftMargin: window.cardInsetX
+              anchors.rightMargin: window.cardInsetX
+              groupKey: groupedRow.modelData.type === "header" ? groupedRow.modelData.key : ""
+              topGap: groupedRow.modelData.first ? 0 : 20
+            }
+            Row {
+              visible: groupedRow.modelData.type === "cards"
+              width: parent.width
+              height: parent.height
+              spacing: 0
+              Repeater {
+                model: groupedRow.modelData.type === "cards" ? groupedRow.modelData.rows : []
+                delegate: CoverCard {
+                  id: groupedCard
+                  required property int modelData
+                  readonly property int rowIndex: modelData
+                  readonly property var info: window.cardInfo(rowIndex)
+                  width: groupView.cellWidth
+                  height: groupView.cellHeight
+                  compact: groupView.compactView
+                  insetX: window.cardInsetX
+                  insetY: window.cardInsetY
+                  name: info.name || ""
+                  kind: info.kind || ""
+                  initials: info.initials || ""
+                  subtitle: info.subtitle || ""
+                  coverUrl: info.coverUrl || ""
+                  topColor: info.topColor || "#5b6478"
+                  bottomColor: info.bottomColor || "#2b3040"
+                  glowColor: info.glowColor || "#5b6478"
+                  isFolder: info.isFolder === true
+                  isFavorite: info.isFavorite === true
+                  isSelected: info.isSelected === true
+                  isMissing: info.isMissing === true
+                  storeNotInstalled: info.storeNotInstalled === true
+                  isRunning: info.isRunning === true
+                  onActivated: LibraryModel.openRow(rowIndex)
+                  onClicked: (ctrl, shift) => LibraryModel.clickRow(rowIndex, ctrl, shift)
+                  onMenuRequested: itemMenu.popupFor(rowIndex)
+                  onFavoriteToggled: LibraryModel.toggleFavorite(rowIndex)
+                }
+              }
+            }
+          }
+        }
+
         ListView {
           id: list
           anchors.fill: parent
@@ -1597,6 +1773,17 @@ ApplicationWindow {
           interactive: false   // no click-drag scrolling: dragging on empty space draws the selection rectangle
           boundsBehavior: Flickable.StopAtBounds
           model: LibraryModel
+          section.property: LibraryModel.groupedView ? "groupKey" : ""
+          section.delegate: Item {
+            required property string section
+            width: list.width - 12
+            height: 52
+            GroupHeader {
+              anchors.fill: parent
+              groupKey: section
+              topGap: 20
+            }
+          }
           ScrollBar.vertical: RScrollBar {}
           SmoothWheel {
             flickable: list
@@ -1777,6 +1964,7 @@ ApplicationWindow {
         MarqueeBackdrop {
           anchors.fill: parent
           z: -1
+          enabled: !(LibraryModel.groupedView && window.viewMode !== "list")
           host: libraryArea
           view: window.viewMode === "list" ? list : grid
         }
@@ -1785,6 +1973,7 @@ ApplicationWindow {
           anchors.centerIn: parent
           visible: grid.count === 0
           text: LibraryModel.query.trim() !== "" ? "Nothing found"
+                : LibraryModel.gameFilter !== "all" ? "No games match this filter"
                 : LibraryModel.selectedTags.length > 0 ? "No items have all of these tags"
                 : LibraryModel.viewType === "favorites" ? "No favorites yet"
                 : LibraryModel.viewType === "recent" ? "Nothing opened yet"

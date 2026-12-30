@@ -208,6 +208,69 @@ Item {
     { x: 0.58, y: 0.25, s: 8 }
   ]
 
+  // One static luminous arc, painted once and then rotated by the GPU as ringPhase advances.
+  // (Before, one Canvas repainted ~136 arc segments + dots every frame, which stuttered in release builds.)
+  component ArcCanvas: Canvas {
+    id: arcCanvas
+    property color arcFrom: root.accentA
+    property color arcTo: root.accentB
+    property real arcSweep: 122
+    property real arcWidth: 2.2
+    property real arcAlpha: 0.9
+    property bool arcReverse: false
+    anchors.fill: parent
+    antialiasing: true
+    renderTarget: Canvas.Image
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
+    onArcFromChanged: requestPaint()
+    onArcToChanged: requestPaint()
+    onPaint: {
+      const ctx = getContext("2d")
+      ctx.reset()
+      const w = width, h = height
+      if (w <= 0 || h <= 0 || root.ringRadius <= 0) return
+      const R = root.ringRadius
+      const dir = arcCanvas.arcReverse ? -1 : 1
+      const startRad = -Math.PI / 2
+      const sweepRad = arcCanvas.arcSweep * Math.PI / 180
+      const first = arcCanvas.arcFrom
+      const second = arcCanvas.arcTo
+      ctx.save()
+      ctx.translate(w / 2, h / 2)
+      ctx.lineCap = "round"
+      const segs = 56
+      for (let i = 0; i < segs; ++i) {
+        const t0 = i / segs
+        const t1 = (i + 0.82) / segs
+        const a0 = startRad + dir * t0 * sweepRad
+        const a1 = startRad + dir * t1 * sweepRad
+        const mid = (t0 + t1) / 2
+        const env = Math.pow(Math.sin(Math.PI * mid), 1.35)
+        const cr = first.r + (second.r - first.r) * mid
+        const cg = first.g + (second.g - first.g) * mid
+        const cb = first.b + (second.b - first.b) * mid
+        ctx.beginPath()
+        ctx.arc(0, 0, R, a0, a1, dir < 0)
+        ctx.lineWidth = arcCanvas.arcWidth
+        ctx.strokeStyle = Qt.rgba(cr, cg, cb, arcCanvas.arcAlpha * env)
+        ctx.stroke()
+      }
+      const headRad = startRad + dir * sweepRad
+      const hx = Math.cos(headRad) * R
+      const hy = Math.sin(headRad) * R
+      const rg = ctx.createRadialGradient(hx, hy, 0, hx, hy, arcCanvas.arcWidth * 6.5)
+      rg.addColorStop(0, Qt.rgba(1, 1, 1, 0.85))
+      rg.addColorStop(0.35, Qt.rgba(second.r, second.g, second.b, 0.65))
+      rg.addColorStop(1, Qt.rgba(second.r, second.g, second.b, 0))
+      ctx.beginPath()
+      ctx.arc(hx, hy, arcCanvas.arcWidth * 6.5, 0, Math.PI * 2)
+      ctx.fillStyle = rg
+      ctx.fill()
+      ctx.restore()
+    }
+  }
+
   component SoftGlow: Item {
     id: glow
     property real cx: 0
@@ -268,8 +331,16 @@ Item {
     cy: root.height / 2 - Math.min(20, root.height * 0.025)
     rx: root.ringRadius * 1.45
     ry: rx
-    inner: Qt.rgba(root.accentB.r, root.accentB.g, root.accentB.b, 0.12 + 0.16 * root.hairGlow)
+    inner: Qt.rgba(root.accentB.r, root.accentB.g, root.accentB.b, 0.12)
     opacity: root.chrome
+  }
+  SoftGlow {
+    cx: root.width / 2
+    cy: root.height / 2 - Math.min(20, root.height * 0.025)
+    rx: root.ringRadius * 1.45
+    ry: rx
+    inner: Qt.rgba(root.accentB.r, root.accentB.g, root.accentB.b, 0.16)
+    opacity: root.chrome * root.hairGlow
   }
 
   // drifting light dust
@@ -319,30 +390,33 @@ Item {
         inner: Qt.rgba(1, 1, 1, ThemeBridge.isDark ? 0.05 : 0.16)
       }
 
-      // rotating orbit: a base ring, dots and two luminous arcs
+      // Rotating orbit: a base ring with slowly turning dots, painted once and rotated around its centre.
       Canvas {
-        id: ringCanvas
+        id: ringBaseCanvas
         anchors.fill: parent
         antialiasing: true
+        renderTarget: Canvas.Image
+        visible: root.chrome > 0.001
+        opacity: root.chrome * (0.88 + 0.12 * Math.sin(root.ringPhase * 2))
+        transform: Rotation {
+          origin.x: ringBaseCanvas.width / 2
+          origin.y: ringBaseCanvas.height / 2
+          angle: root.ringPhase * 180 / Math.PI * 0.16
+        }
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
-
+        onVisibleChanged: if (visible) requestPaint()
         Connections {
           target: root
-          function onRingPhaseChanged() { ringCanvas.requestPaint() }
-          function onIntroChanged() { ringCanvas.requestPaint() }
-          function onChromeChanged() { ringCanvas.requestPaint() }
-          function onProgressChanged() { ringCanvas.requestPaint() }
-          function onHairGlowChanged() { ringCanvas.requestPaint() }
+          function onAccentAChanged() { ringBaseCanvas.requestPaint() }
+          function onAccentBChanged() { ringBaseCanvas.requestPaint() }
         }
-
         onPaint: {
           const ctx = getContext("2d")
           ctx.reset()
           const w = width, h = height
           if (w <= 0 || h <= 0 || root.ringRadius <= 0) return
           const R = root.ringRadius
-          const reveal = Math.max(0, Math.min(1, root.chrome))
           const textCol = ThemeBridge.text
           const cA = root.accentA, cB = root.accentB
           ctx.save()
@@ -353,67 +427,63 @@ Item {
           ctx.beginPath()
           ctx.arc(0, 0, R, 0, Math.PI * 2)
           ctx.lineWidth = 1.2
-          ctx.strokeStyle = Qt.rgba(textCol.r, textCol.g, textCol.b, (0.11 + 0.09 * root.progress) * reveal)
+          ctx.strokeStyle = Qt.rgba(textCol.r, textCol.g, textCol.b, 0.16)
           ctx.stroke()
 
           // inner hairline
           ctx.beginPath()
           ctx.arc(0, 0, R - 9, 0, Math.PI * 2)
           ctx.lineWidth = 0.8
-          ctx.strokeStyle = Qt.rgba(cA.r, cA.g, cA.b, 0.10 * reveal)
+          ctx.strokeStyle = Qt.rgba(cA.r, cA.g, cA.b, 0.10)
           ctx.stroke()
 
-          // slowly turning outer dots, each twinkling a little
+          // outer dots (their twinkle is approximated by the layer's soft opacity pulse above)
           const dots = 48
           for (let i = 0; i < dots; ++i) {
-            const a = i / dots * Math.PI * 2 + root.ringPhase * 0.16
+            const a = i / dots * Math.PI * 2
             const rr = R + 11
-            const tw = 0.5 + 0.5 * Math.sin(root.ringPhase * 2 + i * 0.62)
             ctx.beginPath()
             ctx.arc(Math.cos(a) * rr, Math.sin(a) * rr, 0.95, 0, Math.PI * 2)
-            ctx.fillStyle = Qt.rgba(cB.r, cB.g, cB.b, (0.07 + 0.17 * tw) * reveal)
+            ctx.fillStyle = Qt.rgba(cB.r, cB.g, cB.b, 0.17)
             ctx.fill()
           }
-
-          // luminous arcs: each is drawn in short segments so it can fade and blend between the accent stops
-          function arc(startDeg, sweepDeg, dir, lineWidth, alphaMax, first, second) {
-            const segs = 68
-            const startRad = (startDeg - 90) * Math.PI / 180
-            const sweepRad = sweepDeg * Math.PI / 180
-            for (let i = 0; i < segs; ++i) {
-              const t0 = i / segs
-              const t1 = (i + 0.82) / segs
-              const a0 = startRad + dir * t0 * sweepRad
-              const a1 = startRad + dir * t1 * sweepRad
-              const mid = (t0 + t1) / 2
-              const env = Math.pow(Math.sin(Math.PI * mid), 1.35)
-              const cr = first.r + (second.r - first.r) * mid
-              const cg = first.g + (second.g - first.g) * mid
-              const cb = first.b + (second.b - first.b) * mid
-              ctx.beginPath()
-              ctx.arc(0, 0, R, a0, a1, dir < 0)
-              ctx.lineWidth = lineWidth
-              ctx.strokeStyle = Qt.rgba(cr, cg, cb, alphaMax * env * reveal)
-              ctx.stroke()
-            }
-            // bright comet head
-            const headRad = startRad + dir * sweepRad
-            const hx = Math.cos(headRad) * R
-            const hy = Math.sin(headRad) * R
-            const rg = ctx.createRadialGradient(hx, hy, 0, hx, hy, lineWidth * 6.5)
-            rg.addColorStop(0, Qt.rgba(1, 1, 1, 0.85 * reveal))
-            rg.addColorStop(0.35, Qt.rgba(second.r, second.g, second.b, 0.65 * reveal))
-            rg.addColorStop(1, Qt.rgba(second.r, second.g, second.b, 0))
-            ctx.beginPath()
-            ctx.arc(hx, hy, lineWidth * 6.5, 0, Math.PI * 2)
-            ctx.fillStyle = rg
-            ctx.fill()
-          }
-
-          const sweepDeg = root.ringPhase * 180 / Math.PI
-          arc(sweepDeg, 122, 1, 2.2, 0.92, cA, cB)
-          arc(-sweepDeg * 0.64 + 46, 74, -1, 1.35, 0.48, cB, cA)
           ctx.restore()
+        }
+      }
+
+      // Two luminous arcs: each static canvas is painted once, then rotated by the scene graph.
+      Item {
+        anchors.fill: parent
+        opacity: root.chrome
+        transform: Rotation {
+          origin.x: iconStage.width / 2
+          origin.y: iconStage.height / 2
+          angle: root.ringPhase * 180 / Math.PI
+        }
+        ArcCanvas {
+          arcFrom: root.accentA
+          arcTo: root.accentB
+          arcSweep: 122
+          arcWidth: 2.2
+          arcAlpha: 0.92
+          arcReverse: false
+        }
+      }
+      Item {
+        anchors.fill: parent
+        opacity: root.chrome
+        transform: Rotation {
+          origin.x: iconStage.width / 2
+          origin.y: iconStage.height / 2
+          angle: -root.ringPhase * 180 / Math.PI * 0.64 + 46
+        }
+        ArcCanvas {
+          arcFrom: root.accentB
+          arcTo: root.accentA
+          arcSweep: 74
+          arcWidth: 1.35
+          arcAlpha: 0.48
+          arcReverse: true
         }
       }
 

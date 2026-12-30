@@ -117,6 +117,7 @@ qt_add_qml_module(rancha
     qml/Main.qml
     qml/CoverCard.qml
     qml/Chip.qml
+    qml/GamesFilterBar.qml
     qml/DragArea.qml
     qml/ResizeEdges.qml
     qml/WindowControls.qml

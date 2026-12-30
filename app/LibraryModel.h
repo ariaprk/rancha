@@ -49,6 +49,12 @@ class LibraryModel : public QAbstractListModel {
   // Store filter of the Games section: "" = all, "__manual__" = games added by hand (no store), else a store name.
   Q_PROPERTY(QString storeFilter READ storeFilter WRITE setStoreFilter NOTIFY storeFilterChanged)
   Q_PROPERTY(QStringList availableStores READ availableStores NOTIFY storeFilterChanged)
+  // Single-select filter of the Games page: all | installed | emulated (independent from tags / stores).
+  Q_PROPERTY(QString gameFilter READ gameFilter WRITE setGameFilter NOTIFY gameFilterChanged)
+  // When the Games section is grouped by store, viewGroups is [{key, label, kind, start, count}] and
+  // groupedView is true; both notify through groupsChanged().
+  Q_PROPERTY(QVariantList viewGroups READ viewGroups NOTIFY groupsChanged)
+  Q_PROPERTY(bool groupedView READ groupedView NOTIFY groupsChanged)
   Q_PROPERTY(int totalCount READ totalCount NOTIFY dataReset)  // all items in the library
   Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY locationChanged)        // the history has a place behind
   Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY locationChanged)  // a Back can be undone
@@ -99,7 +105,8 @@ class LibraryModel : public QAbstractListModel {
     MissingRole,  // its file or folder was not found
     StoreRole,             // "Steam" / "Epic Games" for games recognized by GameStoresBridge
     StoreNotInstalledRole, // owned in a connected store but not installed (shown faded)
-    RunningRole            // started by Rancha and still running (shown with a green "Playing" mark)
+    RunningRole,           // started by Rancha and still running (shown with a green "Playing" mark)
+    GroupKeyRole           // store group key while the Games section is grouped ("" otherwise)
   };
   explicit LibraryModel(QObject* parent = nullptr);
   ~LibraryModel() override;
@@ -117,6 +124,13 @@ class LibraryModel : public QAbstractListModel {
   QString storeFilter() const { return storeFilter_; }
   void setStoreFilter(const QString& value);
   QStringList availableStores() const;
+  QString gameFilter() const { return gameFilter_; }
+  void setGameFilter(const QString& value);
+  QVariantList viewGroups() const { return groups_; }
+  bool groupedView() const { return grouped_; }
+  Q_INVOKABLE QString groupLabel(const QString& key) const;
+  Q_INVOKABLE QString groupKind(const QString& key) const;
+  Q_INVOKABLE int groupCount(const QString& key) const;
   int totalCount() const { return static_cast<int>(items_.size()); }
   bool canGoBack() const { return !history_.back.empty(); }
   bool canGoForward() const { return !history_.forward.empty(); }
@@ -193,6 +207,7 @@ class LibraryModel : public QAbstractListModel {
 
   // ---- one item
   Q_INVOKABLE QVariantMap itemAt(int row) const;
+  Q_INVOKABLE QVariantMap cardAt(int row) const;  // the fields CoverCard needs, for grouped rows
   Q_INVOKABLE QVariantMap itemById(const QString& id) const;
   Q_INVOKABLE QVariantMap newItemDefaults(const QString& kind) const;
   // Games (apps and games outside the Applications section) can have a wallpaper for the game screen.
@@ -296,6 +311,8 @@ class LibraryModel : public QAbstractListModel {
   void locationChanged();
   void sortModeChanged();
   void storeFilterChanged();
+  void gameFilterChanged();
+  void groupsChanged();
   void dataReset();
   // A folder import finished (after dataReset) / files were added: the music page puts these songs
   // in the open playlist (also songs that were in the library already).
@@ -386,6 +403,10 @@ class LibraryModel : public QAbstractListModel {
   bool flat_ = false;
   rancha::SortMode sort_ = rancha::SortMode::Custom;
   QString storeFilter_;
+  QString gameFilter_ = QStringLiteral("all");
+  QVariantList groups_;
+  bool grouped_ = false;
+  std::vector<QString> rowGroupKeys_;  // aligned with view_ while grouped
   rancha::Selection selection_;
   std::unique_ptr<rancha::db::Database> db_;  // open while the real library is shown
   std::unique_ptr<rancha::ItemRepository> repo_;
