@@ -21,9 +21,15 @@ Popup {
   Connections {
     target: ThemeBridge
     function onChanged() {
-      const key = ThemeBridge.activePack + '/' + ThemeBridge.activeVariant
-      if (ThemeBridge.restartPending && key !== root.offeredFor) {
-        root.offeredFor = key
+      // Switching variants (dark/light or another variant of the same pack) applies at once; only a new base
+      // pack needs a restart for its fonts, icons and other startup-applied pieces.
+      if (!ThemeBridge.restartPending) {
+        root.offeredFor = ''
+        if (root.opened) root.close()
+        return
+      }
+      if (ThemeBridge.activePack !== root.offeredFor) {
+        root.offeredFor = ThemeBridge.activePack
         root.open()
       }
     }
@@ -44,7 +50,7 @@ Popup {
       Layout.fillWidth: true
     }
     Text {
-      text: 'Some parts of the window keep the look they had when Rancha started. Restarting applies the theme everywhere. Your library is not changed.'
+      text: 'This theme pack brings its own fonts, icons and other pieces that are read when Rancha starts. Restarting applies the whole pack everywhere. Your library is not changed.'
       color: ThemeBridge.textDim
       font.pixelSize: 13
       wrapMode: Text.WordWrap

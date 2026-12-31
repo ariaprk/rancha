@@ -75,6 +75,9 @@ struct Settings {
   // The fields above are the defaults for tabs that have no entry yet.
   std::map<std::string, std::string> sectionViewModes;
   std::map<std::string, int> sectionCardSizes;
+  // Qt app only: built-in sidebar sections the user chose to hide ("games", "reading", "video", "apps", "music").
+  // Hiding only takes the tab off the sidebar; the section and its items stay in the library.
+  std::vector<std::string> sidebarHiddenSections;
   std::string sort = "custom";      // custom | name | nameDesc | added | addedOld | opened | type | played | store
   std::string motion = "full";      // full | subtle | off
   bool sidebarCollapsed = false;

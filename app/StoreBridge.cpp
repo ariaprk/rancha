@@ -24,6 +24,8 @@
 #include "SoundBridge.h"
 #include "ThemeBridge.h"
 #include "rancha/app_update.h"
+#include "rancha/data_paths.h"
+#include "rancha/file_kinds.h"
 #include "rancha/sound_packs.h"
 #include "rancha/theme_packs.h"
 #include "rancha/version.h"
@@ -63,11 +65,11 @@ StoreBridge::StoreBridge(QObject* parent) : QObject(parent), network_(new QNetwo
 }
 
 QString StoreBridge::themesFolder() const {
-  return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/rancha/themes");
+  return QString::fromStdString(rancha::utf8Of(rancha::dataPaths().themes()));
 }
 
 QString StoreBridge::soundsFolder() const {
-  return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/rancha/sounds");
+  return QString::fromStdString(rancha::utf8Of(rancha::dataPaths().sounds()));
 }
 
 QString StoreBridge::localStoreDir() const {
@@ -720,8 +722,7 @@ void StoreBridge::previewSound(const QString& id) {
       emit changed();
       return;
     }
-    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
-                           QStringLiteral("/rancha/store-cache/previews");
+    const QString folder = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().storePreviews()));
     if (!QDir().mkpath(folder)) {
       emit changed();
       return;

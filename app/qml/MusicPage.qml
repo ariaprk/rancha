@@ -413,8 +413,34 @@ Item {
   function librarySelectedIds() { return musicLibraryView ? musicLibraryView.selectedIds() : [] }
   function librarySelectedSongs() { return musicLibraryView ? musicLibraryView.selectedSongs() : [] }
   // Remove only takes the entries out of the library; DELETE moves the real files to the 30-day Trash.
+  // Items inside an imported folder / folder-source playlist only offer DELETE; manual items keep both.
+  function removableIds(ids) {
+    return (ids || []).filter(id => {
+      const it = LibraryModel.itemById(id)
+      return it && it.removable === true
+    })
+  }
+  function deleteTargetIds(ids) {
+    return (ids || []).filter(id => {
+      const it = LibraryModel.itemById(id)
+      return it && it.fileBacked === true
+    })
+  }
+  // "Remove from playlist" follows the same rule: a song that came from the playlist's own folder (imported
+  // folder) is not taken out of the playlist here; it can only be deleted from the hard drive with DELETE.
+  function playlistRemovableIds() {
+    return page.selectedRowIds().filter(id => {
+      const it = LibraryModel.itemById(id)
+      return !it || it.insideImportedFolder !== true
+    })
+  }
   function removeLibraryEntries(ids) {
-    const problem = LibraryModel.removeItems(ids)
+    const removable = page.removableIds(ids)
+    if (removable.length === 0) {
+      LibraryModel.showStatus("Items in an imported folder can only be deleted with DELETE.")
+      return
+    }
+    const problem = LibraryModel.removeItems(removable)
     if (problem !== "") { LibraryModel.showStatus(problem); return }
     page.selection = []
     if (musicLibraryView) musicLibraryView.clearSelection()
@@ -843,15 +869,19 @@ Item {
       text: "Remove"
       iconName: "eyeOff"
       tone: "remove"
-      enabled: page.librarySelectedIds().length > 0
-      onTriggered: page.removeLibraryEntries(page.librarySelectedIds())
+      visible: page.removableIds(page.librarySelectedIds()).length > 0
+      height: visible ? implicitHeight : 0
+      enabled: page.removableIds(page.librarySelectedIds()).length > 0
+      onTriggered: page.removeLibraryEntries(page.removableIds(page.librarySelectedIds()))
     }
     RMenuItem {
       text: "DELETE"
       iconName: "trash"
       tone: "danger"
-      enabled: page.librarySelectedIds().length > 0
-      onTriggered: musicDeleteDialog.start(page.librarySelectedIds())
+      visible: page.deleteTargetIds(page.librarySelectedIds()).length > 0
+      height: visible ? implicitHeight : 0
+      enabled: page.deleteTargetIds(page.librarySelectedIds()).length > 0
+      onTriggered: musicDeleteDialog.start(page.deleteTargetIds(page.librarySelectedIds()))
     }
   }
 
@@ -1628,8 +1658,10 @@ Item {
           RMenuItem {
             text: "Remove from playlist"
             danger: true
-            enabled: PlaylistModel.currentId !== ""
-            onTriggered: PlaylistModel.removeSongs(PlaylistModel.currentId, page.selectedRowIds())
+            visible: PlaylistModel.currentId !== "" && page.playlistRemovableIds().length > 0
+            height: visible ? implicitHeight : 0
+            enabled: PlaylistModel.currentId !== "" && page.playlistRemovableIds().length > 0
+            onTriggered: PlaylistModel.removeSongs(PlaylistModel.currentId, page.playlistRemovableIds())
           }
           RMenuSeparator {}
           RMenuItem { text: "Edit tags…"; onTriggered: page.editTags(page.selectedSongs()) }
@@ -1669,15 +1701,19 @@ Item {
             text: "Remove"
             iconName: "eyeOff"
             tone: "remove"
-            enabled: page.selectedRowIds().length > 0
-            onTriggered: page.removeLibraryEntries(page.selectedRowIds())
+            visible: page.removableIds(page.selectedRowIds()).length > 0
+            height: visible ? implicitHeight : 0
+            enabled: page.removableIds(page.selectedRowIds()).length > 0
+            onTriggered: page.removeLibraryEntries(page.removableIds(page.selectedRowIds()))
           }
           RMenuItem {
             text: "DELETE"
             iconName: "trash"
             tone: "danger"
-            enabled: page.selectedRowIds().length > 0
-            onTriggered: musicDeleteDialog.start(page.selectedRowIds())
+            visible: page.deleteTargetIds(page.selectedRowIds()).length > 0
+            height: visible ? implicitHeight : 0
+            enabled: page.deleteTargetIds(page.selectedRowIds()).length > 0
+            onTriggered: musicDeleteDialog.start(page.deleteTargetIds(page.selectedRowIds()))
           }
         }
       }

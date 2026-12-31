@@ -30,6 +30,8 @@ class SettingsBridge : public QObject {
   Q_PROPERTY(QVariantMap sectionCardSizes READ sectionCardSizes NOTIFY changed)
   Q_PROPERTY(bool sounds READ sounds WRITE setSounds NOTIFY changed)
   Q_PROPERTY(bool sidebarCollapsed READ sidebarCollapsed WRITE setSidebarCollapsed NOTIFY changed)
+  // Built-in sidebar sections hidden from the sidebar ("games", "reading", "video", "apps", "music").
+  Q_PROPERTY(QStringList sidebarHiddenSections READ sidebarHiddenSections NOTIFY changed)
   Q_PROPERTY(QString soundPack READ soundPack WRITE setSoundPack NOTIFY changed)  // a SoundBridge pack id
   Q_PROPERTY(bool autoBackup READ autoBackup WRITE setAutoBackup NOTIFY changed)
   Q_PROPERTY(bool cleanOldDownloads READ cleanOldDownloads WRITE setCleanOldDownloads NOTIFY changed)
@@ -123,6 +125,7 @@ class SettingsBridge : public QObject {
   QVariantMap sectionCardSizes() const;
   bool sounds() const { return settings_.sounds; }
   bool sidebarCollapsed() const { return settings_.sidebarCollapsed; }
+  QStringList sidebarHiddenSections() const;
   QString soundPack() const { return QString::fromStdString(settings_.soundPack); }
   bool autoBackup() const { return settings_.autoBackup; }
   bool cleanOldDownloads() const { return settings_.cleanOldDownloads; }
@@ -199,6 +202,8 @@ class SettingsBridge : public QObject {
   Q_INVOKABLE void setSectionCardSize(const QString& key, int value);
   void setSounds(bool value);
   void setSidebarCollapsed(bool value);
+  // Hides or shows one of the five built-in sidebar sections. Other ids and fixed entries are ignored.
+  Q_INVOKABLE void setSectionHidden(const QString& id, bool hidden);
   void setSoundPack(const QString& value);
   void setAutoBackup(bool value);
   void setCleanOldDownloads(bool value);

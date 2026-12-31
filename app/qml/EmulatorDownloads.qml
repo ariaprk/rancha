@@ -253,8 +253,11 @@ ColumnLayout {
     target: RetroArchDownloadsBridge
     function onRetroArchReady(program: string) {
       if (downloads.isAdded(program)) return
-      const ours = SettingsBridge.emulators.find(e => e.preset === "retroarch"
-                                                 && e.exe.replace(/\\/g, "/").indexOf("/rancha/tools/retroarch/") >= 0)
+      const ours = SettingsBridge.emulators.find(e => {
+        if (e.preset !== "retroarch") return false
+        const p = String(e.exe || "").replace(/\\/g, "/").toLowerCase()
+        return p.indexOf("/.data/tools/retroarch/") >= 0 || p.indexOf("/rancha/tools/retroarch/") >= 0
+      })
       const waiting = ours || SettingsBridge.emulators.find(e => e.preset === "retroarch" && !e.exe)
       downloads.error = waiting ? SettingsBridge.changeEmulator(waiting.id, "exe", program)
                                 : SettingsBridge.addEmulator("retroarch", program)

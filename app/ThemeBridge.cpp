@@ -16,6 +16,8 @@
 #include <algorithm>
 
 #include "SettingsAccess.h"
+#include "rancha/data_paths.h"
+#include "rancha/file_kinds.h"
 #include "rancha/skin.h"
 #include "rancha/version.h"
 
@@ -37,6 +39,8 @@ ThemeBridge::ThemeBridge(QObject* parent) : QObject(parent) {
   s_instance = this;
   scanPacks();
   load();
+  startupPack_ = activePack_;
+  restartPending_ = false;
   // System default mode: follow the desktop's light/dark setting while the app is open.
   if (auto* hints = QGuiApplication::styleHints()) {
     connect(hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
@@ -69,7 +73,7 @@ bool ThemeBridge::systemDark() const {
 }
 
 QString ThemeBridge::themesFolder() const {
-  return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/rancha/themes");
+  return QString::fromStdString(rancha::utf8Of(rancha::dataPaths().themes()));
 }
 
 // Re-reads the look from settings.json (after "Reset appearance to defaults", which resets the store directly).
@@ -324,6 +328,7 @@ void ThemeBridge::applyActivePalette() {
   if (!chosen) {
     activePack_.clear();
     activeVariant_.clear();
+    restartPending_ = !startupPack_.isEmpty() && activePack_ != startupPack_;
     palette_ = rancha::makePalette(settings_);
     return;
   }
@@ -352,6 +357,7 @@ void ThemeBridge::applyActivePalette() {
     }
   }
   activePack_ = QString::fromStdString(chosen->pack.id);
+  restartPending_ = !startupPack_.isEmpty() && activePack_ != startupPack_;
   if (v) {
     variant_ = wanted;
     activeVariant_ = wanted;
@@ -405,7 +411,6 @@ bool ThemeBridge::usePack(const QString& id, const QString& variant) {
                        {"theme", std::string(rancha::toString(v->isDark ? rancha::ThemeMode::Dark : rancha::ThemeMode::Light))},
                        {"themeFollowSystem", false}};
   savePatch(patch);
-  restartPending_ = true;
   applyActive();
   emit changed();
   return true;
@@ -444,7 +449,6 @@ void ThemeBridge::setPack(const QString& v) {
   if (!chosen) return;
   if (followSystem_) {
     pack_ = v;
-    restartPending_ = true;
     applyActive();
     nlohmann::json patch{{"themePack", pack_.toStdString()}};
     if (!activeVariant_.isEmpty()) {

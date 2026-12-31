@@ -26,7 +26,7 @@ class QThread;
 // Settings > Emulators > Download an emulator (R10f), on Linux and Windows: lists an emulator's builds published on
 // its own GitHub releases (rancha/emulator_downloads.h says which projects and which files), downloads one, checks it
 // against its published checksum when there is one, unpacks it safely (rancha/tool_unpack.h; an AppImage is only made
-// runnable) into a staging folder and only then moves it into <data>/rancha/tools/emulators/<id>-<tag>. Then
+// runnable) into a staging folder and only then moves it into Rancha/.data/tools/emulators/<id>-<tag>. Then
 // programReady() tells the page, which adds the emulator with that program. One download at a time; nothing resumes.
 // Requests carry a generic User-Agent and nothing about the user; redirects are followed to GitHub's hosts only.
 class EmulatorDownloadsBridge : public QObject {

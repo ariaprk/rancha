@@ -54,13 +54,14 @@ struct WineHost {
   std::string home;
   std::string dataHome;    // $XDG_DATA_HOME or ~/.local/share
   std::string configHome;  // $XDG_CONFIG_HOME or ~/.config
-  std::string toolsFolder;  // Rancha's own downloads: <data home>/rancha/tools (proton/, wine/, umu/ inside)
+  std::string toolsFolder;      // Rancha's own downloads: ~/Rancha/.data/tools (proton/, wine/, umu/ inside)
+  std::string prefixesFolder;   // ~/Rancha/.data/prefixes (where games' Wine prefixes go)
   std::string extraCompatTools;  // $STEAM_EXTRA_COMPAT_TOOLS_PATHS (":"-separated)
 };
 /// Empty or relative XDG values are ignored, as the XDG rules say.
 WineHost wineHost(const std::string& home, const std::string& xdgDataHome, const std::string& xdgConfigHome,
                   const std::string& extraCompatTools);
-/// Where each game's own Wine prefix goes unless the user picks another folder: <data home>/rancha/prefixes.
+/// Where each game's own Wine prefix goes unless the user picks another folder: ~/Rancha/.data/prefixes.
 std::string defaultPrefixesFolder(const WineHost& host);
 
 /// The places Steam is installed on Linux (native, Flatpak, Snap), best first.

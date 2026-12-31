@@ -46,7 +46,7 @@ class GameStoresBridge : public QObject {
   // [{id, steamId, label, games, error}] and [{id, accountId, displayName, games, error}]
   Q_PROPERTY(QVariantList steamAccounts READ steamAccounts NOTIFY changed)
   Q_PROPERTY(QVariantList epicAccounts READ epicAccounts NOTIFY changed)
-  // Where direct Epic installs are put (default: ~/Games/Rancha).
+  // Where direct Epic installs are put (default: ~/Rancha/Games).
   Q_PROPERTY(QString installFolder READ installFolder WRITE setInstallFolder NOTIFY changed)
   // Direct Epic install progress shown on the game screen / settings.
   Q_PROPERTY(bool installBusy READ installBusy NOTIFY installChanged)

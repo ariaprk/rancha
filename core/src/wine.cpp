@@ -163,12 +163,15 @@ WineHost wineHost(const std::string& home, const std::string& xdgDataHome, const
   host.home = home;
   host.dataHome = startsWith(xdgDataHome, "/") ? xdgDataHome : join(home, ".local/share");
   host.configHome = startsWith(xdgConfigHome, "/") ? xdgConfigHome : join(home, ".config");
-  host.toolsFolder = join(host.dataHome, "rancha/tools");
+  host.toolsFolder = join(home, "Rancha/.data/tools");
+  host.prefixesFolder = join(home, "Rancha/.data/prefixes");
   host.extraCompatTools = extraCompatTools;
   return host;
 }
 
-std::string defaultPrefixesFolder(const WineHost& host) { return join(host.dataHome, "rancha/prefixes"); }
+std::string defaultPrefixesFolder(const WineHost& host) {
+  return host.prefixesFolder.empty() ? join(host.home, "Rancha/.data/prefixes") : host.prefixesFolder;
+}
 
 std::vector<std::string> linuxSteamDirs(const std::string& home) {
   const std::string flatpak = join(home, ".var/app/com.valvesoftware.Steam");

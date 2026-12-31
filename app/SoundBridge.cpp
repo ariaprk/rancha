@@ -16,6 +16,8 @@
 #include <memory>
 #include <string>
 
+#include "rancha/data_paths.h"
+#include "rancha/file_kinds.h"
 #include "rancha/sound_packs.h"
 
 #ifdef RANCHA_HAVE_MULTIMEDIA
@@ -220,7 +222,7 @@ bool SoundBridge::available() const {
 int SoundBridge::soundCount() const { return int(rancha::soundIds().size()); }
 
 QString SoundBridge::packsFolder() const {
-  return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/rancha/sounds");
+  return QString::fromStdString(rancha::utf8Of(rancha::dataPaths().sounds()));
 }
 
 void SoundBridge::setEnabled(bool value) {

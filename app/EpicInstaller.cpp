@@ -30,7 +30,9 @@
 #include <mutex>
 #include <vector>
 
+#include "rancha/data_paths.h"
 #include "rancha/epic_manifest.h"
+#include "rancha/file_kinds.h"
 #include "rancha/sha1.h"
 #include "rancha/wine.h"
 
@@ -414,9 +416,9 @@ void EpicInstaller::run(Request request) {
   // ---- choose the installation folder ----
   QString base = request.installBase.trimmed();
   if (base.isEmpty()) {
-    const QString games = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
-    base = games.isEmpty() ? QDir::homePath() + QStringLiteral("/Games/Rancha")
-                           : games + QStringLiteral("/rancha/games");
+    const std::filesystem::path folder = rancha::ranchaFolder();
+    base = folder.empty() ? QDir::homePath() + QStringLiteral("/Rancha/Games")
+                          : QString::fromStdString(rancha::utf8Of(folder / "Games"));
   }
   if (QDir::isRelativePath(base)) base = QDir::current().absoluteFilePath(base);
   base = QDir::cleanPath(base);

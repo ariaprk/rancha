@@ -26,17 +26,22 @@
 #include <mpv/client.h>
 #endif
 
+#include "rancha/data_paths.h"
+#include "rancha/file_kinds.h"
+
 namespace {
 
 using Clock = std::chrono::steady_clock;
 using Milliseconds = std::chrono::milliseconds;
 
 QString previewCacheDir() {
-  QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-  if (base.isEmpty()) base = QDir::homePath() + QStringLiteral("/.cache/rancha");
-  const QString dir = QDir(base).filePath(QStringLiteral("previews"));
-  QDir().mkpath(dir);
-  return dir;
+  try {
+    const QString dir = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().videoPreviews()));
+    QDir().mkpath(dir);
+    return dir;
+  } catch (const std::exception&) {
+    return {};
+  }
 }
 
 // Keeps the preview cache small: old thumbnails go after two weeks, and at most 400 files are kept.

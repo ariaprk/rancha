@@ -5,12 +5,14 @@ import Rancha
 
 // The left bar: All items / Favorites / Recent, the sections, and Video player / Big Picture / Settings at the bottom.
 // Home lives in the top bar above the same column. Right-clicking an entry or empty space opens its menu: custom
-// collections can be renamed and deleted, the five built-in sections can never be deleted.
+// collections can be renamed and deleted, the five built-in sections can be hidden (and shown again from Settings >
+// Manage sidebar) but never deleted. All items / Favorites / Recent / Video player / Big Picture / Settings are fixed.
 Rectangle {
   id: root
   // drag-to-reorder: the entry a dragged item will go into ("@home" = Home, otherwise a section id; "" = none)
   property string dropHot: ""
   signal settingsClicked
+  signal manageSidebarClicked
 
   // A section entry under a window point, or null. Its dropId says where to. (Home is tested in the top bar.)
   function dropTargetAt(x, y) {
@@ -63,6 +65,23 @@ Rectangle {
 
   function isCustomSection(id) {
     return id !== "" && sectionIcons[id] === undefined
+  }
+  function isBuiltInSection(id) {
+    return id !== "" && sectionIcons[id] !== undefined
+  }
+  readonly property var hiddenSections: SettingsBridge.sidebarHiddenSections || []
+  function isSectionHidden(id) {
+    return root.isBuiltInSection(id) && root.hiddenSections.indexOf(String(id)) >= 0
+  }
+  // The sections shown in the sidebar: built-in sections the user hid are left out, custom collections always show.
+  readonly property var visibleSections: (LibraryModel.sections || []).filter(s => !root.isSectionHidden(s.id))
+  function hideSection(id) {
+    if (!root.isBuiltInSection(id)) return
+    // Leaving a section as it disappears keeps the library on something the sidebar still shows.
+    if (LibraryModel.viewType === "folder" && LibraryModel.breadcrumb.length > 0
+        && String(LibraryModel.breadcrumb[0].id) === String(id))
+      LibraryModel.open("")
+    SettingsBridge.setSectionHidden(id, true)
   }
   // Colorful: a custom collection has no fixed tone, so give it one derived from its id (same color every run).
   function collectionTone(id) {
@@ -297,7 +316,7 @@ Rectangle {
 
       Repeater {
         id: sectionRepeater
-        model: LibraryModel.sections
+        model: root.visibleSections
         delegate: NavItem {
           required property var modelData
           dropId: modelData.id
@@ -326,9 +345,16 @@ Rectangle {
     property string targetId: ""
     property string targetName: ""
     readonly property bool custom: root.isCustomSection(targetId)
+    readonly property bool builtIn: root.isBuiltInSection(targetId)
     RMenuItem {
       text: "New collection…"
       onTriggered: sectionEdit.startCreate()
+    }
+    RMenuItem {
+      text: "Hide from sidebar"
+      visible: sectionMenu.builtIn && !root.isSectionHidden(sectionMenu.targetId)
+      height: visible ? implicitHeight : 0
+      onTriggered: root.hideSection(sectionMenu.targetId)
     }
     RMenuItem {
       text: "Rename…"
@@ -342,6 +368,12 @@ Rectangle {
       visible: sectionMenu.custom
       height: visible ? implicitHeight : 0
       onTriggered: sectionDelete.openFor(sectionMenu.targetId, sectionMenu.targetName)
+    }
+    RMenuSeparator {}
+    RMenuItem {
+      text: "Manage sidebar…"
+      iconName: "list"
+      onTriggered: root.manageSidebarClicked()
     }
   }
 

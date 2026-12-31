@@ -21,7 +21,7 @@ class QTimer;
 
 // The app's sounds (R11 sounds). Plays the sounds of the chosen sound pack: the one Rancha ships
 // ("marimba", in the app's resources) or one the user put in their sound packs folder
-// (<data>/rancha/sounds/<id>/pack.json, see rancha/sound_packs.h). A sound a pack leaves out comes
+// (Rancha/.data/sounds/<id>/pack.json, see rancha/sound_packs.h). A sound a pack leaves out comes
 // from the pack Rancha ships. Main.qml ties `enabled` and `pack` to Settings.
 // Built without Qt Multimedia, `available` is false and play() does nothing.
 class SoundBridge : public QObject {

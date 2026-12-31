@@ -140,6 +140,27 @@ void SettingsBridge::setSectionCardSize(const QString& key, int value) {
 }
 void SettingsBridge::setSounds(bool value) { save("sounds", value); }
 void SettingsBridge::setSidebarCollapsed(bool value) { save("sidebarCollapsed", value); }
+QStringList SettingsBridge::sidebarHiddenSections() const {
+  QStringList out;
+  for (const auto& id : settings_.sidebarHiddenSections) out << QString::fromStdString(id);
+  return out;
+}
+void SettingsBridge::setSectionHidden(const QString& id, bool hidden) {
+  static const QStringList builtIns = {QStringLiteral("games"), QStringLiteral("reading"), QStringLiteral("video"),
+                                       QStringLiteral("apps"), QStringLiteral("music")};
+  if (!builtIns.contains(id)) return;
+  std::vector<std::string> list = settings_.sidebarHiddenSections;
+  const std::string key = id.toStdString();
+  const auto at = std::find(list.begin(), list.end(), key);
+  if (hidden) {
+    if (at == list.end()) list.push_back(key);
+  } else if (at != list.end()) {
+    list.erase(at);
+  }
+  nlohmann::json array = nlohmann::json::array();
+  for (const auto& entry : list) array.push_back(entry);
+  save("sidebarHiddenSections", array);
+}
 void SettingsBridge::setSoundPack(const QString& value) { save("soundPack", value.toStdString()); }
 void SettingsBridge::setAutoBackup(bool value) { save("autoBackup", value); }
 void SettingsBridge::setCleanOldDownloads(bool value) { save("cleanOldDownloads", value); }

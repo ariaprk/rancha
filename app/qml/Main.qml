@@ -31,7 +31,7 @@ ApplicationWindow {
   function libraryContextKey() {
     return LibraryModel.viewType + "\n" + LibraryModel.currentId + "\n" + LibraryModel.query + "\n"
          + LibraryModel.sortMode + "\n" + (LibraryModel.searchHere ? "1" : "0") + "\n"
-         + LibraryModel.selectedTags.join(",") + "\n" + LibraryModel.storeFilter + "\n" + LibraryModel.gameFilter
+         + LibraryModel.selectedTags.join(",") + "\n" + LibraryModel.gameFilter
   }
   function cancelLibraryScroll() {
     window.libraryScrollKeep = false
@@ -1759,6 +1759,7 @@ ApplicationWindow {
         Layout.fillHeight: true
         Layout.preferredWidth: window.sidebarWidth
         onSettingsClicked: lookPanel.opened ? lookPanel.close() : lookPanel.open()
+        onManageSidebarClicked: { lookPanel.pickTab("sidebar"); if (!lookPanel.opened) lookPanel.open() }
         onBigPictureClicked: bigPicture.open()
         onVideoPlayerClicked: { if (lookPanel.opened) lookPanel.close(); if (bigPicture.opened) bigPicture.close(); VideoPlayer.show() }
       }

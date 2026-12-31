@@ -49,7 +49,7 @@
   `third_party/sqlite/` with `RANCHA_BUNDLED_SQLITE=ON`, used on Windows) and nlohmann/json 3.12.0 (`third_party/nlohmann/`).
 - `database`: schema v11 with the same 11 migrations as `src/main/db/database.ts`, a copy in `backups/` before an upgrade,
   a newer library is refused, the five main sections always exist.
-- `data_paths`: the Electron data folder exactly (`%APPDATA%\rancha`, `$XDG_CONFIG_HOME/rancha` or `~/.config/rancha`).
+- `data_paths`: consolidated storage in `~/Rancha/.data` (Windows `%USERPROFILE%\Rancha\.data`), migrated once from the old Electron folders (`%APPDATA%\rancha`, `$XDG_CONFIG_HOME/rancha` or `~/.config/rancha`, plus old data/cache folders).
 - `settings`: the full `sanitizeSettings` + emulators + `SettingsStore` (safe save, damaged file moved aside, reset keeps keys,
   backup choice and emulators); the file looks exactly like `JSON.stringify(settings, null, 2)`.
 - `item_repository`: every method of `itemRepository.ts` (create, import tree, update, favorites, done, tags, move, delete,
@@ -454,7 +454,7 @@ Windows first; Linux gaming (Wine/Proton, Steam, Epic) is its own milestone, R10
 First step of R10 in `docs/QT6_MIGRATION.md`. The ideas come from the Irori launcher (`runtime/src/discovery.rs`,
 `env.rs`, `prefix.rs`, `runtimes.rs`); Irori is GPL-3.0 and Rancha is not, so no code was copied, everything is new.
 - core `wine.{h,cpp}` (no Qt, file system passed in): finds Wine/Proton builds in Rancha's own folder
-  (`<XDG_DATA_HOME or ~/.local/share>/rancha/tools/{proton,wine}`), Heroic (native + Flatpak), every Steam
+  (`~/Rancha/.data/tools/{proton,wine}`), Heroic (native + Flatpak), every Steam
   `compatibilitytools.d` (native, Flatpak, Snap, `STEAM_EXTRA_COMPAT_TOOLS_PATHS`, the system folders), Valve's own
   Proton only when turned on, Lutris, Bottles, programs added by hand, and the distribution's `wine`
   (`wine --version`). Broken builds (no program, Wine without wineserver) and `UMU-Latest*` are skipped, one build
@@ -468,7 +468,7 @@ First step of R10 in `docs/QT6_MIGRATION.md`. The ideas come from the Irori laun
   esync/fsync/ntsync (on by default), FSR + strength, FPS HUD (`DXVK_HUD=fps`), plain Wine always keeps
   `winemenubuilder.exe=d`; the user's own variables come last and win. Extra game arguments are split like a command
   line. Started WITHOUT a shell.
-- Prefixes: one per game, `<data home>/rancha/prefixes/<safe name>-<first 8 of the item id>`, remembered once made
+- Prefixes: one per game, `~/Rancha/.data/prefixes/<safe name>-<first 8 of the item id>`, remembered once made
   (renaming the game does not move it).
 - core `gaming_settings.{h,cpp}`: the choices live in their own `gaming.json` in the data folder (Qt app only, so
   `settings.json` stays as Electron knows it). Checked on read like settings.json (clamped numbers, valid variable
@@ -505,7 +505,7 @@ First step of R10 in `docs/QT6_MIGRATION.md`. The ideas come from the Irori laun
   options; Epic is postponed.
 - What to check: on Linux add a Windows game (.exe) and start it with only the distribution's Wine installed; then
   with GE-Proton in `~/.steam/steam/compatibilitytools.d`; with umu-run installed and again after setting
-  `"useUmu": false` in `gaming.json`; check the prefix appears under `~/.local/share/rancha/prefixes`.
+  `"useUmu": false` in `gaming.json`; check the prefix appears under `~/Rancha/.data/prefixes`.
 
 ## R10b - Linux gaming: Wine/Proton download manager (2026-12-13) - DONE (core tested on Linux and under Wine, app built and run offscreen; on-screen check and a real download by the owner pending)
 
@@ -668,7 +668,7 @@ part. (There is no R10d.) Epic stays postponed.
 - New sounds, one pack built in: Soft Marimba (`app/sounds/marimba/`, made by `app/sounds/make_marimba.py`, built into the app as a resource). 21 sounds: clicks, switches, menus and dialogs, favorites, downloads, errors, and eight for Big Picture.
 - `SoundBridge` plays them (Qt Multimedia). Core's `parseWav` decodes each WAV once, and `QAudioSink` plays the PCM from memory. `QSoundEffect` played nothing on Linux with PipeWire (Qt 6.12), so it is not used.
 - Main.qml plays: "lift"/"drop" when cards are dragged and put down, "whoosh" when the library goes to another section or folder, "notify" when the status line shows a message, and "success"/"error" when an emulator, RetroArch or tool download finishes or fails. Without Qt Multimedia the app still builds (`RANCHA_WITH_SOUND`), and Settings says there is no sound support.
-- Sound packs: a folder in `~/.local/share/rancha/sounds/<id>/` with a `pack.json` (name, author, description, files) and its .wav files. A pack can leave sounds out; those come from Soft Marimba. Broken packs are listed with the reason and cannot be picked. Files over 4 MB are skipped. Rancha writes a HOW-TO.txt into the folder.
+- Sound packs: a folder in `~/Rancha/.data/sounds/<id>/` with a `pack.json` (name, author, description, files) and its .wav files. A pack can leave sounds out; those come from Soft Marimba. Broken packs are listed with the reason and cannot be picked. Files over 4 MB are skipped. Rancha writes a HOW-TO.txt into the folder.
 - Settings > Sounds: the on / off switch (off by default), the list of packs, Try, Open sound packs folder, Look again. The chosen pack is saved (`soundPack`).
 - Where sounds play now: every app button (tap; red buttons: delete), switches (on / off), dialogs, menus and Settings (open / close), Big Picture (open, close, move, row, end of a list, open a folder, start an item, back, favorite).
 - Not hooked up yet: download / import finished, errors, page changes, card drag and drop (`success`, `error`, `notify`, `whoosh`, `lift`, `drop`).
@@ -922,3 +922,11 @@ part. (There is no R10d.) Epic stays postponed.
 - Release files added (2026-12-20): Windows setup installer `Rancha-<version>-windows-setup.exe` (`packaging/windows/rancha.iss`, Inno Setup on the runner; per-user, no admin) and Arch package `Rancha-<version>-linux-x86_64.pkg.tar.zst` (same bundled libraries as the AppImage under `/opt/rancha`, wrapper `/usr/bin/rancha`, `sudo pacman -U`). Local check of the Arch package: built with a fake AppDir and `pacman -Qip`/`-Qlp` accepted it. NOT verified: the Windows installer build (ISCC run) and the Linux AppImage/Arch steps with real linuxdeploy output.
 - Windows dependencies fixed (2026-12-20, beta v2.0.0-beta.1 portable failed with "libz.dll was not found"): `windeployqt` only copies Qt, so rancha.exe's vcpkg DLLs (`libz.dll`, `archive.dll`, `tag.dll`) and the MSVC runtime (`MSVCP140*.dll`, `VCRUNTIME140*.dll`) were missing. The Windows package step now copies `vcpkg_installed`'s `bin\*.dll` and the VS `Microsoft.VC*.CRT` DLLs into the stage before zipping/ISCC, and `scripts/check_windows_deps.ps1` (dumpbin) fails the build if any DLL import of the staged exe/DLLs is missing (system DLLs from System32 and api-ms-win-* are skipped). Not verified on Windows here (needs the next workflow run).
 - GitHub Actions faster: CI no longer runs on tags (only branches/PRs), ccache on Linux, cached TagLib 2 build, vcpkg binary cache on Windows, `/MP` + `--parallel` on Windows, test runs themselves are only 1-8 s (the old 11-16 min runs were almost all vcpkg install and compiling).
+
+
+## Consolidated storage, theme switching, sidebar management (2027-01-01)
+- All app data and caches now live under `~/Rancha/.data` (Windows `%USERPROFILE%\Rancha\.data`), with managed media in `~/Rancha/{Music,Video,Reading,Games,Applications,Collections}` and `.trash`. Existing old XDG/AppData folders are migrated once on startup without overwriting conflicts; paths inside top-level JSON files are rewritten. OS integration (AppImage install, launchers, autostart, runtime socket, Qt caches) stays in its system folders. `RANCHA_MANAGED_ROOT` overrides the Rancha folder for tests. Tests: `tests/test_data_paths.cpp`.
+- Removed the store filter dropdown from the top bar and library model (tags replaced it).
+- File management: items inside user-imported folders now offer only DELETE (moves real files to the 30-day Trash); the imported folder root keeps both DELETE and Remove; manually added items keep both. Music playlists follow the same rule (no Remove from playlist for songs in imported folders). Removing an imported folder root detaches its watch source and manifest. Fixed the protected-target check that rejected deletion targets.
+- Theme packs: switching variants of the same pack (Rancha dark/light, or any pack's variants) applies at once; the restart dialog appears only when choosing a different base theme pack for its startup fonts/icons. `ThemeBridge` tracks the pack the app started with.
+- Sidebar: right-click on a built-in tab can hide it (and Settings > Manage sidebar shows/hides the five built-in sections, creates and deletes custom collections, and reorders tabs with up/down buttons). All items / Favorites / Recent / Video player / Big Picture / Settings stay fixed. Hidden state is saved as `sidebarHiddenSections` in `settings.json`; order is saved in `library.db` top-level `sort_order`.

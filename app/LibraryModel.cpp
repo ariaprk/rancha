@@ -544,14 +544,6 @@ QStringList LibraryModel::availableStores() const {
   return stores;
 }
 
-void LibraryModel::setStoreFilter(const QString& value) {
-  const QString next = value.trimmed();
-  if (next == storeFilter_) return;
-  storeFilter_ = next;
-  rebuild();
-  emit storeFilterChanged();
-}
-
 void LibraryModel::setGameFilter(const QString& value) {
   QString next = value.trimmed().toLower();
   if (next != QLatin1String("installed") && next != QLatin1String("emulated")) next = QStringLiteral("all");
@@ -877,7 +869,6 @@ void LibraryModel::rebuild() {
       id = *folder.parentId;
     }
   }
-  const bool flatView = viewType_ != rancha::ViewType::Folder;
   const bool grouping = inGames && viewType_ == rancha::ViewType::Folder && !globalSearch;
   // Video / Reading: the tags of the open folder put the tagged items under headers, untagged items last.
   bool inTagFolderSection = false;
@@ -889,22 +880,7 @@ void LibraryModel::rebuild() {
     }
   }
 
-  // Store filter (Games section and flat lists): "", "__manual__" or a store name. Only the games' store decides.
-  if (!storeFilter_.isEmpty() && (inGames || flatView)) {
-    const bool manual = storeFilter_ == QLatin1String("__manual__");
-    result.items.erase(
-        std::remove_if(result.items.begin(), result.items.end(),
-                       [&](std::size_t index) {
-                         const rancha::Item& item = items_[index];
-                         if (item.kind != rancha::ItemKind::Launchable) return false;
-                         const QString store = storeStateFor(item).store;
-                         if (manual) return !store.isEmpty();
-                         return store.compare(storeFilter_, Qt::CaseInsensitive) != 0;
-                       }),
-        result.items.end());
-  }
-
-  // Game filter (All games / Installed / Emulated): independent from tags and the store filter.
+  // Game filter (All games / Installed / Emulated): independent from tags.
   // Only the Games section is filtered (its bar is hidden elsewhere), including searches inside Games.
   if (gameFilter_ != QLatin1String("all") && inGames) {
     result.items.erase(

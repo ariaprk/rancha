@@ -22,7 +22,9 @@
 #include <system_error>
 #include <vector>
 
+#include "rancha/data_paths.h"
 #include "rancha/download_cache.h"
+#include "rancha/file_kinds.h"
 #include "rancha/tool_unpack.h"
 
 namespace fs = std::filesystem;
@@ -152,8 +154,7 @@ struct EmulatorDownloadsBridge::Work {
 
 EmulatorDownloadsBridge::EmulatorDownloadsBridge(QObject* parent)
     : QObject(parent), host_(rancha::currentEmuHost()) {
-  folder_ = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
-            QStringLiteral("/rancha/tools/emulators");
+  folder_ = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().tools() / "emulators"));
   tick_.setInterval(250);
   connect(&tick_, &QTimer::timeout, this, [this] {
     if (!work_) return;

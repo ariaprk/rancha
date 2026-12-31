@@ -254,9 +254,9 @@ void testChecksums() {
 
 void testWhereBuildsGo() {
   WineHost host;
-  host.toolsFolder = "/home/u/.local/share/rancha/tools";
-  CHECK(rancha::toolKindFolder(host, WineKind::Proton) == "/home/u/.local/share/rancha/tools/proton");
-  CHECK(rancha::toolKindFolder(host, WineKind::Wine) == "/home/u/.local/share/rancha/tools/wine");
+  host.toolsFolder = "/home/u/Rancha/.data/tools";
+  CHECK(rancha::toolKindFolder(host, WineKind::Proton) == "/home/u/Rancha/.data/tools/proton");
+  CHECK(rancha::toolKindFolder(host, WineKind::Wine) == "/home/u/Rancha/.data/tools/wine");
   host.toolsFolder = "/t/";
   CHECK(rancha::toolKindFolder(host, WineKind::Wine) == "/t/wine");
 

@@ -7,6 +7,7 @@
 #include <functional>
 #include <system_error>
 
+#include "rancha/data_paths.h"
 #include "rancha/file_kinds.h"
 #include "rancha/item_repository.h"
 #include "rancha/sha1.h"
@@ -20,20 +21,7 @@ std::int64_t nowMs() {
   return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
 }
 
-std::filesystem::path managedRoot() {
-  if (const char* overrideRoot = std::getenv("RANCHA_MANAGED_ROOT"); overrideRoot && *overrideRoot)
-    return pathFromUtf8(overrideRoot);
-#ifdef _WIN32
-  if (const wchar_t* profile = _wgetenv(L"USERPROFILE"); profile && *profile) return fs::path(profile) / "Rancha";
-  const wchar_t* drive = _wgetenv(L"HOMEDRIVE");
-  const wchar_t* homePath = _wgetenv(L"HOMEPATH");
-  if (drive && homePath && *drive && *homePath) return fs::path(std::wstring(drive) + homePath) / "Rancha";
-  return {};
-#else
-  if (const char* home = std::getenv("HOME"); home && *home) return pathFromUtf8(home) / "Rancha";
-  return {};
-#endif
-}
+std::filesystem::path managedRoot() { return rancha::ranchaFolder(); }
 
 std::filesystem::path trashFolder(const std::filesystem::path& root) { return root / ".trash"; }
 

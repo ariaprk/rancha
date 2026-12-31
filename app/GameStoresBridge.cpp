@@ -29,6 +29,7 @@
 
 #include "EpicInstaller.h"
 #include "rancha/data_paths.h"
+#include "rancha/file_kinds.h"
 #include "rancha/wine.h"
 #include "rancha/steam_library.h"
 
@@ -69,7 +70,11 @@ QString epicArt(const QJsonObject& item) {
 
 QString normalizeFile(QString path) { return QDir::cleanPath(QFileInfo(path).absoluteFilePath()); }
 
-QString defaultInstallFolder() { return QDir::homePath() + QStringLiteral("/Games/Rancha"); }
+QString defaultInstallFolder() {
+  const std::filesystem::path folder = rancha::ranchaFolder();
+  if (folder.empty()) return {};
+  return QString::fromStdString(rancha::utf8Of(folder / "Games"));
+}
 
 QString steamToken(const QString& accountId) { return QStringLiteral("steam:") + accountId; }
 QString epicToken(const QString& accountId) { return QStringLiteral("epic:") + accountId; }

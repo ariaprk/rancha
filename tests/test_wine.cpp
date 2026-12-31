@@ -63,15 +63,15 @@ void testHost() {
   const auto plain = rancha::wineHost("/h", "", "", "");
   CHECK(plain.dataHome == "/h/.local/share");
   CHECK(plain.configHome == "/h/.config");
-  CHECK(plain.toolsFolder == "/h/.local/share/rancha/tools");
-  CHECK(rancha::defaultPrefixesFolder(plain) == "/h/.local/share/rancha/prefixes");
+  CHECK(plain.toolsFolder == "/h/Rancha/.data/tools");
+  CHECK(rancha::defaultPrefixesFolder(plain) == "/h/Rancha/.data/prefixes");
   const auto relative = rancha::wineHost("/h", "relative/data", "conf", "");
   CHECK(relative.dataHome == "/h/.local/share");  // XDG values must be absolute
   CHECK(relative.configHome == "/h/.config");
   const auto xdg = rancha::wineHost("/h", "/x/data", "/x/conf", "");
-  CHECK(xdg.toolsFolder == "/x/data/rancha/tools");
+  CHECK(xdg.toolsFolder == "/h/Rancha/.data/tools");
   CHECK(xdg.configHome == "/x/conf");
-  CHECK(rancha::defaultPrefixesFolder(xdg) == "/x/data/rancha/prefixes");
+  CHECK(rancha::defaultPrefixesFolder(xdg) == "/h/Rancha/.data/prefixes");
 
   const auto compat = rancha::steamCompatDirs("/h", " ~/protons : /opt/p ::");
   CHECK(std::find(compat.begin(), compat.end(), "/h/protons") != compat.end());
@@ -86,7 +86,7 @@ void testHost() {
 
 FakeFs sampleFs() {
   FakeFs fake;
-  const std::string tools = "/h/.local/share/rancha/tools/proton";
+  const std::string tools = "/h/Rancha/.data/tools/proton";
   fake.folders[tools] = {"GE-Proton9-27", "GE-Proton10-2", "broken"};
   fake.files.insert(tools + "/GE-Proton9-27/proton");
   fake.files.insert(tools + "/GE-Proton10-2/proton");
@@ -202,7 +202,7 @@ void testDiscovery() {
 void testUmuLookup() {
   const auto host = rancha::wineHost("/h", "", "", "");
   const std::string onPath = "/usr/bin/umu-run";
-  const std::string own = "/h/.local/share/rancha/tools/umu/umu_run.py";
+  const std::string own = "/h/Rancha/.data/tools/umu/umu_run.py";
   const std::string heroic = "/h/.config/heroic/tools/runtimes/umu/umu_run.py";
   FakeFs fake;
   fake.files = {onPath, own, heroic};

@@ -1,18 +1,15 @@
 #include "DownloadCacheBridge.h"
 
-#include <QStandardPaths>
-
 #include <chrono>
 
+#include "rancha/data_paths.h"
 #include "rancha/download_cache.h"
 
 namespace fs = std::filesystem;
 
 DownloadCacheBridge::DownloadCacheBridge(QObject* parent) : QObject(parent) {
-  // The same ".downloads" folders the download bridges use. Wine/Proton keep theirs in rancha/tools, which
-  // on Linux is this same data folder; on Windows that folder is never made, so it is simply empty.
-  const fs::path data = fs::path(
-      QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation).toStdU16String()) / "rancha" / "tools";
+  // The same ".downloads" folders the download bridges use, all inside Rancha/.data/tools.
+  const fs::path data = rancha::dataPaths().tools();
   folders_ = {data / "emulators" / ".downloads", data / "retroarch" / ".downloads", data / ".downloads"};
   refresh();
 }

@@ -115,13 +115,6 @@ Rectangle {
     return top === "video" || top === "reading"
   }
   readonly property string tagsFolderId: root.gamesSection ? "games" : LibraryModel.currentId
-  readonly property bool showStoreFilter: !root.musicMode && (root.gamesSection || LibraryModel.availableStores.length > 0)
-  readonly property string storeFilterName: {
-    const f = LibraryModel.storeFilter
-    if (f === "") return "All stores"
-    if (f === "__manual__") return "Added by hand"
-    return f
-  }
 
   // The Add menu fits where you are: Home gets collections and the bulk adds, each built-in section only its own
   // kind of item (and the bulk adds), Favorites / Recent / All items / search get no Add button at all.
@@ -503,45 +496,6 @@ Rectangle {
         font.pixelSize: 13
       }
       MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { SoundBridge.play("tap"); LibraryModel.searchHere = !LibraryModel.searchHere } }
-    }
-
-    Rectangle {  // store filter (Games section): Steam, Epic Games, other connected stores or the games added by hand
-      id: storeButton
-      visible: root.showStoreFilter && root.width > 1150
-      implicitWidth: 36
-      implicitHeight: 36
-      radius: ThemeBridge.radiusSmall
-      readonly property bool active: LibraryModel.storeFilter !== ""
-      color: active ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
-                    : root.buttonBg(storeArea.containsMouse)
-      Icon { anchors.centerIn: parent; name: "store"; size: 20; lineWidth: 2; color: storeButton.active ? ThemeBridge.tint : ThemeBridge.textDim }
-      MouseArea {
-        id: storeArea
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: storeMenu.popup()
-      }
-      RToolTip { shown: storeArea.containsMouse && !storeMenu.opened; text: "Store: " + root.storeFilterName; delay: 600 }
-      RMenu {
-        id: storeMenu
-        RMenuItem { text: "All stores"; showCheck: true; on: LibraryModel.storeFilter === ""; onTriggered: LibraryModel.storeFilter = "" }
-        RMenuSeparator {}
-        Instantiator {
-          model: LibraryModel.availableStores
-          delegate: RMenuItem {
-            required property string modelData
-            showCheck: true
-            on: LibraryModel.storeFilter === modelData
-            text: modelData
-            onTriggered: LibraryModel.storeFilter = modelData
-          }
-          onObjectAdded: (index, object) => storeMenu.insertItem(index + 2, object)
-          onObjectRemoved: (index, object) => storeMenu.removeItem(object)
-        }
-        RMenuSeparator {}
-        RMenuItem { text: "Added by hand (no store)"; showCheck: true; on: LibraryModel.storeFilter === "__manual__"; onTriggered: LibraryModel.storeFilter = "__manual__" }
-      }
     }
 
     Rectangle {  // Filters (Games only): pick the genre tags of the games to show (funnel icon)

@@ -165,6 +165,18 @@ void testValues() {
     CHECK(toJson(tray).dump(2).find("\"closeToTray\": false") != std::string::npos);
     CHECK(toJson(tray).dump(2).find("\"startWithSystem\": true") != std::string::npos);
   }
+  // Hidden built-in sidebar sections: only the five main ids, each once; an empty array stays empty.
+  CHECK(Settings{}.sidebarHiddenSections.empty());
+  CHECK(sanitizeSettings(json{{"sidebarHiddenSections", {"games", "apps", "games", "nope", 5}}}).sidebarHiddenSections ==
+        (std::vector<std::string>{"games", "apps"}));
+  CHECK(sanitizeSettings(json{{"sidebarHiddenSections", json::array()}}).sidebarHiddenSections.empty());
+  Settings hiddenBase;
+  hiddenBase.sidebarHiddenSections = {"music"};
+  CHECK(sanitizeSettings(json{{"sidebarHiddenSections", "bad"}}, hiddenBase).sidebarHiddenSections ==
+        (std::vector<std::string>{"music"}));
+  const Settings hidden = sanitizeSettings(json{{"sidebarHiddenSections", {"reading", "video"}}});
+  CHECK(sanitizeSettings(json::parse(rancha::toJson(hidden).dump())) == hidden);
+
   // Starting minimized and desktop notifications (R10).
   CHECK(!Settings{}.startMinimized && Settings{}.musicTrackNotifications && Settings{}.gameEndNotifications);
   {

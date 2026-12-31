@@ -14,6 +14,7 @@
 #include <memory>
 
 #include "rancha/data_paths.h"
+#include "rancha/file_kinds.h"
 
 rancha::GamingStore* sharedGamingStoreOrNull() {
   static std::unique_ptr<rancha::GamingStore> store = [] {
@@ -29,8 +30,15 @@ rancha::GamingStore* sharedGamingStoreOrNull() {
 
 rancha::WineHost currentWineHost() {
   const auto env = [](const char* name) { return qEnvironmentVariable(name).toStdString(); };
-  return rancha::wineHost(QDir::homePath().toStdString(), env("XDG_DATA_HOME"), env("XDG_CONFIG_HOME"),
-                          env("STEAM_EXTRA_COMPAT_TOOLS_PATHS"));
+  rancha::WineHost host = rancha::wineHost(QDir::homePath().toStdString(), env("XDG_DATA_HOME"),
+                                           env("XDG_CONFIG_HOME"), env("STEAM_EXTRA_COMPAT_TOOLS_PATHS"));
+  try {
+    const auto data = rancha::dataPaths();
+    host.toolsFolder = rancha::utf8Of(data.tools());
+    host.prefixesFolder = rancha::utf8Of(data.prefixes());
+  } catch (const std::exception&) {
+  }
+  return host;
 }
 
 std::vector<rancha::WineBuild> installedWineBuilds(const rancha::WineHost& host, const rancha::GamingSettings& gaming,

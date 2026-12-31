@@ -43,6 +43,40 @@ Popup {
     settingsScroll.contentItem.contentY = 0
     if (id === "store" && StoreBridge.status === "idle") StoreBridge.refresh()
   }
+
+  // ---- Settings > Manage sidebar
+  readonly property var sidebarBuiltInIcons: ({
+    "games": "gamepad", "reading": "book", "video": "film", "apps": "apps", "music": "note"
+  })
+  property string sidebarDeleteId: ""
+  property string sidebarDeleteName: ""
+  property string sidebarCreateError: ""
+  property string sidebarDeleteError: ""
+  function setSidebarSectionHidden(id: string, hidden: bool) {
+    // If the section being hidden is open behind Settings, leave it for Home rather than an unreachable page.
+    if (hidden && LibraryModel.viewType === "folder" && LibraryModel.breadcrumb.length > 0
+        && String(LibraryModel.breadcrumb[0].id) === String(id))
+      LibraryModel.open("")
+    SettingsBridge.setSectionHidden(String(id), hidden)
+  }
+  function createSidebarSection(field) {
+    const problem = LibraryModel.createSection(field.text)
+    if (problem !== "") { root.sidebarCreateError = problem; return }
+    root.sidebarCreateError = ""
+    field.text = ""
+  }
+  function askDeleteSidebarSection(id: string, name: string) {
+    root.sidebarDeleteId = id
+    root.sidebarDeleteName = name
+    root.sidebarDeleteError = ""
+  }
+  function confirmDeleteSidebarSection() {
+    const problem = LibraryModel.deleteSection(root.sidebarDeleteId)
+    if (problem !== "") { root.sidebarDeleteError = problem; return }
+    root.sidebarDeleteId = ""
+    root.sidebarDeleteName = ""
+    root.sidebarDeleteError = ""
+  }
   function updateBytes(bytes) {
     if (!bytes || bytes <= 0) return "0 MB"
     if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB"
@@ -62,6 +96,7 @@ Popup {
                                            && UpdateBridge.totalBytes > UpdateBridge.receivedBytes
   readonly property var tabs: [
     { id: "appearance", label: "Appearance", icon: "palette", note: "Colors, shapes and effects." },
+    { id: "sidebar", label: "Manage sidebar", icon: "list", note: "Show or hide built-in tabs, create collections and change the tab order." },
     { id: "store", label: "Themes & Sounds", icon: "store", note: "Theme and sound packs from the Rancha Store." },
     { id: "gameStores", label: "Game stores", icon: "gamepad", note: "Steam and Epic Games accounts and their games." },
     { id: "size", label: "Size and motion", icon: "sliders", note: "How big things are, and how they move and sound." },
@@ -225,13 +260,21 @@ Popup {
           Layout.fillHeight: true
           color: ThemeBridge.sidebarColor
           Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
-          ColumnLayout {
+          RScrollView {
             anchors.fill: parent
             anchors.margins: 12
-            spacing: 3
-            Repeater {
-              model: root.tabs
-              delegate: Rectangle {
+            clip: true
+            rightPadding: 3
+            contentWidth: availableWidth
+            contentHeight: tabList.implicitHeight
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ColumnLayout {
+              id: tabList
+              width: parent.width
+              spacing: 3
+              Repeater {
+                model: root.tabs
+                delegate: Rectangle {
                 id: tabRow
                 required property var modelData
                 readonly property bool selected: root.tab === modelData.id
@@ -276,9 +319,9 @@ Popup {
                   cursorShape: Qt.PointingHandCursor
                   onClicked: root.pickTab(tabRow.modelData.id)
                 }
+                }
               }
             }
-            Item { Layout.fillHeight: true }
           }
           Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: ThemeBridge.border }
         }
@@ -611,6 +654,161 @@ Popup {
                 }
               }
               RButton { icon: "refresh"; text: "Reset appearance to defaults"; onClicked: { SettingsBridge.resetAppearance(); ThemeBridge.reload() } }
+            }
+
+            // ===== Manage sidebar =====
+            ColumnLayout {
+              id: manageSidebarTab
+              visible: root.tab === "sidebar"
+              Layout.fillWidth: true
+              spacing: 20
+              SettingsCard {
+                title: "Sidebar tabs"
+                note: "Hide a built-in section to take its tab off the sidebar; its items stay in the library, and the eye button here shows it again at any time. Use the arrow buttons to change the order of the tabs. All items, Favorites, Recent, Video player, Big Picture and Settings are fixed and cannot be hidden or moved."
+                ColumnLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Repeater {
+                    model: LibraryModel.sections
+                    delegate: Rectangle {
+                      id: sidebarSectionRow
+                      required property var modelData
+                      required property int index
+                      readonly property string sectionKey: String(modelData.id)
+                      readonly property bool builtIn: root.sidebarBuiltInIcons[sectionKey] !== undefined
+                      readonly property bool hidden: builtIn && (SettingsBridge.sidebarHiddenSections || []).indexOf(sectionKey) >= 0
+                      readonly property int total: (LibraryModel.sections || []).length
+                      Layout.fillWidth: true
+                      implicitHeight: 58
+                      radius: ThemeBridge.radiusSmall
+                      color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, hidden ? 0.025 : 0.045)
+                      border.width: 1
+                      border.color: ThemeBridge.border
+                      opacity: hidden ? 0.72 : 1
+                      RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 10
+                        spacing: 8
+                        Icon {
+                          name: sidebarSectionRow.builtIn ? root.sidebarBuiltInIcons[sidebarSectionRow.sectionKey] : "folder"
+                          size: 18
+                          color: sidebarSectionRow.hidden ? ThemeBridge.textDim : ThemeBridge.tint
+                        }
+                        ColumnLayout {
+                          Layout.fillWidth: true
+                          spacing: 1
+                          Text {
+                            Layout.fillWidth: true
+                            text: sidebarSectionRow.modelData.name
+                            color: ThemeBridge.text
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                          }
+                          Text {
+                            Layout.fillWidth: true
+                            text: sidebarSectionRow.builtIn
+                                  ? (sidebarSectionRow.hidden ? "Built-in section · hidden" : "Built-in section")
+                                  : "Collection"
+                            color: ThemeBridge.textDim
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                          }
+                        }
+                        RButton {
+                          small: true
+                          icon: "chevUp"
+                          tip: "Move up"
+                          enabled: sidebarSectionRow.index > 0
+                          onClicked: LibraryModel.moveSection(sidebarSectionRow.sectionKey, -1)
+                        }
+                        RButton {
+                          small: true
+                          icon: "chevDown"
+                          tip: "Move down"
+                          enabled: sidebarSectionRow.index < sidebarSectionRow.total - 1
+                          onClicked: LibraryModel.moveSection(sidebarSectionRow.sectionKey, 1)
+                        }
+                        RButton {
+                          visible: sidebarSectionRow.builtIn
+                          small: true
+                          icon: sidebarSectionRow.hidden ? "eye" : "eyeOff"
+                          text: sidebarSectionRow.hidden ? "Show" : "Hide"
+                          tip: sidebarSectionRow.hidden ? "Show in the sidebar" : "Hide from the sidebar"
+                          onClicked: root.setSidebarSectionHidden(sidebarSectionRow.sectionKey, !sidebarSectionRow.hidden)
+                        }
+                        RButton {
+                          visible: !sidebarSectionRow.builtIn
+                          small: true
+                          danger: true
+                          icon: "trash"
+                          text: "Delete"
+                          tip: "Delete this collection"
+                          onClicked: root.askDeleteSidebarSection(sidebarSectionRow.sectionKey, String(sidebarSectionRow.modelData.name))
+                        }
+                      }
+                    }
+                  }
+                }
+                RowLayout {
+                  visible: root.sidebarDeleteId !== ""
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Icon { name: "trash"; size: 16; color: "#ff7b7b" }
+                  Text {
+                    Layout.fillWidth: true
+                    text: "Delete “" + root.sidebarDeleteName + "”? The collection and everything inside it will be removed from the library. This cannot be undone."
+                    color: "#ff7b7b"
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                  }
+                  RButton { text: "Cancel"; onClicked: { root.sidebarDeleteId = ""; root.sidebarDeleteError = "" } }
+                  RButton {
+                    danger: true
+                    icon: "trash"
+                    text: "Delete"
+                    onClicked: root.confirmDeleteSidebarSection()
+                  }
+                }
+                Text {
+                  visible: root.sidebarDeleteError !== ""
+                  Layout.fillWidth: true
+                  text: root.sidebarDeleteError
+                  color: "#ff7b7b"
+                  font.pixelSize: 12
+                  wrapMode: Text.WordWrap
+                }
+              }
+              SettingsCard {
+                title: "New tab"
+                note: "Create a new collection tab in the sidebar. You can rename it or delete it later from its right-click menu in the sidebar, or delete it above."
+                RowLayout {
+                  Layout.fillWidth: true
+                  spacing: 8
+                  RTextField {
+                    id: newSidebarSectionField
+                    Layout.fillWidth: true
+                    placeholderText: "Collection name"
+                    invalid: root.sidebarCreateError !== ""
+                    onAccepted: root.createSidebarSection(newSidebarSectionField)
+                  }
+                  RButton {
+                    primary: true
+                    icon: "plus"
+                    text: "Create"
+                    onClicked: root.createSidebarSection(newSidebarSectionField)
+                  }
+                }
+                Text {
+                  visible: root.sidebarCreateError !== ""
+                  Layout.fillWidth: true
+                  text: root.sidebarCreateError
+                  color: "#ff7b7b"
+                  font.pixelSize: 12
+                  wrapMode: Text.WordWrap
+                }
+              }
             }
 
             // ===== Size and motion =====

@@ -1,20 +1,33 @@
 #pragma once
-// DATA FOLDER: where the library lives. Must be exactly the Electron app's folder, so both
-// apps share one library (src/main/index.ts: app.setPath('userData', join(appData, APP_ID))).
-//   Windows: %APPDATA%\rancha
-//   Linux:   $XDG_CONFIG_HOME/rancha, or ~/.config/rancha when XDG_CONFIG_HOME is not set
-// Lower-case "rancha" on purpose: it is the permanent APP_ID, not the display name.
-// (Qt's QStandardPaths would give ".../Rancha/Rancha", a different folder, so it is not used.)
+// STORAGE LAYOUT: everything Rancha saves lives inside one folder:
+//   Linux:   ~/Rancha          Windows: %USERPROFILE%\Rancha
+// RANCHA_MANAGED_ROOT overrides that folder (used by tests).
+//
+//   Rancha/
+//     Music/ Video/ Reading/ Games/ Applications/ Collections/   managed media (standalone files)
+//     .trash/                                                    recoverable Trash (30 days)
+//     .data/                                                     all app data and caches
+//       library.db, settings.json, logs, backups, manifests, ...
+//       themes/ sounds/ tools/ prefixes/ store-cache/ cache/{previews,notification-covers}/
+//
+// Older builds scattered their files over ~/.config/rancha, ~/.local/share/rancha and
+// ~/.cache/rancha (Windows: %APPDATA%\rancha, %LOCALAPPDATA%\rancha and the cache folder).
+// migrateLegacyData() moves those into Rancha/.data on startup; run it only when this process
+// is the single running instance.
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace rancha {
 
-/// The permanent app id (src/main/appInfo.ts). Never change it: it names the data folder.
+/// The permanent app id (old Electron folder name, backup name and uninstall helper name).
 inline constexpr const char* kAppId = "rancha";
+/// The hidden folder inside ~/Rancha that holds the app's own files.
+inline constexpr const char* kDataFolderName = ".data";
 
-/// The files and folders inside the data folder (the same names as in the Electron app).
+/// The files and folders inside the data folder (Rancha/.data).
 struct DataPaths {
   std::filesystem::path root;
   std::filesystem::path library() const { return root / "library.db"; }
@@ -71,16 +84,54 @@ struct DataPaths {
   std::filesystem::path activityLog() const { return root / "activity-log.json"; }
   /// Qt app only: the last undoable in-app file operations (rename / move / trash).
   std::filesystem::path fileUndo() const { return root / "file-undo.json"; }
+  /// Installed themes (built-in "rancha" pack is compiled into the app; others come from the Store).
+  std::filesystem::path themes() const { return root / "themes"; }
+  /// Installed sound packs.
+  std::filesystem::path sounds() const { return root / "sounds"; }
+  /// Downloads Rancha manages: proton/, wine/, umu/, dxvk/, vkd3d/, emulators/, retroarch/, .downloads/.
+  std::filesystem::path tools() const { return root / "tools"; }
+  /// Default folder of the Wine / Proton prefixes.
+  std::filesystem::path prefixes() const { return root / "prefixes"; }
+  /// Store preview cache (store-cache/previews/).
+  std::filesystem::path storeCache() const { return root / "store-cache"; }
+  std::filesystem::path storePreviews() const { return storeCache() / "previews"; }
+  /// Disposable caches Rancha can recreate (video thumbnails, notification covers).
+  std::filesystem::path cache() const { return root / "cache"; }
+  std::filesystem::path videoPreviews() const { return cache() / "previews"; }
+  std::filesystem::path notificationCovers() const { return cache() / "notification-covers"; }
 };
 
-/// The folder Electron calls "appData". Empty when the system gives no usable answer
-/// (no %APPDATA% on Windows; neither XDG_CONFIG_HOME nor HOME on Linux).
-/// The arguments are the environment values, so this can be tested; dataPaths() reads the real ones.
+/// The user's Rancha folder (~/Rancha or %USERPROFILE%\Rancha). RANCHA_MANAGED_ROOT overrides it
+/// (used by tests). Empty when no home folder can be found.
+std::filesystem::path ranchaFolder();
+
+/// The folder Electron called "appData". Kept for the old layout and migration; empty when the
+/// system gives no usable answer. The arguments are the environment values, so this can be tested.
 std::filesystem::path appDataFolder(const std::optional<std::filesystem::path>& appdata,
                                     const std::optional<std::filesystem::path>& xdgConfigHome,
                                     const std::optional<std::filesystem::path>& home);
 
-/// The data folder of this PC. Throws std::runtime_error when it cannot be found.
+/// The old main data folder (~/.config/rancha or %APPDATA%\rancha). Empty when unknown.
+/// Used by the startup scale reader before migration has run.
+std::filesystem::path legacyConfigFolder();
+
+/// The data folder of this PC: Rancha/.data. Throws std::runtime_error when Rancha folder cannot
+/// be found.
 DataPaths dataPaths();
+
+/// Moves one old layout into `newRoot` and rewrites absolute paths in top-level JSON files:
+///   - legacyConfigRoot (~/.config/rancha or %APPDATA%\rancha) -> newRoot
+///   - themes, sounds, tools, prefixes, store-cache of each legacyDataRoots entry -> newRoot
+///   - previews, notification-covers of each legacyCacheRoots entry -> newRoot/cache
+/// Existing files in newRoot are never overwritten; conflicting files stay at their old place so
+/// nothing is lost. Returns how many source folders were moved/merged. Exposed for tests.
+std::size_t migrateLegacyFolders(const std::filesystem::path& legacyConfigRoot,
+                                 const std::vector<std::filesystem::path>& legacyDataRoots,
+                                 const std::vector<std::filesystem::path>& legacyCacheRoots,
+                                 const std::filesystem::path& newRoot);
+
+/// Migrates this PC's old layout to Rancha/.data. Call once at startup after SingleInstance has
+/// confirmed this is the only running copy. Does nothing when there is nothing old to move.
+void migrateLegacyData();
 
 }  // namespace rancha

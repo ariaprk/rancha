@@ -52,9 +52,6 @@ class LibraryModel : public QAbstractListModel {
   Q_PROPERTY(QVariantList breadcrumb READ breadcrumb NOTIFY locationChanged)  // [{id, name}] from the top down
   Q_PROPERTY(QVariantList sections READ sections NOTIFY dataReset)            // the top-level folders [{id, name, hue}]
   Q_PROPERTY(QString sortMode READ sortMode WRITE setSortMode NOTIFY sortModeChanged)
-  // Store filter of the Games section: "" = all, "__manual__" = games added by hand (no store), else a store name.
-  Q_PROPERTY(QString storeFilter READ storeFilter WRITE setStoreFilter NOTIFY storeFilterChanged)
-  Q_PROPERTY(QStringList availableStores READ availableStores NOTIFY storeFilterChanged)
   // Single-select filter of the Games page: all | installed | emulated (independent from tags / stores).
   Q_PROPERTY(QString gameFilter READ gameFilter WRITE setGameFilter NOTIFY gameFilterChanged)
   // When the Games section is grouped by store, viewGroups is [{key, label, kind, start, count}] and
@@ -139,8 +136,7 @@ class LibraryModel : public QAbstractListModel {
   QVariantList sections() const;
   QString sortMode() const { return QString::fromLatin1(rancha::toString(sort_)); }
   void setSortMode(const QString& value);
-  QString storeFilter() const { return storeFilter_; }
-  void setStoreFilter(const QString& value);
+
   QStringList availableStores() const;
   QString gameFilter() const { return gameFilter_; }
   void setGameFilter(const QString& value);
@@ -312,6 +308,8 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QString createSection(const QString& name);
   Q_INVOKABLE QString renameSection(const QString& id, const QString& name);
   Q_INVOKABLE QString deleteSection(const QString& id);
+  // Moves a top-level sidebar collection one place earlier (delta < 0) or later (delta > 0).
+  Q_INVOKABLE QString moveSection(const QString& id, int delta);
   Q_INVOKABLE bool canReorder() const;  // custom order, inside a folder
   Q_INVOKABLE void reorder(const QString& id, bool later);
   // Drag-to-reorder: the ids that travel (the selection when the pressed item is part of it, in display order),
@@ -361,7 +359,6 @@ class LibraryModel : public QAbstractListModel {
  signals:
   void locationChanged();
   void sortModeChanged();
-  void storeFilterChanged();
   void gameFilterChanged();
   void groupsChanged();
   void dataReset();
@@ -463,6 +460,9 @@ class LibraryModel : public QAbstractListModel {
     QString emulator;
     QString volumeId;
     QStringList ignorePatterns;
+    // true = an internal source made for files Rancha itself organized into ~/Rancha (manual items);
+    // false = a folder the user imported with "Add a folder" (its items offer DELETE only, not Remove).
+    bool managed = false;
   };
   struct SyncScanResult {
     SyncSource source;
@@ -488,6 +488,12 @@ class LibraryModel : public QAbstractListModel {
                        const std::vector<rancha::files::ScanEntry>& scanEntries,
                        rancha::files::SourceManifest& manifest, const rancha::files::ManifestMatch& match);
   void ensureManagedSource(const QString& root, const QString& parentId);
+  // ---- imported folders: sync sources the user imported plus the folder roots of music playlists
+  QStringList playlistFolderRoots() const;
+  QStringList importedFolderRoots() const;
+  void importedFolderState(const rancha::Item& item, bool* inside, bool* root) const;
+  bool itemIsFileBacked(const rancha::Item& item, bool inside, bool root) const;
+  bool detachImportedSourceForItem(const rancha::Item& item);
   void refreshTrashState();
   QString snapshotFor(const std::string& itemId) const;
   QString restoreSnapshot(const QString& snapshot, QString* error);
@@ -539,7 +545,6 @@ class LibraryModel : public QAbstractListModel {
   QString title_;
   bool flat_ = false;
   rancha::SortMode sort_ = rancha::SortMode::Custom;
-  QString storeFilter_;
   QString gameFilter_ = QStringLiteral("all");
   QVariantList groups_;
   bool grouped_ = false;

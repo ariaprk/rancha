@@ -39,7 +39,8 @@ RMenu {
 
   function itemEntries(item) {
     const list = []
-    const fileBacked = item.isFolder || item.kind === "audio" || item.kind === "video" || item.kind === "readable"
+    const removable = item.removable === true
+    const fileBacked = item.fileBacked === true
     if (item.isFolder) list.push({ label: "Open", run: () => LibraryModel.open(item.id) })
     else {
       if (item.storeNotInstalled) list.push({
@@ -92,7 +93,10 @@ RMenu {
     }
     if (!item.protected) {
       list.push(separator)
-      list.push({ label: "Remove", icon: "eyeOff", tone: "remove", run: () => root.removeRequested([item.id]) })
+      // Items inside an imported folder stay under control: only DELETE (to Trash). Manual items keep both;
+      // an imported folder itself can still be removed from the library as well as deleted.
+      if (removable)
+        list.push({ label: "Remove", icon: "eyeOff", tone: "remove", run: () => root.removeRequested([item.id]) })
       if (fileBacked)
         list.push({ label: "DELETE", icon: "trash", tone: "danger", run: () => root.deleteRequested([item.id]) })
     }
@@ -138,15 +142,12 @@ RMenu {
     )
     if (hideable.length > 0)
       list.push({ label: hideable.length === 1 ? "Hide" : "Hide " + hideable.length + " games", run: () => root.hideRequested(hideable) })
-    if (info.deletable.length > 0) {
-      list.push({ label: "Remove", icon: "eyeOff", tone: "remove", run: () => root.removeRequested(info.deletable) })
-      const fileBacked = info.deletable.filter(id => {
-        const item = LibraryModel.itemById(id)
-        return item && (item.isFolder || item.kind === "audio" || item.kind === "video" || item.kind === "readable")
-      })
-      if (fileBacked.length > 0)
-        list.push({ label: "DELETE", icon: "trash", tone: "danger", run: () => root.deleteRequested(fileBacked) })
-    }
+    const removable = info.removable || []
+    const fileBacked = info.fileBacked || []
+    if (removable.length > 0)
+      list.push({ label: "Remove", icon: "eyeOff", tone: "remove", run: () => root.removeRequested(removable) })
+    if (fileBacked.length > 0)
+      list.push({ label: "DELETE", icon: "trash", tone: "danger", run: () => root.deleteRequested(fileBacked) })
     list.push(separator)
     list.push({ label: "Clear selection", run: () => LibraryModel.clearSelection() })
     return list

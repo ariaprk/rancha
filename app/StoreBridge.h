@@ -13,7 +13,7 @@ class QNetworkAccessManager;
 
 // Rancha Store: reads the catalog of theme packs and sound packs from the separate Rancha Store repository
 // (catalog.json, see rancha-store/README.md), shows each pack with its preview, downloads a pack into
-// <data>/rancha/themes/<id>/ or <data>/rancha/sounds/<id>/, and plays a sound pack's sample.
+// Rancha/.data/themes/<id>/ or Rancha/.data/sounds/<id>/, and plays a sound pack's sample.
 // The repository address is kStoreBaseUrl below (or RANCHA_STORE_URL); RANCHA_STORE_DIR points at a local copy of the
 // store repository for testing without a server. The built-in packs (Rancha theme, Soft Marimba) are always listed.
 class StoreBridge : public QObject {

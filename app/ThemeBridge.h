@@ -13,7 +13,7 @@
 #include "rancha/theme_packs.h"
 
 // Shows the core's theme (colors, radii, animation times) to QML. The look comes from a theme pack: Rancha's own
-// pack ("rancha", in the app's resources) or one installed from the Store in <data>/rancha/themes/<id>/ (see
+// pack ("rancha", in the app's resources) or one installed from the Store in Rancha/.data/themes/<id>/ (see
 // rancha/theme_packs.h). A pack has one or more variants (Rancha: Dark and Light). The user's accent, corners, glass
 // strength, motion and background-glow switch still shape the finished palette.
 // Q3: the look is read from settings.json (shared with the Electron app) and every change is saved there.
@@ -256,6 +256,7 @@ class ThemeBridge : public QObject {
   bool followSystem_ = false;
   QString activePack_;
   QString activeVariant_;
+  QString startupPack_;  // the pack the app started with: only another pack needs a restart
   bool restartPending_ = false;
   static inline ThemeBridge* s_instance = nullptr;
 };

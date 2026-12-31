@@ -128,6 +128,8 @@ Main choices (some are open decisions, see step 4):
 
 ## 5. Data compatibility (must not break)
 
+> **Note (2027-01-01):** the Qt app now stores everything under `~/Rancha/.data` (Windows `%USERPROFILE%\Rancha\.data`) and moves the old Electron folders there once on first start. The paths below are the legacy layout.
+
 The new app opens the old data in place. Data folder: `app.getPath('appData')/rancha` →
 - Windows: `%APPDATA%\rancha`
 - Linux: `~/.config/rancha` (follow `XDG_CONFIG_HOME` if set; verify what Electron used).

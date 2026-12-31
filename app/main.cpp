@@ -17,6 +17,13 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 
+#include <fstream>
+#include <nlohmann/json.hpp>
+
+#include "rancha/data_paths.h"
+#include "rancha/file_kinds.h"
+#include "rancha/settings.h"
+
 #include "AppInstall.h"
 #include "AutoCoverProvider.h"
 #include "ClickFocusFilter.h"
@@ -95,11 +102,29 @@ int main(int argc, char* argv[]) {
   // Interface size (Settings > Appearance > Size): one scale for the whole app, lyrics included, as Qt's own
   // QT_SCALE_FACTOR. It is read before the app starts, so a change applies on the next start. A QT_SCALE_FACTOR
   // the user set is kept. It is unset again after start so games and emulators do not get it.
+  // Read the saved size straight from the JSON file: the migration into ~/Rancha/.data has not run yet, and
+  // on the first start after updating it the only settings file is still the old one. The file is small.
+  const auto readUiScale = [] {
+    const auto readOne = [](const std::filesystem::path& file) -> int {
+      if (file.empty()) return 0;
+      std::ifstream in(file, std::ios::binary);
+      if (!in) return 0;
+      const auto raw = nlohmann::json::parse(in, nullptr, false);
+      if (raw.is_discarded() || !raw.is_object()) return 0;
+      return rancha::sanitizeSettings(raw).uiScale;
+    };
+    try {
+      const int saved = readOne(rancha::dataPaths().settings());
+      if (saved != 0) return saved;
+    } catch (const std::exception&) {
+    }
+    const int old = readOne(rancha::legacyConfigFolder() / "settings.json");
+    return old != 0 ? old : 100;
+  };
   const bool ownScale = !qEnvironmentVariableIsSet("QT_SCALE_FACTOR");
   int startScale = -1;  // the size this run uses; -1: the user's own QT_SCALE_FACTOR wins
   if (ownScale) {
-    const rancha::SettingsStore* store = sharedSettingsStoreOrNull();
-    const int percent = store ? store->get().uiScale : 100;
+    const int percent = readUiScale();
     startScale = percent;
     if (percent != 100) qputenv("QT_SCALE_FACTOR", QByteArray::number(percent / 100.0, 'f', 2));
   }
@@ -113,14 +138,6 @@ int main(int argc, char* argv[]) {
   app.installNativeEventFilter(&windowDragFilter);
 #endif
   if (ownScale) qunsetenv("QT_SCALE_FACTOR");
-#ifdef RANCHA_HAVE_MULTIMEDIA
-  // Looking up the sound output the first time takes about 2.4 s on Windows. With sounds on, start it now on its own
-  // thread, while the window is still being built, so the first click does not wait for it (SoundBridge drops sounds
-  // until its own warm-up is done).
-  if (const rancha::SettingsStore* soundStore = sharedSettingsStoreOrNull(); soundStore && soundStore->get().sounds) {
-    SoundBridge::prefetchOutput();  // one lookup, on its own thread; the audio thread waits for this same result
-  }
-#endif
   app.setProperty("ranchaStartScale", startScale);  // Settings offers a restart when the size changed
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
   // The theme is picked while the app starts: unset it again so games and emulators started by Rancha do not get it.
@@ -139,6 +156,21 @@ int main(int argc, char* argv[]) {
   // brings that window forward instead of opening a second window and tray icon.
   SingleInstance singleInstance;
   if (singleInstance.start() == SingleInstance::Result::SignaledExisting) return 0;
+  // Everything an older build saved under ~/.config/rancha, ~/.local/share/rancha and ~/.cache/rancha is moved
+  // into ~/Rancha/.data once, before anything opens the database, settings or caches.
+  try {
+    rancha::migrateLegacyData();
+  } catch (const std::exception& error) {
+    qWarning("Could not move the old Rancha folders into ~/Rancha/.data: %s", error.what());
+  }
+#ifdef RANCHA_HAVE_MULTIMEDIA
+  // Looking up the sound output the first time takes about 2.4 s on Windows. With sounds on, start it now on its own
+  // thread, while the window is still being built, so the first click does not wait for it (SoundBridge drops sounds
+  // until its own warm-up is done).
+  if (const rancha::SettingsStore* soundStore = sharedSettingsStoreOrNull(); soundStore && soundStore->get().sounds) {
+    SoundBridge::prefetchOutput();  // one lookup, on its own thread; the audio thread waits for this same result
+  }
+#endif
   // Poppins (bundled: Regular 400, Medium 500, Bold 700 - the same font and weights as the Electron app, see
   // assets/fonts/README-Poppins.txt). All three files carry the family name "Poppins", so font.weight picks the file
   // on Linux and Windows alike. Poppins has no 600: DemiBold draws the Bold file. Inter (assets/fonts/inter-*.ttf)

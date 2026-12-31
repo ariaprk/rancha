@@ -7,6 +7,8 @@
 #include <QImage>
 #include <QStandardPaths>
 
+#include "rancha/data_paths.h"
+#include "rancha/file_kinds.h"
 #include "rancha/music_tags.h"
 
 QString notificationCoverPath(const QString& audioPath) {
@@ -18,10 +20,13 @@ QString notificationCoverPath(const QString& audioPath) {
   constexpr int kMaxSide = 512;
   if (image.width() > kMaxSide || image.height() > kMaxSide)
     image = image.scaled(kMaxSide, kMaxSide, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-  QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
-  if (folder.isEmpty()) folder = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+  QString folder;
+  try {
+    folder = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().notificationCovers()));
+  } catch (const std::exception&) {
+    return {};
+  }
   if (folder.isEmpty()) return {};
-  folder += QStringLiteral("/rancha/notification-covers");
   QDir dir(folder);
   if (!dir.mkpath(QStringLiteral("."))) return {};
   const QByteArray bytes(reinterpret_cast<const char*>(cover.data.data()),

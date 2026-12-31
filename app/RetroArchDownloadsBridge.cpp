@@ -25,6 +25,8 @@
 #include <system_error>
 
 #include "rancha/bios.h"
+#include "rancha/data_paths.h"
+#include "rancha/file_kinds.h"
 #include "rancha/download_cache.h"
 #include "BiosFolders.h"
 #include "rancha/retroarch_systems.h"
@@ -216,8 +218,7 @@ struct RetroArchDownloadsBridge::Work : WorkState {};
 
 RetroArchDownloadsBridge::RetroArchDownloadsBridge(QObject* parent)
     : QObject(parent), host_(rancha::currentEmuHost()) {
-  folder_ = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
-            QStringLiteral("/rancha/tools/retroarch");
+  folder_ = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().tools() / "retroarch"));
   tick_.setInterval(250);
   connect(&tick_, &QTimer::timeout, this, [this] {
     if (!work_) return;

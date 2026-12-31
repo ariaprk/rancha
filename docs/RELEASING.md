@@ -143,8 +143,9 @@ states that personal files are kept. `app/UninstallBridge.cpp` runs the removal:
   `~/.local/share/rancha/app/rancha.AppImage`), `rancha.AppImage.backup`, any `.rancha-new` staging file,
   `rancha-bundle.json`, `$XDG_DATA_HOME/applications/rancha.desktop`, the two Rancha hicolor icons, the XDG autostart
   entry and `<data folder>/updates` (temporary update workspace). It does **not** delete the downloaded AppImage the
-  user may still have, the data/config folder (library database, `settings.json`, `video-progress.json`, covers,
-  subtitles, connected stores, backups) or any games, manga, music or video files.
+  user may still have, the data folder (`~/Rancha/.data`: library database, `settings.json`, `video-progress.json`,
+  covers, subtitles, connected stores, backups, installed packs and tools) or any files under `~/Rancha` (`Music`,
+  `Video`, `Reading`, `Games`, `Applications`, `Collections`, `.trash`).
 - **Windows (installed release):** copies `rancha-updater.exe` to `%TEMP%` as a temporary helper and starts it with
   `--uninstall --wait-pid <pid> --target ... --backup ... --staging ... --shortcut ... --updates ...`; removes the
   autostart Run entry, then closes Rancha. The helper waits for Rancha to exit, deletes
@@ -152,5 +153,5 @@ states that personal files are kept. `app/UninstallBridge.cpp` runs the removal:
   `%LOCALAPPDATA%\Programs\Rancha-installing`, the Start Menu `Rancha.lnk`, and `<data folder>\updates`, then
   schedules deletion of its own temporary copy. The helper only accepts the exact folder/file names Rancha creates
   (so a bad argument cannot point deletion at user folders) and shows a message box if removal fails. The data folder
-  under `%APPDATA%\rancha` (library database, settings, covers, saves, store connections, etc.) and all games, manga,
-  music and video files are left untouched.
+  under `%USERPROFILE%\Rancha\.data` (library database, settings, covers, saves, store connections, installed packs
+  and tools) and all managed media under `%USERPROFILE%\Rancha` are left untouched.

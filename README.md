@@ -36,6 +36,15 @@ remove the installed copy and its launcher cleanly (your library and settings ar
 keeping one backup beside it. Use **Settings → About → Uninstall Rancha…** to remove it cleanly (your library and
 settings are kept). There is no separate setup program to run.
 
+**Your data** lives in one folder: `~/Rancha` (Windows: `%USERPROFILE%\Rancha`). Everything Rancha itself saves is
+under `.data/` inside it (settings, library database, covers, caches, downloaded theme and sound packs, emulator and
+Wine/Proton tools, prefixes and backups), while managed media lives in `Music/`, `Video/`, `Reading/`, `Games/`,
+`Applications/` and `Collections/`, and DELETE-ed files wait in `.trash/` for 30 days before they are removed.
+Older builds scattered their files under `~/.config/rancha`, `~/.local/share/rancha` and `~/.cache/rancha` (Windows:
+`%APPDATA%\rancha` and `%LOCALAPPDATA%\rancha`); Rancha moves them into `~/Rancha/.data` once on first start without
+overwriting anything. Only OS integration (the installed AppImage, launcher entries, autostart, runtime socket and
+Qt/Windows shader caches) stays in the system folders.
+
 ## Layout
 
 - `core/` - everything that does not need Qt (data, scanning, sorting, queues). Plain C++20, tested without a window.
@@ -135,13 +144,14 @@ update the submodule pointer in the main repository as above).
 
 A theme pack is a folder; you can test it in Rancha before committing, before pushing `rancha-store`, and before the
 Rancha version in its `minRancha` is released. Packs are read when Rancha starts, so after changing `pack.json`, a
-font or a picture, close the app and start it again (picking a theme inside the app also offers **Restart now**).
-`rancha-store/README.md` has the same steps from the pack author's side.
+font or a picture, close the app and start it again. Switching between dark and light (or between variants of the
+same pack) applies immediately; choosing a different base theme pack offers **Restart now** for its fonts, icons and
+other startup pieces. `rancha-store/README.md` has the same steps from the pack author's side.
 
 **Choice 1 — copy the folder into the installed packs folder (any build, no rebuild).** Rancha loads every pack in:
 
-- Linux: `$XDG_DATA_HOME/rancha/themes/<pack-id>/` or `~/.local/share/rancha/themes/<pack-id>/`
-- Windows: `%LOCALAPPDATA%\rancha\themes\<pack-id>\`
+- Linux: `~/Rancha/.data/themes/<pack-id>/`
+- Windows: `%USERPROFILE%\Rancha\.data\themes\<pack-id>\`
 
 Copy the whole pack folder there (with its `fonts/`, `icons/` subfolders as listed in `assets`), start Rancha and
 pick the pack — and one of its variants — in **Settings → Appearance**. The Store's **Refresh** shows it as

@@ -18,7 +18,7 @@ Doc caveat: most UI behaviour was only verified in a headless test browser, neve
 [ ] Platform: Windows 11 primary; Linux supported (AppImage, Arch pkg). Offline-first, no accounts. [OWNER]
 [ ] Media files referenced by path, never copied (only covers/wallpapers/caches are copied into data folder).
 [ ] App name "Rancha" (single constant APP_NAME) + permanent APP_ID "rancha" (data folder independent of display name). [OWNER]
-[ ] Data folder: Windows %APPDATA%\rancha, Linux ~/.config/rancha. Old "personal-library" folder is NOT migrated automatically (manual move, documented in 1.0.0 notes).
+[ ] Data folder: legacy Electron layout was Windows %APPDATA%\rancha, Linux ~/.config/rancha; the Qt app now consolidates into ~/Rancha/.data and migrates the old folders on startup. Old "personal-library" folder is NOT migrated automatically (manual move, documented in 1.0.0 notes).
 [ ] Data folder contents: library.db, covers\ (covers+wallpapers), cover-cache\ (auto covers), backups\ (+ backups\auto\, before-restore-<time>\, library-before-upgrade-vN.db), settings.json, window.json, song-info.json (music tag cache; DB untouched).
 [ ] Fully offline by default [OWNER 2026-10-17]; later exception: online art search only when the user opens that dialog with own keys (see section 13). (Initial "no online downloads" was relaxed in 9z4; the doc does not state the owner re-decided - treat as owner-requested feature.)
 [ ] Layering: UI -> bridge -> IPC (ids only, never real paths to UI) -> repository -> SQLite. Backend reads path from DB when launching.

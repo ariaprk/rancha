@@ -63,6 +63,7 @@
 #include "rancha/gaming_settings.h"
 #include "rancha/launch.h"
 #include "rancha/music_list.h"
+#include "rancha/playlists.h"
 #include "rancha/settings.h"
 #include "rancha/wine.h"
 #include "rancha/winetricks.h"
@@ -74,6 +75,27 @@
 #endif
 
 namespace {
+
+// Paths compared for the "imported folder" checks: cleaned, forward slashes and lower case on Windows.
+QString pathForCompare(const QString& path) {
+  QString out = QDir::cleanPath(QDir::fromNativeSeparators(path));
+  while (out.size() > 1 && out.endsWith(QLatin1Char('/'))) out.chop(1);
+  if (rancha::kWindowsPaths) out = out.toLower();
+  return out;
+}
+
+bool samePathForCompare(const QString& a, const QString& b) {
+  const QString pa = pathForCompare(a);
+  return !pa.isEmpty() && pa == pathForCompare(b);
+}
+
+bool pathUnderForCompare(const QString& path, const QString& folder) {
+  const QString p = pathForCompare(path);
+  const QString f = pathForCompare(folder);
+  if (p.isEmpty() || f.isEmpty()) return false;
+  if (f == QLatin1String("/")) return p.size() > 1 && p.startsWith(QLatin1Char('/'));
+  return p.size() > f.size() && p.startsWith(f) && p.at(f.size()) == QLatin1Char('/');
+}
 
 std::vector<std::string> toStd(const QStringList& list) {
   std::vector<std::string> out;
@@ -254,6 +276,160 @@ QString LibraryModel::coverUrl(const QString& file) const {
   return QUrl::fromLocalFile(QString::fromStdString(rancha::utf8Of(*path))).toString();
 }
 
+QStringList LibraryModel::playlistFolderRoots() const {
+  QStringList roots;
+  try {
+    const auto file = rancha::dataPaths().playlists();
+    const QString path = QString::fromStdString(rancha::utf8Of(file));
+    const QFileInfo info(path);
+    static QString cachedPath;
+    static QDateTime cachedModified;
+    static qint64 cachedSize = -1;
+    static QStringList cached;
+    const bool current = cachedPath == path && info.exists() && cachedModified.isValid() &&
+                         info.lastModified() == cachedModified && info.size() == cachedSize;
+    if (!current) {
+      cached.clear();
+      if (info.exists()) {
+        for (const auto& playlist : rancha::loadPlaylists(file)) {
+          for (const std::string& folder : playlist.folders) {
+            const QString clean = pathForCompare(QString::fromStdString(folder));
+            if (!clean.isEmpty() && !cached.contains(clean)) cached << clean;
+          }
+        }
+      }
+      cachedPath = path;
+      cachedModified = info.exists() ? info.lastModified() : QDateTime();
+      cachedSize = info.exists() ? info.size() : -1;
+    }
+    roots = cached;
+  } catch (const std::exception&) {
+  }
+  return roots;
+}
+
+QStringList LibraryModel::importedFolderRoots() const {
+  QStringList roots = playlistFolderRoots();
+  for (const SyncSource& source : syncSources_) {
+    if (source.managed) continue;
+    const QString clean = pathForCompare(source.root);
+    if (!clean.isEmpty() && !roots.contains(clean)) roots << clean;
+  }
+  return roots;
+}
+
+void LibraryModel::importedFolderState(const rancha::Item& item, bool* inside, bool* root) const {
+  *inside = false;
+  *root = false;
+  const QString id = QString::fromStdString(item.id);
+  for (const SyncSource& source : syncSources_) {
+    if (!source.managed && !source.collectionId.isEmpty() && source.collectionId == id) {
+      *root = true;
+      return;
+    }
+  }
+  QString targetPath;
+  if (item.target && !item.target->empty()) {
+    targetPath = pathForCompare(QString::fromStdString(rancha::splitChapterTarget(*item.target).path));
+  }
+  const QStringList roots = importedFolderRoots();
+  if (!targetPath.isEmpty()) {
+    for (const QString& folder : roots)
+      if (samePathForCompare(targetPath, folder)) {
+        *root = true;
+        return;
+      }
+    for (const QString& folder : roots)
+      if (pathUnderForCompare(targetPath, folder)) {
+        *inside = true;
+        return;
+      }
+  }
+  if (item.kind != rancha::ItemKind::Collection) return;
+  // A collection below an imported folder's root collection (or holding files under an imported folder).
+  std::optional<std::string> parent = item.parentId;
+  for (int guard = 0; parent && guard < 128; ++guard) {
+    for (const SyncSource& source : syncSources_) {
+      if (!source.managed && !source.collectionId.isEmpty() &&
+          source.collectionId == QString::fromStdString(*parent)) {
+        *inside = true;
+        return;
+      }
+    }
+    const auto up = byId_.find(*parent);
+    if (up == byId_.end()) break;
+    parent = items_[up->second].parentId;
+  }
+  if (roots.isEmpty()) return;
+  std::vector<std::string> stack{item.id};
+  std::unordered_set<std::string> seen;
+  while (!stack.empty()) {
+    const std::string current = stack.back();
+    stack.pop_back();
+    if (!seen.insert(current).second) continue;
+    for (const rancha::Item& child : items_) {
+      if (!child.parentId || *child.parentId != current) continue;
+      if (child.target && !child.target->empty()) {
+        const QString childPath =
+            pathForCompare(QString::fromStdString(rancha::splitChapterTarget(*child.target).path));
+        for (const QString& folder : roots)
+          if (pathUnderForCompare(childPath, folder)) {
+            *inside = true;
+            return;
+          }
+      }
+      stack.push_back(child.id);
+    }
+  }
+}
+
+bool LibraryModel::itemIsFileBacked(const rancha::Item& item, bool inside, bool root) const {
+  if (item.kind == rancha::ItemKind::Collection) return true;
+  if (!item.target || item.target->empty()) return false;
+  const QString path = QString::fromStdString(rancha::splitChapterTarget(*item.target).path);
+  const QString lower = path.toLower();
+  if (lower.startsWith(QStringLiteral("steam://")) || lower.startsWith(QStringLiteral("epic://")) ||
+      lower.startsWith(QStringLiteral("http://")) || lower.startsWith(QStringLiteral("https://")))
+    return false;
+  if (item.kind == rancha::ItemKind::Audio || item.kind == rancha::ItemKind::Video ||
+      item.kind == rancha::ItemKind::Readable)
+    return true;
+  return (inside || root) && !path.isEmpty();
+}
+
+bool LibraryModel::detachImportedSourceForItem(const rancha::Item& item) {
+  const QString id = QString::fromStdString(item.id);
+  QString targetPath;
+  if (item.target && !item.target->empty())
+    targetPath = pathForCompare(QString::fromStdString(rancha::splitChapterTarget(*item.target).path));
+  bool changed = false;
+  for (int i = syncSources_.size() - 1; i >= 0; --i) {
+    const SyncSource source = syncSources_.at(i);
+    if (source.managed) continue;
+    const bool byCollection = !source.collectionId.isEmpty() && source.collectionId == id;
+    const bool byRoot = !targetPath.isEmpty() && samePathForCompare(source.root, targetPath);
+    if (!byCollection && !byRoot) continue;
+    try {
+      const QString manifestsDir =
+          QString::fromStdString(rancha::utf8Of(rancha::files::manifestsFolder(rancha::dataPaths().root)));
+      const QString manifestPath =
+          manifestsDir + QLatin1Char('/') +
+          QString::fromStdString(rancha::files::manifestKey(source.root.toStdString(), source.content.toStdString())) +
+          QStringLiteral(".json");
+      QFile::remove(manifestPath);
+    } catch (const std::exception&) {
+    }
+    syncSources_.removeAt(i);
+    changed = true;
+  }
+  if (changed) {
+    QString error;
+    if (!saveSyncSources(&error)) qWarning("Could not save the watched folders: %s", qPrintable(error));
+    refreshFolderWatch();
+  }
+  return changed;
+}
+
 QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   QVariantMap m;
   m[QStringLiteral("id")] = QString::fromStdString(item.id);
@@ -276,7 +452,15 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   m[QStringLiteral("core")] = optionalText(item.core);
   m[QStringLiteral("isFavorite")] = item.isFavorite;
   m[QStringLiteral("isDone")] = item.isDone;
-  m[QStringLiteral("protected")] = rancha::isProtectedSection(item.id, item.parentId);
+  const bool protectedSection = rancha::isProtectedSection(item.id, item.parentId);
+  bool insideImported = false;
+  bool importedRoot = false;
+  importedFolderState(item, &insideImported, &importedRoot);
+  m[QStringLiteral("protected")] = protectedSection;
+  m[QStringLiteral("insideImportedFolder")] = insideImported;
+  m[QStringLiteral("importedFolderRoot")] = importedRoot;
+  m[QStringLiteral("removable")] = !protectedSection && !insideImported;
+  m[QStringLiteral("fileBacked")] = itemIsFileBacked(item, insideImported, importedRoot);
   m[QStringLiteral("missing")] = missingIds_.count(item.id) > 0;
   m[QStringLiteral("store")] = storeState.store;
   m[QStringLiteral("storeId")] = storeState.storeId;
@@ -1427,11 +1611,24 @@ QVariantMap LibraryModel::selectionInfo() const {
     everyDone = everyDone && item->isDone;
     if (item->kind == rancha::ItemKind::Audio) ++songs;
   }
+  QStringList removable;
+  QStringList fileBacked;
+  for (const auto& id : ids) {
+    const rancha::Item* item = find(id);
+    if (!item || rancha::isProtectedSection(item->id, item->parentId)) continue;
+    bool inside = false;
+    bool root = false;
+    importedFolderState(*item, &inside, &root);
+    if (!inside) removable << QString::fromStdString(id);
+    if (itemIsFileBacked(*item, inside, root)) fileBacked << QString::fromStdString(id);
+  }
   return {{QStringLiteral("count"), static_cast<int>(ids.size())},
           {QStringLiteral("everyFavorite"), everyFavorite},
           {QStringLiteral("everyDone"), everyDone},
           {QStringLiteral("songs"), songs},
-          {QStringLiteral("deletable"), deletable(toQt(ids))}};
+          {QStringLiteral("deletable"), deletable(toQt(ids))},
+          {QStringLiteral("removable"), removable},
+          {QStringLiteral("fileBacked"), fileBacked}};
 }
 
 void LibraryModel::showInFolder(const QString& id) {
@@ -2082,6 +2279,30 @@ QString LibraryModel::deleteSection(const QString& id) {
   }
 }
 
+QString LibraryModel::moveSection(const QString& id, int delta) {
+  if (!repo_) return notOpen();
+  if (delta == 0) return {};
+  std::vector<std::string> ordered;
+  for (std::size_t i : rancha::childrenOf(items_, "", rancha::SortMode::Custom)) {
+    if (items_[i].kind == rancha::ItemKind::Collection) ordered.push_back(items_[i].id);
+  }
+  const auto at = std::find(ordered.begin(), ordered.end(), id.toStdString());
+  if (at == ordered.end()) return QStringLiteral("Only collections in the sidebar can be moved.");
+  const long index = static_cast<long>(at - ordered.begin());
+  const long target = index + (delta < 0 ? -1 : 1);
+  if (target < 0 || target >= static_cast<long>(ordered.size())) return {};
+  std::optional<std::string> before;
+  if (delta < 0) before = ordered[static_cast<std::size_t>(target)];
+  else if (target + 1 < static_cast<long>(ordered.size())) before = ordered[static_cast<std::size_t>(target + 1)];
+  try {
+    repo_->placeMany({id.toStdString()}, before);
+  } catch (const std::exception& error) {
+    return QString::fromUtf8(error.what());
+  }
+  refresh();
+  return {};
+}
+
 QVariantMap LibraryModel::syncStoreGames(const QVariantList& games) {
   QHash<QString, StoreUiState> states;
   QVariantMap itemIds;
@@ -2326,7 +2547,6 @@ void LibraryModel::storeStateChanged() {
   // Store names and the installed flag decide the grouping/order, so a full rebuild keeps them in sync.
   rebuild();
   emit bigPictureChanged();
-  emit storeFilterChanged();  // the store list (and the filter menu) may have changed
 }
 
 QVariantList LibraryModel::hiddenItems() const { return hiddenEntries_; }
@@ -3133,6 +3353,7 @@ void LibraryModel::rememberImportedFolder(const FolderImport::ImportSource& inpu
   source.wrapName = QString::fromStdString(input.wrapName);
   source.emulator = QString::fromStdString(input.emulator);
   source.volumeId = QString::fromStdString(rancha::volumeIdentityUtf8(source.root.toStdString()));
+  source.managed = false;
   // The one new collection made at the top of the import (the wrap folder, or the only new top folder).
   QStringList newCollections;
   for (const rancha::Item& item : items_) {
@@ -3185,6 +3406,12 @@ void LibraryModel::loadSyncSources() {
             source.wrapName = map.value(QStringLiteral("wrapName")).toString();
             source.emulator = map.value(QStringLiteral("emulator")).toString();
             source.volumeId = map.value(QStringLiteral("volumeId")).toString();
+            // Old files have no "managed" flag: sources inside ~/Rancha were made by Rancha for manual files,
+            // every other source was imported by the user with "Add a folder".
+            source.managed = map.contains(QStringLiteral("managed"))
+                ? map.value(QStringLiteral("managed")).toBool(false)
+                : (pathUnderForCompare(source.root, managedRootPath()) ||
+                   samePathForCompare(source.root, managedRootPath()));
             if (source.volumeId.isEmpty() && QDir(source.root).exists())
               source.volumeId = QString::fromStdString(rancha::volumeIdentityUtf8(source.root.toStdString()));
             for (const QJsonValue& pattern : map.value(QStringLiteral("ignorePatterns")).toArray())
@@ -3223,6 +3450,7 @@ bool LibraryModel::saveSyncSources(QString* error) {
       map[QStringLiteral("wrapName")] = source.wrapName;
       map[QStringLiteral("emulator")] = source.emulator;
       map[QStringLiteral("volumeId")] = source.volumeId;
+      map[QStringLiteral("managed")] = source.managed;
       QJsonArray patterns;
       for (const QString& pattern : source.ignorePatterns) patterns.append(pattern);
       map[QStringLiteral("ignorePatterns")] = patterns;
@@ -3422,6 +3650,7 @@ void LibraryModel::ensureManagedSource(const QString& root, const QString& paren
   source.layout = QStringLiteral("flat");
   source.wrap = false;
   source.volumeId = QString::fromStdString(rancha::volumeIdentityUtf8(clean.toStdString()));
+  source.managed = true;
   syncSources_.append(source);
   QString error;
   if (!saveSyncSources(&error)) qWarning("Could not save the watched folders: %s", qPrintable(error));
@@ -4579,6 +4808,27 @@ QString LibraryModel::removeItems(const QStringList& ids) {
   if (!repo_) return notOpen();
   const auto list = toStd(deletable(ids));
   if (list.empty()) return QStringLiteral("The main sections cannot be removed.");
+  // Items inside an imported folder stay under Rancha's control: only DELETE (moving the file to Trash) is allowed.
+  // The imported folder itself (a collection or a folder item at the source root) may still be removed.
+  for (const std::string& id : list) {
+    const rancha::Item* item = find(id);
+    if (!item) continue;
+    bool inside = false;
+    bool root = false;
+    importedFolderState(*item, &inside, &root);
+    if (inside)
+      return QStringLiteral("Items in an imported folder can only be deleted with DELETE.");
+  }
+  // The imported folder itself: remember which sources to stop watching once it leaves the library.
+  std::vector<std::string> importedRoots;
+  for (const std::string& id : list) {
+    const rancha::Item* item = find(id);
+    if (!item) continue;
+    bool inside = false;
+    bool root = false;
+    importedFolderState(*item, &inside, &root);
+    if (root) importedRoots.push_back(id);
+  }
   // Everything below a chosen collection leaves the library as well.
   std::vector<std::string> allIds = list;
   for (const std::string& id : list) {
@@ -4602,6 +4852,9 @@ QString LibraryModel::removeItems(const QStringList& ids) {
       groupTagAssignments_.remove(QString::fromStdString(id));
       markManifestItemDeleted(id);
     }
+    // A removed imported folder must not be watched (and re-imported) any more.
+    for (const std::string& id : importedRoots)
+      if (const rancha::Item* item = find(id)) detachImportedSourceForItem(*item);
     QString tagsError;
     saveFolderTags(&tagsError);
     refresh();
@@ -4708,15 +4961,17 @@ QString LibraryModel::deleteFiles(const QStringList& ids) {
   const QString appDataQ = QDir::cleanPath(QString::fromStdString(rancha::utf8Of(rancha::dataPaths().root)));
   auto protectedTarget = [&](const QString& path) {
     const QString clean = QDir::cleanPath(path);
+    const Qt::CaseSensitivity cs = rancha::kWindowsPaths ? Qt::CaseInsensitive : Qt::CaseSensitive;
+    const auto same = [&](const QString& a, const QString& b) { return a.compare(b, cs) == 0; };
     const auto under = [&](const QString& child, const QString& parent) {
-      const QString c = clean, p = parent;
-      return c.compare(p, rancha::kWindowsPaths ? Qt::CaseInsensitive : Qt::CaseSensitive) == 0 ||
-             rancha::isUnderFolder(c.toStdString(), p.toStdString());
+      return same(child, parent) || rancha::isUnderFolder(child.toStdString(), parent.toStdString());
     };
     if (clean.isEmpty()) return true;
-    if (under(trashDirQ, clean) || under(managedRootQ, clean) || under(appDataQ, clean)) return true;
-    if (under(clean, trashDirQ)) return true;
-    if (clean == QDir::rootPath() || clean == QDir::homePath()) return true;
+    // Never delete Rancha itself, Trash, the .data folder or one of their parent folders (the home folder).
+    if (under(managedRootQ, clean) || under(trashDirQ, clean) || under(appDataQ, clean)) return true;
+    // Never delete anything inside Trash or the app's own .data files.
+    if (under(clean, trashDirQ) || under(clean, appDataQ)) return true;
+    if (same(clean, QDir::rootPath()) || same(clean, QDir::homePath())) return true;
     return false;
   };
   trash_->load();

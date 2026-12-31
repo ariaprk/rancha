@@ -3,6 +3,7 @@
 #include "rancha/settings.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <optional>
 #include <cmath>
@@ -208,6 +209,20 @@ std::map<std::string, int> sectionCardSizeList(const json* value, const std::map
                                                   static_cast<double>(kCardSizeRange.max)));
   }
   return sizes;
+}
+
+// sidebarHiddenSectionList(): only the five built-in section ids, each once. An empty array is kept empty.
+std::vector<std::string> sidebarHiddenSectionList(const json* value, const std::vector<std::string>& fallback) {
+  if (!value || !value->is_array()) return fallback;
+  static constexpr std::array<const char*, 5> known{"games", "reading", "video", "apps", "music"};
+  std::vector<std::string> ids;
+  for (const json& entry : *value) {
+    if (!entry.is_string()) continue;
+    const auto& id = entry.get_ref<const std::string&>();
+    if (std::find(std::begin(known), std::end(known), id) == std::end(known)) continue;
+    if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+  }
+  return ids;
 }
 
 // musicSortValue(): an older file may hold null (the folder's own order, no longer offered).
@@ -434,6 +449,7 @@ Settings sanitizeSettings(const json& raw, const Settings& base) {
   s.viewMode = pick(f("viewMode"), {"covers", "compact", "list"}, base.viewMode);
   s.sectionViewModes = sectionViewModeList(f("sectionViewModes"), base.sectionViewModes);
   s.sectionCardSizes = sectionCardSizeList(f("sectionCardSizes"), base.sectionCardSizes);
+  s.sidebarHiddenSections = sidebarHiddenSectionList(f("sidebarHiddenSections"), base.sidebarHiddenSections);
   s.sort = pick(f("sort"), {"custom", "name", "nameDesc", "added", "addedOld", "opened", "type", "played", "store"}, base.sort);
   s.motion = pick(f("motion"), {"full", "subtle", "off"}, base.motion);
   s.sidebarCollapsed = boolean(f("sidebarCollapsed"), base.sidebarCollapsed);
@@ -626,6 +642,7 @@ ordered_json toJson(const Settings& s) {
   // Qt app only: layout and cover size saved per sidebar tab.
   out["sectionViewModes"] = s.sectionViewModes;
   out["sectionCardSizes"] = s.sectionCardSizes;
+  out["sidebarHiddenSections"] = s.sidebarHiddenSections;
   return out;
 }
 
