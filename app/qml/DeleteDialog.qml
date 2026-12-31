@@ -3,22 +3,23 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// "Delete …?": the safe button (Cancel) has the keyboard focus, so pressing Enter by accident deletes nothing.
-// Only library entries are removed, never the files. Port of the Electron app's ConfirmDialog.tsx (delete and
-// bulk delete in App.tsx).
+// "DELETE …?": the destructive confirmation. Cancel has the keyboard focus so pressing Enter by accident
+// deletes nothing. The actual files are moved to Rancha's Trash (kept for 30 days) and then permanently deleted.
 Popup {
+  id: root
+  signal done()
   onAboutToShow: SoundBridge.play("open")
   onAboutToHide: SoundBridge.play("close")
-  id: root
   modal: true
   focus: true
   closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
   anchors.centerIn: Overlay.overlay
-  width: 460
+  width: 480
   padding: 20
 
   property var ids: []
   property int hidden: 0      // items inside the chosen collections that are not chosen themselves
+  property var preview: ({ files: 0, sizeText: "0 B", missing: 0, collections: 0, items: 0 })
   property string heading: ""
   property bool busy: false
   property string error: ""
@@ -27,8 +28,9 @@ Popup {
     ids = LibraryModel.deletable(itemIds)  // the main sections are kept
     if (ids.length === 0) return
     hidden = LibraryModel.countHidden(ids)
-    heading = ids.length === 1 ? "Delete “" + LibraryModel.itemById(ids[0]).name + "”?"
-                               : "Delete " + ids.length + " items?"
+    preview = LibraryModel.previewDelete(ids)
+    heading = ids.length === 1 ? "DELETE “" + LibraryModel.itemById(ids[0]).name + "”?"
+                               : "DELETE " + ids.length + " items?"
     error = ""
     busy = false
     open()
@@ -40,14 +42,18 @@ Popup {
 
   contentItem: ColumnLayout {
     spacing: 10
-    Text {
-      text: root.heading
-      color: ThemeBridge.text
-      font.family: ThemeBridge.fontBold
-      font.weight: Font.Bold
-      font.pixelSize: 18
-      elide: Text.ElideRight
-      Layout.fillWidth: true
+    RowLayout {
+      spacing: 8
+      Icon { name: "trash"; size: 20; color: "#ff7b7b" }
+      Text {
+        Layout.fillWidth: true
+        text: root.heading
+        color: ThemeBridge.text
+        font.family: ThemeBridge.fontBold
+        font.weight: Font.Bold
+        font.pixelSize: 18
+        elide: Text.ElideRight
+      }
     }
     Text {
       visible: root.hidden > 0
@@ -59,27 +65,47 @@ Popup {
       Layout.fillWidth: true
     }
     Text {
-      text: "This only removes entries from your library. Your actual files, games and videos are never touched."
+      Layout.fillWidth: true
+      visible: root.preview.files > 0 || root.preview.collections > 0
+      text: (root.preview.files > 0
+             ? root.preview.files + (root.preview.files === 1 ? " file" : " files") + " (" + root.preview.sizeText + ")"
+             : "No files on disk")
+            + (root.preview.collections > 0 ? " · " + root.preview.collections + (root.preview.collections === 1 ? " folder" : " folders") : "")
+      color: ThemeBridge.text
+      font.pixelSize: 13
+      wrapMode: Text.WordWrap
+    }
+    Text {
+      Layout.fillWidth: true
+      text: "This is not a library-only removal. The actual files are moved out of their place into Rancha's hidden Trash folder, "
+            + "and are permanently deleted from your computer after 30 days. You can restore them from Settings › Trash during that time."
       color: ThemeBridge.textDim
+      font.pixelSize: 13
+      wrapMode: Text.WordWrap
+    }
+    Text {
+      visible: root.error !== ""
+      text: root.error
+      color: "#ff6b6b"
       font.pixelSize: 13
       wrapMode: Text.WordWrap
       Layout.fillWidth: true
     }
-    Text { visible: root.error !== ""; text: root.error; color: "#ff6b6b"; font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     RowLayout {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
       RButton { id: cancelButton; text: "Cancel"; enabled: !root.busy; onClicked: root.close() }
       RButton {
-        text: root.busy ? "Working…" : "Delete"
+        text: root.busy ? "Working…" : "DELETE"
         enabled: !root.busy
         danger: true
         onClicked: {
           root.busy = true
-          const problem = LibraryModel.deleteItems(root.ids)
+          const problem = LibraryModel.deleteFiles(root.ids)
           root.busy = false
           if (problem !== "") { root.error = problem; return }
           LibraryModel.clearSelection()
+          root.done()
           root.close()
         }
       }

@@ -1,6 +1,8 @@
 #pragma once
 #include <QAbstractListModel>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -25,6 +27,7 @@
 #include "rancha/game_stats.h"
 #include "rancha/item.h"
 #include "rancha/item_repository.h"
+#include "rancha/library_files.h"
 #include "rancha/library_query.h"
 #include "rancha/library_view.h"
 #include "rancha/nav_history.h"
@@ -82,6 +85,18 @@ class LibraryModel : public QAbstractListModel {
   Q_PROPERTY(QStringList selectedIds READ selectedIds NOTIFY selectionChanged)  // in the order shown
   Q_PROPERTY(int hiddenCount READ hiddenCount NOTIFY hiddenChanged)              // hidden launchable items
   Q_PROPERTY(QStringList runningItemIds READ runningItemIds NOTIFY runningChanged)  // games started by Rancha
+  // ---- file management, Trash, folder sync status and activity log
+  Q_PROPERTY(QVariantList trashEntries READ trashEntries NOTIFY trashChanged)
+  Q_PROPERTY(int trashCount READ trashCount NOTIFY trashChanged)
+  Q_PROPERTY(QString trashSizeText READ trashSizeText NOTIFY trashChanged)
+  Q_PROPERTY(QString trashRoot READ trashRoot CONSTANT)
+  Q_PROPERTY(QString managedRootPath READ managedRootPath CONSTANT)
+  Q_PROPERTY(QVariantList syncSourceList READ syncSourceList NOTIFY syncStatusChanged)
+  Q_PROPERTY(QString syncSummary READ syncSummary NOTIFY syncStatusChanged)
+  Q_PROPERTY(bool syncRunning READ syncRunning NOTIFY syncStatusChanged)
+  Q_PROPERTY(QVariantList activityLogList READ activityLogList NOTIFY activityLogChanged)
+  Q_PROPERTY(bool canUndoFileOperation READ canUndoFileOperation NOTIFY fileUndoChanged)
+  Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY fileUndoChanged)
 
  public:
   enum Roles {
@@ -270,7 +285,29 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QVariantList hiddenItems() const;  // [{key, name, target, store, cover, itemId}]
   Q_INVOKABLE QStringList deletable(const QStringList& ids) const;  // without the main sections
   Q_INVOKABLE int countHidden(const QStringList& ids) const;        // items below them that are not chosen themselves
-  Q_INVOKABLE QString deleteItems(const QStringList& ids);
+  Q_INVOKABLE QString deleteItems(const QStringList& ids);  // library entry only (alias of removeItems)
+  // ---- real file management: Remove (library entry only), DELETE (move to 30-day Trash), Trash, undo
+  Q_INVOKABLE QString removeItems(const QStringList& ids);
+  Q_INVOKABLE QString deleteFiles(const QStringList& ids);
+  Q_INVOKABLE QVariantMap previewDelete(const QStringList& ids) const;
+  Q_INVOKABLE QString restoreTrash(const QString& entryId);
+  Q_INVOKABLE QString emptyTrash();
+  Q_INVOKABLE void purgeTrash();  // removes entries older than 30 days
+  Q_INVOKABLE QString renameFile(const QString& id, const QString& newName);
+  Q_INVOKABLE QString moveFileTo(const QString& id, const QString& destinationFolder);
+  Q_INVOKABLE QString undoFileOperation();
+  Q_INVOKABLE QString setSourceIgnorePatterns(const QString& root, const QStringList& patterns);
+  Q_INVOKABLE QVariantList trashEntries() const;
+  Q_INVOKABLE int trashCount() const;
+  Q_INVOKABLE QString trashSizeText() const;
+  Q_INVOKABLE QString trashRoot() const;
+  Q_INVOKABLE QString managedRootPath() const;
+  Q_INVOKABLE QVariantList syncSourceList() const;
+  Q_INVOKABLE QString syncSummary() const;
+  Q_INVOKABLE bool syncRunning() const { return syncRunning_; }
+  Q_INVOKABLE QVariantList activityLogList() const { return activityLog_; }
+  Q_INVOKABLE bool canUndoFileOperation() const { return !undoStack_.isEmpty(); }
+  Q_INVOKABLE QString undoLabel() const;
   // ---- sidebar collections (only custom top-level collections; the five main sections are protected)
   Q_INVOKABLE QString createSection(const QString& name);
   Q_INVOKABLE QString renameSection(const QString& id, const QString& name);
@@ -342,6 +379,10 @@ class LibraryModel : public QAbstractListModel {
   void statusChanged();
   void selectionChanged();
   void hiddenChanged();   // the hidden list changed (hide, unhide, or the list was loaded)
+  void trashChanged();
+  void syncStatusChanged();
+  void activityLogChanged();
+  void fileUndoChanged();
   void runningChanged();  // a game started or closed
   void bigPictureChanged();  // a favorite or another field Big Picture shows changed
   void foldersToScan(const QStringList& paths);  // dropped or picked folders: ask what they hold first
@@ -420,12 +461,18 @@ class LibraryModel : public QAbstractListModel {
     bool wrap = false;
     QString wrapName;
     QString emulator;
+    QString volumeId;
+    QStringList ignorePatterns;
   };
   struct SyncScanResult {
     SyncSource source;
     std::optional<rancha::FolderScan> scan;
+    rancha::files::SourceManifest manifest;
+    std::vector<rancha::files::ScanEntry> scanEntries;
+    rancha::files::ManifestMatch match;
     QString problem;
     bool missing = false;
+    bool unplugged = false;
   };
   void rememberImportedFolder(const FolderImport::ImportSource& source, const std::optional<std::string>& parentId,
                               const std::unordered_set<std::string>& beforeChildren);
@@ -437,7 +484,23 @@ class LibraryModel : public QAbstractListModel {
   QString findRelocatedRoot(const SyncSource& source) const;
   bool relocateSyncSource(int sourceIndex, const QString& newRoot);
   void finishFolderSync(const std::shared_ptr<std::vector<SyncScanResult>>& results);
-  bool applyFolderSync(const SyncSource& source, const rancha::FolderScan& scan);
+  bool applyFolderSync(const SyncSource& source, const rancha::FolderScan& scan,
+                       const std::vector<rancha::files::ScanEntry>& scanEntries,
+                       rancha::files::SourceManifest& manifest, const rancha::files::ManifestMatch& match);
+  void ensureManagedSource(const QString& root, const QString& parentId);
+  void refreshTrashState();
+  QString snapshotFor(const std::string& itemId) const;
+  QString restoreSnapshot(const QString& snapshot, QString* error);
+  void pushUndo(const QJsonObject& operation);
+  void loadUndoStack();
+  void saveUndoStack() const;
+  void loadActivityLog();
+  void saveActivityLog() const;
+  void addActivity(const QString& kind, const QString& text);
+  void rewriteManifestsForPath(const QString& oldPath, const QString& newPath, const QString& newName = {});
+  void markManifestItemDeleted(const std::string& itemId);
+  void restoreManifestItem(const std::string& itemId, const QString& targetPath);
+  std::unique_ptr<rancha::files::TrashStore> trash_;
   QList<SyncSource> syncSources_;
   QFileSystemWatcher* syncWatcher_ = nullptr;
   QTimer* syncTimer_ = nullptr;
@@ -446,6 +509,9 @@ class LibraryModel : public QAbstractListModel {
   QSet<QString> syncPendingRoots_;
   QThreadPool syncPool_;
   bool syncRunning_ = false;
+  QVariantList activityLog_;
+  QJsonArray undoStack_;
+  QString lastSyncText_;
 
   // ---- folder tags and game group tags (folder-tags.json)
   void loadFolderTags();

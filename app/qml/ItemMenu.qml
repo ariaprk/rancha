@@ -10,7 +10,10 @@ RMenu {
   signal editRequested(string id)
   signal moveRequested(var ids)
   signal copyRequested(var ids)
+  signal removeRequested(var ids)
   signal deleteRequested(var ids)
+  signal renameFileRequested(string id)
+  signal moveFileRequested(string id)
   signal tagRequested(var ids, string mode)
   signal groupTagRequested(var ids, string folderId)
   signal launchRequested(string id)
@@ -18,7 +21,7 @@ RMenu {
   signal locateRequested(string id, bool folder)  // a missing item: choose its new place
   signal fetchMetadataRequested(var ids)
 
-  property var entries: []  // [{label, hint, run, separator, danger}]
+  property var entries: []  // [{label, hint, run, separator, danger, tone, icon}]
 
   // Right-clicking something that is part of a multi-selection acts on all of them.
   function popupFor(row) {
@@ -36,6 +39,7 @@ RMenu {
 
   function itemEntries(item) {
     const list = []
+    const fileBacked = item.isFolder || item.kind === "audio" || item.kind === "video" || item.kind === "readable"
     if (item.isFolder) list.push({ label: "Open", run: () => LibraryModel.open(item.id) })
     else {
       if (item.storeNotInstalled) list.push({
@@ -58,6 +62,10 @@ RMenu {
     }
     if (LibraryModel.flat) list.push({ label: "Show in its folder", run: () => LibraryModel.showInFolder(item.id) })
     list.push({ label: "Edit…", run: () => root.editRequested(item.id) })
+    if (!item.protected && fileBacked && (item.target || "") !== "" && !item.missing) {
+      list.push({ label: "Rename file…", icon: "edit", run: () => root.renameFileRequested(item.id) })
+      list.push({ label: "Move file to…", icon: "folder", run: () => root.moveFileRequested(item.id) })
+    }
     if (!item.isFolder && MetadataBridge.sources(String(item.kind || "")).length > 0)
       list.push({ label: "Fetch metadata", run: () => root.fetchMetadataRequested([item.id]) })
     if (!item.isFolder) {
@@ -84,7 +92,9 @@ RMenu {
     }
     if (!item.protected) {
       list.push(separator)
-      list.push({ label: "Delete…", danger: true, run: () => root.deleteRequested([item.id]) })
+      list.push({ label: "Remove", icon: "eyeOff", tone: "remove", run: () => root.removeRequested([item.id]) })
+      if (fileBacked)
+        list.push({ label: "DELETE", icon: "trash", tone: "danger", run: () => root.deleteRequested([item.id]) })
     }
     return list
   }
@@ -128,7 +138,15 @@ RMenu {
     )
     if (hideable.length > 0)
       list.push({ label: hideable.length === 1 ? "Hide" : "Hide " + hideable.length + " games", run: () => root.hideRequested(hideable) })
-    if (info.deletable.length > 0) list.push({ label: "Delete…", danger: true, run: () => root.deleteRequested(info.deletable) })
+    if (info.deletable.length > 0) {
+      list.push({ label: "Remove", icon: "eyeOff", tone: "remove", run: () => root.removeRequested(info.deletable) })
+      const fileBacked = info.deletable.filter(id => {
+        const item = LibraryModel.itemById(id)
+        return item && (item.isFolder || item.kind === "audio" || item.kind === "video" || item.kind === "readable")
+      })
+      if (fileBacked.length > 0)
+        list.push({ label: "DELETE", icon: "trash", tone: "danger", run: () => root.deleteRequested(fileBacked) })
+    }
     list.push(separator)
     list.push({ label: "Clear selection", run: () => LibraryModel.clearSelection() })
     return list
@@ -141,6 +159,8 @@ RMenu {
       separator: modelData.separator === true
       text: modelData.label
       danger: modelData.danger === true
+      tone: modelData.tone || ""
+      iconName: modelData.icon || ""
       hint: modelData.hint || ""
       onTriggered: if (modelData.run) modelData.run()
     }

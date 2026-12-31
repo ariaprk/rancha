@@ -27,7 +27,7 @@ class Error : public std::runtime_error {
 };
 
 /// The newest database version this app understands (same number as the Electron app).
-inline constexpr int kLatestVersion = 11;
+inline constexpr int kLatestVersion = 12;
 
 /// One prepared SQL statement. Bind values (positions start at 1), then call step().
 class Statement {

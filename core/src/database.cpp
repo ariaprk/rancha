@@ -192,6 +192,11 @@ const std::vector<Migration>& migrations() {
         db.exec("CREATE INDEX idx_items_parent ON items(parent_id)");
         db.exec("CREATE INDEX idx_items_parent_order ON items(parent_id, sort_order)");
       },
+      // Version 12: file lifecycle (available / missing / unplugged / moved / deleted) and when a file went missing.
+      [](Database& db) {
+        db.exec("ALTER TABLE items ADD COLUMN file_state TEXT NOT NULL DEFAULT 'available';");
+        db.exec("ALTER TABLE items ADD COLUMN missing_since INTEGER;");
+      },
   };
   return list;
 }
@@ -335,7 +340,7 @@ int Database::version() {
 
 void Database::migrate() {
   const auto& steps = migrations();
-  static_assert(kLatestVersion == 11);
+  static_assert(kLatestVersion == 12);
   const int current = version();
   if (current > static_cast<int>(steps.size())) {
     throw Error("This library was created by a newer version of the app (database version " + std::to_string(current) +

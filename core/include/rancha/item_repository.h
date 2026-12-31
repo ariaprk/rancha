@@ -26,6 +26,7 @@ using Change = std::optional<Nullable>;
 
 /// A new item (NewItemInput).
 struct NewItem {
+  std::optional<std::string> id;        // none = a fresh random UUID
   std::optional<std::string> parentId;  // none = top level
   ItemKind kind = ItemKind::Collection;
   std::string name;
@@ -37,6 +38,9 @@ struct NewItem {
   std::optional<std::string> wallpaperFile;
   std::optional<std::string> emulator;
   std::optional<std::string> core;
+  bool isFavorite = false;
+  bool isDone = false;
+  std::string fileState = "available";
 };
 
 /// What to change in an item (ItemPatch). Only the fields present change.
@@ -50,6 +54,16 @@ struct ItemPatch {
   Change wallpaperFile;
   Change emulator;
   Change core;
+};
+
+/// One file-system driven change (sync, rename, move, trash), applied atomically with the others.
+struct FileRecordUpdate {
+  std::string id;
+  std::optional<std::string> name;
+  std::optional<std::string> target;
+  std::optional<std::string> parentId;
+  std::optional<std::string> fileState;       // missing | unplugged | moved | available ...
+  std::optional<std::int64_t> missingSince;   // 0 clears it
 };
 
 struct UpdateResult {
@@ -145,6 +159,9 @@ class ItemRepository {
   int removeTagMany(const std::vector<std::string>& ids, const std::string& tag);
   int moveMany(const std::vector<std::string>& ids, const std::optional<std::string>& newParentId);
   DeleteResult deleteMany(const std::vector<std::string>& ids);
+  int updateFileRecords(const std::vector<FileRecordUpdate>& updates);
+  int setFileStates(const std::vector<std::string>& ids, const std::string& state,
+                    std::optional<std::int64_t> missingSince = std::nullopt);
   void moveWithinFolder(const std::string& id, ReorderDirection direction);
   int placeMany(const std::vector<std::string>& ids, const std::optional<std::string>& beforeId);
 

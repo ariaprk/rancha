@@ -81,7 +81,7 @@ Doc caveat: most UI behaviour was only verified in a headless test browser, neve
 [ ] Item form: name, location (Browse / Folder for comics), description, tags (comma separated), cover (placeholder color or image), wallpaper (games only), "Run with" (games). Edit via right-click, F2.
 [ ] Cover: Choose image (PNG/JPG/BMP; webp not supported originally), Ctrl+V paste, drop picture on cover box -> crop step 2:3 (drag, zoom slider/wheel up to 4x, Fill/Fit, rule of thirds; output 600x900 JPEG; dropped/pasted downsized to 1400 px). Transparent PNG gets black background. Re-crop needs picking again (originals not kept). "Remove image" restores auto first page. "Choose a page from the book" thumbnails grid -> crop.
 [ ] Edit dialog for songs: read-only "From the file's tags" section.
-[ ] Delete: Delete key/right-click, confirmation; deleting collection deletes everything inside + its cover copies; real files never touched; warns about hidden items inside.
+[ ] Remove (library-only) and DELETE (real files moved to the 30-day Trash with confirmation); deleting a collection also covers everything inside + its cover copies; warns about hidden items inside.
 [ ] Move: right-click "Move to..." dialog, drag onto folder/sidebar/breadcrumb; cycles refused; Move earlier/later (swap with neighbour, folders included).
 [ ] Done: "Mark as watched / read / completed" (word by kind; collections "Mark everything inside as done"); reading to last page auto-marks read. Un-mark by hand.
 [ ] Favorites toggle (also bulk). Tags case-insensitive, replace on edit.

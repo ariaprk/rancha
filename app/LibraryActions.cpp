@@ -50,6 +50,8 @@
 #include "SongListModel.h"
 #include "ThemeBridge.h"
 #include "rancha/folder_watch.h"
+#include "rancha/file_identity.h"
+#include "rancha/library_files.h"
 #include "rancha/game_options.h"
 #include "rancha/big_picture.h"
 #include "rancha/cover.h"
@@ -1212,10 +1214,59 @@ void LibraryModel::addFiles(const QList<QUrl>& files) {
   }
   QTimer::singleShot(0, this, [this, localFiles] { emit filesImported(localFiles); });  // after the import
   QStringList folders;
-  std::vector<rancha::NewItem> toAdd;
   int unsupported = 0;
   std::optional<std::string> parentId;
   if (viewType_ == rancha::ViewType::Folder && !currentId_.empty() && find(currentId_)) parentId = currentId_;
+  if (!repo_) {
+    QStringList picked;
+    for (const auto& url : files) {
+      const QString path = localPath(url);
+      if (path.isEmpty()) continue;
+      if (QFileInfo(path).isDir()) picked << path;
+    }
+    if (!picked.isEmpty()) emit foldersToScan(picked);
+    else setStatus(notOpen());
+    return;
+  }
+  int added = 0, duplicates = 0, moved = 0;
+  QStringList problems;
+  QStringList managedSections;  // root + parent id pairs kept in a parallel list
+  QStringList managedRoots;
+  QStringList managedParents;
+  const QString managedRootQ = QString::fromStdString(rancha::utf8Of(rancha::files::managedRoot()));
+  const auto managedRootClean = QDir::cleanPath(managedRootQ);
+  auto sectionForKind = [](rancha::ItemKind kind) -> QString {
+    switch (kind) {
+      case rancha::ItemKind::Audio: return QStringLiteral("music");
+      case rancha::ItemKind::Video: return QStringLiteral("video");
+      case rancha::ItemKind::Readable: return QStringLiteral("reading");
+      case rancha::ItemKind::Launchable: return QStringLiteral("games");
+      default: return QString();
+    }
+  };
+  auto insideWatchedRoot = [this](const QString& path) {
+    for (const SyncSource& source : syncSources_) {
+      if (!source.root.isEmpty() && rancha::isUnderFolder(path.toStdString(), source.root.toStdString())) return true;
+    }
+    return false;
+  };
+  auto duplicatePathInLibrary = [this](const QString& path) -> QString {
+    const std::string p = path.toStdString();
+    const QString key = QString::fromStdString(rancha::pathKey(p));
+    const rancha::PathInfo info = rancha::pathInfoUtf8(p, true);
+    if (!info.exists || info.isDirectory) return {};
+    const std::string hash = rancha::partialFileHashUtf8(p);
+    if (hash.empty()) return {};
+    for (const rancha::Item& existing : items_) {
+      if (existing.kind == rancha::ItemKind::Collection || !existing.target || existing.target->empty()) continue;
+      if (rancha::pathKey(*existing.target) == key) continue;
+      const rancha::PathInfo other = rancha::pathInfoUtf8(*existing.target, true);
+      if (!other.exists || other.isDirectory || other.size != info.size) continue;
+      if (rancha::partialFileHashUtf8(*existing.target) == hash)
+        return QString::fromStdString(existing.name);
+    }
+    return {};
+  };
   for (const auto& url : files) {
     const QString path = localPath(url);
     if (path.isEmpty()) continue;
@@ -1223,49 +1274,92 @@ void LibraryModel::addFiles(const QList<QUrl>& files) {
       folders << path;
       continue;
     }
-    const std::string p = path.toStdString();
-    const auto kind = rancha::detectKind(p);
+    const std::string sourcePath = path.toStdString();
+    const auto kind = rancha::detectKind(sourcePath);
     if (!kind) {
       ++unsupported;
       continue;
     }
-    rancha::NewItem input;
-    input.parentId = parentId;
-    input.kind = *kind;
-    input.name = rancha::nameFromPath(p);
-    input.target = p;
-    toAdd.push_back(std::move(input));
-  }
-  if (!toAdd.empty() || unsupported > 0) {
-    if (!repo_) {
-      setStatus(notOpen());
-    } else {
-      int added = 0, duplicates = 0;
-      QString problem;
+    std::optional<std::string> itemParent = parentId;
+    const QString section = sectionForKind(*kind);
+    if (!itemParent && !section.isEmpty()) itemParent = section.toStdString();
+    QString finalPath = path;
+    const bool alreadyManaged = rancha::isUnderFolder(sourcePath, managedRootQ.toStdString());
+    const bool insideWatched = insideWatchedRoot(path);
+    if (!alreadyManaged && !insideWatched) {
+      // Check path and content before touching the user's file, so a duplicate is never moved into Rancha.
+      const QString sourceKey = QString::fromStdString(rancha::pathKey(sourcePath));
+      bool sourceAlready = false;
       try {
         auto existing = repo_->existingTargets();
-        for (const auto& input : toAdd) {
-          const std::string key = rancha::pathKey(*input.target);
-          if (!existing.insert(key).second) {
-            ++duplicates;
-            continue;
-          }
-          repo_->createItem(input);
-          ++added;
-        }
-      } catch (const std::exception& error) {
-        problem = QString::fromUtf8(error.what());
+        sourceAlready = existing.count(sourceKey.toStdString()) > 0;
+      } catch (const std::exception&) {
       }
-      if (added > 0) refresh();
-      QStringList parts;
-      if (added > 0) parts << QStringLiteral("Added %1 to %2.").arg(plural(added, "item", "items"), nameOrHome(parentId));
-      if (duplicates > 0)
-        parts << QStringLiteral("%1 already in the library.").arg(plural(duplicates, "was", "were"));
-      if (unsupported > 0) parts << QStringLiteral("%1 not supported.").arg(plural(unsupported, "file type is", "file types are"));
-      if (!problem.isEmpty()) parts << problem;
-      if (!parts.isEmpty()) setStatus(parts.join(QLatin1Char(' ')));
+      if (sourceAlready || !duplicatePathInLibrary(path).isEmpty()) {
+        ++duplicates;
+        continue;
+      }
+      std::string moveError;
+      const auto movedTo = rancha::files::importStandaloneFile(
+          rancha::pathFromUtf8(sourcePath), *kind, itemParent.value_or(std::string()), rancha::files::managedRoot(),
+          &moveError);
+      if (!movedTo) {
+        problems << QStringLiteral("Could not move %1 into Rancha: %2")
+                        .arg(QFileInfo(path).fileName(), QString::fromUtf8(moveError.c_str()));
+        continue;
+      }
+      finalPath = QString::fromStdString(rancha::utf8Of(*movedTo));
+      ++moved;
+      const QString root = QDir::cleanPath(QFileInfo(finalPath).absolutePath());
+      if (!managedRoots.contains(root)) {
+        managedRoots << root;
+        managedParents << (itemParent ? QString::fromStdString(*itemParent) : QString());
+      }
+    }
+    const QString key = QString::fromStdString(rancha::pathKey(finalPath.toStdString()));
+    bool already = false;
+    try {
+      auto existing = repo_->existingTargets();
+      already = existing.count(key.toStdString()) > 0;
+    } catch (const std::exception&) {
+    }
+    if (already) {
+      ++duplicates;
+      continue;
+    }
+    const QString sameContent = duplicatePathInLibrary(finalPath);
+    if (!sameContent.isEmpty()) {
+      ++duplicates;
+      continue;
+    }
+    rancha::NewItem input;
+    input.parentId = itemParent;
+    input.kind = *kind;
+    input.name = rancha::nameFromPath(finalPath.toStdString());
+    input.target = finalPath.toStdString();
+    input.fileState = "available";
+    try {
+      const rancha::Item created = repo_->createItem(input);
+      items_.push_back(created);
+      byId_.emplace(created.id, items_.size() - 1);
+      ++added;
+    } catch (const std::exception& error) {
+      problems << QString::fromUtf8(error.what());
     }
   }
+  // Files moved into the managed folder become watched sources, so renames/moves there keep their ids.
+  for (int i = 0; i < managedRoots.size(); ++i) ensureManagedSource(managedRoots[i], managedParents.value(i));
+  if (added > 0 || !problems.isEmpty()) {
+    refresh();
+    if (SongListModel* songs = SongListModel::instance()) songs->reload();
+  }
+  QStringList parts;
+  if (added > 0) parts << QStringLiteral("Added %1 to %2.").arg(plural(added, "item", "items"), nameOrHome(parentId));
+  if (moved > 0) parts << QStringLiteral("%1 organized in the Rancha folder.").arg(plural(moved, "file was", "files were"));
+  if (duplicates > 0) parts << QStringLiteral("%1 already in the library.").arg(plural(duplicates, "was", "were"));
+  if (unsupported > 0) parts << QStringLiteral("%1 not supported.").arg(plural(unsupported, "file type is", "file types are"));
+  for (const QString& problem : problems) parts << problem;
+  if (!parts.isEmpty()) setStatus(parts.join(QLatin1Char(' ')));
   if (!folders.isEmpty()) emit foldersToScan(folders);
 }
 
@@ -2330,19 +2424,7 @@ QString LibraryModel::unhideItems(const QStringList& keys) {
 }
 
 QString LibraryModel::deleteItems(const QStringList& ids) {
-  if (!repo_) return notOpen();
-  const auto list = toStd(deletable(ids));
-  if (list.empty()) return QStringLiteral("The main sections cannot be deleted.");
-  try {
-    const auto result = repo_->deleteMany(list);
-    if (covers_)
-      for (const auto& file : result.covers) covers_->remove(file);
-    refresh();
-    setStatus(QStringLiteral("Deleted %1.").arg(plural(result.deleted, "item", "items")));
-    return {};
-  } catch (const std::exception& error) {
-    return QString::fromUtf8(error.what());
-  }
+  return removeItems(ids);
 }
 
 bool LibraryModel::canReorder() const {
@@ -3050,6 +3132,7 @@ void LibraryModel::rememberImportedFolder(const FolderImport::ImportSource& inpu
   source.wrap = input.wrap;
   source.wrapName = QString::fromStdString(input.wrapName);
   source.emulator = QString::fromStdString(input.emulator);
+  source.volumeId = QString::fromStdString(rancha::volumeIdentityUtf8(source.root.toStdString()));
   // The one new collection made at the top of the import (the wrap folder, or the only new top folder).
   QStringList newCollections;
   for (const rancha::Item& item : items_) {
@@ -3062,6 +3145,7 @@ void LibraryModel::rememberImportedFolder(const FolderImport::ImportSource& inpu
   for (SyncSource& old : syncSources_) {
     if (old.root == source.root && old.content == source.content) {
       if (source.collectionId.isEmpty()) source.collectionId = old.collectionId;
+      if (source.ignorePatterns.isEmpty()) source.ignorePatterns = old.ignorePatterns;
       old = source;
       replaced = true;
       break;
@@ -3100,6 +3184,11 @@ void LibraryModel::loadSyncSources() {
             source.wrap = map.value(QStringLiteral("wrap")).toBool(false);
             source.wrapName = map.value(QStringLiteral("wrapName")).toString();
             source.emulator = map.value(QStringLiteral("emulator")).toString();
+            source.volumeId = map.value(QStringLiteral("volumeId")).toString();
+            if (source.volumeId.isEmpty() && QDir(source.root).exists())
+              source.volumeId = QString::fromStdString(rancha::volumeIdentityUtf8(source.root.toStdString()));
+            for (const QJsonValue& pattern : map.value(QStringLiteral("ignorePatterns")).toArray())
+              if (!pattern.toString().trimmed().isEmpty()) source.ignorePatterns << pattern.toString().trimmed();
             bool duplicate = false;
             for (const SyncSource& old : syncSources_) {
               if (old.root == source.root && old.content == source.content) { duplicate = true; break; }
@@ -3133,6 +3222,10 @@ bool LibraryModel::saveSyncSources(QString* error) {
       map[QStringLiteral("wrap")] = source.wrap;
       map[QStringLiteral("wrapName")] = source.wrapName;
       map[QStringLiteral("emulator")] = source.emulator;
+      map[QStringLiteral("volumeId")] = source.volumeId;
+      QJsonArray patterns;
+      for (const QString& pattern : source.ignorePatterns) patterns.append(pattern);
+      map[QStringLiteral("ignorePatterns")] = patterns;
       list.append(map);
     }
     QJsonObject root;
@@ -3307,6 +3400,35 @@ bool LibraryModel::relocateSyncSource(int sourceIndex, const QString& newRootRaw
   return true;
 }
 
+void LibraryModel::ensureManagedSource(const QString& root, const QString& parentId) {
+  const QString clean = cleanFolderPath(root);
+  if (clean.isEmpty()) return;
+  for (SyncSource& source : syncSources_) {
+    if (source.root == clean && source.content == QLatin1String("all")) {
+      if (source.parentId.isEmpty()) source.parentId = parentId;
+      QString error;
+      if (!saveSyncSources(&error)) qWarning("Could not save the watched folders: %s", qPrintable(error));
+      refreshFolderWatch();
+      queueSyncRoots({clean});
+      return;
+    }
+  }
+  SyncSource source;
+  source.root = clean;
+  source.rootId = folderIdentity(clean);
+  source.content = QStringLiteral("all");
+  source.parentId = parentId;
+  source.subfolders = true;
+  source.layout = QStringLiteral("flat");
+  source.wrap = false;
+  source.volumeId = QString::fromStdString(rancha::volumeIdentityUtf8(clean.toStdString()));
+  syncSources_.append(source);
+  QString error;
+  if (!saveSyncSources(&error)) qWarning("Could not save the watched folders: %s", qPrintable(error));
+  refreshFolderWatch();
+  queueSyncRoots({clean});
+}
+
 void LibraryModel::runPendingSync() {
   if (syncRunning_ || syncPendingRoots_.isEmpty() || !repo_ || syncSources_.isEmpty()) return;
   const QStringList roots = syncPendingRoots_.values();
@@ -3331,23 +3453,43 @@ void LibraryModel::runPendingSync() {
   if (!relocatedRoots.isEmpty()) emit foldersSynced(relocatedRoots);
   if (sources.empty()) return;
   syncRunning_ = true;
+  emit syncStatusChanged();
+  const QString manifestsDir = QString::fromStdString(rancha::utf8Of(rancha::files::manifestsFolder(rancha::dataPaths().root)));
   auto results = std::make_shared<std::vector<SyncScanResult>>();
-  syncPool_.start([this, sources, results] {
+  syncPool_.start([this, sources, results, manifestsDir] {
     for (const SyncSource& source : sources) {
       SyncScanResult result;
       result.source = source;
       try {
         const std::string rootPath = source.root.toStdString();
+        const auto manifestPath = rancha::pathFromUtf8(
+            (manifestsDir + QLatin1Char('/') +
+             QString::fromStdString(rancha::files::manifestKey(rootPath, source.content.toStdString())) +
+             QStringLiteral(".json"))
+                .toStdString());
+        result.manifest = rancha::files::loadManifest(manifestPath);
         std::error_code ec;
         if (!std::filesystem::is_directory(rancha::pathFromUtf8(rootPath), ec)) {
-          result.missing = true;  // an unplugged drive keeps its items
+          result.missing = true;  // an unplugged drive or a removed folder keeps its items
+          const auto parent = rancha::pathFromUtf8(rootPath).parent_path();
+          QString parentVolume = QString::fromStdString(rancha::volumeIdentityUtf8(rancha::utf8Of(parent)));
+          if (QString::fromStdString(rancha::volumeIdentityUtf8(rootPath)).isEmpty() && !source.volumeId.isEmpty() &&
+              parentVolume != source.volumeId)
+            result.unplugged = true;
+          if (parentVolume.isEmpty() && !source.volumeId.isEmpty()) result.unplugged = true;
         } else {
           rancha::ScanOptions options;
           options.content = rancha::scanContentFromString(source.content.toStdString());
           options.subfolders = true;  // always check subfolders in a watched folder
           options.allPrograms = source.allPrograms;
           options.gameFolders = source.gameFolders;
+          for (const QString& pattern : source.ignorePatterns) options.ignorePatterns.push_back(pattern.toStdString());
+          options.dirCache = &result.manifest.dirCache;
           result.scan = rancha::scanFolder(rootPath, options);
+          result.scanEntries = rancha::files::flattenScan(*result.scan);
+          result.match = rancha::files::matchManifest(result.manifest, result.scanEntries, true);
+          const std::string volume = rancha::volumeIdentityUtf8(rootPath);
+          if (!volume.empty()) result.manifest.volumeId = volume;
         }
       } catch (const std::exception& error) {
         result.problem = QString::fromUtf8(error.what());
@@ -3361,145 +3503,369 @@ void LibraryModel::runPendingSync() {
 
 void LibraryModel::finishFolderSync(const std::shared_ptr<std::vector<SyncScanResult>>& results) {
   syncRunning_ = false;
-  if (!repo_) return;
+  if (!repo_) {
+    emit syncStatusChanged();
+    return;
+  }
   QStringList changedRoots;
-  for (const SyncScanResult& result : *results) {
-    if (result.missing || !result.problem.isEmpty() || !result.scan) continue;
-    if (applyFolderSync(result.source, *result.scan) && !changedRoots.contains(result.source.root))
+  const std::int64_t now = rancha::files::nowMs();
+  const QString manifestsDir = QString::fromStdString(rancha::utf8Of(rancha::files::manifestsFolder(rancha::dataPaths().root)));
+  for (SyncScanResult& result : *results) {
+    if (!result.problem.isEmpty()) {
+      qWarning("Could not check the watched folder %s: %s", qPrintable(result.source.root), qPrintable(result.problem));
+      addActivity(QStringLiteral("sync-error"), QStringLiteral("Could not check %1: %2").arg(result.source.root, result.problem));
+      continue;
+    }
+    if (result.missing) {
+      // Never delete anything for a disconnected drive or a temporarily missing folder: mark the state instead.
+      const QString rootQ = cleanFolderPath(result.source.root);
+      const std::string root = rootQ.toStdString();
+      const QString state = result.unplugged ? QStringLiteral("unplugged") : QStringLiteral("missing");
+      std::vector<rancha::FileRecordUpdate> updates;
+      int stateChanges = 0;
+      try {
+        const auto all = repo_->listItems();
+        for (const rancha::Item& item : all) {
+          if (item.kind == rancha::ItemKind::Collection || !item.target || item.target->empty()) continue;
+          if (!rancha::isUnderFolder(*item.target, root)) continue;
+          if (item.fileState == state.toStdString()) continue;
+          rancha::FileRecordUpdate update;
+          update.id = item.id;
+          update.fileState = state.toStdString();
+          if (!item.missingSince || *item.missingSince <= 0) update.missingSince = item.missingSince.value_or(now);
+          updates.push_back(update);
+          ++stateChanges;
+        }
+        if (!updates.empty()) repo_->updateFileRecords(updates);
+      } catch (const std::exception& error) {
+        qWarning("Could not update missing states for %s: %s", qPrintable(result.source.root), error.what());
+      }
+      for (auto& entry : result.manifest.entries) {
+        if (entry.state == "deleted") continue;
+        entry.state = state.toStdString();
+        if (entry.missingSince <= 0) entry.missingSince = now;
+      }
+      result.manifest.root = root;
+      result.manifest.content = result.source.content.toStdString();
+      result.manifest.updatedAt = now;
+      const QString path = manifestsDir + QLatin1Char('/') +
+                           QString::fromStdString(rancha::files::manifestKey(root, result.source.content.toStdString())) +
+                           QStringLiteral(".json");
+      std::string error;
+      rancha::files::saveManifest(rancha::pathFromUtf8(path.toStdString()), result.manifest, &error);
+      if (stateChanges > 0) {
+        if (!changedRoots.contains(result.source.root)) changedRoots << result.source.root;
+        addActivity(result.unplugged ? QStringLiteral("unplugged") : QStringLiteral("missing"),
+                    result.unplugged
+                        ? QStringLiteral("%1 is not connected; %2 kept in the library").arg(result.source.root).arg(plural(stateChanges, "item", "items"))
+                        : QStringLiteral("%1 is missing; %2 kept in the library").arg(result.source.root).arg(plural(stateChanges, "item", "items")));
+      }
+      continue;
+    }
+    if (!result.scan) continue;
+    if (applyFolderSync(result.source, *result.scan, result.scanEntries, result.manifest, result.match) &&
+        !changedRoots.contains(result.source.root))
       changedRoots << result.source.root;
   }
+  lastSyncText_ = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
   refreshFolderWatch();
   if (!changedRoots.isEmpty()) emit foldersSynced(changedRoots);
+  emit syncStatusChanged();
   if (!syncPendingRoots_.isEmpty() && syncTimer_) syncTimer_->start(300);
 }
 
-bool LibraryModel::applyFolderSync(const SyncSource& source, const rancha::FolderScan& scan) {
-  if (!repo_ || scan.truncated) return false;  // a cut-off list cannot say what is gone
+bool LibraryModel::applyFolderSync(const SyncSource& source, const rancha::FolderScan& scan,
+                                   const std::vector<rancha::files::ScanEntry>& scanEntries,
+                                   rancha::files::SourceManifest& manifest,
+                                   const rancha::files::ManifestMatch& match) {
+  if (!repo_ || scan.truncated) return false;
   const QString rootQ = cleanFolderPath(source.root);
   const std::string root = rootQ.toStdString();
   if (root.empty()) return false;
   const rancha::ScanContent content = rancha::scanContentFromString(source.content.toStdString());
+  const bool treeLayout = source.layout != QLatin1String("flat");
+  const std::int64_t now = rancha::files::nowMs();
+  const QString manifestsDir = QString::fromStdString(rancha::utf8Of(rancha::files::manifestsFolder(rancha::dataPaths().root)));
+  struct PendingImport {
+    std::size_t scanIndex = 0;
+    int nextIndex = 0;
+    bool hasItem = false;
+  };
+  std::vector<rancha::FileRecordUpdate> updates;
+  bool changed = false;
 
-  // Every file the scan still finds under the root (noise files too, so they are not dropped while there).
-  std::unordered_set<std::string> scanKeys;
-  std::function<void(const std::vector<rancha::ScanNode>&)> collectScan = [&](const std::vector<rancha::ScanNode>& nodes) {
-    for (const rancha::ScanNode& node : nodes) {
-      if (node.kind == rancha::ItemKind::Collection) collectScan(node.children);
-      else if (node.target) scanKeys.insert(rancha::pathKey(*node.target));
+  // A fresh copy of the library, including items created below in this pass.
+  std::vector<rancha::Item> working;
+  std::unordered_map<std::string, std::size_t> indexById;
+  try {
+    working = repo_->listItems();
+  } catch (const std::exception& error) {
+    qWarning("Could not read the library during folder sync: %s", error.what());
+    return false;
+  }
+  for (std::size_t i = 0; i < working.size(); ++i) indexById.emplace(working[i].id, i);
+  auto findItem = [&](const std::string& id) -> const rancha::Item* {
+    const auto found = indexById.find(id);
+    return found == indexById.end() ? nullptr : &working[found->second];
+  };
+  auto addWorking = [&](const rancha::Item& item) {
+    indexById[item.id] = working.size();
+    working.push_back(item);
+  };
+  auto itemExists = [&](const std::string& id) { return indexById.count(id) > 0; };
+  auto isCollectionItem = [&](const std::string& id) -> bool {
+    const rancha::Item* item = findItem(id);
+    return item && item->kind == rancha::ItemKind::Collection;
+  };
+  auto effectiveParent = [&](const std::string& id) -> bool {
+    const rancha::Item* item = findItem(id);
+    return item && !rancha::isProtectedSection(item->id, item->parentId);
+  };
+
+  // Existing library files under this source root: adopted on the first manifest pass and used for parent inference.
+  std::unordered_map<std::string, std::string> pathItems;
+  for (const rancha::Item& item : working) {
+    if (item.kind == rancha::ItemKind::Collection || !item.target || item.target->empty()) continue;
+    if (!rancha::isUnderFolder(*item.target, root)) continue;
+    pathItems.emplace(rancha::pathKey(*item.target), item.id);
+  }
+
+  std::unordered_map<std::string, std::size_t> scanByRel;
+  for (std::size_t i = 0; i < scanEntries.size(); ++i)
+    scanByRel.emplace(rancha::pathKey(scanEntries[i].relativePath), i);
+
+  std::vector<rancha::files::ManifestEntry> next;
+  next.reserve(manifest.entries.size() + scanEntries.size());
+  std::vector<int> nextForScan(scanEntries.size(), -1);
+  std::vector<int> oldIndexForNext;
+  std::vector<bool> scanConsumed(scanEntries.size(), false);
+  std::unordered_set<std::string> claimed;
+  std::vector<PendingImport> pendingFiles;  // (scan index, next index) needing a new library item
+  int movedCount = 0, renamedCount = 0, missingCount = 0, duplicateCount = 0, newCount = 0, restoredCount = 0;
+
+  auto copyScanFields = [](rancha::files::ManifestEntry& entry, const rancha::files::ScanEntry& se) {
+    entry.relativePath = se.relativePath;
+    entry.absolutePath = se.absolutePath;
+    entry.kind = se.isDirectory ? "directory" : "file";
+    entry.scanName = se.name;
+    entry.info = se.info;
+    if (se.isDirectory) {
+      entry.info.exists = true;
+      entry.info.isDirectory = true;
+    } else {
+      entry.info.isDirectory = false;
+      if (!se.partialHash.empty()) entry.partialHash = se.partialHash;
     }
   };
-  collectScan(scan.nodes);
+  auto pushNext = [&](rancha::files::ManifestEntry entry, int oldIdx, int scanIdx) {
+    const int index = static_cast<int>(next.size());
+    next.push_back(std::move(entry));
+    oldIndexForNext.push_back(oldIdx);
+    if (scanIdx >= 0 && scanIdx < static_cast<int>(nextForScan.size())) nextForScan[static_cast<std::size_t>(scanIdx)] = index;
+    return index;
+  };
 
-  std::vector<const rancha::Item*> existingLeaves;
-  for (const rancha::Item& item : items_) {
-    if (item.kind == rancha::ItemKind::Collection || !item.target || item.target->empty()) continue;
-    if (!syncAllowsKind(content, item.kind)) continue;
-    if (!rancha::isUnderFolder(*item.target, root)) continue;
-    existingLeaves.push_back(&item);
-  }
-
-  std::vector<std::string> removeIds;
-  const std::string parentIdStd = source.parentId.toStdString();
-  std::unordered_set<std::string> affectedCollections;
-  for (const rancha::Item* item : existingLeaves) {
-    if (scanKeys.count(rancha::pathKey(*item->target))) continue;
-    removeIds.push_back(item->id);
-    // Ancestors that may become empty (never a main section or the folder the user added into).
-    std::optional<std::string> parent = item->parentId;
-    for (int guard = 0; parent && guard < 128; ++guard) {
-      if (!parentIdStd.empty() && *parent == parentIdStd) break;
-      const auto found = byId_.find(*parent);
-      if (found == byId_.end()) break;
-      const rancha::Item& collection = items_[found->second];
-      if (rancha::isProtectedSection(collection.id, collection.parentId)) break;
-      affectedCollections.insert(collection.id);
-      parent = collection.parentId;
-    }
-  }
-
-  bool changed = false;
-  if (!removeIds.empty()) {
-    try {
-      const rancha::DeleteResult deleted = repo_->deleteMany(removeIds);
-      if (covers_) {
-        for (const auto& file : deleted.covers) covers_->remove(file);
+  // Deleted (removed from the library, file left on disk) markers keep the file out of new imports.
+  for (std::size_t oi = 0; oi < manifest.entries.size(); ++oi) {
+    rancha::files::ManifestEntry old = manifest.entries[oi];
+    if (old.state == "deleted") {
+      const auto foundScan = scanByRel.find(rancha::pathKey(old.relativePath));
+      if (foundScan != scanByRel.end() && !scanConsumed[foundScan->second]) {
+        copyScanFields(old, scanEntries[foundScan->second]);
+        old.state = "deleted";
+        old.itemId.clear();
+        old.collectionId.clear();
+        old.missingSince = 0;
+        scanConsumed[foundScan->second] = true;
       }
-      for (const std::string& id : removeIds) groupTagAssignments_.remove(QString::fromStdString(id));
-      changed = changed || deleted.deleted > 0;
-    } catch (const std::exception& error) {
-      qWarning("Could not remove items gone from a watched folder: %s", error.what());
+      pushNext(std::move(old), static_cast<int>(oi), -1);
+      continue;
     }
+    if (old.state == "duplicate") {
+      const auto foundScan = scanByRel.find(rancha::pathKey(old.relativePath));
+      if (foundScan != scanByRel.end() && !scanConsumed[foundScan->second]) {
+        copyScanFields(old, scanEntries[foundScan->second]);
+        old.state = "duplicate";
+        old.itemId.clear();
+        scanConsumed[foundScan->second] = true;
+        pushNext(std::move(old), static_cast<int>(oi), -1);
+      } else {
+        old.state = "missing";
+        old.missingSince = old.missingSince > 0 ? old.missingSince : now;
+        pushNext(std::move(old), static_cast<int>(oi), -1);
+      }
+      continue;
+    }
+    const auto matchedNew = match.oldToNew.size() > oi ? match.oldToNew[oi] : std::nullopt;
+    if (!matchedNew || *matchedNew >= scanEntries.size()) {
+      // The file is gone from the source, but the library entry is kept and marked missing (safe/recoverable).
+      rancha::files::ManifestEntry e = old;
+      e.state = "missing";
+      if (e.missingSince <= 0) e.missingSince = now;
+      if (old.kind != "directory" && !old.itemId.empty()) {
+        const rancha::Item* item = findItem(old.itemId);
+        if (item) {
+          claimed.insert(old.itemId);
+          if (item->fileState != "missing" && item->fileState != "unplugged") {
+            rancha::FileRecordUpdate update;
+            update.id = old.itemId;
+            update.fileState = "missing";
+            update.missingSince = now;
+            updates.push_back(update);
+            ++missingCount;
+          }
+        }
+      }
+      pushNext(std::move(e), static_cast<int>(oi), -1);
+      continue;
+    }
+    const std::size_t ni = *matchedNew;
+    const rancha::files::ScanEntry& se = scanEntries[ni];
+    scanConsumed[ni] = true;
+    rancha::files::ManifestEntry e = old;
+    copyScanFields(e, se);
+    e.state = "available";
+    e.missingSince = 0;
+    const bool wasMissing = old.state == "missing" || old.state == "unplugged";
+    if (old.kind == "directory") {
+      // Collection mapping is resolved in the directory pass below.
+    } else {
+      bool hasItem = !old.itemId.empty() && itemExists(old.itemId);
+      if (!hasItem) {
+        const auto existing = pathItems.find(rancha::pathKey(se.absolutePath));
+        if (existing != pathItems.end() && !claimed.count(existing->second)) {
+          // Adopt the library item already pointing at this new path (for example after a rename).
+          e.itemId = existing->second;
+          claimed.insert(existing->second);
+          hasItem = true;
+        }
+      }
+      if (hasItem) {
+        claimed.insert(e.itemId);
+        const int nextIndex = pushNext(e, static_cast<int>(oi), static_cast<int>(ni));
+        pendingFiles.push_back({ni, nextIndex, true});  // existing item: update its record
+      } else {
+        e.itemId.clear();
+        const int nextIndex = pushNext(e, static_cast<int>(oi), static_cast<int>(ni));
+        pendingFiles.push_back({ni, nextIndex, false});  // item gone from DB: import again
+      }
+      (void)wasMissing;
+      continue;
+    }
+    pushNext(std::move(e), static_cast<int>(oi), static_cast<int>(ni));
   }
 
-  // Where the import put things. `parentId` is the collection that was open when the folder was added.
+  // Unmatched scan entries: adopt an existing item at the same path or import a new one.
+  std::vector<int> pendingScanEntries;
+  for (std::size_t ni = 0; ni < scanEntries.size(); ++ni) {
+    if (scanConsumed[ni]) continue;
+    const rancha::files::ScanEntry& se = scanEntries[ni];
+    rancha::files::ManifestEntry e;
+    copyScanFields(e, se);
+    e.autoName = true;
+    e.state = "available";
+    e.missingSince = 0;
+    e.itemId.clear();
+    e.collectionId.clear();
+    if (!se.isDirectory) {
+      const auto existing = pathItems.find(rancha::pathKey(se.absolutePath));
+      if (existing != pathItems.end() && !claimed.count(existing->second)) {
+        e.itemId = existing->second;
+        claimed.insert(existing->second);
+        if (const rancha::Item* item = findItem(existing->second)) e.autoName = item->name == se.name;
+        const int nextIndex = pushNext(std::move(e), -1, static_cast<int>(ni));
+        pendingFiles.push_back({ni, nextIndex, true});
+        continue;
+      }
+    }
+    const int nextIndex = pushNext(std::move(e), -1, static_cast<int>(ni));
+    pendingScanEntries.push_back(nextIndex);
+  }
+
+  // Where the import puts things (tree layout maps directories to collections, flat layout uses one folder).
   std::optional<std::string> importParent;
   if (!source.parentId.isEmpty()) {
-    if (byId_.count(parentIdStd)) importParent = parentIdStd;
+    if (itemExists(source.parentId.toStdString())) importParent = source.parentId.toStdString();
     else {
       const QString fallback = defaultSectionForContent(content);
-      if (!fallback.isEmpty() && byId_.count(fallback.toStdString())) importParent = fallback.toStdString();
-      else importParent = std::nullopt;
+      if (!fallback.isEmpty() && itemExists(fallback.toStdString())) importParent = fallback.toStdString();
     }
   }
-
-  // For the tree layout, remember which library collection holds which folder on disk, learned from the
-  // files already there (collections themselves have no target path).
-  const bool treeLayout = source.layout != QLatin1String("flat");
-  std::unordered_map<std::string, std::string> dirMap;
-  std::optional<std::string> rootCollectionCandidate;
-  const std::string rootKey = rancha::pathKey(root);
-  if (treeLayout) {
-    for (const rancha::Item* item : existingLeaves) {
-      if (!item->parentId) continue;
-      std::filesystem::path dir = rancha::pathFromUtf8(*item->target).parent_path();
-      std::string coll = *item->parentId;
-      for (int guard = 0; guard < 128 && !coll.empty(); ++guard) {
-        if (dir.empty()) break;
-        const std::string dirStr = rancha::utf8Of(dir);
-        const std::string dirKey = rancha::pathKey(dirStr);
-        if (dirKey == rootKey) {
-          if (!rootCollectionCandidate) rootCollectionCandidate = coll;
-          break;
-        }
-        if (!rancha::isUnderFolder(dirStr, root)) break;
-        if (!dirMap.count(dirKey)) dirMap.emplace(dirKey, coll);
-        const auto collIt = byId_.find(coll);
-        if (collIt == byId_.end()) break;
-        const rancha::Item& collection = items_[collIt->second];
-        if (!collection.parentId) break;
-        coll = *collection.parentId;
-        dir = dir.parent_path();
-      }
-    }
-  }
-
   auto findChildCollection = [&](const std::optional<std::string>& parent, const QString& name) -> std::optional<std::string> {
     if (name.trimmed().isEmpty()) return std::nullopt;
-    for (const rancha::Item& item : items_) {
+    for (const rancha::Item& item : working) {
       if (item.kind != rancha::ItemKind::Collection) continue;
       if (item.parentId != parent) continue;
-      if (QString::fromStdString(item.name).compare(name, Qt::CaseInsensitive) == 0)
-        return item.id;
+      if (QString::fromStdString(item.name).compare(name, Qt::CaseInsensitive) == 0) return item.id;
     }
     return std::nullopt;
   };
+  std::unordered_map<std::string, std::string> dirCollection;
+  if (treeLayout) {
+    // Infer the directory -> collection map from existing files' parent chains (works before the first manifest).
+    for (const rancha::Item& item : working) {
+      if (item.kind == rancha::ItemKind::Collection || !item.target || item.target->empty()) continue;
+      if (!rancha::isUnderFolder(*item.target, root) || !item.parentId) continue;
+      std::string rel = rancha::relativeToUtf8(*item.target, root);
+      if (rel.empty()) continue;
+      std::string dir;
+      const auto slash = rel.rfind('/');
+      if (slash != std::string::npos) dir = rel.substr(0, slash);
+      std::optional<std::string> coll = item.parentId;
+      for (int guard = 0; guard < 128 && coll && itemExists(*coll); ++guard) {
+        dirCollection.emplace(rancha::pathKey(dir), *coll);
+        if (dir.empty()) break;
+        const auto up = dir.rfind('/');
+        dir = up == std::string::npos ? std::string() : dir.substr(0, up);
+        const rancha::Item* parent = findItem(*coll);
+        if (!parent || !parent->parentId) {
+          coll.reset();
+          break;
+        }
+        coll = parent->parentId;
+      }
+    }
+    // Existing manifest directory entries know their collection too.
+    for (const rancha::files::ManifestEntry& entry : next) {
+      if (entry.kind == "directory" && !entry.collectionId.empty() && itemExists(entry.collectionId))
+        dirCollection.emplace(rancha::pathKey(entry.relativePath), entry.collectionId);
+    }
+  }
   auto findWrapper = [&]() -> std::optional<std::string> {
-    if (!source.collectionId.isEmpty() && byId_.count(source.collectionId.toStdString()))
+    if (!source.collectionId.isEmpty() && itemExists(source.collectionId.toStdString()))
       return source.collectionId.toStdString();
-    if (treeLayout && rootCollectionCandidate && byId_.count(*rootCollectionCandidate) &&
-        !rancha::isProtectedSection(*rootCollectionCandidate, items_[byId_[*rootCollectionCandidate]].parentId))
-      return rootCollectionCandidate;
+    if (treeLayout) {
+      const auto found = dirCollection.find(rancha::pathKey(std::string()));
+      if (found != dirCollection.end() && itemExists(found->second) && effectiveParent(found->second)) return found->second;
+    }
     if (source.wrap) {
-      if (auto found = findChildCollection(importParent, source.wrapName)) return found;
+      const QString wrapName =
+          source.wrapName.trimmed().isEmpty() ? QString::fromStdString(scan.rootName) : source.wrapName.trimmed();
+      if (auto found = findChildCollection(importParent, wrapName)) return found;
     }
     return std::nullopt;
   };
+  bool hasPendingFile = false;
+  for (const auto& pending : pendingFiles) {
+    const rancha::files::ScanEntry& se = scanEntries[pending.scanIndex];
+    if (!pending.hasItem && !se.isDirectory) {
+      hasPendingFile = true;
+      break;
+    }
+  }
+  for (const int index : pendingScanEntries) {
+    if (next[static_cast<std::size_t>(index)].kind != "directory") {
+      hasPendingFile = true;
+      break;
+    }
+  }
   std::optional<std::string> rootTarget;
   bool wrapperMissing = false;
+  const auto wrapper = findWrapper();
   if (treeLayout) {
     if (source.wrap) {
-      rootTarget = findWrapper();
-      if (!rootTarget) {
+      if (wrapper) rootTarget = wrapper;
+      else {
         wrapperMissing = true;
         rootTarget = importParent;
       }
@@ -3507,11 +3873,15 @@ bool LibraryModel::applyFolderSync(const SyncSource& source, const rancha::Folde
       rootTarget = importParent;
     }
   } else {
-    rootTarget = findWrapper();
-    if (!rootTarget) {
-      // Flat layout without a saved wrapper: the collection holding the existing items (or the add target).
-      for (const rancha::Item* item : existingLeaves) {
-        if (item->parentId) { rootTarget = item->parentId; break; }
+    if (wrapper) rootTarget = wrapper;
+    else {
+      for (const rancha::Item& item : working) {
+        if (item.kind == rancha::ItemKind::Collection || !item.target || item.target->empty()) continue;
+        if (!rancha::isUnderFolder(*item.target, root) || !item.parentId) continue;
+        if (isCollectionItem(*item.parentId)) {
+          rootTarget = *item.parentId;
+          break;
+        }
       }
       if (!rootTarget) {
         if (source.wrap) wrapperMissing = true;
@@ -3519,8 +3889,135 @@ bool LibraryModel::applyFolderSync(const SyncSource& source, const rancha::Folde
       }
     }
   }
+  if (wrapperMissing && source.wrap && hasPendingFile) {
+    try {
+      rancha::NewItem newWrapper;
+      newWrapper.parentId = importParent;
+      newWrapper.kind = rancha::ItemKind::Collection;
+      newWrapper.name = source.wrapName.trimmed().isEmpty() ? scan.rootName : source.wrapName.trimmed().toStdString();
+      const rancha::Item created = repo_->createItem(newWrapper);
+      rootTarget = created.id;
+      addWorking(created);
+      changed = true;
+    } catch (const std::exception& error) {
+      qWarning("Could not make the collection for a watched folder: %s", error.what());
+    }
+  }
+  if (treeLayout && rootTarget) {
+    dirCollection[rancha::pathKey(std::string())] = *rootTarget;
+    if (source.wrap && rootTarget != importParent) {
+      for (SyncSource& stored : syncSources_) {
+        if (stored.root == source.root && stored.content == source.content) stored.collectionId = QString::fromStdString(*rootTarget);
+      }
+    }
+  }
+  auto parentKeyOf = [](const std::string& relativePath) {
+    const auto slash = relativePath.rfind('/');
+    return slash == std::string::npos ? std::string() : relativePath.substr(0, slash);
+  };
 
-  // New ROM files of a watched folder get the same emulator and likely RetroArch core as the first import.
+  // Directory pass first (parents before children), then files use the completed directory -> collection map.
+  std::vector<std::size_t> directoryScans;
+  for (std::size_t ni = 0; ni < scanEntries.size(); ++ni) {
+    if (scanEntries[ni].isDirectory && nextForScan[ni] >= 0) directoryScans.push_back(ni);
+  }
+  std::sort(directoryScans.begin(), directoryScans.end(), [&](std::size_t a, std::size_t b) {
+    return scanEntries[a].depth < scanEntries[b].depth;
+  });
+  for (const std::size_t ni : directoryScans) {
+    const rancha::files::ScanEntry& se = scanEntries[ni];
+    const int index = nextForScan[ni];
+    rancha::files::ManifestEntry& e = next[static_cast<std::size_t>(index)];
+    if (!treeLayout) {
+      e.collectionId.clear();
+      e.itemId.clear();
+      e.state = "available";
+      continue;
+    }
+    const std::string parentRel = parentKeyOf(se.relativePath);
+    auto parentFound = dirCollection.find(rancha::pathKey(parentRel));
+    std::optional<std::string> parentColl = parentFound != dirCollection.end() ? std::optional<std::string>(parentFound->second) : rootTarget;
+    if (!parentColl || !itemExists(*parentColl)) parentColl = rootTarget ? rootTarget : importParent;
+    std::optional<std::string> collId;
+    if (!e.collectionId.empty() && isCollectionItem(e.collectionId)) collId = e.collectionId;
+    if (!collId) collId = findChildCollection(parentColl, QString::fromStdString(se.name));
+    const int oldIdx = oldIndexForNext[static_cast<std::size_t>(index)];
+    const std::string oldScanName = oldIdx >= 0 ? manifest.entries[static_cast<std::size_t>(oldIdx)].scanName : se.name;
+    if (!collId) {
+      try {
+        rancha::NewItem folder;
+        folder.parentId = parentColl;
+        folder.kind = rancha::ItemKind::Collection;
+        folder.name = se.name;
+        const rancha::Item created = repo_->createItem(folder);
+        collId = created.id;
+        addWorking(created);
+        changed = true;
+      } catch (const std::exception& error) {
+        qWarning("Could not create the collection for %s: %s", se.absolutePath.c_str(), error.what());
+        continue;
+      }
+    } else {
+      const rancha::Item* collection = findItem(*collId);
+      if (collection) {
+        bool needMove = false;
+        if (collection->name == oldScanName && se.name != oldScanName) {
+          try {
+            rancha::ItemPatch patch;
+            patch.name = se.name;
+            repo_->updateItem(*collId, patch);
+            changed = true;
+            renamedCount += 1;
+          } catch (const std::exception&) {
+          }
+        }
+        if (parentColl && collection->parentId != *parentColl && itemExists(*parentColl) && effectiveParent(*collId)) {
+          try {
+            repo_->moveItem(*collId, *parentColl);
+            needMove = true;
+            changed = true;
+            movedCount += 1;
+          } catch (const std::exception&) {
+          }
+        }
+        if (needMove) e.collectionId = *collId;
+      }
+    }
+    if (collId) {
+      e.collectionId = *collId;
+      e.itemId.clear();
+      dirCollection[rancha::pathKey(se.relativePath)] = *collId;
+    }
+  }
+
+  // Duplicate content from other manifests: a copy elsewhere in the library is not imported a second time.
+  std::vector<rancha::files::ManifestEntry> otherEntries;
+  const QDir manifestsDirObj(manifestsDir);
+  if (manifestsDirObj.exists()) {
+    const QFileInfoList files = manifestsDirObj.entryInfoList(QStringList{QStringLiteral("*.json")}, QDir::Files);
+    for (const QFileInfo& info : files) {
+      const auto other = rancha::files::loadManifest(rancha::pathFromUtf8(info.absoluteFilePath().toStdString()));
+      for (const auto& entry : other.entries) {
+        if (entry.kind == "file" && !entry.itemId.empty() && entry.state != "deleted" && !entry.partialHash.empty())
+          otherEntries.push_back(entry);
+      }
+    }
+  }
+  const QFileInfoList manifestsRoot = QDir(manifestsDir).entryInfoList(QStringList{QStringLiteral("*.json")}, QDir::Files);
+  Q_UNUSED(manifestsRoot);
+  for (const auto& entry : next) {
+    if (entry.kind == "file" && !entry.itemId.empty() && entry.state != "deleted" && !entry.partialHash.empty())
+      otherEntries.push_back(entry);
+  }
+  auto duplicateOf = [&](const rancha::files::ScanEntry& se) -> bool {
+    if (se.partialHash.empty()) return false;
+    for (const auto& entry : otherEntries) {
+      if (entry.absolutePath == se.absolutePath) continue;
+      if (entry.info.size == se.info.size && entry.partialHash == se.partialHash) return true;
+    }
+    return false;
+  };
+
   std::vector<std::string> syncCores;
   if (content == rancha::ScanContent::Roms && !source.emulator.isEmpty()) {
     const auto profiles = settingsEmulators();
@@ -3537,156 +4034,1350 @@ bool LibraryModel::applyFolderSync(const SyncSource& source, const rancha::Folde
       }
     }
   }
-  auto existingKeys = repo_->existingTargets();
-  auto buildImportNode = [&](const rancha::ScanNode& node, auto&& self) -> std::optional<rancha::ImportNode> {
-    if (node.kind != rancha::ItemKind::Collection) {
-      if (!node.suggested || !node.target || node.target->empty()) return std::nullopt;
-      const std::string key = rancha::pathKey(*node.target);
-      if (existingKeys.count(key)) return std::nullopt;
-      existingKeys.insert(key);
-      rancha::ImportNode out;
-      out.name = node.name;
-      out.kind = node.kind;
-      out.target = node.target;
-      if (content == rancha::ScanContent::Roms && !source.emulator.isEmpty()) {
-        out.emulator = source.emulator.toStdString();
-        if (!syncCores.empty()) out.core = rancha::likelyCore(*node.target, syncCores);
-      }
-      return out;
-    }
-    rancha::ImportNode folder;
-    folder.name = node.name;
-    folder.kind = rancha::ItemKind::Collection;
-    for (const rancha::ScanNode& child : node.children) {
-      if (auto imported = self(child, self)) folder.children.push_back(std::move(*imported));
-    }
-    if (folder.children.empty()) return std::nullopt;
-    return folder;
-  };
-  auto hasNewLeaf = [&](const std::vector<rancha::ScanNode>& nodes, auto&& self) -> bool {
-    for (const rancha::ScanNode& node : nodes) {
-      if (node.kind == rancha::ItemKind::Collection) {
-        if (self(node.children, self)) return true;
-      } else if (node.suggested && node.target && !node.target->empty() &&
-                 !existingKeys.count(rancha::pathKey(*node.target))) {
-        return true;
-      }
-    }
-    return false;
-  };
 
-  // A wrap folder that was removed (emptied) is made again when something new appears.
-  if (wrapperMissing && source.wrap && hasNewLeaf(scan.nodes, hasNewLeaf)) {
+  // File pass: update existing items and import new files.
+  for (const PendingImport& pending : pendingFiles) {
+    const rancha::files::ScanEntry& se = scanEntries[pending.scanIndex];
+    rancha::files::ManifestEntry& e = next[static_cast<std::size_t>(pending.nextIndex)];
+    const int oldIdx = oldIndexForNext[static_cast<std::size_t>(pending.nextIndex)];
+    const std::string oldScanName = oldIdx >= 0 ? manifest.entries[static_cast<std::size_t>(oldIdx)].scanName : se.name;
+    const rancha::Item* item = e.itemId.empty() ? nullptr : findItem(e.itemId);
+    if (pending.hasItem && item) {
+      bool need = false;
+      rancha::FileRecordUpdate update;
+      update.id = item->id;
+      if (!item->target || *item->target != se.absolutePath) {
+        update.target = se.absolutePath;
+        need = true;
+        ++movedCount;
+      }
+      if (item->name == oldScanName && se.name != oldScanName) {
+        update.name = se.name;
+        need = true;
+        ++renamedCount;
+      }
+      if (treeLayout) {
+        const std::string parentRel = parentKeyOf(se.relativePath);
+        const auto parentFound = dirCollection.find(rancha::pathKey(parentRel));
+        const std::optional<std::string> desired =
+            parentFound != dirCollection.end() ? std::optional<std::string>(parentFound->second) : rootTarget;
+        if (desired && itemExists(*desired) && item->parentId != *desired) {
+          update.parentId = *desired;
+          need = true;
+        }
+      }
+      if (item->fileState != "available" || item->missingSince) {
+        update.fileState = "available";
+        update.missingSince = 0;
+        need = true;
+        if (item->fileState == "missing" || item->fileState == "unplugged") ++restoredCount;
+      }
+      if (need) {
+        updates.push_back(update);
+        changed = true;
+      }
+      e.itemId = item->id;
+      e.state = "available";
+      e.missingSince = 0;
+      continue;
+    }
+    // A new file (or an old item whose database entry disappeared).
+    if (duplicateOf(se)) {
+      e.state = "duplicate";
+      e.itemId.clear();
+      ++duplicateCount;
+      continue;
+    }
+    std::optional<std::string> parentColl;
+    if (treeLayout) {
+      const auto found = dirCollection.find(rancha::pathKey(parentKeyOf(se.relativePath)));
+      parentColl = found != dirCollection.end() ? std::optional<std::string>(found->second) : rootTarget;
+    } else {
+      parentColl = rootTarget;
+    }
+    if (!parentColl || !itemExists(*parentColl)) parentColl = rootTarget ? rootTarget : importParent;
+    if (!parentColl || !itemExists(*parentColl)) {
+      e.state = "missing";
+      qWarning("Could not find a library folder for %s", se.absolutePath.c_str());
+      continue;
+    }
     try {
-      rancha::NewItem wrapper;
-      wrapper.parentId = importParent;
-      wrapper.kind = rancha::ItemKind::Collection;
-      wrapper.name = source.wrapName.trimmed().isEmpty() ? scan.rootName : source.wrapName.trimmed().toStdString();
-      const rancha::Item created = repo_->createItem(wrapper);
-      rootTarget = created.id;
+      rancha::NewItem input;
+      input.parentId = parentColl;
+      input.kind = se.kind;
+      input.name = se.name;
+      input.target = se.absolutePath;
+      input.fileState = "available";
+      if (content == rancha::ScanContent::Roms && !source.emulator.isEmpty()) {
+        input.emulator = source.emulator.toStdString();
+        if (!syncCores.empty()) input.core = rancha::likelyCore(se.absolutePath, syncCores);
+      }
+      const rancha::Item created = repo_->createItem(input);
+      addWorking(created);
+      e.itemId = created.id;
+      e.state = "available";
+      e.missingSince = 0;
+      e.autoName = true;
+      ++newCount;
       changed = true;
     } catch (const std::exception& error) {
-      qWarning("Could not make the collection for a watched folder: %s", error.what());
+      qWarning("Could not add %s from a watched folder: %s", se.absolutePath.c_str(), error.what());
+    }
+  }
+  // Unmatched scan entries that were directories only (no directory needs creating in flat layout).
+  for (const int index : pendingScanEntries) {
+    rancha::files::ManifestEntry& e = next[static_cast<std::size_t>(index)];
+    if (e.kind == "file" && e.itemId.empty() && e.state == "available") {
+      // already reported; keep entry so the next scan can retry.
     }
   }
 
-  std::unordered_map<std::string, std::vector<rancha::ImportNode>> newByParent;
-  auto parentKey = [](const std::optional<std::string>& parent) { return parent ? *parent : std::string(); };
-  if (!treeLayout) {
-    const std::string key = parentKey(rootTarget);
-    for (const rancha::ScanNode* leaf : rancha::scan::leavesOf(scan.nodes)) {
-      if (auto node = buildImportNode(*leaf, buildImportNode)) newByParent[key].push_back(std::move(*node));
-    }
-  } else {
-    std::function<void(const std::optional<std::string>&, const std::vector<rancha::ScanNode>&)> walk;
-    walk = [&](const std::optional<std::string>& parent, const std::vector<rancha::ScanNode>& nodes) {
-      for (const rancha::ScanNode& node : nodes) {
-        if (node.kind != rancha::ItemKind::Collection) {
-          if (auto imported = buildImportNode(node, buildImportNode)) newByParent[parentKey(parent)].push_back(std::move(*imported));
-          continue;
-        }
-        const std::string dirKey = rancha::pathKey(node.id);
-        const auto found = dirMap.find(dirKey);
-        if (found != dirMap.end() && byId_.count(found->second)) {
-          walk(found->second, node.children);
-        } else if (auto folder = buildImportNode(node, buildImportNode)) {
-          newByParent[parentKey(parent)].push_back(std::move(*folder));
-        }
-      }
-    };
-    walk(rootTarget, scan.nodes);
+  try {
+    if (!updates.empty()) repo_->updateFileRecords(updates);
+  } catch (const std::exception& error) {
+    qWarning("Could not update items after a watched folder changed: %s", error.what());
   }
 
-  for (auto& [parent, nodes] : newByParent) {
-    if (nodes.empty()) continue;
-    const std::optional<std::string> parentOpt = parent.empty() ? std::nullopt : std::optional<std::string>(parent);
-    try {
-      const rancha::TreeImportResult imported = repo_->importTree(parentOpt, nodes);
-      if (imported.added > 0 || imported.collections > 0) changed = true;
-    } catch (const std::exception& error) {
-      qWarning("Could not add new files from a watched folder: %s", error.what());
+  manifest.entries = std::move(next);
+  manifest.root = root;
+  manifest.content = source.content.toStdString();
+  const std::string freshVolume = rancha::volumeIdentityUtf8(root);
+  if (!freshVolume.empty()) manifest.volumeId = freshVolume;
+  else if (manifest.volumeId.empty()) manifest.volumeId = source.volumeId.toStdString();
+  manifest.updatedAt = now;
+  const QString manifestPath = manifestsDir + QLatin1Char('/') +
+                               QString::fromStdString(rancha::files::manifestKey(root, source.content.toStdString())) +
+                               QStringLiteral(".json");
+  std::string manifestError;
+  if (!rancha::files::saveManifest(rancha::pathFromUtf8(manifestPath.toStdString()), manifest, &manifestError))
+    qWarning("Could not save the folder manifest for %s: %s", root.c_str(), manifestError.c_str());
+  for (SyncSource& stored : syncSources_) {
+    if (stored.root == source.root && stored.content == source.content && !manifest.volumeId.empty())
+      stored.volumeId = QString::fromStdString(manifest.volumeId);
+  }
+  QString saveError;
+  if (!saveSyncSources(&saveError)) qWarning("Could not save the watched folders: %s", qPrintable(saveError));
+  if (changed || movedCount + renamedCount + missingCount + duplicateCount + newCount + restoredCount > 0) {
+    QStringList parts;
+    if (newCount > 0) parts << QStringLiteral("added %1").arg(newCount);
+    if (movedCount > 0) parts << QStringLiteral("found %1 moved").arg(movedCount);
+    if (renamedCount > 0) parts << QStringLiteral("followed %1 rename(s)").arg(renamedCount);
+    if (missingCount > 0) parts << QStringLiteral("%1 missing").arg(missingCount);
+    if (restoredCount > 0) parts << QStringLiteral("%1 back").arg(restoredCount);
+    if (duplicateCount > 0) parts << QStringLiteral("%1 duplicate(s) skipped").arg(duplicateCount);
+    if (!parts.isEmpty()) {
+      QString message = QStringLiteral("%1: %2").arg(rootQ, parts.join(QStringLiteral(", ")));
+      addActivity(QStringLiteral("sync"), message);
+      qInfo("%s", qPrintable(message));
     }
   }
-
-  if (!affectedCollections.empty()) {
-    try {
-      const std::vector<rancha::Item> all = repo_->listItems();
-      std::unordered_map<std::string, const rancha::Item*> byIdNow;
-      std::unordered_map<std::string, std::vector<std::string>> children;
-      for (const rancha::Item& item : all) {
-        byIdNow.emplace(item.id, &item);
-        if (item.parentId) children[*item.parentId].push_back(item.id);
-      }
-      std::vector<std::pair<int, std::string>> byDepth;
-      for (const std::string& id : affectedCollections) {
-        const auto found = byIdNow.find(id);
-        if (found == byIdNow.end()) continue;
-        int depth = 0;
-        std::optional<std::string> parent = found->second->parentId;
-        for (int guard = 0; parent && guard < 128; ++guard) {
-          const auto up = byIdNow.find(*parent);
-          if (up == byIdNow.end()) break;
-          ++depth;
-          parent = up->second->parentId;
-        }
-        byDepth.emplace_back(depth, id);
-      }
-      std::sort(byDepth.begin(), byDepth.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-      std::unordered_set<std::string> prune;
-      for (const auto& [depth, id] : byDepth) {
-        const auto found = byIdNow.find(id);
-        if (found == byIdNow.end()) continue;
-        if (rancha::isProtectedSection(found->second->id, found->second->parentId)) continue;
-        if (!parentIdStd.empty() && id == parentIdStd) continue;
-        bool onlyPrunedChildren = true;
-        for (const std::string& child : children[id]) {
-          if (!prune.count(child)) { onlyPrunedChildren = false; break; }
-        }
-        if (onlyPrunedChildren) prune.insert(id);
-      }
-      std::vector<std::string> topPrune;
-      for (const std::string& id : prune) {
-        const auto found = byIdNow.find(id);
-        if (found == byIdNow.end()) continue;
-        const std::string& parent = found->second->parentId.value_or(std::string());
-        if (!prune.count(parent)) topPrune.push_back(id);
-      }
-      if (!topPrune.empty()) {
-        const rancha::DeleteResult deleted = repo_->deleteMany(topPrune);
-        if (covers_) {
-          for (const auto& file : deleted.covers) covers_->remove(file);
-        }
-        if (deleted.deleted > 0) changed = true;
-      }
-    } catch (const std::exception& error) {
-      qWarning("Could not tidy the empty collections of a watched folder: %s", error.what());
-    }
-  }
-
   if (changed) {
-    QString error;
-    saveFolderTags(&error);
     refresh();
+    if (SongListModel* songs = SongListModel::instance()) songs->reload();
   }
   return changed;
+}
+
+// ================================================================ real file management (Remove / DELETE / Trash / undo)
+
+namespace {
+
+QString formatByteSize(qint64 bytes) {
+  if (bytes < 1024) return QStringLiteral("%1 B").arg(bytes);
+  const char* units[] = {"KB", "MB", "GB", "TB"};
+  double value = static_cast<double>(bytes);
+  int unit = -1;
+  do {
+    value /= 1024.0;
+    ++unit;
+  } while (value >= 1024.0 && unit < 3);
+  return QStringLiteral("%1 %2").arg(value, 0, 'f', value >= 10.0 ? 0 : 1).arg(QLatin1String(units[unit]));
+}
+
+QJsonObject itemSnapshotJson(const rancha::Item& item) {
+  QJsonObject map;
+  map[QStringLiteral("id")] = QString::fromStdString(item.id);
+  if (item.parentId) map[QStringLiteral("parentId")] = QString::fromStdString(*item.parentId);
+  else map[QStringLiteral("parentId")] = QJsonValue::Null;
+  map[QStringLiteral("kind")] = QString::fromLatin1(rancha::toString(item.kind));
+  map[QStringLiteral("name")] = QString::fromStdString(item.name);
+  map[QStringLiteral("description")] = QString::fromStdString(item.description);
+  map[QStringLiteral("target")] = item.target ? QJsonValue(QString::fromStdString(*item.target)) : QJsonValue(QJsonValue::Null);
+  map[QStringLiteral("coverFile")] = item.coverFile ? QJsonValue(QString::fromStdString(*item.coverFile)) : QJsonValue(QJsonValue::Null);
+  map[QStringLiteral("wallpaperFile")] =
+      item.wallpaperFile ? QJsonValue(QString::fromStdString(*item.wallpaperFile)) : QJsonValue(QJsonValue::Null);
+  map[QStringLiteral("emulator")] = item.emulator ? QJsonValue(QString::fromStdString(*item.emulator)) : QJsonValue(QJsonValue::Null);
+  map[QStringLiteral("core")] = item.core ? QJsonValue(QString::fromStdString(*item.core)) : QJsonValue(QJsonValue::Null);
+  map[QStringLiteral("hue")] = item.hue;
+  map[QStringLiteral("isFavorite")] = item.isFavorite;
+  map[QStringLiteral("isDone")] = item.isDone;
+  map[QStringLiteral("sortOrder")] = item.sortOrder;
+  map[QStringLiteral("createdAt")] = static_cast<double>(item.createdAt);
+  QJsonArray tags;
+  for (const std::string& tag : item.tags) tags.append(QString::fromStdString(tag));
+  map[QStringLiteral("tags")] = tags;
+  return map;
+}
+
+std::optional<std::string> jsonOptionalString(const QJsonObject& object, const QString& key) {
+  const QJsonValue value = object.value(key);
+  if (!value.isString()) return std::nullopt;
+  const QString text = value.toString();
+  if (text.isNull()) return std::nullopt;
+  return text.toStdString();
+}
+
+rancha::NewItem newItemFromSnapshot(const QJsonObject& map, QString* id) {
+  rancha::NewItem item;
+  if (id) *id = map.value(QStringLiteral("id")).toString();
+  item.id = map.value(QStringLiteral("id")).toString().toStdString();
+  item.parentId = jsonOptionalString(map, QStringLiteral("parentId"));
+  if (item.parentId && item.parentId->empty()) item.parentId.reset();
+  item.kind = rancha::itemKindFromString(map.value(QStringLiteral("kind")).toString().toStdString());
+  item.name = map.value(QStringLiteral("name")).toString().toStdString();
+  item.description = jsonOptionalString(map, QStringLiteral("description"));
+  item.target = jsonOptionalString(map, QStringLiteral("target"));
+  if (item.target && item.target->empty()) item.target.reset();
+  item.coverFile = jsonOptionalString(map, QStringLiteral("coverFile"));
+  item.wallpaperFile = jsonOptionalString(map, QStringLiteral("wallpaperFile"));
+  item.emulator = jsonOptionalString(map, QStringLiteral("emulator"));
+  item.core = jsonOptionalString(map, QStringLiteral("core"));
+  item.hue = map.value(QStringLiteral("hue")).toInt();
+  item.isFavorite = map.value(QStringLiteral("isFavorite")).toBool(false);
+  item.isDone = map.value(QStringLiteral("isDone")).toBool(false);
+  item.fileState = QStringLiteral("available").toStdString();
+  for (const QJsonValue& tag : map.value(QStringLiteral("tags")).toArray()) {
+    const std::string text = tag.toString().trimmed().toStdString();
+    if (!text.empty()) item.tags.push_back(text);
+  }
+  return item;
+}
+
+}  // namespace
+
+void LibraryModel::loadActivityLog() {
+  activityLog_.clear();
+  try {
+    QFile file(QString::fromStdString(rancha::utf8Of(rancha::dataPaths().activityLog())));
+    if (!file.exists() || !file.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject()) return;
+    activityLog_ = doc.object().value(QStringLiteral("entries")).toArray().toVariantList();
+  } catch (const std::exception&) {
+    activityLog_.clear();
+  }
+}
+
+void LibraryModel::saveActivityLog() const {
+  try {
+    QJsonArray list;
+    for (const QVariant& entry : activityLog_) list.append(QJsonValue::fromVariant(entry));
+    QJsonObject root;
+    root[QStringLiteral("version")] = 1;
+    root[QStringLiteral("entries")] = list;
+    const QString path = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().activityLog()));
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) return;
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    file.commit();
+  } catch (const std::exception&) {
+  }
+}
+
+void LibraryModel::addActivity(const QString& kind, const QString& text) {
+  QVariantMap entry;
+  entry[QStringLiteral("time")] = static_cast<qint64>(QDateTime::currentMSecsSinceEpoch());
+  entry[QStringLiteral("kind")] = kind;
+  entry[QStringLiteral("text")] = text;
+  activityLog_.prepend(entry);
+  while (activityLog_.size() > 200) activityLog_.removeLast();
+  saveActivityLog();
+  emit activityLogChanged();
+}
+
+void LibraryModel::loadUndoStack() {
+  undoStack_ = {};
+  try {
+    QFile file(QString::fromStdString(rancha::utf8Of(rancha::dataPaths().fileUndo())));
+    if (!file.exists() || !file.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (doc.isObject()) undoStack_ = doc.object().value(QStringLiteral("operations")).toArray();
+  } catch (const std::exception&) {
+    undoStack_ = {};
+  }
+}
+
+void LibraryModel::saveUndoStack() const {
+  try {
+    QJsonObject root;
+    root[QStringLiteral("version")] = 1;
+    root[QStringLiteral("operations")] = undoStack_;
+    const QString path = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().fileUndo()));
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) return;
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    file.commit();
+  } catch (const std::exception&) {
+  }
+}
+
+void LibraryModel::pushUndo(const QJsonObject& operation) {
+  undoStack_.append(operation);
+  while (undoStack_.size() > 20) undoStack_.removeFirst();
+  saveUndoStack();
+  emit fileUndoChanged();
+}
+
+QString LibraryModel::undoLabel() const {
+  if (undoStack_.isEmpty()) return {};
+  return undoStack_.last().toObject().value(QStringLiteral("label")).toString();
+}
+
+QString LibraryModel::snapshotFor(const std::string& itemId) const {
+  const auto found = byId_.find(itemId);
+  if (found == byId_.end()) return {};
+  const rancha::Item& item = items_[found->second];
+  auto readingJson = [&](const std::string& id) -> QJsonValue {
+    if (!repo_) return QJsonValue::Null;
+    try {
+      if (const auto reading = repo_->getReadingState(id)) {
+        QJsonObject state;
+        state[QStringLiteral("page")] = reading->page;
+        state[QStringLiteral("pageCount")] = reading->pageCount;
+        state[QStringLiteral("direction")] = QString::fromStdString(reading->direction);
+        return state;
+      }
+    } catch (const std::exception&) {
+    }
+    return QJsonValue::Null;
+  };
+  auto withGroupTag = [&](QJsonObject map, const std::string& id) {
+    const QString tag = groupTagAssignments_.value(QString::fromStdString(id));
+    if (!tag.isEmpty()) map[QStringLiteral("groupTag")] = tag;
+    return map;
+  };
+  QJsonObject root;
+  root[QStringLiteral("item")] = withGroupTag(itemSnapshotJson(item), itemId);
+  QJsonArray ancestors;
+  std::vector<const rancha::Item*> chain;
+  std::optional<std::string> parent = item.parentId;
+  for (int guard = 0; parent && guard < 128; ++guard) {
+    const auto up = byId_.find(*parent);
+    if (up == byId_.end()) break;
+    chain.push_back(&items_[up->second]);
+    parent = items_[up->second].parentId;
+  }
+  for (auto it = chain.rbegin(); it != chain.rend(); ++it) ancestors.append(itemSnapshotJson(**it));
+  root[QStringLiteral("ancestors")] = ancestors;
+  if (const QJsonValue reading = readingJson(itemId); reading.isObject())
+    root[QStringLiteral("reading")] = reading;
+  // The whole subtree below the item travels with it, so restoring a deleted folder or collection brings
+  // all of its children (with their tags and reading progress) back together.
+  QJsonArray descendants;
+  std::unordered_set<std::string> seen{item.id};
+  std::vector<std::string> queue{item.id};
+  for (std::size_t head = 0; head < queue.size(); ++head) {
+    const std::string current = queue[head];
+    for (const rancha::Item& child : items_) {
+      if (!child.parentId || *child.parentId != current) continue;
+      if (!seen.insert(child.id).second) continue;
+      QJsonObject entry;
+      entry[QStringLiteral("item")] = withGroupTag(itemSnapshotJson(child), child.id);
+      if (const QJsonValue reading = readingJson(child.id); reading.isObject())
+        entry[QStringLiteral("reading")] = reading;
+      descendants.append(entry);
+      queue.push_back(child.id);
+    }
+  }
+  root[QStringLiteral("descendants")] = descendants;
+  return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+QString LibraryModel::restoreSnapshot(const QString& snapshot, QString* error) {
+  if (!repo_) {
+    if (error) *error = QStringLiteral("The library is not open.");
+    return {};
+  }
+  QJsonParseError parseError;
+  const QJsonDocument doc = QJsonDocument::fromJson(snapshot.toUtf8(), &parseError);
+  if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+    if (error) *error = QStringLiteral("The saved Trash entry is damaged.");
+    return {};
+  }
+  const QJsonObject root = doc.object();
+  const QJsonObject itemMap = root.value(QStringLiteral("item")).toObject();
+  const QString mainId = itemMap.value(QStringLiteral("id")).toString();
+  if (mainId.isEmpty()) {
+    if (error) *error = QStringLiteral("The saved Trash entry has no item.");
+    return {};
+  }
+  try {
+    for (const QJsonValue& value : root.value(QStringLiteral("ancestors")).toArray()) {
+      const QJsonObject map = value.toObject();
+      const QString ancestorId = map.value(QStringLiteral("id")).toString();
+      if (ancestorId.isEmpty() || repo_->getItem(ancestorId.toStdString())) continue;
+      QString ignored;
+      rancha::NewItem ancestor = newItemFromSnapshot(map, &ignored);
+      ancestor.kind = rancha::ItemKind::Collection;
+      ancestor.target.reset();
+      if (ancestor.parentId && !repo_->getItem(*ancestor.parentId)) ancestor.parentId.reset();
+      repo_->createItem(ancestor);
+    }
+    if (repo_->getItem(mainId.toStdString())) {
+      // Already present (for example the user added it again while it was in the Trash): keep the existing item.
+      return mainId;
+    }
+    rancha::NewItem item = newItemFromSnapshot(itemMap, nullptr);
+    if (item.parentId && !repo_->getItem(*item.parentId)) item.parentId.reset();
+    repo_->createItem(item);
+    bool tagsChanged = false;
+    auto rememberGroupTag = [&](const std::string& id, const QJsonObject& map) {
+      const QString tag = map.value(QStringLiteral("groupTag")).toString();
+      if (tag.isEmpty()) return;
+      const QString key = QString::fromStdString(id);
+      if (groupTagAssignments_.value(key) != tag) {
+        groupTagAssignments_.insert(key, tag);
+        tagsChanged = true;
+      }
+    };
+    rememberGroupTag(mainId.toStdString(), itemMap);
+    auto saveReading = [&](const std::string& id, const QJsonValue& value) {
+      if (!value.isObject()) return;
+      const QJsonObject state = value.toObject();
+      rancha::ReadingState reading;
+      reading.page = state.value(QStringLiteral("page")).toInt();
+      reading.pageCount = state.value(QStringLiteral("pageCount")).toInt();
+      reading.direction = state.value(QStringLiteral("direction")).toString(QStringLiteral("ltr")).toStdString();
+      repo_->saveReadingState(id, reading);
+    };
+    saveReading(mainId.toStdString(), root.value(QStringLiteral("reading")));
+    for (const QJsonValue& value : root.value(QStringLiteral("descendants")).toArray()) {
+      const QJsonObject entry = value.toObject();
+      const QJsonObject map = entry.value(QStringLiteral("item")).toObject();
+      const QString descendantId = map.value(QStringLiteral("id")).toString();
+      if (descendantId.isEmpty() || repo_->getItem(descendantId.toStdString())) continue;
+      QString ignored;
+      rancha::NewItem child = newItemFromSnapshot(map, &ignored);
+      if (child.parentId && !repo_->getItem(*child.parentId)) child.parentId.reset();
+      repo_->createItem(child);
+      rememberGroupTag(descendantId.toStdString(), map);
+      saveReading(descendantId.toStdString(), entry.value(QStringLiteral("reading")));
+    }
+    if (tagsChanged) {
+      QString ignoredTagsError;
+      saveFolderTags(&ignoredTagsError);
+    }
+    return mainId;
+  } catch (const std::exception& exception) {
+    if (error) *error = QString::fromUtf8(exception.what());
+    return {};
+  }
+}
+
+void LibraryModel::refreshTrashState() {
+  if (trash_) trash_->load();
+  emit trashChanged();
+}
+
+QVariantList LibraryModel::trashEntries() const {
+  QVariantList out;
+  if (!trash_) return out;
+  const_cast<rancha::files::TrashStore*>(trash_.get())->load();
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  for (const rancha::files::TrashEntry& entry : trash_->entries()) {
+    const qint64 remaining = entry.expiresAt - now;
+    const int days = remaining <= 0 ? 0 : static_cast<int>((remaining + 86400000 - 1) / 86400000);
+    QVariantMap map;
+    map[QStringLiteral("id")] = QString::fromStdString(entry.id);
+    map[QStringLiteral("name")] = QString::fromStdString(entry.name);
+    map[QStringLiteral("kind")] = QString::fromLatin1(rancha::toString(entry.kind));
+    map[QStringLiteral("itemId")] = QString::fromStdString(entry.itemId);
+    map[QStringLiteral("originalPath")] = QString::fromStdString(entry.originalPath);
+    map[QStringLiteral("sizeBytes")] = static_cast<qint64>(entry.sizeBytes);
+    map[QStringLiteral("sizeText")] = formatByteSize(entry.sizeBytes);
+    map[QStringLiteral("deletedAt")] = static_cast<qint64>(entry.deletedAt);
+    map[QStringLiteral("expiresAt")] = static_cast<qint64>(entry.expiresAt);
+    map[QStringLiteral("daysLeft")] = days;
+    map[QStringLiteral("isDirectory")] = entry.isDirectory;
+    out.append(map);
+  }
+  return out;
+}
+
+int LibraryModel::trashCount() const { return trashEntries().size(); }
+
+QString LibraryModel::trashSizeText() const {
+  if (!trash_) return QStringLiteral("0 B");
+  const_cast<rancha::files::TrashStore*>(trash_.get())->load();
+  return formatByteSize(static_cast<qint64>(trash_->totalBytes()));
+}
+
+QString LibraryModel::trashRoot() const {
+  return QString::fromStdString(rancha::utf8Of(rancha::files::TrashStore(rancha::files::managedRoot()).trashDir()));
+}
+
+QString LibraryModel::managedRootPath() const {
+  return QString::fromStdString(rancha::utf8Of(rancha::files::managedRoot()));
+}
+
+QVariantList LibraryModel::syncSourceList() const {
+  QVariantList out;
+  for (const SyncSource& source : syncSources_) {
+    QVariantMap map;
+    map[QStringLiteral("root")] = source.root;
+    map[QStringLiteral("content")] = source.content;
+    map[QStringLiteral("parentId")] = source.parentId;
+    map[QStringLiteral("layout")] = source.layout;
+    map[QStringLiteral("subfolders")] = source.subfolders;
+    map[QStringLiteral("volumeId")] = source.volumeId;
+    QStringList patterns;
+    for (const QString& pattern : source.ignorePatterns) patterns << pattern;
+    map[QStringLiteral("ignorePatterns")] = patterns;
+    bool exists = QDir(source.root).exists();
+    map[QStringLiteral("available")] = exists;
+    out.append(map);
+  }
+  return out;
+}
+
+QString LibraryModel::syncSummary() const {
+  if (syncSources_.isEmpty()) return QStringLiteral("No watched folders yet");
+  if (syncRunning_) return QStringLiteral("Checking %1…").arg(plural(static_cast<int>(syncSources_.size()), "watched folder", "watched folders"));
+  int available = 0;
+  for (const SyncSource& source : syncSources_)
+    if (QDir(source.root).exists()) ++available;
+  return QStringLiteral("%1 of %2 available · checked %3")
+      .arg(available)
+      .arg(syncSources_.size())
+      .arg(lastSyncText_.isEmpty() ? QStringLiteral("just now") : lastSyncText_);
+}
+
+QString LibraryModel::setSourceIgnorePatterns(const QString& root, const QStringList& patterns) {
+  const QString clean = cleanFolderPath(root);
+  bool found = false;
+  for (SyncSource& source : syncSources_) {
+    if (source.root != clean) continue;
+    QStringList cleaned;
+    for (const QString& pattern : patterns) {
+      const QString trimmed = pattern.trimmed();
+      if (!trimmed.isEmpty() && !containsIgnoreCase(cleaned, trimmed)) cleaned << trimmed;
+    }
+    source.ignorePatterns = cleaned;
+    found = true;
+  }
+  if (!found) return QStringLiteral("That folder is not being watched.");
+  QString error;
+  if (!saveSyncSources(&error)) return error;
+  queueSyncRoots({clean});
+  emit syncStatusChanged();
+  return {};
+}
+
+QString LibraryModel::removeItems(const QStringList& ids) {
+  if (!repo_) return notOpen();
+  const auto list = toStd(deletable(ids));
+  if (list.empty()) return QStringLiteral("The main sections cannot be removed.");
+  // Everything below a chosen collection leaves the library as well.
+  std::vector<std::string> allIds = list;
+  for (const std::string& id : list) {
+    std::vector<std::string> stack{id};
+    while (!stack.empty()) {
+      const std::string current = stack.back();
+      stack.pop_back();
+      for (const rancha::Item& item : items_) {
+        if (item.parentId && *item.parentId == current) {
+          if (std::find(allIds.begin(), allIds.end(), item.id) == allIds.end()) allIds.push_back(item.id);
+          stack.push_back(item.id);
+        }
+      }
+    }
+  }
+  try {
+    const auto result = repo_->deleteMany(list);
+    if (covers_)
+      for (const auto& file : result.covers) covers_->remove(file);
+    for (const std::string& id : allIds) {
+      groupTagAssignments_.remove(QString::fromStdString(id));
+      markManifestItemDeleted(id);
+    }
+    QString tagsError;
+    saveFolderTags(&tagsError);
+    refresh();
+    if (SongListModel* songs = SongListModel::instance()) songs->reload();
+    setStatus(QStringLiteral("Removed %1 from the library. The files were not touched.").arg(plural(result.deleted, "item", "items")));
+    addActivity(QStringLiteral("remove"), QStringLiteral("Removed %1 from the library (files kept)").arg(plural(result.deleted, "item", "items")));
+    return {};
+  } catch (const std::exception& error) {
+    return QString::fromUtf8(error.what());
+  }
+}
+
+QVariantMap LibraryModel::previewDelete(const QStringList& ids) const {
+  const std::unordered_set<std::string> chosen = [&] {
+    std::unordered_set<std::string> set;
+    for (const QString& id : deletable(ids)) set.insert(id.toStdString());
+    return set;
+  }();
+  std::unordered_set<std::string> all;
+  for (const std::string& id : chosen) {
+    std::vector<std::string> stack{id};
+    while (!stack.empty()) {
+      const std::string current = stack.back();
+      stack.pop_back();
+      if (!all.insert(current).second) continue;
+      for (const rancha::Item& item : items_)
+        if (item.parentId && *item.parentId == current) stack.push_back(item.id);
+    }
+  }
+  qint64 bytes = 0;
+  int files = 0, missing = 0, collections = 0;
+  std::unordered_set<std::string> paths;
+  for (const std::string& id : all) {
+    const rancha::Item* item = find(id);
+    if (!item) continue;
+    if (item->kind == rancha::ItemKind::Collection) {
+      ++collections;
+      continue;
+    }
+    if (!item->target || item->target->empty()) {
+      ++missing;
+      continue;
+    }
+    const QString key = QString::fromStdString(rancha::pathKey(*item->target));
+    if (!paths.insert(key.toStdString()).second) continue;
+    const rancha::PathInfo info = rancha::pathInfoUtf8(*item->target, true);
+    if (info.exists) {
+      ++files;
+      bytes += static_cast<qint64>(rancha::files::pathSize(rancha::pathFromUtf8(*item->target)));
+    } else {
+      ++missing;
+    }
+  }
+  return {{QStringLiteral("items"), static_cast<int>(all.size())},
+          {QStringLiteral("files"), files},
+          {QStringLiteral("collections"), collections},
+          {QStringLiteral("missing"), missing},
+          {QStringLiteral("bytes"), bytes},
+          {QStringLiteral("sizeText"), formatByteSize(bytes)}};
+}
+
+QString LibraryModel::deleteFiles(const QStringList& ids) {
+  if (!repo_) return notOpen();
+  if (!trash_) return QStringLiteral("The Trash is not available.");
+  const auto allowed = toStd(deletable(ids));
+  if (allowed.empty()) return QStringLiteral("The main sections cannot be deleted.");
+  // Outermost chosen items: descendants are handled once with their parent.
+  std::unordered_set<std::string> chosen;
+  for (const std::string& id : allowed) chosen.insert(id);
+  std::vector<std::string> roots;
+  for (const std::string& id : allowed) {
+    bool nested = false;
+    std::optional<std::string> parent;
+    if (const rancha::Item* item = find(id)) parent = item->parentId;
+    for (int guard = 0; parent && guard < 128; ++guard) {
+      if (chosen.count(*parent)) {
+        nested = true;
+        break;
+      }
+      const auto up = byId_.find(*parent);
+      if (up == byId_.end()) break;
+      parent = items_[up->second].parentId;
+    }
+    if (!nested) roots.push_back(id);
+  }
+  // Every item in the chosen subtrees, each kept as a restorable snapshot.
+  std::vector<std::string> subtree;
+  std::unordered_set<std::string> subtreeSet;
+  for (const std::string& id : roots) {
+    std::vector<std::string> stack{id};
+    while (!stack.empty()) {
+      const std::string current = stack.back();
+      stack.pop_back();
+      if (!subtreeSet.insert(current).second) continue;
+      if (const rancha::Item* item = find(current)) {
+        if (!rancha::isProtectedSection(item->id, item->parentId)) subtree.push_back(current);
+      }
+      for (const rancha::Item& item : items_)
+        if (item.parentId && *item.parentId == current) stack.push_back(item.id);
+    }
+  }
+  const QString managedRootQ = QDir::cleanPath(managedRootPath());
+  const QString trashDirQ = QDir::cleanPath(trashRoot());
+  const QString appDataQ = QDir::cleanPath(QString::fromStdString(rancha::utf8Of(rancha::dataPaths().root)));
+  auto protectedTarget = [&](const QString& path) {
+    const QString clean = QDir::cleanPath(path);
+    const auto under = [&](const QString& child, const QString& parent) {
+      const QString c = clean, p = parent;
+      return c.compare(p, rancha::kWindowsPaths ? Qt::CaseInsensitive : Qt::CaseSensitive) == 0 ||
+             rancha::isUnderFolder(c.toStdString(), p.toStdString());
+    };
+    if (clean.isEmpty()) return true;
+    if (under(trashDirQ, clean) || under(managedRootQ, clean) || under(appDataQ, clean)) return true;
+    if (under(clean, trashDirQ)) return true;
+    if (clean == QDir::rootPath() || clean == QDir::homePath()) return true;
+    return false;
+  };
+  trash_->load();
+  const qint64 now = static_cast<qint64>(rancha::files::nowMs());
+  std::vector<rancha::files::TrashEntry> created;
+  auto rollback = [&] {
+    for (auto it = created.rbegin(); it != created.rend(); ++it) {
+      if (!it->storedPath.empty()) {
+        std::string ignored;
+        trash_->restore(it->id, std::nullopt, &ignored);
+      } else {
+        trash_->dropEntry(it->id);
+      }
+    }
+  };
+  // The filesystem units to move: every selected item whose path still exists, except paths already inside
+  // another unit (a selected folder is moved as a whole, including untracked files and its children).
+  std::vector<std::string> candidates;
+  for (const std::string& id : subtree) {
+    const rancha::Item* item = find(id);
+    if (!item || !item->target || item->target->empty()) continue;
+    if (!rancha::pathInfoUtf8(*item->target, true).exists) continue;
+    if (protectedTarget(QString::fromStdString(*item->target))) continue;
+    candidates.push_back(id);
+  }
+  std::sort(candidates.begin(), candidates.end(), [&](const std::string& a, const std::string& b) {
+    const rancha::Item* ia = find(a);
+    const rancha::Item* ib = find(b);
+    const std::string ta = ia && ia->target ? *ia->target : std::string();
+    const std::string tb = ib && ib->target ? *ib->target : std::string();
+    return ta.size() < tb.size();
+  });
+  std::vector<std::string> unitPaths;
+  std::vector<std::string> units;
+  for (const std::string& id : candidates) {
+    const rancha::Item* item = find(id);
+    if (!item || !item->target) continue;
+    bool nested = false;
+    for (const std::string& path : unitPaths) {
+      if (*item->target == path || rancha::isUnderFolder(*item->target, path)) {
+        nested = true;
+        break;
+      }
+    }
+    if (nested) continue;
+    unitPaths.push_back(*item->target);
+    units.push_back(id);
+  }
+  for (const std::string& id : units) {
+    const rancha::Item* item = find(id);
+    if (!item || !item->target) continue;
+    const QString snapshot = snapshotFor(id);
+    std::string error;
+    auto entry = trash_->moveToTrash(rancha::pathFromUtf8(*item->target), item->id, item->name, item->kind,
+                                     snapshot.toStdString(), now, &error);
+    if (!entry) {
+      rollback();
+      return QStringLiteral("Could not move “%1” to the Trash: %2")
+          .arg(QString::fromStdString(item->name), QString::fromStdString(error));
+    }
+    created.push_back(*entry);
+  }
+  // Everything the moved entries already carry (their ancestors and descendants) is covered; anything else
+  // in the selected subtrees (collections and missing files with no file of their own) keeps a snapshot entry.
+  std::unordered_set<std::string> covered;
+  for (const std::string& unitId : units) {
+    std::optional<std::string> parent;
+    if (const rancha::Item* item = find(unitId)) parent = item->parentId;
+    for (int guard = 0; parent && guard < 128; ++guard) {
+      covered.insert(*parent);
+      const auto up = byId_.find(*parent);
+      if (up == byId_.end()) break;
+      parent = items_[up->second].parentId;
+    }
+    std::vector<std::string> stack{unitId};
+    while (!stack.empty()) {
+      const std::string current = stack.back();
+      stack.pop_back();
+      if (!covered.insert(current).second) continue;
+      for (const rancha::Item& item : items_)
+        if (item.parentId && *item.parentId == current) stack.push_back(item.id);
+    }
+  }
+  std::unordered_set<std::string> uncovered;
+  for (const std::string& id : subtree)
+    if (!covered.count(id)) uncovered.insert(id);
+  for (const std::string& id : subtree) {
+    if (!uncovered.count(id)) continue;
+    const rancha::Item* item = find(id);
+    if (!item) continue;
+    if (item->parentId && uncovered.count(*item->parentId)) continue;  // inside another uncovered entry
+    const QString snapshot = snapshotFor(id);
+    std::string error;
+    auto entry = trash_->addSnapshotOnly(item->id, item->name, item->kind, snapshot.toStdString(), now, &error);
+    if (!entry) {
+      rollback();
+      return QStringLiteral("Could not update the Trash: %1").arg(QString::fromStdString(error));
+    }
+    created.push_back(*entry);
+  }
+  try {
+    const auto result = repo_->deleteMany(subtree);
+    if (result.deleted == 0) {
+      rollback();
+      return QStringLiteral("Nothing was deleted.");
+    }
+  } catch (const std::exception& error) {
+    rollback();
+    return QString::fromUtf8(error.what());
+  }
+  for (const std::string& id : subtree) {
+    groupTagAssignments_.remove(QString::fromStdString(id));
+    markManifestItemDeleted(id);
+  }
+  QString tagsError;
+  saveFolderTags(&tagsError);
+  // Empty folders left behind by individually trashed files are removed from disk.
+  for (const rancha::files::TrashEntry& entry : created) {
+    if (entry.storedPath.empty()) continue;
+    QString parent = QFileInfo(QString::fromStdString(entry.originalPath)).absolutePath();
+    for (int guard = 0; guard < 64 && !parent.isEmpty(); ++guard) {
+      const QString clean = QDir::cleanPath(parent);
+      if (clean == managedRootQ || clean == trashDirQ || clean == appDataQ || clean == QDir::homePath() ||
+          clean == QDir::rootPath())
+        break;
+      bool isRoot = false;
+      for (const SyncSource& source : syncSources_) {
+        if (source.root == clean) {
+          isRoot = true;
+          break;
+        }
+      }
+      if (isRoot) break;
+      QDir dir(clean);
+      if (!dir.exists() || !dir.isEmpty()) break;
+      if (!QDir().rmdir(clean)) break;
+      parent = QFileInfo(clean).absolutePath();
+    }
+  }
+  QJsonArray entryIds;
+  QStringList names;
+  for (const auto& entry : created) {
+    entryIds.append(QString::fromStdString(entry.id));
+    names << QString::fromStdString(entry.name);
+  }
+  QJsonObject operation;
+  operation[QStringLiteral("type")] = QStringLiteral("trash");
+  operation[QStringLiteral("label")] = names.size() == 1
+      ? QStringLiteral("Restore “%1” from Trash").arg(names.first())
+      : QStringLiteral("Restore %1 items from Trash").arg(names.size());
+  operation[QStringLiteral("entryIds")] = entryIds;
+  operation[QStringLiteral("at")] = static_cast<double>(now);
+  pushUndo(operation);
+  refreshTrashState();
+  refresh();
+  if (SongListModel* songs = SongListModel::instance()) songs->reload();
+  setStatus(QStringLiteral("Moved %1 to Trash. They are kept for 30 days.").arg(plural(static_cast<int>(created.size()), "item", "items")));
+  addActivity(QStringLiteral("delete"), QStringLiteral("Moved %1 to Trash (%2)")
+      .arg(plural(static_cast<int>(created.size()), "item", "items"),
+           formatByteSize(static_cast<qint64>(trash_->totalBytes()))));
+  return {};
+}
+
+QString LibraryModel::restoreTrash(const QString& entryId) {
+  if (!repo_) return notOpen();
+  if (!trash_) return QStringLiteral("The Trash is not available.");
+  trash_->load();
+  const std::string id = entryId.toStdString();
+  rancha::files::TrashEntry entry;
+  bool found = false;
+  for (const auto& candidate : trash_->entries()) {
+    if (candidate.id == id) {
+      entry = candidate;
+      found = true;
+      break;
+    }
+  }
+  if (!found) return QStringLiteral("This Trash entry no longer exists.");
+  std::string moveError;
+  const auto restoredPath = trash_->restore(id, std::nullopt, &moveError);
+  if (!restoredPath) return QStringLiteral("Could not restore the file: %1").arg(QString::fromStdString(moveError));
+  QString snapshot = QString::fromStdString(entry.snapshot);
+  const QString restoredPathQ = QString::fromStdString(rancha::utf8Of(*restoredPath));
+  if (!entry.storedPath.empty() && !restoredPathQ.isEmpty() && !snapshot.isEmpty()) {
+    const std::string oldPath = entry.originalPath;
+    const std::string newPath = restoredPathQ.toStdString();
+    auto rewriteTarget = [&](QJsonObject& map) {
+      const QString target = map.value(QStringLiteral("target")).toString();
+      if (target.isEmpty()) return;
+      const std::string targetStd = target.toStdString();
+      if (targetStd == oldPath) {
+        map[QStringLiteral("target")] = restoredPathQ;
+      } else if (rancha::isUnderFolder(targetStd, oldPath)) {
+        map[QStringLiteral("target")] =
+            QString::fromStdString(newPath + targetStd.substr(oldPath.size()));
+      }
+    };
+    QJsonDocument doc = QJsonDocument::fromJson(snapshot.toUtf8());
+    if (doc.isObject()) {
+      QJsonObject root = doc.object();
+      QJsonObject item = root.value(QStringLiteral("item")).toObject();
+      rewriteTarget(item);
+      root[QStringLiteral("item")] = item;
+      QJsonArray descendants = root.value(QStringLiteral("descendants")).toArray();
+      for (int i = 0; i < descendants.size(); ++i) {
+        QJsonObject holder = descendants.at(i).toObject();
+        QJsonObject child = holder.value(QStringLiteral("item")).toObject();
+        rewriteTarget(child);
+        holder[QStringLiteral("item")] = child;
+        descendants[i] = holder;
+      }
+      root[QStringLiteral("descendants")] = descendants;
+      snapshot = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    }
+  }
+  QString error;
+  const QString restoredId = snapshot.trimmed().isEmpty() ? QString() : restoreSnapshot(snapshot, &error);
+  if (!error.isEmpty()) {
+    // Put the file straight back in the Trash so a failed library restore never frees it early.
+    if (!entry.storedPath.empty()) {
+      std::string reError;
+      trash_->moveToTrash(*restoredPath, entry.itemId, entry.name, entry.kind, entry.snapshot, entry.deletedAt, &reError);
+      refreshTrashState();
+    }
+    return QStringLiteral("The library entry could not be restored: %1").arg(error);
+  }
+  if (!restoredId.isEmpty() && !restoredPathQ.isEmpty()) restoreManifestItem(restoredId.toStdString(), restoredPathQ);
+  if (!restoredId.isEmpty() && !snapshot.isEmpty()) {
+    const QJsonDocument doc = QJsonDocument::fromJson(snapshot.toUtf8());
+    if (doc.isObject()) {
+      for (const QJsonValue& value : doc.object().value(QStringLiteral("descendants")).toArray()) {
+        const QJsonObject child = value.toObject().value(QStringLiteral("item")).toObject();
+        const QString childId = child.value(QStringLiteral("id")).toString();
+        const QString childTarget = child.value(QStringLiteral("target")).toString();
+        if (!childId.isEmpty() && !childTarget.isEmpty())
+          restoreManifestItem(childId.toStdString(), childTarget);
+      }
+    }
+  }
+  refreshTrashState();
+  refresh();
+  if (SongListModel* songs = SongListModel::instance()) songs->reload();
+  setStatus(QStringLiteral("Restored “%1” from Trash.").arg(QString::fromStdString(entry.name)));
+  addActivity(QStringLiteral("restore"), QStringLiteral("Restored “%1” from Trash").arg(QString::fromStdString(entry.name)));
+  return {};
+}
+
+QString LibraryModel::emptyTrash() {
+  if (!trash_) return QStringLiteral("The Trash is not available.");
+  trash_->load();
+  const auto result = trash_->emptyAll();
+  // Undo entries that pointed at the emptied Trash can no longer work.
+  for (int i = undoStack_.size() - 1; i >= 0; --i) {
+    if (undoStack_.at(i).toObject().value(QStringLiteral("type")).toString() == QLatin1String("trash"))
+      undoStack_.removeAt(i);
+  }
+  saveUndoStack();
+  emit fileUndoChanged();
+  refreshTrashState();
+  setStatus(QStringLiteral("Trash emptied: %1 permanently deleted.").arg(plural(result.entries, "item", "items")));
+  addActivity(QStringLiteral("trash-empty"), QStringLiteral("Emptied the Trash (%1, %2 freed)")
+      .arg(plural(result.entries, "item", "items"), formatByteSize(static_cast<qint64>(result.bytes))));
+  return {};
+}
+
+void LibraryModel::purgeTrash() {
+  if (!trash_) return;
+  trash_->load();
+  const auto result = trash_->purgeExpired(static_cast<std::int64_t>(QDateTime::currentMSecsSinceEpoch()));
+  if (result.entries > 0) {
+    addActivity(QStringLiteral("trash-purge"),
+                QStringLiteral("Removed %1 older than 30 days from the Trash").arg(plural(result.entries, "item", "items")));
+    refreshTrashState();
+  }
+}
+
+void LibraryModel::markManifestItemDeleted(const std::string& itemId) {
+  try {
+    const QDir dir(QString::fromStdString(rancha::utf8Of(rancha::files::manifestsFolder(rancha::dataPaths().root))));
+    if (!dir.exists()) return;
+    const QFileInfoList files = dir.entryInfoList(QStringList{QStringLiteral("*.json")}, QDir::Files);
+    const std::string idStr = itemId;
+    for (const QFileInfo& info : files) {
+      auto manifest = rancha::files::loadManifest(rancha::pathFromUtf8(info.absoluteFilePath().toStdString()));
+      bool changed = false;
+      for (auto& entry : manifest.entries) {
+        if (entry.itemId == idStr) {
+          entry.itemId.clear();
+          entry.state = "deleted";
+          entry.missingSince = 0;
+          changed = true;
+        }
+        if (!entry.collectionId.empty() && entry.collectionId == idStr) {
+          entry.collectionId.clear();
+          entry.state = "deleted";
+          entry.missingSince = 0;
+          changed = true;
+        }
+      }
+      if (changed) {
+        manifest.updatedAt = rancha::files::nowMs();
+        rancha::files::saveManifest(rancha::pathFromUtf8(info.absoluteFilePath().toStdString()), manifest);
+      }
+    }
+  } catch (const std::exception&) {
+  }
+}
+
+void LibraryModel::restoreManifestItem(const std::string& itemId, const QString& targetPath) {
+  try {
+    const QDir dir(QString::fromStdString(rancha::utf8Of(rancha::files::manifestsFolder(rancha::dataPaths().root))));
+    if (!dir.exists()) return;
+    const QFileInfoList files = dir.entryInfoList(QStringList{QStringLiteral("*.json")}, QDir::Files);
+    const std::string key = rancha::pathKey(targetPath.toStdString());
+    for (const QFileInfo& info : files) {
+      auto manifest = rancha::files::loadManifest(rancha::pathFromUtf8(info.absoluteFilePath().toStdString()));
+      bool changed = false;
+      for (auto& entry : manifest.entries) {
+        if (entry.state == "deleted" && rancha::pathKey(entry.absolutePath) == key) {
+          entry.itemId = itemId;
+          entry.state = "available";
+          entry.missingSince = 0;
+          entry.relativePath = rancha::relativeToUtf8(targetPath.toStdString(), manifest.root);
+          changed = true;
+        }
+      }
+      if (changed) {
+        manifest.updatedAt = rancha::files::nowMs();
+        rancha::files::saveManifest(rancha::pathFromUtf8(info.absoluteFilePath().toStdString()), manifest);
+      }
+    }
+  } catch (const std::exception&) {
+  }
+}
+
+void LibraryModel::rewriteManifestsForPath(const QString& oldPath, const QString& newPath, const QString& newName) {
+  try {
+    const QDir dir(QString::fromStdString(rancha::utf8Of(rancha::files::manifestsFolder(rancha::dataPaths().root))));
+    if (!dir.exists()) return;
+    const QFileInfoList files = dir.entryInfoList(QStringList{QStringLiteral("*.json")}, QDir::Files);
+    const std::string oldStd = oldPath.toStdString();
+    const std::string newStd = newPath.toStdString();
+    const auto rewrite = [&](const std::string& path) -> std::optional<std::string> {
+      if (path == oldStd) return newStd;
+      if (!rancha::isUnderFolder(path, oldStd)) return std::nullopt;
+      return newStd + path.substr(oldStd.size());
+    };
+    for (const QFileInfo& info : files) {
+      const QString oldFile = info.absoluteFilePath();
+      auto manifest = rancha::files::loadManifest(rancha::pathFromUtf8(oldFile.toStdString()));
+      bool changed = false;
+      std::string newRoot = manifest.root;
+      if (const auto rootNew = rewrite(manifest.root)) {
+        newRoot = *rootNew;
+        changed = true;
+      }
+      for (auto& entry : manifest.entries) {
+        bool rewritten = false;
+        if (const auto absoluteNew = rewrite(entry.absolutePath)) {
+          entry.absolutePath = *absoluteNew;
+          rewritten = true;
+        }
+        if (entry.absolutePath == newStd && !newName.isEmpty()) {
+          const std::string scanName = rancha::nameFromPath(newStd, entry.kind == "directory");
+          entry.scanName = scanName;
+          entry.autoName = true;
+        }
+        if (const auto relNew = rewrite(manifest.root + "/" + entry.relativePath)) {
+          const std::string rel = rancha::relativeToUtf8(*relNew, newRoot);
+          if (rel != entry.relativePath) {
+            entry.relativePath = rel;
+            rewritten = true;
+          }
+        }
+        if (rewritten) {
+          entry.absolutePath = newRoot + "/" + entry.relativePath;
+          const rancha::PathInfo fresh = rancha::pathInfoUtf8(entry.absolutePath, true);
+          if (fresh.exists) entry.info = fresh;
+          changed = true;
+        }
+      }
+      if (!changed) continue;
+      manifest.root = newRoot;
+      manifest.updatedAt = rancha::files::nowMs();
+      const QString newFile = QString::fromStdString(
+          rancha::utf8Of(rancha::files::manifestFile(rancha::pathFromUtf8(dir.absolutePath().toStdString()), newRoot,
+                                                     manifest.content)));
+      std::string error;
+      if (rancha::files::saveManifest(rancha::pathFromUtf8(newFile.toStdString()), manifest, &error)) {
+        if (QDir::cleanPath(newFile) != QDir::cleanPath(oldFile)) QFile::remove(oldFile);
+      }
+    }
+  } catch (const std::exception&) {
+  }
+}
+
+QString LibraryModel::renameFile(const QString& id, const QString& newNameRaw) {
+  if (!repo_) return notOpen();
+  const rancha::Item* item = find(id.toStdString());
+  if (!item) return QStringLiteral("This item is no longer in the library.");
+  if (!item->target || item->target->empty()) return QStringLiteral("This item has no file to rename.");
+  const QString oldPath = QString::fromStdString(*item->target);
+  const QString trimmed = newNameRaw.trimmed();
+  if (trimmed.isEmpty()) return QStringLiteral("Type a new name.");
+  if (trimmed.contains(QLatin1Char('/')) || trimmed.contains(QLatin1Char('\\')) || trimmed == QLatin1String("..") ||
+      trimmed == QLatin1String("."))
+    return QStringLiteral("A name cannot contain a folder separator.");
+  const QFileInfo oldInfo(oldPath);
+  const QString newPath = QDir::cleanPath(oldInfo.absolutePath() + QLatin1Char('/') + trimmed);
+  if (newPath == oldPath) return QStringLiteral("The name is unchanged.");
+  if (!oldInfo.exists()) return QStringLiteral("The file no longer exists on disk: %1").arg(oldPath);
+  const QFileInfo newInfo(newPath);
+  if (newInfo.exists() && rancha::pathKey(newPath.toStdString()) != rancha::pathKey(oldPath.toStdString()))
+    return QStringLiteral("A file named “%1” already exists here.").arg(trimmed);
+  std::string moveError;
+  if (!rancha::files::movePath(rancha::pathFromUtf8(oldPath.toStdString()), rancha::pathFromUtf8(newPath.toStdString()),
+                               &moveError))
+    return QStringLiteral("Could not rename the file: %1").arg(QString::fromStdString(moveError));
+  // Rename updates the item and every child whose path was inside a renamed folder.
+  const std::string oldStd = oldPath.toStdString();
+  const std::string newStd = newPath.toStdString();
+  const QString oldScanName = QString::fromStdString(rancha::nameFromPath(oldStd, oldInfo.isDir()));
+  const bool autoName = QString::fromStdString(item->name) == oldScanName;
+  const QString newScanName = QString::fromStdString(rancha::nameFromPath(newStd, oldInfo.isDir()));
+  std::vector<rancha::FileRecordUpdate> updates;
+  QJsonArray undoEntries;
+  for (const rancha::Item& candidate : items_) {
+    if (!candidate.target || candidate.target->empty()) continue;
+    const std::string& target = *candidate.target;
+    std::string nextTarget;
+    if (target == oldStd) nextTarget = newStd;
+    else if (rancha::isUnderFolder(target, oldStd)) nextTarget = newStd + target.substr(oldStd.size());
+    else continue;
+    rancha::FileRecordUpdate update;
+    update.id = candidate.id;
+    update.target = nextTarget;
+    if (candidate.id == item->id && autoName) update.name = newScanName.toStdString();
+    update.fileState = "available";
+    update.missingSince = 0;
+    updates.push_back(update);
+    QJsonObject undo;
+    undo[QStringLiteral("id")] = QString::fromStdString(candidate.id);
+    undo[QStringLiteral("from")] = QString::fromStdString(target);
+    undo[QStringLiteral("to")] = QString::fromStdString(nextTarget);
+    if (candidate.id == item->id) {
+      undo[QStringLiteral("oldName")] = QString::fromStdString(candidate.name);
+      undo[QStringLiteral("newName")] = autoName ? newScanName : QString::fromStdString(candidate.name);
+    }
+    undoEntries.append(undo);
+  }
+  try {
+    repo_->updateFileRecords(updates);
+  } catch (const std::exception& error) {
+    std::string rollbackError;
+    rancha::files::movePath(rancha::pathFromUtf8(newStd), rancha::pathFromUtf8(oldStd), &rollbackError);
+    return QString::fromUtf8(error.what());
+  }
+  rewriteManifestsForPath(oldPath, newPath, autoName ? newScanName : QString());
+  QJsonObject operation;
+  operation[QStringLiteral("type")] = QStringLiteral("move");
+  operation[QStringLiteral("label")] = QStringLiteral("Rename “%1” to “%2”").arg(QFileInfo(oldPath).fileName(), trimmed);
+  operation[QStringLiteral("entries")] = undoEntries;
+  operation[QStringLiteral("at")] = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
+  pushUndo(operation);
+  refresh();
+  if (SongListModel* songs = SongListModel::instance()) songs->reload();
+  setStatus(QStringLiteral("Renamed to “%1”.").arg(trimmed));
+  addActivity(QStringLiteral("rename"), QStringLiteral("Renamed “%1” to “%2”").arg(QFileInfo(oldPath).fileName(), trimmed));
+  return {};
+}
+
+QString LibraryModel::moveFileTo(const QString& id, const QString& destinationFolder) {
+  if (!repo_) return notOpen();
+  const rancha::Item* item = find(id.toStdString());
+  if (!item) return QStringLiteral("This item is no longer in the library.");
+  if (!item->target || item->target->empty()) return QStringLiteral("This item has no file to move.");
+  const QString oldPath = QString::fromStdString(*item->target);
+  const QString folder = QDir::cleanPath(destinationFolder);
+  if (!QDir(folder).exists()) return QStringLiteral("The destination folder does not exist.");
+  const QString name = QFileInfo(oldPath).fileName();
+  QString newPath = QDir::cleanPath(folder + QLatin1Char('/') + name);
+  if (newPath == oldPath) return QStringLiteral("The file is already in that folder.");
+  if (QFileInfo::exists(newPath) && rancha::pathKey(newPath.toStdString()) != rancha::pathKey(oldPath.toStdString()))
+    newPath = QString::fromStdString(rancha::utf8Of(rancha::files::uniqueDestination(
+        rancha::pathFromUtf8(folder.toStdString()), name.toStdString(), QFileInfo(oldPath).isDir())));
+  std::string moveError;
+  if (!rancha::files::movePath(rancha::pathFromUtf8(oldPath.toStdString()), rancha::pathFromUtf8(newPath.toStdString()),
+                               &moveError))
+    return QStringLiteral("Could not move the file: %1").arg(QString::fromStdString(moveError));
+  const std::string oldStd = oldPath.toStdString();
+  const std::string newStd = newPath.toStdString();
+  const QString oldScanName = QString::fromStdString(rancha::nameFromPath(oldStd, QFileInfo(oldPath).isDir()));
+  const bool autoName = QString::fromStdString(item->name) == oldScanName;
+  const QString newScanName = QString::fromStdString(rancha::nameFromPath(newStd, QFileInfo(newPath).isDir()));
+  std::vector<rancha::FileRecordUpdate> updates;
+  QJsonArray undoEntries;
+  for (const rancha::Item& candidate : items_) {
+    if (!candidate.target || candidate.target->empty()) continue;
+    const std::string& target = *candidate.target;
+    std::string nextTarget;
+    if (target == oldStd) nextTarget = newStd;
+    else if (rancha::isUnderFolder(target, oldStd)) nextTarget = newStd + target.substr(oldStd.size());
+    else continue;
+    rancha::FileRecordUpdate update;
+    update.id = candidate.id;
+    update.target = nextTarget;
+    if (candidate.id == item->id && autoName && newScanName != oldScanName) update.name = newScanName.toStdString();
+    update.fileState = "available";
+    update.missingSince = 0;
+    updates.push_back(update);
+    QJsonObject undo;
+    undo[QStringLiteral("id")] = QString::fromStdString(candidate.id);
+    undo[QStringLiteral("from")] = QString::fromStdString(target);
+    undo[QStringLiteral("to")] = QString::fromStdString(nextTarget);
+    if (candidate.id == item->id) {
+      undo[QStringLiteral("oldName")] = QString::fromStdString(candidate.name);
+      undo[QStringLiteral("newName")] = (autoName && newScanName != oldScanName) ? newScanName : QString::fromStdString(candidate.name);
+    }
+    undoEntries.append(undo);
+  }
+  try {
+    repo_->updateFileRecords(updates);
+  } catch (const std::exception& error) {
+    std::string rollbackError;
+    rancha::files::movePath(rancha::pathFromUtf8(newStd), rancha::pathFromUtf8(oldStd), &rollbackError);
+    return QString::fromUtf8(error.what());
+  }
+  rewriteManifestsForPath(oldPath, newPath, (autoName && newScanName != oldScanName) ? newScanName : QString());
+  QJsonObject operation;
+  operation[QStringLiteral("type")] = QStringLiteral("move");
+  operation[QStringLiteral("label")] = QStringLiteral("Move “%1”").arg(name);
+  operation[QStringLiteral("entries")] = undoEntries;
+  operation[QStringLiteral("at")] = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
+  pushUndo(operation);
+  refresh();
+  if (SongListModel* songs = SongListModel::instance()) songs->reload();
+  setStatus(QStringLiteral("Moved “%1” to %2.").arg(name, QDir(folder).dirName()));
+  addActivity(QStringLiteral("move"), QStringLiteral("Moved “%1” to %2").arg(name, folder));
+  return {};
+}
+
+QString LibraryModel::undoFileOperation() {
+  if (!repo_) return notOpen();
+  if (undoStack_.isEmpty()) return QStringLiteral("Nothing to undo.");
+  const QJsonObject operation = undoStack_.last().toObject();
+  const QString type = operation.value(QStringLiteral("type")).toString();
+  if (type == QLatin1String("move")) {
+    const QJsonArray entries = operation.value(QStringLiteral("entries")).toArray();
+    std::vector<rancha::FileRecordUpdate> updates;
+    struct Moved {
+      QString from;
+      QString to;
+      QString id;
+      QString newName;
+      bool hasNames = false;
+    };
+    std::vector<Moved> moved;
+    for (const QJsonValue& value : entries) {
+      const QJsonObject map = value.toObject();
+      Moved m;
+      m.from = map.value(QStringLiteral("from")).toString();
+      m.to = map.value(QStringLiteral("to")).toString();
+      m.id = map.value(QStringLiteral("id")).toString();
+      if (map.contains(QStringLiteral("oldName"))) {
+        m.hasNames = true;
+        m.newName = map.value(QStringLiteral("oldName")).toString();
+      }
+      moved.push_back(m);
+    }
+    std::vector<int> topmost;
+    for (int i = 0; i < static_cast<int>(moved.size()); ++i) {
+      bool nested = false;
+      for (int j = 0; j < static_cast<int>(moved.size()); ++j) {
+        if (i == j) continue;
+        const std::string ti = moved[i].to.toStdString();
+        const std::string tj = moved[j].to.toStdString();
+        if (ti == tj) {
+          if (j < i) nested = true;
+        } else if (rancha::isUnderFolder(ti, tj)) {
+          nested = true;
+        }
+        if (nested) break;
+      }
+      if (!nested) topmost.push_back(i);
+    }
+    struct Undone {
+      int top = 0;
+      QString from;
+      QString to;
+    };
+    std::vector<Undone> undone;
+    int failed = 0;
+    for (int index : topmost) {
+      const Moved& top = moved[index];
+      if (!QFileInfo::exists(top.to) || QFileInfo::exists(top.from)) {
+        ++failed;
+        continue;
+      }
+      std::string moveError;
+      if (!rancha::files::movePath(rancha::pathFromUtf8(top.to.toStdString()),
+                                   rancha::pathFromUtf8(top.from.toStdString()), &moveError)) {
+        ++failed;
+        continue;
+      }
+      undone.push_back({index, top.from, top.to});
+    }
+    // Update every item inside each moved-back unit, not just its root path.
+    for (const Undone& u : undone) {
+      const std::string topTo = u.to.toStdString();
+      for (const Moved& m : moved) {
+        const std::string toStd = m.to.toStdString();
+        if (toStd != topTo && !rancha::isUnderFolder(toStd, topTo)) continue;
+        rancha::FileRecordUpdate update;
+        update.id = m.id.toStdString();
+        update.target = m.from.toStdString();
+        if (m.hasNames) update.name = m.newName.toStdString();
+        update.fileState = "available";
+        update.missingSince = 0;
+        updates.push_back(update);
+      }
+    }
+    if (!updates.empty()) {
+      try {
+        repo_->updateFileRecords(updates);
+      } catch (const std::exception& error) {
+        for (auto it = undone.rbegin(); it != undone.rend(); ++it) {
+          std::string ignored;
+          rancha::files::movePath(rancha::pathFromUtf8(it->from.toStdString()),
+                                  rancha::pathFromUtf8(it->to.toStdString()), &ignored);
+        }
+        return QString::fromUtf8(error.what());
+      }
+    }
+    for (const Undone& u : undone) {
+      const Moved& top = moved[u.top];
+      rewriteManifestsForPath(u.to, u.from, top.hasNames ? top.newName : QString());
+    }
+    undoStack_.removeLast();
+    saveUndoStack();
+    emit fileUndoChanged();
+    refresh();
+    if (SongListModel* songs = SongListModel::instance()) songs->reload();
+    setStatus(failed == 0 ? QStringLiteral("Undid the last file operation.")
+                          : QStringLiteral("Undid the operation (%1 could not be moved back).").arg(failed));
+    addActivity(QStringLiteral("undo"), QStringLiteral("Undid “%1”").arg(operation.value(QStringLiteral("label")).toString()));
+    return failed == 0 ? QString() : QStringLiteral("%1 file(s) could not be moved back.").arg(failed);
+  }
+  if (type == QLatin1String("trash")) {
+    const QJsonArray ids = operation.value(QStringLiteral("entryIds")).toArray();
+    QStringList problems;
+    for (const QJsonValue& value : ids) {
+      const QString problem = restoreTrash(value.toString());
+      if (!problem.isEmpty()) problems << problem;
+    }
+    undoStack_.removeLast();
+    saveUndoStack();
+    emit fileUndoChanged();
+    return problems.join(QLatin1Char(' '));
+  }
+  undoStack_.removeLast();
+  saveUndoStack();
+  emit fileUndoChanged();
+  return QStringLiteral("Unknown operation.");
 }

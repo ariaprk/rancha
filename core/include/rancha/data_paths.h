@@ -65,6 +65,12 @@ struct DataPaths {
   std::filesystem::path folderSync() const { return root / "folder-sync.json"; }
   /// Qt app only: user-made tags of folders (Video / Reading / game groups), their order and each item's tag.
   std::filesystem::path folderTags() const { return root / "folder-tags.json"; }
+  /// Qt app only: one manifest per watched folder (item id <-> relative path, identity, hashes, directory cache).
+  std::filesystem::path manifests() const { return root / "manifests"; }
+  /// Qt app only: recent file-system activity (sync results, renames, trash operations) for the sync log.
+  std::filesystem::path activityLog() const { return root / "activity-log.json"; }
+  /// Qt app only: the last undoable in-app file operations (rename / move / trash).
+  std::filesystem::path fileUndo() const { return root / "file-undo.json"; }
 };
 
 /// The folder Electron calls "appData". Empty when the system gives no usable answer

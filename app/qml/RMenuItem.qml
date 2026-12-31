@@ -16,11 +16,14 @@ MenuItem {
   property bool danger: false
   property bool showCheck: false
   property bool on: false
+  property string iconName: ""
+  property string tone: ""   // "" | "remove" (orange) | "danger" (red)
   // Every chosen row clicks like a button; a "danger" row sounds like a delete. "" = silent.
   property string sound: danger ? "delete" : "tap"
   onTriggered: if (control.sound !== "") SoundBridge.play(control.sound)
 
-  readonly property color dangerColor: "#ff7b7b"
+  readonly property color dangerColor: tone === "remove" || tone === "orange" ? "#ffa64d" : "#ff7b7b"
+  readonly property bool isDangerTone: tone !== "" || danger
 
   leftPadding: separator ? 6 : 12
   rightPadding: separator ? 6 : 12
@@ -57,10 +60,18 @@ MenuItem {
         color: ThemeBridge.tint
       }
     }
+    Icon {
+      visible: control.iconName !== ""
+      name: control.iconName
+      size: 16
+      color: control.isDangerTone ? control.dangerColor : ThemeBridge.text
+      Layout.preferredWidth: 16
+      Layout.preferredHeight: 16
+    }
     Text {
       Layout.fillWidth: true
       text: control.text
-      color: control.danger ? control.dangerColor : ThemeBridge.text
+      color: control.isDangerTone ? control.dangerColor : ThemeBridge.text
       font.pixelSize: 15
       font.weight: Font.Medium
       elide: Text.ElideRight
@@ -77,7 +88,8 @@ MenuItem {
   background: Rectangle {
     radius: 7
     color: !control.highlighted || !control.enabled || control.separator ? "transparent"
-           : control.danger ? Qt.rgba(1, 0.36, 0.36, 0.22)
+           : control.tone === "remove" || control.tone === "orange" ? Qt.rgba(1, 0.62, 0.22, 0.20)
+           : control.isDangerTone ? Qt.rgba(1, 0.36, 0.36, 0.22)
            : Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.24)
     Rectangle {  // the aero look: a gloss over the top half of a lit row (ThemeBridge.buttonLook)
       anchors.left: parent.left

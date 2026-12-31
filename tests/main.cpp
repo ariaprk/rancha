@@ -51,6 +51,7 @@ void testFolderScan();
 void testReorderMath();
 void testCoverStore();
 void testDatabase();
+void testLibraryFiles();
 void testDataPaths();
 void testSettings();
 void testFolderWatch();
@@ -120,6 +121,7 @@ int main() {
   testReorderMath();
   testCoverStore();
   testDatabase();
+  testLibraryFiles();
   testDataPaths();
   testSettings();
   testFolderWatch();

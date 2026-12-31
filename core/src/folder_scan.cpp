@@ -8,6 +8,7 @@
 #include <regex>
 #include <system_error>
 
+#include "rancha/file_identity.h"
 #include "rancha/item_repository.h"
 #include "rancha/natural_compare.h"
 
@@ -27,9 +28,113 @@ std::string lower(std::string_view text) {
   return out;
 }
 
-bool isSkippedFolder(const std::string& name) {
+bool isSystemNoiseFile(const std::string& name) {
   const std::string key = lower(name);
-  return key == "$recycle.bin" || key == "system volume information" || key == "node_modules";
+  if (key == "thumbs.db" || key == "desktop.ini" || key == ".ds_store" || key == "ehthumbs.db" ||
+      key == "ehthumbs_vista.db" || key == "icon\r")
+    return true;
+  if (!key.empty() && key.front() == '~' && key.size() > 1 && key[1] == '$') return true;
+  const auto endsWith = [&](const char* suffix) {
+    const std::string ending(suffix);
+    return key.size() >= ending.size() && key.compare(key.size() - ending.size(), ending.size(), ending) == 0;
+  };
+  return endsWith(".tmp") || endsWith(".temp") || endsWith(".part") || endsWith(".crdownload") || endsWith(".download");
+}
+
+bool isSystemNoiseFolder(const std::string& name) {
+  const std::string key = lower(name);
+  return key == "$recycle.bin" || key == "system volume information" || key == "node_modules" || key == "__macosx" ||
+         key == "@eadir" || key == "#recycle" || key == "lost+found" || key == ".git" || key == ".svn" || key == ".hg";
+}
+
+std::string normalizeRel(std::string text) {
+  for (char& c : text)
+    if (c == '\\') c = '/';
+  while (!text.empty() && text.front() == '/') text.erase(text.begin());
+  while (!text.empty() && text.back() == '/') text.pop_back();
+  return text;
+}
+
+bool globMatch(std::string_view pattern, std::string_view text) {
+  std::size_t p = 0, t = 0;
+  std::size_t starP = std::string_view::npos, starT = 0;
+  bool starCrossSlash = false;
+  while (t < text.size()) {
+    if (p < pattern.size()) {
+      const char pc = pattern[p];
+      if (pc == '*') {
+        const bool doubleStar = p + 1 < pattern.size() && pattern[p + 1] == '*';
+        starP = p;
+        starCrossSlash = doubleStar;
+        p += doubleStar ? 2 : 1;
+        while (p < pattern.size() && pattern[p] == '*') ++p;
+        starT = t;
+        continue;
+      }
+      if (pc == '?' || pc == text[t]) {
+        ++p;
+        ++t;
+        continue;
+      }
+    }
+    if (starP != std::string_view::npos && (starCrossSlash || text[starT] != '/')) {
+      p = starP;
+      const bool doubleStar = p + 1 < pattern.size() && pattern[p + 1] == '*';
+      p += doubleStar ? 2 : 1;
+      while (p < pattern.size() && pattern[p] == '*') ++p;
+      ++starT;
+      t = starT;
+      continue;
+    }
+    return false;
+  }
+  while (p < pattern.size() && pattern[p] == '*') ++p;
+  return p == pattern.size();
+}
+
+bool matchesPatternList(const std::vector<std::string>& patterns, const std::string& relativePath,
+                        const std::string& name, bool isDirectory) {
+  const std::string rel = normalizeRel(relativePath);
+  const std::string relKey = kPlatform == Platform::Windows ? lower(rel) : rel;
+  const std::string nameKey = kPlatform == Platform::Windows ? lower(name) : name;
+  for (const std::string& raw : patterns) {
+    std::string pattern = raw;
+    while (!pattern.empty() && std::isspace(static_cast<unsigned char>(pattern.front()))) pattern.erase(pattern.begin());
+    while (!pattern.empty() && std::isspace(static_cast<unsigned char>(pattern.back()))) pattern.pop_back();
+    if (pattern.empty() || pattern.front() == '#') continue;
+    bool dirOnly = false;
+    if (pattern.back() == '/') {
+      dirOnly = true;
+      pattern.pop_back();
+    }
+    if (dirOnly && !isDirectory) continue;
+    for (char& c : pattern)
+      if (c == '\\') c = '/';
+    pattern = normalizeRel(pattern);
+    if (pattern.empty()) continue;
+    std::string key = kPlatform == Platform::Windows ? lower(pattern) : pattern;
+    if (key.find('/') == std::string::npos) {
+      if (globMatch(key, nameKey)) return true;
+      // A folder pattern also hides everything inside it (e.g. "Extras" covers Extras/a/b.mkv).
+      const auto parts = [&] {
+        std::vector<std::string> out;
+        std::string current;
+        for (char c : relKey) {
+          if (c == '/') { if (!current.empty()) out.push_back(current); current.clear(); }
+          else current += c;
+        }
+        if (!current.empty()) out.push_back(current);
+        return out;
+      }();
+      if (parts.size() > 1) {
+        for (std::size_t i = 0; i + 1 < parts.size(); ++i)
+          if (globMatch(key, parts[i])) return true;
+      }
+    } else if (globMatch(key, relKey)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Files that are almost never what you want in a library (unticked at first).
@@ -60,13 +165,18 @@ struct State {
   int ignored = 0;
   int unreadable = 0;
   bool truncated = false;
+  std::string rootPath;
+  const ScanOptions* options = nullptr;
+  DirCache* cache = nullptr;
 };
 
-/// One directory entry, like a Node Dirent: a symbolic link is neither a file nor a folder.
+/// One directory entry, like a Node Dirent. A link to a regular file counts as a file (the link itself is
+/// recorded); a link to a folder is left out (it could loop back into the tree).
 struct Entry {
   std::string name;
   bool isFile = false;
   bool isDirectory = false;
+  bool isSymlink = false;
 };
 
 bool isSeparator(char c, Platform platform) { return c == '/' || (platform == Platform::Windows && c == '\\'); }
@@ -77,7 +187,20 @@ std::string join(const std::string& dir, const std::string& name, Platform platf
   return dir + (platform == Platform::Windows ? '\\' : '/') + name;
 }
 
-std::optional<std::vector<Entry>> readDir(const std::string& dir) {
+std::optional<std::vector<Entry>> readDir(const std::string& dir, State& state) {
+  const std::string rel = normalizeRel(state.rootPath.empty() ? std::string() : relativeToUtf8(dir, state.rootPath));
+  const PathInfo info = pathInfoUtf8(dir, true);
+  if (state.cache) {
+    const auto found = state.cache->find(rel);
+    if (found != state.cache->end() && found->second.valid && found->second.mtimeNs == info.mtimeNs &&
+        found->second.device == info.device && found->second.inode == info.inode) {
+      std::vector<Entry> entries;
+      entries.reserve(found->second.entries.size());
+      for (const CachedDirent& cached : found->second.entries)
+        entries.push_back(Entry{cached.name, cached.isFile, cached.isDirectory, cached.isSymlink});
+      return entries;
+    }
+  }
   std::error_code error;
   fs::directory_iterator it(pathFromUtf8(dir), error);
   if (error) return std::nullopt;
@@ -85,14 +208,36 @@ std::optional<std::vector<Entry>> readDir(const std::string& dir) {
   for (const fs::directory_iterator end; it != end; it.increment(error)) {
     if (error) break;
     std::error_code statusError;
-    const fs::file_status status = it->symlink_status(statusError);
+    const fs::file_status linkStatus = it->symlink_status(statusError);
     Entry entry;
     entry.name = utf8Of(it->path().filename());
     if (!statusError) {
-      entry.isFile = fs::is_regular_file(status);
-      entry.isDirectory = fs::is_directory(status);
+      entry.isSymlink = fs::is_symlink(linkStatus);
+      if (entry.isSymlink) {
+        std::error_code targetError;
+        const fs::file_status target = fs::status(it->path(), targetError);
+        if (!targetError) {
+          entry.isFile = fs::is_regular_file(target);
+          // A directory link is never followed: a link can loop back into the same tree.
+          entry.isDirectory = false;
+        }
+      } else {
+        entry.isFile = fs::is_regular_file(linkStatus);
+        entry.isDirectory = fs::is_directory(linkStatus);
+      }
     }
     entries.push_back(std::move(entry));
+  }
+  if (state.cache) {
+    DirCacheEntry cached;
+    cached.mtimeNs = info.mtimeNs;
+    cached.device = info.device;
+    cached.inode = info.inode;
+    cached.valid = true;
+    cached.entries.reserve(entries.size());
+    for (const Entry& entry : entries)
+      cached.entries.push_back(CachedDirent{entry.name, entry.isFile, entry.isDirectory, entry.isSymlink});
+    (*state.cache)[rel] = std::move(cached);
   }
   return entries;
 }
@@ -116,6 +261,15 @@ bool allows(ScanContent content, ItemKind kind) {
   return false;
 }
 
+void attachInfo(ScanNode& node, const std::string& path) {
+  const PathInfo info = pathInfoUtf8(path, true);
+  node.device = info.device;
+  node.inode = info.inode;
+  node.size = info.size;
+  node.mtimeNs = info.mtimeNs;
+  node.infoValid = info.exists && info.readable;
+}
+
 ScanNode leaf(const std::string& path, std::string name, ItemKind kind, bool suggested) {
   ScanNode node;
   node.id = path;
@@ -123,6 +277,7 @@ ScanNode leaf(const std::string& path, std::string name, ItemKind kind, bool sug
   node.kind = kind;
   node.target = path;
   node.suggested = suggested;
+  attachInfo(node, path);
   return node;
 }
 
@@ -133,6 +288,7 @@ ScanNode collection(const std::string& id, std::string name, std::vector<ScanNod
   node.kind = ItemKind::Collection;
   node.children = std::move(children);
   node.suggested = true;
+  attachInfo(node, id);
   return node;
 }
 
@@ -141,9 +297,21 @@ struct DirResult {
   int images = 0;
 };
 
+bool entryIgnored(const Entry& entry, const std::string& dir, const State& state) {
+  if (entry.name.empty() || entry.name.front() == '.') return true;
+  if (isSystemNoiseFolder(entry.name) && entry.isDirectory) return true;
+  if (isSystemNoiseFile(entry.name) && entry.isFile) return true;
+  if (entry.isSymlink && !entry.isFile) return true;
+  if (state.options && !state.options->ignorePatterns.empty()) {
+    const std::string rel = normalizeRel(relativeToUtf8(dir, state.rootPath) + "/" + entry.name);
+    if (matchesPatternList(state.options->ignorePatterns, rel, entry.name, entry.isDirectory)) return true;
+  }
+  return false;
+}
+
 DirResult scanDir(const std::string& dir, int depth, const ScanOptions& options, Platform platform, State& state) {
   DirResult result;
-  auto entries = readDir(dir);
+  auto entries = readDir(dir, state);
   if (!entries) {
     ++state.unreadable;
     return result;
@@ -152,7 +320,10 @@ DirResult scanDir(const std::string& dir, int depth, const ScanOptions& options,
   const bool comics = allows(options.content, ItemKind::Readable);
 
   for (const Entry& entry : *entries) {
-    if (!entry.name.empty() && entry.name.front() == '.') continue;
+    if (entryIgnored(entry, dir, state)) {
+      if (entry.isSymlink && !entry.isFile) ++state.ignored;
+      continue;
+    }
     if (state.count >= kMaxScanNodes) {
       state.truncated = true;
       break;
@@ -177,7 +348,7 @@ DirResult scanDir(const std::string& dir, int depth, const ScanOptions& options,
         ++state.ignored;
       }
     } else if (entry.isDirectory) {
-      if (!options.subfolders || depth >= kMaxDepth || isSkippedFolder(entry.name)) continue;
+      if (!options.subfolders || depth >= kMaxDepth) continue;
       DirResult inner = scanDir(path, depth + 1, options, platform, state);
       if (comics && inner.nodes.empty() && inner.images >= kMinComicPages) {
         ++state.count;  // a folder that only holds pictures is a comic
@@ -193,7 +364,7 @@ DirResult scanDir(const std::string& dir, int depth, const ScanOptions& options,
 
 /// ROMs kept as folders (Wii U, PS3...): every sub-folder is ONE game; loose ROM files are listed too.
 std::vector<ScanNode> scanGameFolders(const std::string& rootPath, Platform platform, State& state) {
-  auto entries = readDir(rootPath);
+  auto entries = readDir(rootPath, state);
   if (!entries) {
     ++state.unreadable;
     return {};
@@ -201,7 +372,7 @@ std::vector<ScanNode> scanGameFolders(const std::string& rootPath, Platform plat
   sortByName(*entries, false);
   std::vector<ScanNode> nodes;
   for (const Entry& entry : *entries) {
-    if ((!entry.name.empty() && entry.name.front() == '.') || isSkippedFolder(entry.name)) continue;
+    if (entryIgnored(entry, rootPath, state)) continue;
     if (static_cast<int>(nodes.size()) >= kMaxScanNodes) {
       state.truncated = true;
       break;
@@ -241,7 +412,7 @@ ScanProgram makeProgram(const std::string& path, const std::string& fileName, in
 }
 
 std::vector<ScanProgram> programsIn(const std::string& dir, int maxDepth, Platform platform, State& state, int depth = 0) {
-  auto entries = readDir(dir);
+  auto entries = readDir(dir, state);
   if (!entries) {
     ++state.unreadable;
     return {};
@@ -249,11 +420,11 @@ std::vector<ScanProgram> programsIn(const std::string& dir, int maxDepth, Platfo
   sortByName(*entries, false);
   std::vector<ScanProgram> found;
   for (const Entry& entry : *entries) {
-    if ((!entry.name.empty() && entry.name.front() == '.') || found.size() >= kMaxCandidates) continue;
+    if (entryIgnored(entry, dir, state) || found.size() >= kMaxCandidates) continue;
     const std::string path = join(dir, entry.name, platform);
     if (entry.isFile && isProgramEntry(path, entry.name, platform)) {
       found.push_back(makeProgram(path, entry.name, depth));
-    } else if (entry.isDirectory && depth < maxDepth && !isSkippedFolder(entry.name)) {
+    } else if (entry.isDirectory && depth < maxDepth) {
       auto inner = programsIn(path, maxDepth, platform, state, depth + 1);
       found.insert(found.end(), inner.begin(), inner.end());
     } else if (entry.isFile) {
@@ -310,7 +481,7 @@ std::optional<ScanNode> gameFolder(const std::string& dir, int level, const Scan
     state.truncated = true;
     return std::nullopt;
   }
-  auto entries = readDir(dir);
+  auto entries = readDir(dir, state);
   if (!entries) {
     ++state.unreadable;
     return std::nullopt;
@@ -320,7 +491,7 @@ std::optional<ScanNode> gameFolder(const std::string& dir, int level, const Scan
   // 1. Programs lying directly in this folder: this IS a game folder.
   std::vector<ScanProgram> direct;
   for (const Entry& entry : *entries) {
-    if (!entry.isFile || (!entry.name.empty() && entry.name.front() == '.')) continue;
+    if (!entry.isFile || entryIgnored(entry, dir, state)) continue;
     const std::string path = join(dir, entry.name, platform);
     if (isProgramEntry(path, entry.name, platform)) direct.push_back(makeProgram(path, entry.name, 0));
   }
@@ -331,7 +502,7 @@ std::optional<ScanNode> gameFolder(const std::string& dir, int level, const Scan
   if (level < 2) {
     std::vector<ScanNode> children;
     for (const Entry& entry : *entries) {
-      if (!entry.isDirectory || (!entry.name.empty() && entry.name.front() == '.') || isSkippedFolder(entry.name)) continue;
+      if (!entry.isDirectory || entryIgnored(entry, dir, state)) continue;
       if (auto child = gameFolder(join(dir, entry.name, platform), level + 1, options, platform, state))
         children.push_back(std::move(*child));
     }
@@ -356,7 +527,7 @@ std::optional<ScanNode> gameFolder(const std::string& dir, int level, const Scan
 }
 
 std::vector<ScanNode> scanGames(const std::string& rootPath, const ScanOptions& options, Platform platform, State& state) {
-  auto entries = readDir(rootPath);
+  auto entries = readDir(rootPath, state);
   if (!entries) {
     ++state.unreadable;
     return {};
@@ -364,7 +535,7 @@ std::vector<ScanNode> scanGames(const std::string& rootPath, const ScanOptions& 
   sortByName(*entries, true);
   std::vector<ScanNode> nodes;
   for (const Entry& entry : *entries) {
-    if (!entry.name.empty() && entry.name.front() == '.') continue;
+    if (entryIgnored(entry, rootPath, state)) continue;
     const std::string path = join(rootPath, entry.name, platform);
     if (entry.isFile) {
       if (isProgramEntry(path, entry.name, platform)) {
@@ -375,7 +546,7 @@ std::vector<ScanNode> scanGames(const std::string& rootPath, const ScanOptions& 
       } else {
         ++state.ignored;
       }
-    } else if (entry.isDirectory && options.subfolders && !isSkippedFolder(entry.name)) {
+    } else if (entry.isDirectory && options.subfolders) {
       if (auto node = gameFolder(path, 1, options, platform, state)) nodes.push_back(std::move(*node));
     }
   }
@@ -390,6 +561,17 @@ std::string lettersOf(std::string_view text) {
 }
 
 }  // namespace
+
+bool isDefaultIgnoredName(const std::string& name, bool isDirectory) {
+  if (name.empty()) return true;
+  if (name.front() == '.') return true;
+  return isDirectory ? isSystemNoiseFolder(name) : isSystemNoiseFile(name);
+}
+
+bool matchIgnorePattern(const std::string& pattern, const std::string& relativePath, const std::string& name,
+                        bool isDirectory) {
+  return matchesPatternList({pattern}, relativePath, name, isDirectory);
+}
 
 const char* toString(ScanContent content) {
   switch (content) {
@@ -440,6 +622,9 @@ double scoreProgram(const ScanProgram& program, const std::string& folderName, d
 
 FolderScan scanFolder(const std::string& rootPath, const ScanOptions& options, Platform platform) {
   State state;
+  state.rootPath = rootPath;
+  state.options = &options;
+  state.cache = options.dirCache;
   FolderScan scan;
   scan.rootPath = rootPath;
   scan.rootName = nameFromPath(rootPath, true);

@@ -48,6 +48,9 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
   syncPeriodicTimer_->setInterval(60000);
   connect(syncPeriodicTimer_, &QTimer::timeout, this, &LibraryModel::rescanAddedFolders);
   syncPeriodicTimer_->start();
+  trash_ = std::make_unique<rancha::files::TrashStore>(rancha::files::managedRoot());
+  loadActivityLog();
+  loadUndoStack();
   FolderImport::Hooks hooks;
   hooks.existingKeys = [this] { return repo_ ? repo_->existingTargets() : std::unordered_set<std::string>{}; };
   hooks.importTree = [this](const std::optional<std::string>& parentId, const std::vector<rancha::ImportNode>& nodes,
@@ -733,6 +736,11 @@ void LibraryModel::loadLibrary() {
     for (const auto& item : items) ids.push_back(item.id);
     AutoCoverProvider::sweep(ids);
     loadSyncSources();
+    if (trash_) {
+      trash_->load();
+      trash_->purgeExpired(rancha::files::nowMs());
+      refreshTrashState();
+    }
     showItems(std::move(items));
     if (backup_) backup_->maybeRunAutoBackup();
   } catch (const std::exception& error) {

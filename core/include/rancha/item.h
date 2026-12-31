@@ -29,6 +29,8 @@ struct Item {
   std::vector<std::string> tags;
   bool isFavorite = false;
   bool isDone = false;
+  std::string fileState = "available";  // available | missing | unplugged | moved | deleted
+  std::optional<std::int64_t> missingSince;
   int hue = 0;                 // 0-360: colors the placeholder cover
   int sortOrder = 0;           // the user's own order ("custom" sorting)
   std::int64_t createdAt = 0;  // milliseconds since 1970

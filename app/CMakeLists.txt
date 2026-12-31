@@ -137,6 +137,7 @@ qt_add_qml_module(rancha
     qml/MoveDialog.qml
     qml/HiddenGamesDialog.qml
     qml/DeleteDialog.qml
+    qml/FileRenameDialog.qml
     qml/RestartThemeDialog.qml
     qml/BulkTagDialog.qml
     qml/FolderTagsDialog.qml

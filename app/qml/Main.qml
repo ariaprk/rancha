@@ -649,6 +649,16 @@ ApplicationWindow {
   MoveDialog { id: moveDialog }
   HiddenGamesDialog { id: hiddenDialog }
   DeleteDialog { id: deleteDialog }
+  FileRenameDialog { id: renameFileDialog }
+  FolderDialog {
+    id: moveFileDestination
+    property string itemId: ""
+    title: "Move the file to…"
+    onAccepted: {
+      const problem = LibraryModel.moveFileTo(itemId, selectedFolder)
+      if (problem !== "") LibraryModel.showStatus(problem)
+    }
+  }
   BulkTagDialog { id: tagDialog }
   FolderTagsDialog { id: folderTagsDialog }
   GroupTagDialog { id: groupTagDialog }
@@ -657,7 +667,18 @@ ApplicationWindow {
     onEditRequested: (id) => editor.edit(id)
     onMoveRequested: (ids) => moveDialog.start(ids)
     onCopyRequested: (ids) => moveDialog.startCopy(ids)
+    onRemoveRequested: (ids) => {
+      const problem = LibraryModel.removeItems(ids)
+      if (problem !== "") LibraryModel.showStatus(problem)
+    }
     onDeleteRequested: (ids) => deleteDialog.start(ids)
+    onRenameFileRequested: (id) => renameFileDialog.start(id)
+    onMoveFileRequested: (id) => {
+      const item = LibraryModel.itemById(id)
+      if (!item.id) return
+      moveFileDestination.itemId = id
+      moveFileDestination.open()
+    }
     onTagRequested: (ids, mode) => tagDialog.start(ids, mode)
     onGroupTagRequested: (ids, folderId) => groupTagDialog.start(ids, folderId)
     onLaunchRequested: (id) => LibraryModel.launch(id)
@@ -724,7 +745,7 @@ ApplicationWindow {
 
   // Keys of the library (not while typing in a text field or while a dialog is open).
   readonly property bool libraryKeys: !gameScreen.visible && !LibraryModel.reader.active && !VideoPlayer.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
-                                      && !deleteDialog.opened && !tagDialog.opened && !folderTagsDialog.opened && !groupTagDialog.opened && !contentDialog.opened && !window.homeMode
+                                      && !deleteDialog.opened && !renameFileDialog.opened && !tagDialog.opened && !folderTagsDialog.opened && !groupTagDialog.opened && !contentDialog.opened && !window.homeMode
   readonly property string singleId: LibraryModel.selectedCount === 1 ? LibraryModel.selectedIds[0] : ""
   Shortcut { sequence: "Ctrl+A"; enabled: window.libraryKeys; onActivated: LibraryModel.selectAllShown() }
   Shortcut { sequence: "Esc"; enabled: window.libraryKeys && LibraryModel.selectedCount > 0 && !reorderDrag.active; onActivated: LibraryModel.clearSelection() }
@@ -849,7 +870,7 @@ ApplicationWindow {
   // Files and folders dragged in from the file manager are added to the open folder (Home on the flat pages is
   // refused, as in the Electron app). Dialogs handle their own drops (a picture onto a cover), so a drop is not taken
   // while one is open. Folders go through "What are you adding?" and the preview, files are added at once.
-  readonly property bool dialogOpen: editor.opened || moveDialog.opened || deleteDialog.opened || tagDialog.opened || folderTagsDialog.opened || groupTagDialog.opened || videoChoice.opened
+  readonly property bool dialogOpen: editor.opened || moveDialog.opened || deleteDialog.opened || renameFileDialog.opened || tagDialog.opened || folderTagsDialog.opened || groupTagDialog.opened || videoChoice.opened
                                      || contentDialog.opened || LibraryModel.folderImport.active || gameScreen.visible
                                      || LibraryModel.reader.active || VideoPlayer.active
   DropArea {

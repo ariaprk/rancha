@@ -19,7 +19,7 @@ namespace {
 
 constexpr const char* kColumns =
     "id, parent_id, kind, name, description, target, cover_path, wallpaper_file, emulator, core, hue, "
-    "sort_order, is_favorite, is_done, created_at, last_opened_at";
+    "sort_order, is_favorite, is_done, created_at, last_opened_at, file_state, missing_since";
 
 // "Everything inside this item": the item, its children, their children...
 constexpr const char* kSubtree =
@@ -84,6 +84,9 @@ Item readItem(Statement& row) {
   item.isDone = row.integer(13) == 1;
   item.createdAt = row.integer(14);
   item.lastOpenedAt = row.optionalInteger(15);
+  item.fileState = row.text(16);
+  if (item.fileState.empty()) item.fileState = "available";
+  item.missingSince = row.optionalInteger(17);
   return item;
 }
 
@@ -265,11 +268,12 @@ std::optional<ReadingState> ItemRepository::getReadingState(const std::string& i
 // ------------------------------------------------------------------ changing
 
 std::string ItemRepository::insertItem(const NewItem& input) {
-  const std::string id = randomUuid();
+  const std::string id = input.id && !input.id->empty() ? *input.id : randomUuid();
   const std::int64_t now = db::nowMs();
   auto insert = db_.prepare(
       "INSERT INTO items (id, parent_id, kind, name, description, target, cover_path, wallpaper_file, emulator, core, "
-      "hue, sort_order, is_favorite, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
+      "hue, sort_order, is_favorite, is_done, created_at, updated_at, file_state) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   insert.bind(1, id)
       .bind(2, input.parentId)
       .bind(3, toString(input.kind))
@@ -282,8 +286,11 @@ std::string ItemRepository::insertItem(const NewItem& input) {
       .bind(10, input.core)
       .bind(11, input.hue ? *input.hue : hueFromName(input.name))
       .bind(12, nextSortOrder(input.parentId))
-      .bind(13, now)
-      .bind(14, now)
+      .bind(13, input.isFavorite ? 1 : 0)
+      .bind(14, input.isDone ? 1 : 0)
+      .bind(15, now)
+      .bind(16, now)
+      .bind(17, input.fileState.empty() ? std::string("available") : input.fileState)
       .run();
   replaceTags(id, input.tags);
   return id;
@@ -662,6 +669,64 @@ DeleteResult ItemRepository::deleteMany(const std::vector<std::string>& ids) {
     }
   });
   return result;
+}
+
+int ItemRepository::updateFileRecords(const std::vector<FileRecordUpdate>& updates) {
+  int changed = 0;
+  transaction([&] {
+    for (const FileRecordUpdate& update : updates) {
+      if (!exists(update.id)) continue;
+      std::vector<std::string> assignments;
+      using Value = std::variant<std::monostate, std::string, std::int64_t>;
+      std::vector<Value> values;
+      auto set = [&](const char* column, Value value) {
+        assignments.push_back(std::string(column) + " = ?");
+        values.push_back(std::move(value));
+      };
+      if (update.name) set("name", *update.name);
+      if (update.target) set("target", *update.target);
+      if (update.parentId) set("parent_id", *update.parentId);
+      if (update.fileState) {
+        set("file_state", *update.fileState);
+        if (*update.fileState == "available" && !update.missingSince) set("missing_since", Value());
+      }
+      if (update.missingSince) {
+        if (*update.missingSince > 0) set("missing_since", *update.missingSince);
+        else set("missing_since", Value());
+      }
+      if (assignments.empty()) continue;
+      set("updated_at", db::nowMs());
+      std::string sql = "UPDATE items SET ";
+      for (std::size_t i = 0; i < assignments.size(); ++i) sql += (i ? ", " : "") + assignments[i];
+      sql += " WHERE id = ?";
+      auto statement = db_.prepare(sql);
+      int position = 1;
+      for (const auto& value : values) {
+        if (const auto* text = std::get_if<std::string>(&value)) statement.bind(position, *text);
+        else if (const auto* number = std::get_if<std::int64_t>(&value)) statement.bind(position, *number);
+        else statement.bindNull(position);
+        ++position;
+      }
+      statement.bind(position, update.id).run();
+      changed += 1;
+    }
+  });
+  return changed;
+}
+
+int ItemRepository::setFileStates(const std::vector<std::string>& ids, const std::string& state,
+                                  std::optional<std::int64_t> missingSince) {
+  std::vector<FileRecordUpdate> updates;
+  updates.reserve(ids.size());
+  for (const std::string& id : ids) {
+    FileRecordUpdate update;
+    update.id = id;
+    update.fileState = state;
+    if (state == "available") update.missingSince = 0;
+    else if (missingSince) update.missingSince = *missingSince;
+    updates.push_back(std::move(update));
+  }
+  return updateFileRecords(updates);
 }
 
 void ItemRepository::moveWithinFolder(const std::string& id, ReorderDirection direction) {

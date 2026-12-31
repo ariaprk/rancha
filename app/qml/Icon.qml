@@ -28,7 +28,7 @@ Item {
     "fullscreen": 48, "fullscreenExit": 49, "subtitles": 50, "rewind": 51, "forward": 52,
     "camera": 53, "rotate": 54, "gauge": 55, "stats": 56, "zoomIn": 57, "zoomOut": 58, "loopAB": 59,
     "chevUp": 60, "aspect": 61, "monitor": 62, "audio": 63, "minimize": 64, "maximize": 65,
-    "restore": 66
+    "restore": 66, "eyeOff": 46
   })
   readonly property int index: cells[name] === undefined ? -1 : cells[name]
   readonly property int col: index < 0 ? 0 : index % columns
@@ -66,5 +66,14 @@ Item {
     maskSource: maskImage
     maskThresholdMin: 0.5
     maskSpreadAtMin: 1.0
+  }
+  Rectangle {  // the slash of "eyeOff" (hidden / removed from the library)
+    visible: root.name === "eyeOff"
+    anchors.centerIn: parent
+    width: root.width * 0.78
+    height: Math.max(1.6, root.width * 0.095)
+    radius: height / 2
+    color: root.color
+    rotation: -45
   }
 }

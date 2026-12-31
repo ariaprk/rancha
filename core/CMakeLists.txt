@@ -48,6 +48,8 @@ add_library(rancha_core STATIC
   src/steam_library.cpp
   src/game_options.cpp
   src/tool_unpack.cpp
+  src/file_identity.cpp
+  src/library_files.cpp
   src/folder_scan.cpp
   src/scan_tree.cpp
   src/reorder_math.cpp

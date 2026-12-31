@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Rancha
 
@@ -411,6 +412,38 @@ Item {
   }
   function librarySelectedIds() { return musicLibraryView ? musicLibraryView.selectedIds() : [] }
   function librarySelectedSongs() { return musicLibraryView ? musicLibraryView.selectedSongs() : [] }
+  // Remove only takes the entries out of the library; DELETE moves the real files to the 30-day Trash.
+  function removeLibraryEntries(ids) {
+    const problem = LibraryModel.removeItems(ids)
+    if (problem !== "") { LibraryModel.showStatus(problem); return }
+    page.selection = []
+    if (musicLibraryView) musicLibraryView.clearSelection()
+    SongListModel.reload()
+    page.refreshLibrary()
+  }
+  function selectedForDelete() {
+    const ids = page.selectedIds()
+    return ids.length > 0 ? ids : page.selectedRowIds()
+  }
+  DeleteDialog {
+    id: musicDeleteDialog
+    onDone: {
+      page.selection = []
+      if (musicLibraryView) musicLibraryView.clearSelection()
+      SongListModel.reload()
+      page.refreshLibrary()
+    }
+  }
+  FileRenameDialog { id: musicRenameDialog }
+  FolderDialog {
+    id: musicMoveFileDestination
+    property string itemId: ""
+    title: "Move the file to…"
+    onAccepted: {
+      const problem = LibraryModel.moveFileTo(itemId, selectedFolder)
+      if (problem !== "") LibraryModel.showStatus(problem)
+    }
+  }
   function playLibrarySong(index) {
     const song = page.librarySongs[index]
     if (!song || !song.itemId) return
@@ -775,6 +808,21 @@ Item {
     RMenuSeparator {}
     RMenuItem { text: "Edit tags…"; enabled: page.librarySelectedIds().length > 0; onTriggered: page.editTags(page.librarySelectedSongs()) }
     RMenuItem { text: "Edit lyrics…"; enabled: page.librarySelectedIds().length === 1; onTriggered: page.editLyrics(page.librarySelectedSongs()[0]) }
+    RMenuItem {
+      text: "Rename file…"
+      iconName: "edit"
+      enabled: page.librarySelectedIds().length === 1
+      onTriggered: musicRenameDialog.start(page.librarySelectedIds()[0])
+    }
+    RMenuItem {
+      text: "Move file to…"
+      iconName: "folder"
+      enabled: page.librarySelectedIds().length === 1
+      onTriggered: {
+        musicMoveFileDestination.itemId = page.librarySelectedIds()[0]
+        musicMoveFileDestination.open()
+      }
+    }
     RMenuSeparator {}
     RMenu {
       id: libraryRateMenu
@@ -789,6 +837,21 @@ Item {
         onObjectAdded: (index, object) => libraryRateMenu.insertItem(index, object)
         onObjectRemoved: (index, object) => libraryRateMenu.removeItem(object)
       }
+    }
+    RMenuSeparator {}
+    RMenuItem {
+      text: "Remove"
+      iconName: "eyeOff"
+      tone: "remove"
+      enabled: page.librarySelectedIds().length > 0
+      onTriggered: page.removeLibraryEntries(page.librarySelectedIds())
+    }
+    RMenuItem {
+      text: "DELETE"
+      iconName: "trash"
+      tone: "danger"
+      enabled: page.librarySelectedIds().length > 0
+      onTriggered: musicDeleteDialog.start(page.librarySelectedIds())
     }
   }
 
@@ -1571,6 +1634,21 @@ Item {
           RMenuSeparator {}
           RMenuItem { text: "Edit tags…"; onTriggered: page.editTags(page.selectedSongs()) }
           RMenuItem { text: "Edit lyrics…"; enabled: page.selection.length === 1; onTriggered: page.editLyrics(page.selectedSongs()[0]) }
+          RMenuItem {
+            text: "Rename file…"
+            iconName: "edit"
+            enabled: page.selectedRowIds().length === 1
+            onTriggered: musicRenameDialog.start(page.selectedRowIds()[0])
+          }
+          RMenuItem {
+            text: "Move file to…"
+            iconName: "folder"
+            enabled: page.selectedRowIds().length === 1
+            onTriggered: {
+              musicMoveFileDestination.itemId = page.selectedRowIds()[0]
+              musicMoveFileDestination.open()
+            }
+          }
           RMenuSeparator {}
           RMenu {
             id: rateMenu
@@ -1585,6 +1663,21 @@ Item {
               onObjectAdded: (index, object) => rateMenu.insertItem(index, object)
               onObjectRemoved: (index, object) => rateMenu.removeItem(object)
             }
+          }
+          RMenuSeparator {}
+          RMenuItem {
+            text: "Remove"
+            iconName: "eyeOff"
+            tone: "remove"
+            enabled: page.selectedRowIds().length > 0
+            onTriggered: page.removeLibraryEntries(page.selectedRowIds())
+          }
+          RMenuItem {
+            text: "DELETE"
+            iconName: "trash"
+            tone: "danger"
+            enabled: page.selectedRowIds().length > 0
+            onTriggered: musicDeleteDialog.start(page.selectedRowIds())
           }
         }
       }

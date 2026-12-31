@@ -75,6 +75,8 @@ Popup {
   ].concat(GamingBridge.available ? [{ id: "gaming", label: "Linux gaming", icon: "wine", note: "Wine and Proton for Windows games." }] : [])
    .concat([
     { id: "covers", label: "Online covers", icon: "image", note: "Keys for finding covers and wallpapers online." },
+    { id: "folders", label: "Watched folders", icon: "folder", note: "Folder sync status, ignore rules and recent file activity." },
+    { id: "trash", label: "Trash", icon: "trash", note: "DELETE-ed items are kept here for 30 days." },
     { id: "backup", label: "Backup", icon: "save", note: "Keep a copy of your library somewhere safe." },
     { id: "downloads", label: "Downloads", icon: "folder", note: "Unfinished downloads that can go on later." },
     { id: "about", label: "About", icon: "info", note: "The version and where your data lives." }
@@ -1710,6 +1712,249 @@ Popup {
               Note {
                 font.pixelSize: 11
                 text: "Keys stay on this computer. The app only goes online when you search for art in an item's edit window. Pictures come from TMDB, AniList, TVmaze and SteamGridDB. This product uses the TMDB API but is not endorsed or certified by TMDB."
+              }
+            }
+
+            // ===== Watched folders: sync status, ignore patterns, activity log =====
+            ColumnLayout {
+              id: foldersTab
+              visible: root.tab === "folders"
+              Layout.fillWidth: true
+              spacing: 20
+              SettingsCard {
+                title: "Folder sync"
+                note: "Rancha watches every folder you added and keeps the library in step with it: renames and moves keep their tags, covers and reading progress, and a disconnected drive is only marked unavailable."
+                RowLayout {
+                  Layout.fillWidth: true
+                  Text {
+                    Layout.fillWidth: true
+                    text: LibraryModel.syncSummary
+                    color: ThemeBridge.text
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                  }
+                  RButton {
+                    visible: LibraryModel.canUndoFileOperation
+                    icon: "refresh"
+                    text: "Undo"
+                    onClicked: {
+                      const problem = LibraryModel.undoFileOperation()
+                      if (problem !== "") LibraryModel.showStatus(problem)
+                    }
+                  }
+                  RButton {
+                    icon: "refresh"
+                    text: LibraryModel.syncRunning ? "Checking…" : "Check now"
+                    enabled: !LibraryModel.syncRunning
+                    onClicked: LibraryModel.rescanAddedFolders()
+                  }
+                }
+                Text {
+                  visible: LibraryModel.canUndoFileOperation && LibraryModel.undoLabel !== ""
+                  Layout.fillWidth: true
+                  text: "Undo: " + LibraryModel.undoLabel
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 12
+                  elide: Text.ElideRight
+                }
+                Label { text: "Managed folder (standalone files are organized here)"; Layout.topMargin: 4 }
+                PathText { text: LibraryModel.managedRootPath; color: ThemeBridge.textDim; font.pixelSize: 12 }
+              }
+              SettingsCard {
+                title: "Watched folders and ignore rules"
+                note: "Noise files (Thumbs.db, .DS_Store, temporary and partial downloads, system folders) are ignored automatically. Add comma-separated patterns per folder to skip more, e.g. *.tmp, extras/, **/cache."
+                Text {
+                  visible: LibraryModel.syncSourceList.length === 0
+                  text: "No folders are watched yet. Use “Add a folder” to import a folder."
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 13
+                  wrapMode: Text.WordWrap
+                  Layout.fillWidth: true
+                }
+                Column {
+                  Layout.fillWidth: true
+                  spacing: 14
+                  Repeater {
+                    model: LibraryModel.syncSourceList
+                    delegate: ColumnLayout {
+                      required property var modelData
+                      width: parent.width
+                      spacing: 6
+                      RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                          Layout.fillWidth: true
+                          text: modelData.root
+                          color: ThemeBridge.text
+                          font.pixelSize: 13
+                          elide: Text.ElideMiddle
+                        }
+                        Text {
+                          text: modelData.available ? "available" : "not connected"
+                          color: modelData.available ? ThemeBridge.textDim : "#ffa64d"
+                          font.pixelSize: 12
+                        }
+                      }
+                      RTextField {
+                        Layout.fillWidth: true
+                        placeholderText: "Ignored patterns (comma separated)"
+                        text: (modelData.ignorePatterns || []).join(", ")
+                        onEditingFinished: {
+                          const list = text.split(",").map(p => p.trim()).filter(p => p.length > 0)
+                          const problem = LibraryModel.setSourceIgnorePatterns(modelData.root, list)
+                          if (problem !== "") LibraryModel.showStatus(problem)
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              SettingsCard {
+                title: "Recent file activity"
+                note: "The latest sync, rename, move, DELETE and Trash actions on this computer."
+                Text {
+                  visible: LibraryModel.activityLogList.length === 0
+                  text: "Nothing yet."
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 13
+                }
+                Column {
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Repeater {
+                    model: (LibraryModel.activityLogList || []).slice(0, 40)
+                    delegate: RowLayout {
+                      required property var modelData
+                      width: parent.width
+                      spacing: 10
+                      Text {
+                        text: Qt.formatDateTime(new Date(modelData.time), "MMM d, HH:mm")
+                        color: ThemeBridge.textDim
+                        font.pixelSize: 12
+                      }
+                      Text {
+                        Layout.fillWidth: true
+                        text: modelData.text
+                        color: ThemeBridge.text
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            // ===== Trash: DELETE-ed items kept for 30 days =====
+            ColumnLayout {
+              id: trashTab
+              visible: root.tab === "trash"
+              Layout.fillWidth: true
+              spacing: 20
+              property bool confirming: false
+              property string message: ""
+              onVisibleChanged: if (visible) { message = ""; LibraryModel.purgeTrash() }
+              SettingsCard {
+                title: "Trash"
+                note: "Items removed with DELETE are moved to a hidden .trash folder inside Rancha and kept for 30 days. After that they are permanently deleted. You can restore one any time, or empty the Trash earlier."
+                RowLayout {
+                  Layout.fillWidth: true
+                  Text {
+                    Layout.fillWidth: true
+                    text: LibraryModel.trashCount === 0
+                          ? "The Trash is empty."
+                          : LibraryModel.trashCount + (LibraryModel.trashCount === 1 ? " item · " : " items · ") + LibraryModel.trashSizeText
+                    color: ThemeBridge.text
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                  }
+                  RButton {
+                    icon: "trash"
+                    text: "Empty Trash"
+                    danger: true
+                    enabled: LibraryModel.trashCount > 0
+                    onClicked: trashTab.confirming = true
+                  }
+                }
+                Label { text: "Trash folder"; Layout.topMargin: 4 }
+                PathText { text: LibraryModel.trashRoot; color: ThemeBridge.textDim; font.pixelSize: 12 }
+                RowLayout {
+                  visible: trashTab.confirming
+                  Layout.fillWidth: true
+                  spacing: 8
+                  Text {
+                    Layout.fillWidth: true
+                    text: "Permanently delete all " + LibraryModel.trashCount + " Trash items now? This cannot be undone."
+                    color: "#ff7b7b"
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                  }
+                  RButton { text: "Cancel"; onClicked: trashTab.confirming = false }
+                  RButton {
+                    text: "Delete permanently"
+                    danger: true
+                    onClicked: {
+                      trashTab.confirming = false
+                      const problem = LibraryModel.emptyTrash()
+                      if (problem !== "") LibraryModel.showStatus(problem)
+                    }
+                  }
+                }
+                Note { visible: trashTab.message !== ""; text: trashTab.message }
+              }
+              SettingsCard {
+                title: "Items in Trash"
+                Text {
+                  visible: LibraryModel.trashEntries.length === 0
+                  text: "Deleted items will appear here."
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 13
+                }
+                Column {
+                  Layout.fillWidth: true
+                  spacing: 10
+                  Repeater {
+                    model: LibraryModel.trashEntries
+                    delegate: RowLayout {
+                      required property var modelData
+                      width: parent.width
+                      spacing: 10
+                      Icon { name: "trash"; size: 16; color: ThemeBridge.textDim }
+                      ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                          Layout.fillWidth: true
+                          text: modelData.name
+                          color: ThemeBridge.text
+                          font.pixelSize: 13
+                          elide: Text.ElideRight
+                        }
+                        Text {
+                          Layout.fillWidth: true
+                          text: modelData.sizeText + " · " + (modelData.daysLeft <= 0 ? "deleted on next clean-up" : modelData.daysLeft + (modelData.daysLeft === 1 ? " day left" : " days left"))
+                                + (modelData.originalPath !== "" ? " · " + modelData.originalPath : "")
+                          color: ThemeBridge.textDim
+                          font.pixelSize: 11
+                          elide: Text.ElideMiddle
+                        }
+                      }
+                      RButton {
+                        small: true
+                        text: "Restore"
+                        onClicked: {
+                          const problem = LibraryModel.restoreTrash(modelData.id)
+                          if (problem !== "") {
+                            trashTab.message = problem
+                            LibraryModel.showStatus(problem)
+                          } else {
+                            trashTab.message = "Restored “" + modelData.name + "”."
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
 
