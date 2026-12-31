@@ -61,6 +61,10 @@ struct DataPaths {
   std::filesystem::path hiddenGames() const { return root / "hidden-games.json"; }
   /// Qt app only: downloaded self-update payloads, staging, the updater helper copy and its state.
   std::filesystem::path updates() const { return root / "updates"; }
+  /// Qt app only: imported folders watched for new or removed files (one entry per "Add a folder" import).
+  std::filesystem::path folderSync() const { return root / "folder-sync.json"; }
+  /// Qt app only: user-made tags of folders (Video / Reading / game groups), their order and each item's tag.
+  std::filesystem::path folderTags() const { return root / "folder-tags.json"; }
 };
 
 /// The folder Electron calls "appData". Empty when the system gives no usable answer

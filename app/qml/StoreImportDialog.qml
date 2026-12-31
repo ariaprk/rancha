@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// Import PC games that Heroic (Epic Games, GOG) or Lutris installed on this PC: pick the ones to add.
+// Import PC games that Heroic (Epic Games) or Lutris installed on this PC: pick the ones to add.
 Popup {
   onAboutToShow: SoundBridge.play("open")
   onAboutToHide: SoundBridge.play("close")
@@ -73,7 +73,7 @@ Popup {
       color: ThemeBridge.textDim
       font.pixelSize: 12
       wrapMode: Text.WordWrap
-      text: "PC games that Heroic (Epic Games and GOG) or Lutris has installed. Rancha reads their installed lists; nothing is changed in those programs. Games already in the library are not ticked."
+      text: "PC games that Heroic (Epic Games) or Lutris has installed. Rancha reads their installed lists; nothing is changed in those programs. Games already in the library are not ticked."
     }
     Text {
       Layout.fillWidth: true

@@ -10,6 +10,7 @@ ApplicationWindow {
   id: window
 
   property bool wasInGames: false
+  property bool wasInVideo: false
   // A refresh of the library (a new item added, files scanned again, metadata refreshed) must keep the scroll
   // position of the card grid / list when the place being viewed has not changed.
   property string libraryScrollContext: ""
@@ -156,6 +157,9 @@ ApplicationWindow {
         SongListModel.reload()
       }
     })
+    // Catch up with files added or removed while the app was closed: every folder added with "Add a folder"
+    // is checked once in the background, then its video folders get their covers.
+    startupFoldersTimer.restart()
   }
   // "success" when a download finishes, "error" when it fails. Each job's last stage is kept, so a sound plays once,
   // when the stage changes.
@@ -191,7 +195,10 @@ ApplicationWindow {
     function onLocationChanged() {
       SoundBridge.play("whoosh")
       window.updateGameMetadataWatch()
+      window.updateVideoMetadataWatch()
     }
+    function onFolderImported(folder) { videoMetadataTimer.restart() }
+    function onFoldersSynced(roots) { videoMetadataTimer.restart() }
     function onStatusChanged() { if (LibraryModel.status !== "") SoundBridge.play("notify") }
     // Bringing a hidden store game back: rebuild its store state (and restore its entry if it was moved).
     function onHiddenChanged() {
@@ -199,6 +206,17 @@ ApplicationWindow {
       if (games.length === 0) return
       const known = LibraryModel.syncStoreGames(games)
       GameStoresBridge.setItemIds(known)
+    }
+  }
+  // A song deleted from a watched music folder: drop it from the library and from every playlist too.
+  Connections {
+    target: SongListModel
+    function onSongsMissing() {
+      const removed = LibraryModel.removeMissingAudio()
+      if (removed.length > 0) {
+        PlaylistModel.forgetSongs(removed)
+        SongListModel.reload()
+      }
     }
   }
   // Every game the connected stores know lives in Games automatically: installed normal, owned-only faded.
@@ -236,6 +254,33 @@ ApplicationWindow {
       // Once entering Games started the check it keeps going in the background, even on another page.
       GameStoresBridge.retryMissingCovers()
       autoMetadata.checkGames()
+    }
+  }
+  // Video / anime folders: when the Video section is opened, or a folder is added / changed on disk, look for a
+  // cover for every series folder that has none yet (the MetadataAutoFetch queue does the lookup in the background).
+  function inVideoSection() {
+    if (LibraryModel.viewType !== "folder") return false
+    const crumbs = LibraryModel.breadcrumb || []
+    return crumbs.length > 0 && String(crumbs[0].id) === "video"
+  }
+  function updateVideoMetadataWatch() {
+    const now = window.inVideoSection()
+    if (now && !window.wasInVideo) videoMetadataTimer.restart()
+    window.wasInVideo = now
+  }
+  Timer {
+    id: videoMetadataTimer
+    interval: 700
+    repeat: false
+    onTriggered: autoMetadata.checkVideoFolders()
+  }
+  Timer {
+    id: startupFoldersTimer
+    interval: 1500
+    repeat: false
+    onTriggered: {
+      LibraryModel.rescanAddedFolders()
+      autoMetadata.checkVideoFolders()
     }
   }
   function openMetadataFor(id) {
@@ -605,6 +650,8 @@ ApplicationWindow {
   HiddenGamesDialog { id: hiddenDialog }
   DeleteDialog { id: deleteDialog }
   BulkTagDialog { id: tagDialog }
+  FolderTagsDialog { id: folderTagsDialog }
+  GroupTagDialog { id: groupTagDialog }
   ItemMenu {
     id: itemMenu
     onEditRequested: (id) => editor.edit(id)
@@ -612,6 +659,7 @@ ApplicationWindow {
     onCopyRequested: (ids) => moveDialog.startCopy(ids)
     onDeleteRequested: (ids) => deleteDialog.start(ids)
     onTagRequested: (ids, mode) => tagDialog.start(ids, mode)
+    onGroupTagRequested: (ids, folderId) => groupTagDialog.start(ids, folderId)
     onLaunchRequested: (id) => LibraryModel.launch(id)
     onHideRequested: (ids) => {
       const problem = LibraryModel.hideItems(ids)
@@ -676,7 +724,7 @@ ApplicationWindow {
 
   // Keys of the library (not while typing in a text field or while a dialog is open).
   readonly property bool libraryKeys: !gameScreen.visible && !LibraryModel.reader.active && !VideoPlayer.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
-                                      && !deleteDialog.opened && !tagDialog.opened && !contentDialog.opened && !window.homeMode
+                                      && !deleteDialog.opened && !tagDialog.opened && !folderTagsDialog.opened && !groupTagDialog.opened && !contentDialog.opened && !window.homeMode
   readonly property string singleId: LibraryModel.selectedCount === 1 ? LibraryModel.selectedIds[0] : ""
   Shortcut { sequence: "Ctrl+A"; enabled: window.libraryKeys; onActivated: LibraryModel.selectAllShown() }
   Shortcut { sequence: "Esc"; enabled: window.libraryKeys && LibraryModel.selectedCount > 0 && !reorderDrag.active; onActivated: LibraryModel.clearSelection() }
@@ -801,7 +849,7 @@ ApplicationWindow {
   // Files and folders dragged in from the file manager are added to the open folder (Home on the flat pages is
   // refused, as in the Electron app). Dialogs handle their own drops (a picture onto a cover), so a drop is not taken
   // while one is open. Folders go through "What are you adding?" and the preview, files are added at once.
-  readonly property bool dialogOpen: editor.opened || moveDialog.opened || deleteDialog.opened || tagDialog.opened || videoChoice.opened
+  readonly property bool dialogOpen: editor.opened || moveDialog.opened || deleteDialog.opened || tagDialog.opened || folderTagsDialog.opened || groupTagDialog.opened || videoChoice.opened
                                      || contentDialog.opened || LibraryModel.folderImport.active || gameScreen.visible
                                      || LibraryModel.reader.active || VideoPlayer.active
   DropArea {
@@ -929,7 +977,7 @@ ApplicationWindow {
     readonly property string label: { void window.cardRefresh; return LibraryModel.groupLabel(groupKey) }
     readonly property int count: { void window.cardRefresh; return LibraryModel.groupCount(groupKey) }
     readonly property string kind: { void window.cardRefresh; return LibraryModel.groupKind(groupKey) }
-    readonly property string iconName: kind === "collections" ? "folder" : kind === "manual" ? "gamepad" : "store"
+    readonly property string iconName: kind === "collections" ? "folder" : kind === "untagged" ? "folder" : kind === "manual" ? "gamepad" : kind === "tag" ? "tag" : "store"
     Row {
       anchors.left: parent.left
       anchors.leftMargin: 0
@@ -1530,6 +1578,14 @@ ApplicationWindow {
       onManageStoresClicked: {
         lookPanel.pickTab("gameStores")
         if (!lookPanel.opened) lookPanel.open()
+      }
+      onTagsManageRequested: (folderId) => {
+        let name = ""
+        if (folderId !== "games") {
+          const item = LibraryModel.itemById(folderId)
+          name = item && item.name ? item.name : ""
+        }
+        folderTagsDialog.start(folderId, name)
       }
       // Both bulk adds fit the open section: the folder question only offers its kinds, the file picker its files.
       onAddFolderClicked: contentDialog.ask(topBar.addSection)

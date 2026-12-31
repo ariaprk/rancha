@@ -139,6 +139,8 @@ qt_add_qml_module(rancha
     qml/DeleteDialog.qml
     qml/RestartThemeDialog.qml
     qml/BulkTagDialog.qml
+    qml/FolderTagsDialog.qml
+    qml/GroupTagDialog.qml
     qml/ItemMenu.qml
     qml/RMenu.qml
     qml/SurfaceGloss.qml

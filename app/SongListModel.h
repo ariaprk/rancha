@@ -138,6 +138,7 @@ class SongListModel : public QAbstractListModel {
   void sortChanged();
   void columnsChanged();
   void newSongsFound(const QStringList& roots, const QVariantList& files);  // roots as given to watchFolders
+  void songsMissing();  // songs in a watched folder were removed from disk (LibraryModel drops them)
 
  private:
   void scanWatched();

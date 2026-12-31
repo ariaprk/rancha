@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Rancha
 
 // The full-width top bar: Home (over the sidebar column), back / forward, the breadcrumb, search, tag filter,
@@ -27,6 +28,7 @@ Rectangle {
   signal viewModeSelected(string mode)
   signal hiddenGamesClicked
   signal manageStoresClicked
+  signal tagsManageRequested(string folderId)
   signal homeContextRequested(real x, real y)
   function pickView(mode: string) {
     if (root.viewMode !== mode) SoundBridge.play("tap")
@@ -105,6 +107,14 @@ Rectangle {
     const crumbs = LibraryModel.breadcrumb
     return LibraryModel.viewType === "folder" && crumbs.length > 0 && String(crumbs[0].id) === "games"
   }
+  // Video and Reading have their own per-folder tags (the Tags button), not genre filters.
+  readonly property bool videoReadingSection: {
+    const crumbs = LibraryModel.breadcrumb
+    if (LibraryModel.viewType !== "folder" || crumbs.length === 0) return false
+    const top = String(crumbs[0].id)
+    return top === "video" || top === "reading"
+  }
+  readonly property string tagsFolderId: root.gamesSection ? "games" : LibraryModel.currentId
   readonly property bool showStoreFilter: !root.musicMode && (root.gamesSection || LibraryModel.availableStores.length > 0)
   readonly property string storeFilterName: {
     const f = LibraryModel.storeFilter
@@ -537,27 +547,45 @@ Rectangle {
       }
     }
 
-    Rectangle {  // tag filter (compact icon button)
-      id: tagButton
-      visible: root.width > 1150 && !root.musicMode
+    Rectangle {  // Filters (Games only): pick the genre tags of the games to show (funnel icon)
+      id: filterButton
+      visible: root.width > 1150 && !root.musicMode && root.gamesSection
       implicitWidth: 36
       implicitHeight: 36
       radius: ThemeBridge.radiusSmall
       readonly property int chosen: LibraryModel.selectedTags.length
       color: chosen > 0 ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.20)
-                        : root.buttonBg(tagArea.containsMouse)
-      Icon { anchors.centerIn: parent; name: "tag"; size: 22; lineWidth: 2; color: tagButton.chosen > 0 ? ThemeBridge.tint : ThemeBridge.textDim }
+                        : root.buttonBg(filterArea.containsMouse)
+      Shape {
+        anchors.centerIn: parent
+        width: 22
+        height: 22
+        ShapePath {
+          strokeColor: filterButton.chosen > 0 ? ThemeBridge.tint : ThemeBridge.textDim
+          strokeWidth: 2
+          fillColor: "transparent"
+          capStyle: ShapePath.RoundCap
+          joinStyle: ShapePath.RoundJoin
+          startX: 2; startY: 4
+          PathLine { x: 20; y: 4 }
+          PathLine { x: 13.5; y: 11 }
+          PathLine { x: 13.5; y: 18 }
+          PathLine { x: 9; y: 20.5 }
+          PathLine { x: 9; y: 11 }
+          PathLine { x: 2; y: 4 }
+        }
+      }
       MouseArea {
-        id: tagArea
+        id: filterArea
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         enabled: LibraryModel.allTags.length > 0
-        onClicked: tagMenu.popup()
+        onClicked: filterMenu.popup()
       }
-      RToolTip { shown: tagArea.containsMouse && !tagMenu.opened; text: LibraryModel.selectedTags.length === 0 ? "Filter by tags" : "Tags: " + LibraryModel.selectedTags.join(", "); delay: 600 }
+      RToolTip { shown: filterArea.containsMouse && !filterMenu.opened; text: LibraryModel.selectedTags.length === 0 ? "Filter games by genre" : "Filters: " + LibraryModel.selectedTags.join(", "); delay: 600 }
       RMenu {
-        id: tagMenu
+        id: filterMenu
         Instantiator {
           model: LibraryModel.allTags
           delegate: RMenuItem {
@@ -568,12 +596,30 @@ Rectangle {
             hint: String(modelData.count)
             onTriggered: LibraryModel.toggleTag(modelData.tag)
           }
-          onObjectAdded: (index, object) => tagMenu.insertItem(index, object)
-          onObjectRemoved: (index, object) => tagMenu.removeItem(object)
+          onObjectAdded: (index, object) => filterMenu.insertItem(index, object)
+          onObjectRemoved: (index, object) => filterMenu.removeItem(object)
         }
         RMenuSeparator {}
-        RMenuItem { text: "Clear tags"; enabled: LibraryModel.selectedTags.length > 0; onTriggered: LibraryModel.clearTags() }
+        RMenuItem { text: "Clear filters"; enabled: LibraryModel.selectedTags.length > 0; onTriggered: LibraryModel.clearTags() }
       }
+    }
+
+    Rectangle {  // Tags (Games / Video / Reading): create, reorder and delete the group tags of this folder
+      id: manageTagsButton
+      visible: root.width > 1050 && !root.musicMode && (root.gamesSection || root.videoReadingSection)
+      implicitWidth: 36
+      implicitHeight: 36
+      radius: ThemeBridge.radiusSmall
+      color: root.buttonBg(manageTagsArea.containsMouse)
+      Icon { anchors.centerIn: parent; name: "tag"; size: 22; lineWidth: 2; color: ThemeBridge.textDim }
+      MouseArea {
+        id: manageTagsArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.tagsManageRequested(root.tagsFolderId)
+      }
+      RToolTip { shown: manageTagsArea.containsMouse; text: root.gamesSection ? "Manage game tags" : "Tags of this folder"; delay: 600 }
     }
 
     Rectangle {  // sort (compact icon button)

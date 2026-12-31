@@ -31,6 +31,9 @@
 #include "rancha/selection.h"
 #include "rancha/video_progress.h"
 
+class QFileSystemWatcher;
+class QTimer;
+
 // The items on screen, as a list for QML (grid or list views draw only what is visible).
 // Q3: the data is the real library (library.db in the data folder, shared with the Electron app).
 // When it cannot be opened, the invented sample library is shown and `libraryError` says why.
@@ -221,7 +224,7 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QString kindLabel(const QString& kind) const;            // "App / Game"...
   Q_INVOKABLE QString markLabel(const QString& kind, bool done) const;  // "Mark as watched"...
   Q_INVOKABLE QVariantList emulatorProfiles() const;                    // [{id, name, retroarch}] from settings.json
-  // Installed games from Heroic (Epic, GOG) and Lutris: [{store, name, target, prefix, duplicate}].
+  // Installed games from Heroic (Epic) and Lutris: [{store, name, target, prefix, duplicate}].
   Q_INVOKABLE QVariantList storeImportList() const;
   // Adds the chosen ones ([{name, target, prefix}]) as PC games; a Lutris/Heroic Wine prefix is remembered for them.
   Q_INVOKABLE QString importStoreGames(const QVariantList& games);
@@ -282,6 +285,17 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE void setFavorites(const QStringList& ids, bool value);
   Q_INVOKABLE QString changeTag(const QStringList& ids, const QString& tag, bool add);
   Q_INVOKABLE QVariantList tagsOf(const QStringList& ids) const;
+  // ---- folder tags (Video / Reading) and game group tags (single tag per item, ordered per folder)
+  Q_INVOKABLE QVariantList folderTagList(const QString& folderId) const;  // [{tag, count, builtin, canDelete}]
+  Q_INVOKABLE QString addFolderTag(const QString& folderId, const QString& tag);
+  Q_INVOKABLE QString removeFolderTag(const QString& folderId, const QString& tag);
+  Q_INVOKABLE QString moveFolderTag(const QString& folderId, const QString& tag, int delta);
+  Q_INVOKABLE QString assignGroupTag(const QStringList& ids, const QString& tag);  // "" clears the tag
+  Q_INVOKABLE QString groupTagFolderFor(const QString& itemId) const;  // "" = this item has no folder tags
+  Q_INVOKABLE QString assignedGroupTag(const QString& itemId) const;  // the tag it has now, "" when none
+  // Video collections (directly holding video files) that still have no cover: automatic cover lookup queue.
+  Q_INVOKABLE QVariantList videoFolderItems() const;
+  Q_INVOKABLE void rescanAddedFolders();  // check every imported folder now (window shown again / manual refresh)
 
   // ---- Big Picture (R7): the full-screen cross menu. QML asks for the category strip and for
   // the items of one category (or of a folder opened inside it); every map carries the same
@@ -318,6 +332,9 @@ class LibraryModel : public QAbstractListModel {
   // in the open playlist (also songs that were in the library already).
   void folderImported(const QString& folder);
   void filesImported(const QStringList& paths);
+  // Imported folders changed on disk and the library was brought up to date (new/removed files or folders).
+  void foldersSynced(const QStringList& roots);
+  void folderTagsChanged();
   // A background music folder scan finished. Result: {ok, error, add, folders, added, removedIds, removed}.
   void musicFoldersRescanned(const QVariantMap& result);
   void queryChanged();
@@ -387,6 +404,56 @@ class LibraryModel : public QAbstractListModel {
                           const std::shared_ptr<std::vector<rancha::ImportNode>>& nodes, const QString& problem);
   QThreadPool musicScanPool_;
   int musicScanGeneration_ = 0;
+
+  // ---- imported folder sync (folder-sync.json): watch every folder added with "Add a folder" and keep the
+  // library in step with what is on disk (new files/folders join, removed ones leave).
+  struct SyncSource {
+    QString root;  // the folder that was added
+    QString content;
+    QString parentId;  // where it was added ("" = Home)
+    QString collectionId;  // the collection holding it (the wrap folder when there is one)
+    bool subfolders = true;
+    bool allPrograms = false;
+    bool gameFolders = false;
+    QString layout = QStringLiteral("tree");
+    bool wrap = false;
+    QString wrapName;
+    QString emulator;
+  };
+  struct SyncScanResult {
+    SyncSource source;
+    std::optional<rancha::FolderScan> scan;
+    QString problem;
+    bool missing = false;
+  };
+  void rememberImportedFolder(const FolderImport::ImportSource& source, const std::optional<std::string>& parentId,
+                              const std::unordered_set<std::string>& beforeChildren);
+  void loadSyncSources();
+  bool saveSyncSources(QString* error = nullptr);
+  void refreshFolderWatch();
+  void queueSyncRoots(const QStringList& roots);
+  void runPendingSync();
+  void finishFolderSync(const std::shared_ptr<std::vector<SyncScanResult>>& results);
+  bool applyFolderSync(const SyncSource& source, const rancha::FolderScan& scan);
+  QList<SyncSource> syncSources_;
+  QFileSystemWatcher* syncWatcher_ = nullptr;
+  QTimer* syncTimer_ = nullptr;
+  QHash<QString, QStringList> syncDirRoots_;
+  QSet<QString> syncPendingRoots_;
+  QThreadPool syncPool_;
+  bool syncRunning_ = false;
+
+  // ---- folder tags and game group tags (folder-tags.json)
+  void loadFolderTags();
+  bool saveFolderTags(QString* error = nullptr);
+  QStringList orderedGameTags() const;
+  QString canonicalFolderTag(const QString& folderId, const QString& tag) const;
+  QString folderTagFolderFor(const rancha::Item& item) const;
+  QString gameGroupTagFor(const rancha::Item& item) const;
+  QString gameGroupLabelFor(const rancha::Item& item) const;
+  QHash<QString, QStringList> folderTagDefs_;    // folder item id -> tags in display order ("games" = game tags)
+  QHash<QString, QString> groupTagAssignments_;  // item id -> one tag
+  QStringList gameTagOrder_;                     // display order of game group labels
 
   std::vector<rancha::Item> items_;
   rancha::ItemIndex byId_;

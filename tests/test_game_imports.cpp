@@ -1,4 +1,4 @@
-// Tests for reading Heroic (Epic, GOG) and Lutris installations (core/src/game_imports.cpp).
+// Tests for reading Heroic (Epic) and Lutris installations (core/src/game_imports.cpp).
 #include <string>
 #include <vector>
 
@@ -27,23 +27,6 @@ void testGameImports() {
   }
   CHECK(parseHeroicLegendary("[{\"app_name\":\"A\",\"title\":\"A\",\"install_path\":\"/g/A\",\"executable\":\"a.exe\"}]").size() == 1);
   CHECK(parseHeroicLegendary("not json").empty());
-
-  const auto gog = parseHeroicGog(
-      R"({"installed":[
-        {"appName":"123","install_path":"/g/Witcher","executable":"game/bin/x64/witcher.exe"},
-        {"appName":"456","install_path":"/g/NoTitle","executable":"/g/NoTitle/start"},
-        {"install_path":"/g/Broken","executable":"x.exe"}
-      ]})",
-      R"({"games":[{"app_name":"123","title":"The Witcher 3"}]})");
-  CHECK(gog.size() == 2);
-  if (gog.size() == 2) {
-    CHECK(gog[0].store == "GOG (Heroic)" && gog[0].name == "The Witcher 3");
-    CHECK(gog[0].target == "/g/Witcher/game/bin/x64/witcher.exe");
-    CHECK(gog[1].name == "456" && gog[1].target == "/g/NoTitle/start");
-  }
-  // No library cache: the app name is used.
-  CHECK(parseHeroicGog(R"({"installed":[{"appName":"123","install_path":"/g/W","executable":""}]})").size() == 1);
-  CHECK(parseHeroicGog("{}").empty());
 
   const std::string yaml = R"(game:
   exe: '/games/Doom/DOOM.EXE'

@@ -61,7 +61,9 @@ void MetadataBridge::later(std::function<void()> fn) {
 
 QVariantList MetadataBridge::sources(const QString& itemKind) const {
   QVariantList list;
-  for (const metadata::Source source : metadata::sourcesForKind(itemKind.toStdString())) {
+  // A video / anime folder (a collection) uses the video sources for its automatic cover lookup.
+  const std::string kind = itemKind == QLatin1String("collection") ? std::string("video") : itemKind.toStdString();
+  for (const metadata::Source source : metadata::sourcesForKind(kind)) {
     const bool needsKey = metadata::sourceNeedsKey(source);
     list << QVariantMap{{QStringLiteral("id"), QString::fromUtf8(metadata::sourceId(source))},
                         {QStringLiteral("name"), QString::fromUtf8(metadata::sourceName(source))},

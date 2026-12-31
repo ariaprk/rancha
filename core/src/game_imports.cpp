@@ -94,41 +94,6 @@ std::vector<StoreGame> parseHeroicLegendary(std::string_view installedJson) {
   return out;
 }
 
-std::vector<StoreGame> parseHeroicGog(std::string_view installedJson, std::string_view libraryJson) {
-  std::vector<StoreGame> out;
-  const nlohmann::json doc = nlohmann::json::parse(installedJson.begin(), installedJson.end(), nullptr, false);
-  if (doc.is_discarded() || !doc.is_object()) return out;
-  std::map<std::string, std::string> titles;
-  const nlohmann::json library = nlohmann::json::parse(libraryJson.begin(), libraryJson.end(), nullptr, false);
-  if (!library.is_discarded() && library.is_object()) {
-    const auto it = library.find("games");
-    if (it != library.end() && it->is_array()) {
-      for (const auto& game : *it) {
-        const std::string app = stringField(game, "app_name");
-        const std::string title = stringField(game, "title");
-        if (!app.empty() && !title.empty()) titles[app] = title;
-      }
-    }
-  }
-  const auto installed = doc.find("installed");
-  if (installed == doc.end() || !installed->is_array()) return out;
-  for (const auto& info : *installed) {
-    if (!info.is_object()) continue;
-    const std::string appName = stringField(info, "appName");
-    const std::string installPath = stringField(info, "install_path");
-    std::string executable = stringField(info, "executable");
-    if (appName.empty() || installPath.empty()) continue;
-    if (executable.empty()) executable = installPath;
-    std::string name = stringField(info, "title");
-    if (name.empty()) {
-      const auto title = titles.find(appName);
-      name = title != titles.end() ? title->second : appName;
-    }
-    out.push_back({"GOG (Heroic)", name, joinPath(installPath, executable), ""});
-  }
-  return out;
-}
-
 std::string lutrisConfigValue(std::string_view yaml, std::string_view section, std::string_view key) {
   bool inSection = false;
   size_t start = 0;
@@ -195,14 +160,6 @@ std::vector<StoreGame> scanHeroic(const std::string& home, const std::string& co
     const std::string epicJson = readText(canonical / "legendaryConfig" / "legendary" / "installed.json");
     if (!epicJson.empty()) {
       for (StoreGame& game : parseHeroicLegendary(epicJson)) {
-        game.target = expandHome(game.target, home);
-        out.push_back(std::move(game));
-      }
-    }
-    const std::string gogJson = readText(canonical / "gog_store" / "installed.json");
-    if (!gogJson.empty()) {
-      const std::string libraryJson = readText(canonical / "store_cache" / "gog_library.json");
-      for (StoreGame& game : parseHeroicGog(gogJson, libraryJson)) {
         game.target = expandHome(game.target, home);
         out.push_back(std::move(game));
       }

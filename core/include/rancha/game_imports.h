@@ -1,9 +1,7 @@
 #pragma once
-// Store imports (R10x): read installed PC games from Heroic (Epic and GOG) and Lutris so they can be added to the
+// Store imports (R10x): read installed PC games from Heroic (Epic) and Lutris so they can be added to the
 // library. The file formats were checked against the projects' own source (not guessed):
 // - Heroic Epic: ~/.config/heroic/legendaryConfig/legendary/installed.json (map of app_name -> installed info).
-// - Heroic GOG:  ~/.config/heroic/gog_store/installed.json ({"installed": [...]}) and store_cache/gog_library.json
-//                for the titles (when it is there; otherwise the app name is used).
 // - Lutris:      <data>/lutris/pga.db (SQLite "games" table, installed = 1) and <config>/lutris/games/<id>.yml
 //                (the "game:" section holds exe, prefix, working_dir).
 // Heroic's installed.json follows legendary's metadata (executable is relative to install_path when not absolute).
@@ -15,7 +13,7 @@
 namespace rancha::imports {
 
 struct StoreGame {
-  std::string store;   // "Epic Games (Heroic)" | "GOG (Heroic)" | "Lutris"
+  std::string store;   // "Epic Games (Heroic)" | "Lutris"
   std::string name;
   std::string target;  // the program (or its folder for folders) to start
   std::string prefix;  // a known Wine prefix, "" when unknown
@@ -24,8 +22,6 @@ struct StoreGame {
 
 /// Heroic's legendaryConfig/legendary/installed.json.
 std::vector<StoreGame> parseHeroicLegendary(std::string_view installedJson);
-/// Heroic's gog_store/installed.json, with titles from store_cache/gog_library.json when given.
-std::vector<StoreGame> parseHeroicGog(std::string_view installedJson, std::string_view libraryJson = {});
 
 struct LutrisRow {
   std::string name;

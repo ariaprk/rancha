@@ -431,7 +431,17 @@ void FolderImport::doAdd() {
   rancha::TreeImportResult result;
   try {
     if (!hooks_.importTree) throw std::runtime_error("Adding is not available.");
-    result = hooks_.importTree(parentId_, nodes);
+    ImportSource source;
+    source.rootPath = scan_ ? scan_->rootPath : folderPath().toStdString();
+    source.content = content_;
+    source.subfolders = subfolders_;
+    source.allPrograms = allPrograms_;
+    source.gameFolders = gameFolders_;
+    source.layout = layout_;
+    source.wrap = wrap_;
+    source.wrapName = wrapName_.toStdString();
+    source.emulator = emulator_.toStdString();
+    result = hooks_.importTree(parentId_, nodes, source);
   } catch (const std::exception& problem) {
     busy_ = false;
     error_ = QString::fromUtf8(problem.what());

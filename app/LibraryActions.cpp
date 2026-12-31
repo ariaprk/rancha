@@ -7,16 +7,22 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaObject>
 #include <QMimeData>
 #include <QPainter>
 #include <QProcess>
+#include <QSaveFile>
 #include <QSet>
+#include <QFileSystemWatcher>
 #include <QRandomGenerator>
 #include <QStandardPaths>
 #include <QUuid>
@@ -882,6 +888,27 @@ QVariantList LibraryModel::gameMetadataItems() const {
     if (item.kind != rancha::ItemKind::Launchable) continue;
     if (!rancha::opensGameScreen(items_, byId_, item)) continue;
     out.append(itemMap(item));
+  }
+  return out;
+}
+
+QVariantList LibraryModel::videoFolderItems() const {
+  // Collections inside the Video section that hold video files directly (a series / anime folder, a movie
+  // folder) and still have no cover of their own: the automatic cover lookup asks the video databases for them.
+  QVariantList out;
+  for (const rancha::Item& item : items_) {
+    if (item.kind != rancha::ItemKind::Collection) continue;
+    if (item.coverFile) continue;
+    const auto section = rancha::topSectionOf(items_, byId_, item.parentId);
+    if (!section || items_[*section].id != "video") continue;
+    bool holdsVideo = false;
+    for (const rancha::Item& child : items_) {
+      if (child.parentId == item.id && child.kind == rancha::ItemKind::Video) {
+        holdsVideo = true;
+        break;
+      }
+    }
+    if (holdsVideo) out.append(itemMap(item));
   }
   return out;
 }
@@ -2522,4 +2549,993 @@ QVariantMap LibraryModel::saveCrop(const QUrl& source, const QString& shape, con
   } catch (const std::exception& e) {
     return failure(QString::fromUtf8(e.what()));
   }
+}
+
+// ---------------------------------------------------------------- folder tags and game group tags
+
+namespace {
+
+QString trimmedTagText(const QString& raw) {
+  return raw.simplified().trimmed();
+}
+
+bool containsIgnoreCase(const QStringList& list, const QString& needle) {
+  for (const QString& entry : list)
+    if (entry.compare(needle, Qt::CaseInsensitive) == 0) return true;
+  return false;
+}
+
+int indexIgnoreCase(const QStringList& list, const QString& needle) {
+  for (int i = 0; i < list.size(); ++i)
+    if (list.at(i).compare(needle, Qt::CaseInsensitive) == 0) return i;
+  return -1;
+}
+
+bool isBuiltinGameLabel(const QString& label, const QStringList& stores) {
+  if (label.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0 ||
+      label.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0 ||
+      label.compare(QLatin1String("Added manually"), Qt::CaseInsensitive) == 0)
+    return true;
+  return containsIgnoreCase(stores, label);
+}
+
+QString cleanFolderPath(const QString& path) {
+  QString out = path;
+  while (out.size() > 1 && (out.endsWith(QLatin1Char('/')) || out.endsWith(QLatin1Char('\\')))) out.chop(1);
+  return out;
+}
+
+}  // namespace
+
+void LibraryModel::loadFolderTags() {
+  folderTagDefs_.clear();
+  groupTagAssignments_.clear();
+  gameTagOrder_.clear();
+  try {
+    QFile file(QString::fromStdString(rancha::utf8Of(rancha::dataPaths().folderTags())));
+    if (!file.exists()) return;
+    if (!file.open(QIODevice::ReadOnly)) {
+      qWarning("Could not read the folder tags: %s", qPrintable(file.errorString()));
+      return;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject()) return;
+    const QJsonObject root = doc.object();
+    const QJsonObject tags = root.value(QStringLiteral("tags")).toObject();
+    for (auto it = tags.constBegin(); it != tags.constEnd(); ++it) {
+      QStringList list;
+      for (const QJsonValue& value : it.value().toArray()) {
+        const QString tag = trimmedTagText(value.toString());
+        if (!tag.isEmpty() && !containsIgnoreCase(list, tag)) list << tag;
+      }
+      if (!it.key().isEmpty() && !list.isEmpty()) folderTagDefs_.insert(it.key(), list);
+    }
+    const QJsonObject assignments = root.value(QStringLiteral("assignments")).toObject();
+    for (auto it = assignments.constBegin(); it != assignments.constEnd(); ++it) {
+      const QString tag = trimmedTagText(it.value().toString());
+      if (!it.key().isEmpty() && !tag.isEmpty()) groupTagAssignments_.insert(it.key(), tag);
+    }
+    for (const QJsonValue& value : root.value(QStringLiteral("gameOrder")).toArray()) {
+      const QString tag = trimmedTagText(value.toString());
+      if (!tag.isEmpty() && !containsIgnoreCase(gameTagOrder_, tag)) gameTagOrder_ << tag;
+    }
+  } catch (const std::exception& error) {
+    qWarning("Could not read the folder tags: %s", error.what());
+  }
+}
+
+bool LibraryModel::saveFolderTags(QString* error) {
+  try {
+    QJsonObject tags;
+    for (auto it = folderTagDefs_.constBegin(); it != folderTagDefs_.constEnd(); ++it) {
+      QJsonArray list;
+      for (const QString& tag : it.value()) list.append(tag);
+      tags.insert(it.key(), list);
+    }
+    QJsonObject assignments;
+    for (auto it = groupTagAssignments_.constBegin(); it != groupTagAssignments_.constEnd(); ++it)
+      assignments.insert(it.key(), it.value());
+    QJsonArray order;
+    for (const QString& tag : gameTagOrder_) order.append(tag);
+    QJsonObject root;
+    root[QStringLiteral("version")] = 1;
+    root[QStringLiteral("tags")] = tags;
+    root[QStringLiteral("assignments")] = assignments;
+    root[QStringLiteral("gameOrder")] = order;
+    const QString path = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().folderTags()));
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+      if (error) *error = file.errorString();
+      return false;
+    }
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    if (!file.commit()) {
+      if (error) *error = file.errorString();
+      return false;
+    }
+    return true;
+  } catch (const std::exception& exception) {
+    if (error) *error = QString::fromUtf8(exception.what());
+    return false;
+  }
+}
+
+QStringList LibraryModel::orderedGameTags() const {
+  static const QString kManual = QStringLiteral("Added manually");
+  const QStringList custom = folderTagDefs_.value(QStringLiteral("games"));
+  const QStringList stores = availableStores();
+  QStringList valid;
+  auto addToValid = [&](const QString& label) {
+    if (!label.isEmpty() && !containsIgnoreCase(valid, label)) valid << label;
+  };
+  addToValid(QStringLiteral("Epic Games"));
+  addToValid(QStringLiteral("Steam"));
+  for (const QString& store : stores) addToValid(store);
+  for (const QString& tag : custom) addToValid(tag);
+  addToValid(kManual);
+
+  QStringList result;
+  auto addResult = [&](const QString& label) {
+    const int at = indexIgnoreCase(valid, label);
+    if (at < 0) return;
+    const QString canonical = valid.at(at);
+    if (!containsIgnoreCase(result, canonical)) result << canonical;
+  };
+
+  if (!gameTagOrder_.isEmpty()) {
+    for (const QString& label : gameTagOrder_) addResult(label);
+  } else {
+    // The old look: stores alphabetically (Epic Games, Steam, ...), games added by hand last.
+    QStringList defaultOrder;
+    for (const QString& label : valid) {
+      if (label.compare(kManual, Qt::CaseInsensitive) == 0) continue;
+      defaultOrder << label;
+    }
+    std::sort(defaultOrder.begin(), defaultOrder.end(), [](const QString& a, const QString& b) {
+      return a.compare(b, Qt::CaseInsensitive) < 0;
+    });
+    for (const QString& label : defaultOrder) addResult(label);
+    addResult(kManual);
+  }
+
+  // The built-in labels always exist, even when no game uses them yet; custom tags and connected stores
+  // also appear (before "Added manually" when they were not in the saved order).
+  auto insertBeforeManual = [&](const QString& label) {
+    if (containsIgnoreCase(result, label)) return;
+    const int manualAt = indexIgnoreCase(result, kManual);
+    if (manualAt >= 0) result.insert(manualAt, label);
+    else result << label;
+  };
+  insertBeforeManual(QStringLiteral("Epic Games"));
+  insertBeforeManual(QStringLiteral("Steam"));
+  for (const QString& store : stores) insertBeforeManual(store);
+  for (const QString& tag : custom) insertBeforeManual(tag);
+  if (!containsIgnoreCase(result, kManual)) result << kManual;
+  return result;
+}
+
+QString LibraryModel::canonicalFolderTag(const QString& folderId, const QString& tag) const {
+  const QString wanted = trimmedTagText(tag);
+  if (wanted.isEmpty()) return {};
+  if (folderId == QLatin1String("games")) {
+    const QStringList order = orderedGameTags();
+    const int at = indexIgnoreCase(order, wanted);
+    return at >= 0 ? order.at(at) : wanted;
+  }
+  const QStringList defs = folderTagDefs_.value(folderId);
+  const int at = indexIgnoreCase(defs, wanted);
+  return at >= 0 ? defs.at(at) : wanted;
+}
+
+QString LibraryModel::folderTagFolderFor(const rancha::Item& item) const {
+  if (item.kind == rancha::ItemKind::Collection) return {};
+  const auto section = rancha::topSectionOf(items_, byId_, item.parentId);
+  if (!section) return {};
+  const std::string& sectionId = items_[*section].id;
+  if (item.kind == rancha::ItemKind::Launchable && sectionId == "games") return QStringLiteral("games");
+  if ((item.kind == rancha::ItemKind::Video || item.kind == rancha::ItemKind::Readable) &&
+      (sectionId == "video" || sectionId == "reading")) {
+    if (!item.parentId) return {};
+    return QString::fromStdString(*item.parentId);
+  }
+  return {};
+}
+
+QString LibraryModel::gameGroupTagFor(const rancha::Item& item) const {
+  const QString assigned = groupTagAssignments_.value(QString::fromStdString(item.id));
+  if (assigned.isEmpty()) return {};
+  return canonicalFolderTag(QStringLiteral("games"), assigned);
+}
+
+QString LibraryModel::gameGroupLabelFor(const rancha::Item& item) const {
+  if (item.kind != rancha::ItemKind::Launchable) return {};
+  const QString assigned = groupTagAssignments_.value(QString::fromStdString(item.id));
+  if (!assigned.isEmpty()) return canonicalFolderTag(QStringLiteral("games"), assigned);
+  const QString store = storeStateFor(item).store.trimmed();
+  if (store.isEmpty()) return QStringLiteral("Added manually");
+  if (store.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0) return QStringLiteral("Steam");
+  if (store.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0) return QStringLiteral("Epic Games");
+  return store;
+}
+
+QString LibraryModel::assignedGroupTag(const QString& itemId) const {
+  return groupTagAssignments_.value(itemId);
+}
+
+QString LibraryModel::groupTagFolderFor(const QString& itemId) const {
+  const rancha::Item* item = find(itemId.toStdString());
+  if (!item) return {};
+  return folderTagFolderFor(*item);
+}
+
+QVariantList LibraryModel::folderTagList(const QString& folderId) const {
+  QVariantList list;
+  if (folderId.isEmpty()) return list;
+  if (folderId == QLatin1String("games")) {
+    QHash<QString, int> counts;
+    for (const rancha::Item& item : items_) {
+      if (item.kind != rancha::ItemKind::Launchable) continue;
+      const auto section = rancha::topSectionOf(items_, byId_, item.parentId);
+      if (!section || items_[*section].id != "games") continue;
+      const QString label = gameGroupLabelFor(item);
+      if (label.isEmpty()) continue;
+      counts[label.toLower()]++;
+    }
+    const QStringList order = orderedGameTags();
+    const QStringList stores = availableStores();
+    for (const QString& tag : order) {
+      const bool builtin = isBuiltinGameLabel(tag, stores);
+      list.append(QVariantMap{{QStringLiteral("tag"), tag},
+                              {QStringLiteral("count"), counts.value(tag.toLower())},
+                              {QStringLiteral("builtin"), builtin},
+                              {QStringLiteral("canDelete"), !builtin}});
+    }
+    return list;
+  }
+  QStringList defs = folderTagDefs_.value(folderId);
+  // Tags that only live in old assignments (hand-edited files) still show up, after the defined ones.
+  for (auto it = groupTagAssignments_.constBegin(); it != groupTagAssignments_.constEnd(); ++it) {
+    const auto item = byId_.find(it.key().toStdString());
+    if (item == byId_.end()) continue;
+    if (folderTagFolderFor(items_[item->second]) != folderId) continue;
+    if (!containsIgnoreCase(defs, it.value())) defs << it.value();
+  }
+  QHash<QString, int> counts;
+  for (const rancha::Item& item : items_) {
+    if (!item.parentId || QString::fromStdString(*item.parentId) != folderId) continue;
+    if (item.kind == rancha::ItemKind::Collection) continue;
+    const QString assigned = groupTagAssignments_.value(QString::fromStdString(item.id));
+    if (!assigned.isEmpty()) counts[assigned.toLower()]++;
+  }
+  for (const QString& tag : defs) {
+    list.append(QVariantMap{{QStringLiteral("tag"), tag},
+                            {QStringLiteral("count"), counts.value(tag.toLower())},
+                            {QStringLiteral("builtin"), false},
+                            {QStringLiteral("canDelete"), true}});
+  }
+  return list;
+}
+
+QString LibraryModel::addFolderTag(const QString& folderId, const QString& tag) {
+  const QString clean = trimmedTagText(tag);
+  if (folderId.isEmpty()) return QStringLiteral("Open a folder first.");
+  if (clean.isEmpty()) return QStringLiteral("Type a tag first.");
+  if (clean.size() > 60) return QStringLiteral("That tag is too long.");
+  if (folderId == QLatin1String("games")) {
+    const QStringList order = orderedGameTags();
+    if (containsIgnoreCase(order, clean)) return QStringLiteral("That tag already exists.");
+    QStringList custom = folderTagDefs_.value(QStringLiteral("games"));
+    custom << clean;
+    folderTagDefs_.insert(QStringLiteral("games"), custom);
+    QStringList next = order;
+    const int manualAt = indexIgnoreCase(next, QStringLiteral("Added manually"));
+    if (manualAt >= 0) next.insert(manualAt, clean);
+    else next << clean;
+    gameTagOrder_ = next;
+  } else {
+    QStringList defs = folderTagDefs_.value(folderId);
+    if (containsIgnoreCase(defs, clean)) return QStringLiteral("That tag already exists.");
+    defs << clean;
+    folderTagDefs_.insert(folderId, defs);
+  }
+  QString error;
+  if (!saveFolderTags(&error)) return QStringLiteral("Could not save the tags: %1").arg(error);
+  emit folderTagsChanged();
+  rebuild();
+  return {};
+}
+
+QString LibraryModel::removeFolderTag(const QString& folderId, const QString& tag) {
+  const QString clean = trimmedTagText(tag);
+  if (clean.isEmpty()) return {};
+  if (folderId == QLatin1String("games")) {
+    const QStringList stores = availableStores();
+    const bool builtin = isBuiltinGameLabel(clean, stores);
+    if (builtin) return QStringLiteral("This tag always exists and cannot be deleted.");
+    QStringList custom = folderTagDefs_.value(QStringLiteral("games"));
+    const int at = indexIgnoreCase(custom, clean);
+    if (at < 0) return QStringLiteral("That tag no longer exists.");
+    const QString label = custom.takeAt(at);
+    folderTagDefs_.insert(QStringLiteral("games"), custom);
+    const int orderAt = indexIgnoreCase(gameTagOrder_, label);
+    if (orderAt >= 0) gameTagOrder_.removeAt(orderAt);
+    for (auto it = groupTagAssignments_.begin(); it != groupTagAssignments_.end();) {
+      bool matches = it.value().compare(label, Qt::CaseInsensitive) == 0;
+      if (matches) {
+        const auto item = byId_.find(it.key().toStdString());
+        matches = item != byId_.end() && folderTagFolderFor(items_[item->second]) == QLatin1String("games");
+      }
+      if (matches) it = groupTagAssignments_.erase(it);
+      else ++it;
+    }
+  } else {
+    QStringList defs = folderTagDefs_.value(folderId);
+    const int at = indexIgnoreCase(defs, clean);
+    if (at < 0) return QStringLiteral("That tag no longer exists.");
+    const QString label = defs.takeAt(at);
+    if (defs.isEmpty()) folderTagDefs_.remove(folderId);
+    else folderTagDefs_.insert(folderId, defs);
+    for (auto it = groupTagAssignments_.begin(); it != groupTagAssignments_.end();) {
+      bool matches = it.value().compare(label, Qt::CaseInsensitive) == 0;
+      if (matches) {
+        const auto item = byId_.find(it.key().toStdString());
+        matches = item != byId_.end() && folderTagFolderFor(items_[item->second]) == folderId;
+      }
+      if (matches) it = groupTagAssignments_.erase(it);
+      else ++it;
+    }
+  }
+  QString error;
+  if (!saveFolderTags(&error)) return QStringLiteral("Could not save the tags: %1").arg(error);
+  emit folderTagsChanged();
+  rebuild();
+  return {};
+}
+
+QString LibraryModel::moveFolderTag(const QString& folderId, const QString& tag, int delta) {
+  if (delta == 0) return {};
+  const QString clean = trimmedTagText(tag);
+  auto swapIn = [&](QStringList& list) -> bool {
+    const int at = indexIgnoreCase(list, clean);
+    if (at < 0) return false;
+    const int to = at + (delta > 0 ? 1 : -1);
+    if (to < 0 || to >= list.size()) return false;
+    list.swapItemsAt(at, to);
+    return true;
+  };
+  bool moved = false;
+  if (folderId == QLatin1String("games")) {
+    QStringList order = orderedGameTags();
+    moved = swapIn(order);
+    if (!moved) return {};
+    gameTagOrder_ = order;
+  } else {
+    QStringList defs = folderTagDefs_.value(folderId);
+    moved = swapIn(defs);
+    if (!moved) return {};
+    folderTagDefs_.insert(folderId, defs);
+  }
+  QString error;
+  if (!saveFolderTags(&error)) return QStringLiteral("Could not save the tags: %1").arg(error);
+  emit folderTagsChanged();
+  rebuild();
+  return {};
+}
+
+QString LibraryModel::assignGroupTag(const QStringList& ids, const QString& tag) {
+  const QString clean = trimmedTagText(tag);
+  bool changed = false;
+  int touched = 0;
+  for (const QString& id : ids) {
+    const rancha::Item* item = find(id.toStdString());
+    if (!item) continue;
+    const QString folder = folderTagFolderFor(*item);
+    if (folder.isEmpty()) continue;
+    ++touched;
+    if (clean.isEmpty()) {
+      if (groupTagAssignments_.remove(id)) changed = true;
+      continue;
+    }
+    QString canonical;
+    if (folder == QLatin1String("games")) {
+      QStringList order = orderedGameTags();
+      const int at = indexIgnoreCase(order, clean);
+      if (at >= 0) canonical = order.at(at);
+      else {
+        canonical = clean;
+        QStringList custom = folderTagDefs_.value(QStringLiteral("games"));
+        custom << canonical;
+        folderTagDefs_.insert(QStringLiteral("games"), custom);
+        const int manualAt = indexIgnoreCase(order, QStringLiteral("Added manually"));
+        if (manualAt >= 0) order.insert(manualAt, canonical);
+        else order << canonical;
+        gameTagOrder_ = order;
+      }
+    } else {
+      QStringList defs = folderTagDefs_.value(folder);
+      const int at = indexIgnoreCase(defs, clean);
+      if (at >= 0) canonical = defs.at(at);
+      else {
+        canonical = clean;
+        defs << canonical;
+        folderTagDefs_.insert(folder, defs);
+      }
+    }
+    if (groupTagAssignments_.value(id) != canonical) {
+      groupTagAssignments_.insert(id, canonical);
+      changed = true;
+    }
+  }
+  if (touched == 0) return QStringLiteral("Tags can be set on videos, reading items and games in their folders.");
+  if (!changed) return {};
+  QString error;
+  if (!saveFolderTags(&error)) return QStringLiteral("Could not save the tags: %1").arg(error);
+  emit folderTagsChanged();
+  rebuild();
+  return {};
+}
+
+// ---------------------------------------------------------------- imported folder sync
+
+namespace {
+
+bool syncAllowsKind(rancha::ScanContent content, rancha::ItemKind kind) {
+  if (kind == rancha::ItemKind::Collection) return false;
+  switch (content) {
+    case rancha::ScanContent::Games:
+    case rancha::ScanContent::All: return true;
+    case rancha::ScanContent::Roms: return kind == rancha::ItemKind::Launchable;
+    case rancha::ScanContent::Videos: return kind == rancha::ItemKind::Video;
+    case rancha::ScanContent::Comics: return kind == rancha::ItemKind::Readable;
+    case rancha::ScanContent::Music: return kind == rancha::ItemKind::Audio;
+  }
+  return false;
+}
+
+QString defaultSectionForContent(rancha::ScanContent content) {
+  switch (content) {
+    case rancha::ScanContent::Games:
+    case rancha::ScanContent::Roms: return QStringLiteral("games");
+    case rancha::ScanContent::Videos: return QStringLiteral("video");
+    case rancha::ScanContent::Comics: return QStringLiteral("reading");
+    case rancha::ScanContent::Music: return QStringLiteral("music");
+    case rancha::ScanContent::All: break;
+  }
+  return {};
+}
+
+}  // namespace
+
+void LibraryModel::rememberImportedFolder(const FolderImport::ImportSource& input,
+                                          const std::optional<std::string>& parentId,
+                                          const std::unordered_set<std::string>& beforeChildren) {
+  SyncSource source;
+  source.root = cleanFolderPath(QString::fromStdString(input.rootPath));
+  if (source.root.isEmpty()) return;
+  source.content = QString::fromLatin1(rancha::toString(input.content));
+  source.parentId = parentId ? QString::fromStdString(*parentId) : QString();
+  source.subfolders = input.subfolders;
+  source.allPrograms = input.allPrograms;
+  source.gameFolders = input.gameFolders;
+  source.layout = input.layout == rancha::scan::Layout::Flat ? QStringLiteral("flat") : QStringLiteral("tree");
+  source.wrap = input.wrap;
+  source.wrapName = QString::fromStdString(input.wrapName);
+  source.emulator = QString::fromStdString(input.emulator);
+  // The one new collection made at the top of the import (the wrap folder, or the only new top folder).
+  QStringList newCollections;
+  for (const rancha::Item& item : items_) {
+    if (item.kind == rancha::ItemKind::Collection && item.parentId == parentId && !beforeChildren.count(item.id))
+      newCollections << QString::fromStdString(item.id);
+  }
+  if (newCollections.size() == 1) source.collectionId = newCollections.first();
+
+  bool replaced = false;
+  for (SyncSource& old : syncSources_) {
+    if (old.root == source.root && old.content == source.content) {
+      if (source.collectionId.isEmpty()) source.collectionId = old.collectionId;
+      old = source;
+      replaced = true;
+      break;
+    }
+  }
+  if (!replaced) syncSources_.append(source);
+  QString error;
+  if (!saveSyncSources(&error)) qWarning("Could not save the watched folders: %s", qPrintable(error));
+  refreshFolderWatch();
+}
+
+void LibraryModel::loadSyncSources() {
+  syncSources_.clear();
+  try {
+    QFile file(QString::fromStdString(rancha::utf8Of(rancha::dataPaths().folderSync())));
+    if (file.exists()) {
+      if (!file.open(QIODevice::ReadOnly)) {
+        qWarning("Could not read the watched folders: %s", qPrintable(file.errorString()));
+      } else {
+        const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+        if (doc.isObject()) {
+          for (const QJsonValue& value : doc.object().value(QStringLiteral("sources")).toArray()) {
+            const QJsonObject map = value.toObject();
+            SyncSource source;
+            source.root = cleanFolderPath(map.value(QStringLiteral("root")).toString());
+            if (source.root.isEmpty()) continue;
+            source.content = map.value(QStringLiteral("content")).toString(QStringLiteral("all"));
+            source.parentId = map.value(QStringLiteral("parentId")).toString();
+            source.collectionId = map.value(QStringLiteral("collectionId")).toString();
+            source.subfolders = map.value(QStringLiteral("subfolders")).toBool(true);
+            source.allPrograms = map.value(QStringLiteral("allPrograms")).toBool(false);
+            source.gameFolders = map.value(QStringLiteral("gameFolders")).toBool(false);
+            source.layout = map.value(QStringLiteral("layout")).toString(QStringLiteral("tree"));
+            source.wrap = map.value(QStringLiteral("wrap")).toBool(false);
+            source.wrapName = map.value(QStringLiteral("wrapName")).toString();
+            source.emulator = map.value(QStringLiteral("emulator")).toString();
+            bool duplicate = false;
+            for (const SyncSource& old : syncSources_) {
+              if (old.root == source.root && old.content == source.content) { duplicate = true; break; }
+            }
+            if (!duplicate) syncSources_.append(source);
+          }
+        }
+      }
+    }
+  } catch (const std::exception& error) {
+    qWarning("Could not read the watched folders: %s", error.what());
+    syncSources_.clear();
+  }
+  refreshFolderWatch();
+}
+
+bool LibraryModel::saveSyncSources(QString* error) {
+  try {
+    QJsonArray list;
+    for (const SyncSource& source : syncSources_) {
+      QJsonObject map;
+      map[QStringLiteral("root")] = source.root;
+      map[QStringLiteral("content")] = source.content;
+      map[QStringLiteral("parentId")] = source.parentId;
+      map[QStringLiteral("collectionId")] = source.collectionId;
+      map[QStringLiteral("subfolders")] = source.subfolders;
+      map[QStringLiteral("allPrograms")] = source.allPrograms;
+      map[QStringLiteral("gameFolders")] = source.gameFolders;
+      map[QStringLiteral("layout")] = source.layout;
+      map[QStringLiteral("wrap")] = source.wrap;
+      map[QStringLiteral("wrapName")] = source.wrapName;
+      map[QStringLiteral("emulator")] = source.emulator;
+      list.append(map);
+    }
+    QJsonObject root;
+    root[QStringLiteral("version")] = 1;
+    root[QStringLiteral("sources")] = list;
+    const QString path = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().folderSync()));
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+      if (error) *error = file.errorString();
+      return false;
+    }
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    if (!file.commit()) {
+      if (error) *error = file.errorString();
+      return false;
+    }
+    return true;
+  } catch (const std::exception& exception) {
+    if (error) *error = QString::fromUtf8(exception.what());
+    return false;
+  }
+}
+
+void LibraryModel::refreshFolderWatch() {
+  if (!syncWatcher_) return;
+  const QStringList old = syncWatcher_->directories();
+  if (!old.isEmpty()) syncWatcher_->removePaths(old);
+  syncDirRoots_.clear();
+  QStringList dirs;
+  constexpr int kMaxDirs = 4000;
+  for (const SyncSource& source : syncSources_) {
+    const QString clean = cleanFolderPath(source.root);
+    if (clean.isEmpty() || !QDir(clean).exists()) continue;
+    auto addDir = [&](const QString& dir) {
+      if (dirs.size() >= kMaxDirs) return;
+      const QString key = QDir::cleanPath(dir);
+      auto found = syncDirRoots_.find(key);
+      if (found == syncDirRoots_.end()) found = syncDirRoots_.insert(key, QStringList{});
+      if (!found->contains(source.root)) found->append(source.root);
+      if (!dirs.contains(key)) dirs << key;
+    };
+    addDir(clean);
+    if (source.subfolders) {
+      QDirIterator it(clean, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+      while (it.hasNext() && dirs.size() < kMaxDirs) addDir(it.next());
+    }
+  }
+  if (!dirs.isEmpty()) syncWatcher_->addPaths(dirs);
+}
+
+void LibraryModel::queueSyncRoots(const QStringList& roots) {
+  if (roots.isEmpty()) return;
+  for (const QString& root : roots) syncPendingRoots_.insert(cleanFolderPath(root));
+  if (!syncRunning_ && syncTimer_) syncTimer_->start();
+}
+
+void LibraryModel::rescanAddedFolders() {
+  if (!repo_ || syncSources_.isEmpty()) return;
+  QStringList roots;
+  for (const SyncSource& source : syncSources_) roots << source.root;
+  for (const QString& root : roots) syncPendingRoots_.insert(cleanFolderPath(root));
+  if (syncTimer_) syncTimer_->stop();
+  runPendingSync();
+}
+
+void LibraryModel::runPendingSync() {
+  if (syncRunning_ || syncPendingRoots_.isEmpty() || !repo_ || syncSources_.isEmpty()) return;
+  const QStringList roots = syncPendingRoots_.values();
+  syncPendingRoots_.clear();
+  std::vector<SyncSource> sources;
+  for (const QString& root : roots) {
+    for (const SyncSource& source : syncSources_) {
+      if (source.root == root) sources.push_back(source);
+    }
+  }
+  if (sources.empty()) return;
+  syncRunning_ = true;
+  auto results = std::make_shared<std::vector<SyncScanResult>>();
+  syncPool_.start([this, sources, results] {
+    for (const SyncSource& source : sources) {
+      SyncScanResult result;
+      result.source = source;
+      try {
+        const std::string rootPath = source.root.toStdString();
+        std::error_code ec;
+        if (!std::filesystem::is_directory(rancha::pathFromUtf8(rootPath), ec)) {
+          result.missing = true;  // an unplugged drive keeps its items
+        } else {
+          rancha::ScanOptions options;
+          options.content = rancha::scanContentFromString(source.content.toStdString());
+          options.subfolders = source.subfolders;
+          options.allPrograms = source.allPrograms;
+          options.gameFolders = source.gameFolders;
+          result.scan = rancha::scanFolder(rootPath, options);
+        }
+      } catch (const std::exception& error) {
+        result.problem = QString::fromUtf8(error.what());
+      }
+      results->push_back(std::move(result));
+    }
+    QMetaObject::invokeMethod(
+        this, [this, results] { finishFolderSync(results); }, Qt::QueuedConnection);
+  });
+}
+
+void LibraryModel::finishFolderSync(const std::shared_ptr<std::vector<SyncScanResult>>& results) {
+  syncRunning_ = false;
+  if (!repo_) return;
+  QStringList changedRoots;
+  for (const SyncScanResult& result : *results) {
+    if (result.missing || !result.problem.isEmpty() || !result.scan) continue;
+    if (applyFolderSync(result.source, *result.scan) && !changedRoots.contains(result.source.root))
+      changedRoots << result.source.root;
+  }
+  refreshFolderWatch();
+  if (!changedRoots.isEmpty()) emit foldersSynced(changedRoots);
+  if (!syncPendingRoots_.isEmpty() && syncTimer_) syncTimer_->start(300);
+}
+
+bool LibraryModel::applyFolderSync(const SyncSource& source, const rancha::FolderScan& scan) {
+  if (!repo_ || scan.truncated) return false;  // a cut-off list cannot say what is gone
+  const QString rootQ = cleanFolderPath(source.root);
+  const std::string root = rootQ.toStdString();
+  if (root.empty()) return false;
+  const rancha::ScanContent content = rancha::scanContentFromString(source.content.toStdString());
+
+  // Every file the scan still finds under the root (noise files too, so they are not dropped while there).
+  std::unordered_set<std::string> scanKeys;
+  std::function<void(const std::vector<rancha::ScanNode>&)> collectScan = [&](const std::vector<rancha::ScanNode>& nodes) {
+    for (const rancha::ScanNode& node : nodes) {
+      if (node.kind == rancha::ItemKind::Collection) collectScan(node.children);
+      else if (node.target) scanKeys.insert(rancha::pathKey(*node.target));
+    }
+  };
+  collectScan(scan.nodes);
+
+  std::vector<const rancha::Item*> existingLeaves;
+  for (const rancha::Item& item : items_) {
+    if (item.kind == rancha::ItemKind::Collection || !item.target || item.target->empty()) continue;
+    if (!syncAllowsKind(content, item.kind)) continue;
+    if (!rancha::isUnderFolder(*item.target, root)) continue;
+    existingLeaves.push_back(&item);
+  }
+
+  std::vector<std::string> removeIds;
+  const std::string parentIdStd = source.parentId.toStdString();
+  std::unordered_set<std::string> affectedCollections;
+  for (const rancha::Item* item : existingLeaves) {
+    if (scanKeys.count(rancha::pathKey(*item->target))) continue;
+    removeIds.push_back(item->id);
+    // Ancestors that may become empty (never a main section or the folder the user added into).
+    std::optional<std::string> parent = item->parentId;
+    for (int guard = 0; parent && guard < 128; ++guard) {
+      if (!parentIdStd.empty() && *parent == parentIdStd) break;
+      const auto found = byId_.find(*parent);
+      if (found == byId_.end()) break;
+      const rancha::Item& collection = items_[found->second];
+      if (rancha::isProtectedSection(collection.id, collection.parentId)) break;
+      affectedCollections.insert(collection.id);
+      parent = collection.parentId;
+    }
+  }
+
+  bool changed = false;
+  if (!removeIds.empty()) {
+    try {
+      const rancha::DeleteResult deleted = repo_->deleteMany(removeIds);
+      if (covers_) {
+        for (const auto& file : deleted.covers) covers_->remove(file);
+      }
+      for (const std::string& id : removeIds) groupTagAssignments_.remove(QString::fromStdString(id));
+      changed = changed || deleted.deleted > 0;
+    } catch (const std::exception& error) {
+      qWarning("Could not remove items gone from a watched folder: %s", error.what());
+    }
+  }
+
+  // Where the import put things. `parentId` is the collection that was open when the folder was added.
+  std::optional<std::string> importParent;
+  if (!source.parentId.isEmpty()) {
+    if (byId_.count(parentIdStd)) importParent = parentIdStd;
+    else {
+      const QString fallback = defaultSectionForContent(content);
+      if (!fallback.isEmpty() && byId_.count(fallback.toStdString())) importParent = fallback.toStdString();
+      else importParent = std::nullopt;
+    }
+  }
+
+  // For the tree layout, remember which library collection holds which folder on disk, learned from the
+  // files already there (collections themselves have no target path).
+  const bool treeLayout = source.layout != QLatin1String("flat");
+  std::unordered_map<std::string, std::string> dirMap;
+  std::optional<std::string> rootCollectionCandidate;
+  const std::string rootKey = rancha::pathKey(root);
+  if (treeLayout) {
+    for (const rancha::Item* item : existingLeaves) {
+      if (!item->parentId) continue;
+      std::filesystem::path dir = rancha::pathFromUtf8(*item->target).parent_path();
+      std::string coll = *item->parentId;
+      for (int guard = 0; guard < 128 && !coll.empty(); ++guard) {
+        if (dir.empty()) break;
+        const std::string dirStr = rancha::utf8Of(dir);
+        const std::string dirKey = rancha::pathKey(dirStr);
+        if (dirKey == rootKey) {
+          if (!rootCollectionCandidate) rootCollectionCandidate = coll;
+          break;
+        }
+        if (!rancha::isUnderFolder(dirStr, root)) break;
+        if (!dirMap.count(dirKey)) dirMap.emplace(dirKey, coll);
+        const auto collIt = byId_.find(coll);
+        if (collIt == byId_.end()) break;
+        const rancha::Item& collection = items_[collIt->second];
+        if (!collection.parentId) break;
+        coll = *collection.parentId;
+        dir = dir.parent_path();
+      }
+    }
+  }
+
+  auto findChildCollection = [&](const std::optional<std::string>& parent, const QString& name) -> std::optional<std::string> {
+    if (name.trimmed().isEmpty()) return std::nullopt;
+    for (const rancha::Item& item : items_) {
+      if (item.kind != rancha::ItemKind::Collection) continue;
+      if (item.parentId != parent) continue;
+      if (QString::fromStdString(item.name).compare(name, Qt::CaseInsensitive) == 0)
+        return item.id;
+    }
+    return std::nullopt;
+  };
+  auto findWrapper = [&]() -> std::optional<std::string> {
+    if (!source.collectionId.isEmpty() && byId_.count(source.collectionId.toStdString()))
+      return source.collectionId.toStdString();
+    if (treeLayout && rootCollectionCandidate && byId_.count(*rootCollectionCandidate) &&
+        !rancha::isProtectedSection(*rootCollectionCandidate, items_[byId_[*rootCollectionCandidate]].parentId))
+      return rootCollectionCandidate;
+    if (source.wrap) {
+      if (auto found = findChildCollection(importParent, source.wrapName)) return found;
+    }
+    return std::nullopt;
+  };
+  std::optional<std::string> rootTarget;
+  bool wrapperMissing = false;
+  if (treeLayout) {
+    if (source.wrap) {
+      rootTarget = findWrapper();
+      if (!rootTarget) {
+        wrapperMissing = true;
+        rootTarget = importParent;
+      }
+    } else {
+      rootTarget = importParent;
+    }
+  } else {
+    rootTarget = findWrapper();
+    if (!rootTarget) {
+      // Flat layout without a saved wrapper: the collection holding the existing items (or the add target).
+      for (const rancha::Item* item : existingLeaves) {
+        if (item->parentId) { rootTarget = item->parentId; break; }
+      }
+      if (!rootTarget) {
+        if (source.wrap) wrapperMissing = true;
+        rootTarget = importParent;
+      }
+    }
+  }
+
+  // New ROM files of a watched folder get the same emulator and likely RetroArch core as the first import.
+  std::vector<std::string> syncCores;
+  if (content == rancha::ScanContent::Roms && !source.emulator.isEmpty()) {
+    const auto profiles = settingsEmulators();
+    const auto found = std::find_if(profiles.begin(), profiles.end(), [&](const rancha::EmulatorProfile& p) {
+      return p.id == source.emulator.toStdString();
+    });
+    if (found != profiles.end() && found->retroarch && !QString::fromStdString(found->exe).trimmed().isEmpty()) {
+      try {
+        const auto folders =
+            rancha::coresFolders(*found, rancha::kPlatform, QDir::homePath().toStdString(), ranchaCoresFolders());
+        for (const auto& entry : rancha::installedCores(folders, rancha::listFolderNames)) syncCores.push_back(entry.first);
+      } catch (const std::exception&) {
+        syncCores.clear();
+      }
+    }
+  }
+  auto existingKeys = repo_->existingTargets();
+  auto buildImportNode = [&](const rancha::ScanNode& node, auto&& self) -> std::optional<rancha::ImportNode> {
+    if (node.kind != rancha::ItemKind::Collection) {
+      if (!node.suggested || !node.target || node.target->empty()) return std::nullopt;
+      const std::string key = rancha::pathKey(*node.target);
+      if (existingKeys.count(key)) return std::nullopt;
+      existingKeys.insert(key);
+      rancha::ImportNode out;
+      out.name = node.name;
+      out.kind = node.kind;
+      out.target = node.target;
+      if (content == rancha::ScanContent::Roms && !source.emulator.isEmpty()) {
+        out.emulator = source.emulator.toStdString();
+        if (!syncCores.empty()) out.core = rancha::likelyCore(*node.target, syncCores);
+      }
+      return out;
+    }
+    rancha::ImportNode folder;
+    folder.name = node.name;
+    folder.kind = rancha::ItemKind::Collection;
+    for (const rancha::ScanNode& child : node.children) {
+      if (auto imported = self(child, self)) folder.children.push_back(std::move(*imported));
+    }
+    if (folder.children.empty()) return std::nullopt;
+    return folder;
+  };
+  auto hasNewLeaf = [&](const std::vector<rancha::ScanNode>& nodes, auto&& self) -> bool {
+    for (const rancha::ScanNode& node : nodes) {
+      if (node.kind == rancha::ItemKind::Collection) {
+        if (self(node.children, self)) return true;
+      } else if (node.suggested && node.target && !node.target->empty() &&
+                 !existingKeys.count(rancha::pathKey(*node.target))) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // A wrap folder that was removed (emptied) is made again when something new appears.
+  if (wrapperMissing && source.wrap && hasNewLeaf(scan.nodes, hasNewLeaf)) {
+    try {
+      rancha::NewItem wrapper;
+      wrapper.parentId = importParent;
+      wrapper.kind = rancha::ItemKind::Collection;
+      wrapper.name = source.wrapName.trimmed().isEmpty() ? scan.rootName : source.wrapName.trimmed().toStdString();
+      const rancha::Item created = repo_->createItem(wrapper);
+      rootTarget = created.id;
+      changed = true;
+    } catch (const std::exception& error) {
+      qWarning("Could not make the collection for a watched folder: %s", error.what());
+    }
+  }
+
+  std::unordered_map<std::string, std::vector<rancha::ImportNode>> newByParent;
+  auto parentKey = [](const std::optional<std::string>& parent) { return parent ? *parent : std::string(); };
+  if (!treeLayout) {
+    const std::string key = parentKey(rootTarget);
+    for (const rancha::ScanNode* leaf : rancha::scan::leavesOf(scan.nodes)) {
+      if (auto node = buildImportNode(*leaf, buildImportNode)) newByParent[key].push_back(std::move(*node));
+    }
+  } else {
+    std::function<void(const std::optional<std::string>&, const std::vector<rancha::ScanNode>&)> walk;
+    walk = [&](const std::optional<std::string>& parent, const std::vector<rancha::ScanNode>& nodes) {
+      for (const rancha::ScanNode& node : nodes) {
+        if (node.kind != rancha::ItemKind::Collection) {
+          if (auto imported = buildImportNode(node, buildImportNode)) newByParent[parentKey(parent)].push_back(std::move(*imported));
+          continue;
+        }
+        const std::string dirKey = rancha::pathKey(node.id);
+        const auto found = dirMap.find(dirKey);
+        if (found != dirMap.end() && byId_.count(found->second)) {
+          walk(found->second, node.children);
+        } else if (auto folder = buildImportNode(node, buildImportNode)) {
+          newByParent[parentKey(parent)].push_back(std::move(*folder));
+        }
+      }
+    };
+    walk(rootTarget, scan.nodes);
+  }
+
+  for (auto& [parent, nodes] : newByParent) {
+    if (nodes.empty()) continue;
+    const std::optional<std::string> parentOpt = parent.empty() ? std::nullopt : std::optional<std::string>(parent);
+    try {
+      const rancha::TreeImportResult imported = repo_->importTree(parentOpt, nodes);
+      if (imported.added > 0 || imported.collections > 0) changed = true;
+    } catch (const std::exception& error) {
+      qWarning("Could not add new files from a watched folder: %s", error.what());
+    }
+  }
+
+  if (!affectedCollections.empty()) {
+    try {
+      const std::vector<rancha::Item> all = repo_->listItems();
+      std::unordered_map<std::string, const rancha::Item*> byIdNow;
+      std::unordered_map<std::string, std::vector<std::string>> children;
+      for (const rancha::Item& item : all) {
+        byIdNow.emplace(item.id, &item);
+        if (item.parentId) children[*item.parentId].push_back(item.id);
+      }
+      std::vector<std::pair<int, std::string>> byDepth;
+      for (const std::string& id : affectedCollections) {
+        const auto found = byIdNow.find(id);
+        if (found == byIdNow.end()) continue;
+        int depth = 0;
+        std::optional<std::string> parent = found->second->parentId;
+        for (int guard = 0; parent && guard < 128; ++guard) {
+          const auto up = byIdNow.find(*parent);
+          if (up == byIdNow.end()) break;
+          ++depth;
+          parent = up->second->parentId;
+        }
+        byDepth.emplace_back(depth, id);
+      }
+      std::sort(byDepth.begin(), byDepth.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+      std::unordered_set<std::string> prune;
+      for (const auto& [depth, id] : byDepth) {
+        const auto found = byIdNow.find(id);
+        if (found == byIdNow.end()) continue;
+        if (rancha::isProtectedSection(found->second->id, found->second->parentId)) continue;
+        if (!parentIdStd.empty() && id == parentIdStd) continue;
+        bool onlyPrunedChildren = true;
+        for (const std::string& child : children[id]) {
+          if (!prune.count(child)) { onlyPrunedChildren = false; break; }
+        }
+        if (onlyPrunedChildren) prune.insert(id);
+      }
+      std::vector<std::string> topPrune;
+      for (const std::string& id : prune) {
+        const auto found = byIdNow.find(id);
+        if (found == byIdNow.end()) continue;
+        const std::string& parent = found->second->parentId.value_or(std::string());
+        if (!prune.count(parent)) topPrune.push_back(id);
+      }
+      if (!topPrune.empty()) {
+        const rancha::DeleteResult deleted = repo_->deleteMany(topPrune);
+        if (covers_) {
+          for (const auto& file : deleted.covers) covers_->remove(file);
+        }
+        if (deleted.deleted > 0) changed = true;
+      }
+    } catch (const std::exception& error) {
+      qWarning("Could not tidy the empty collections of a watched folder: %s", error.what());
+    }
+  }
+
+  if (changed) {
+    QString error;
+    saveFolderTags(&error);
+    refresh();
+  }
+  return changed;
 }

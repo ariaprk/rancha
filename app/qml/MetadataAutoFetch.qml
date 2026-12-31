@@ -21,6 +21,7 @@ Item {
   property bool running: false
   property var queue: []
   property var attempted: ({})
+  property var videoTried: ({})   // folder id -> the name that was tried (no cover found; not asked again)
   property var currentEntry: null
   property string currentId: ""
   property string currentKind: ""
@@ -128,6 +129,10 @@ Item {
         const needs = root.missingParts(item)
         if (!root.hasMissing(needs)) continue
       }
+      if (entry.mode === "videoCover") {
+        if (String(item.coverUrl || "").trim() !== "") continue
+        if (root.videoTried[item.id] === String(item.name || "").trim()) continue
+      }
       if (root.isScheduled(entry.id, entry.mode)) continue
       const entryReport = entry.report === true || report === true
       root.queue.push({ id: entry.id, mode: entry.mode, report: entryReport })
@@ -150,6 +155,20 @@ Item {
       seen[item.id] = true
       const needs = root.missingParts(item)
       if (root.hasMissing(needs)) items.push({ id: item.id, mode: "missing", report: false })
+    }
+    return root.enqueue(items, false)
+  }
+
+  // Video / anime folders that still have no cover: ask the video databases for a poster for each folder.
+  function checkVideoFolders() {
+    const items = []
+    const seen = {}
+    for (const item of LibraryModel.videoFolderItems()) {
+      if (!item || !item.id || seen[item.id]) continue
+      seen[item.id] = true
+      if (String(item.coverUrl || "").trim() !== "") continue
+      if (root.videoTried[item.id] === String(item.name || "").trim()) continue
+      items.push({ id: item.id, mode: "videoCover", report: false })
     }
     return root.enqueue(items, false)
   }
@@ -230,7 +249,11 @@ Item {
       root.finishItem(false, "No metadata database is available for this item.", true)
       return
     }
-    const needs = root.currentEntry.mode === "explicit" ? root.explicitNeeds(item) : root.missingParts(item)
+    let needs
+    if (root.currentEntry.mode === "explicit") needs = root.explicitNeeds(item)
+    else if (root.currentEntry.mode === "videoCover")
+      needs = { wantText: false, wantCover: String(item.coverUrl || "").trim() === "", wantWallpaper: false }
+    else needs = root.missingParts(item)
     if (root.currentEntry.mode !== "explicit" && !root.hasMissing(needs)) {
       root.finishItem(false, "", true)
       return
@@ -241,8 +264,10 @@ Item {
     root.currentStoreId = String(item.storeId || "")
     root.resetItemState()
     root.currentNeeds = needs
-    root.needDescription = root.currentEntry.mode === "explicit" ? true : !String(item.description || "").trim()
-    root.needTags = root.currentEntry.mode === "explicit" ? true : !(item.tags && item.tags.length > 0)
+    root.needDescription = root.currentEntry.mode === "explicit" ? true
+                          : root.currentEntry.mode === "videoCover" ? false : !String(item.description || "").trim()
+    root.needTags = root.currentEntry.mode === "explicit" ? true
+                 : root.currentEntry.mode === "videoCover" ? false : !(item.tags && item.tags.length > 0)
     root.needCover = needs.wantCover
     root.needWallpaper = needs.wantWallpaper
     if (root.currentName === "") {
@@ -323,7 +348,11 @@ Item {
       scored.push({ candidate: candidate, score: score, index: i })
     }
     scored.sort((a, b) => b.score - a.score || a.index - b.index)
-    return scored.map(entry => entry.candidate)
+    // A folder cover is fetched without the user looking: only take a close name match (exact, a prefix or
+    // one title inside the other), never a loose word overlap that could pick the wrong show.
+    const autoMode = root.currentEntry && root.currentEntry.mode === "videoCover"
+    const good = autoMode ? scored.filter(entry => entry.score >= 300) : scored
+    return good.map(entry => entry.candidate)
   }
 
   function tryNextCandidate() {
@@ -584,6 +613,8 @@ Item {
   }
 
   function finishItem(updated, error, skipped) {
+    const failedEntry = root.currentEntry
+    const failedName = root.currentName
     root.ticket = -1
     root.phase = ""
     root.disarmWatchdog()
@@ -597,6 +628,8 @@ Item {
       root.failedCount += 1
       root.consecutiveFailures += 1
       root.lastError = error || ""
+      if (failedEntry && failedEntry.mode === "videoCover" && failedEntry.id)
+        root.videoTried[failedEntry.id] = String(failedName || "").trim()
     }
     root.currentEntry = null
     root.currentId = ""

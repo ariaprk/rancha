@@ -72,9 +72,21 @@ class FolderImport : public QAbstractListModel {
   };
 
   // What the dialog needs from the library.
+  struct ImportSource {
+    std::string rootPath;  // the folder that was scanned (for automatic syncing afterwards)
+    rancha::ScanContent content = rancha::ScanContent::All;
+    bool subfolders = true;
+    bool allPrograms = false;
+    bool gameFolders = false;
+    rancha::scan::Layout layout = rancha::scan::Layout::Tree;
+    bool wrap = false;
+    std::string wrapName;
+    std::string emulator;
+  };
   struct Hooks {
     std::function<std::unordered_set<std::string>()> existingKeys;  // pathKey of every location already in the library
-    std::function<rancha::TreeImportResult(const std::optional<std::string>&, const std::vector<rancha::ImportNode>&)>
+    std::function<rancha::TreeImportResult(const std::optional<std::string>&, const std::vector<rancha::ImportNode>&,
+                                           const ImportSource&)>
         importTree;  // adds, then shows the new items
   };
 

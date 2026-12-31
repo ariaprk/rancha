@@ -12,6 +12,7 @@ RMenu {
   signal copyRequested(var ids)
   signal deleteRequested(var ids)
   signal tagRequested(var ids, string mode)
+  signal groupTagRequested(var ids, string folderId)
   signal launchRequested(string id)
   signal hideRequested(var ids)
   signal locateRequested(string id, bool folder)  // a missing item: choose its new place
@@ -59,6 +60,14 @@ RMenu {
     list.push({ label: "Edit…", run: () => root.editRequested(item.id) })
     if (!item.isFolder && MetadataBridge.sources(String(item.kind || "")).length > 0)
       list.push({ label: "Fetch metadata", run: () => root.fetchMetadataRequested([item.id]) })
+    if (!item.isFolder) {
+      const tagFolder = LibraryModel.groupTagFolderFor(item.id)
+      if (tagFolder !== "")
+        list.push({
+          label: LibraryModel.assignedGroupTag(item.id) !== "" ? "Change tag…" : "Add tag…",
+          run: () => root.groupTagRequested([item.id], tagFolder)
+        })
+    }
     list.push({
       label: item.isFavorite ? "Remove from favorites" : "Add to favorites",
       run: () => LibraryModel.setFavorites([item.id], !item.isFavorite)
@@ -91,12 +100,25 @@ RMenu {
       const item = LibraryModel.itemById(id)
       return item.id && !item.isFolder && MetadataBridge.sources(String(item.kind || "")).length > 0
     })
+    // Folder tags are per folder: a mixed selection only offers the items that share the first folder.
+    let tagFolder = ""
+    let tagIds = []
+    for (const id of ids) {
+      const folder = LibraryModel.groupTagFolderFor(id)
+      if (folder === "") continue
+      if (tagFolder === "") tagFolder = folder
+      if (folder === tagFolder) tagIds.push(id)
+    }
     const list = [
       { label: info.everyFavorite ? "Remove from favorites" : "Add to favorites", run: () => LibraryModel.setFavorites(ids, !info.everyFavorite) },
-      { label: info.everyDone ? "Mark as not done" : "Mark as done", run: () => LibraryModel.setDone(ids, !info.everyDone) },
-      { label: "Add a tag…", run: () => root.tagRequested(ids, "add") },
-      { label: "Remove a tag…", run: () => root.tagRequested(ids, "remove") }
+      { label: info.everyDone ? "Mark as not done" : "Mark as done", run: () => LibraryModel.setDone(ids, !info.everyDone) }
     ]
+    if (tagIds.length > 0)
+      list.push({ label: "Add tag…", run: () => root.groupTagRequested(tagIds, tagFolder) })
+    list.push(
+      { label: "Add metadata tags…", run: () => root.tagRequested(ids, "add") },
+      { label: "Remove metadata tags…", run: () => root.tagRequested(ids, "remove") }
+    )
     if (fetchable.length > 0)
       list.push({ label: "Fetch metadata", run: () => root.fetchMetadataRequested(fetchable) })
     list.push(

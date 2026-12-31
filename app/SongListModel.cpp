@@ -795,7 +795,10 @@ void SongListModel::scanWatched() {
     }
     if (!pick.ready.empty() && !roots.contains(root)) roots << root;
   }
-  if (!gone.isEmpty()) rescanTags(gone);
+  if (!gone.isEmpty()) {
+    rescanTags(gone);
+    emit songsMissing();  // the library drops the gone songs (and the playlists forget them)
+  }
   watchFolders(watchRoots_);  // new folders inside are watched too
   if (again) watchTimer_->start();
   if (!files.isEmpty()) emit newSongsFound(roots, files);
