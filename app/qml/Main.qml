@@ -899,8 +899,10 @@ ApplicationWindow {
   }
 
   // A transparent layer BEHIND the cards/rows of a view: a press on empty space starts a file-manager style
-  // selection rectangle. It sits inside the view's contentItem, so it scrolls with the items, and only takes
-  // presses that miss every delegate. Holding Shift or Ctrl adds the rectangle's hits to the current selection.
+  // selection rectangle. The rectangle is anchored in the view's content coordinates, so scrolling moves the
+  // items with the rectangle instead of changing which items are inside it; dragging against the top or bottom
+  // edge scrolls the view and keeps extending the selection. It only takes presses that miss every delegate.
+  // Holding Shift or Ctrl adds the rectangle's hits to the current selection.
   component MarqueeBackdrop: MouseArea {
     id: backdrop
     property var view
@@ -908,55 +910,183 @@ ApplicationWindow {
     acceptedButtons: Qt.LeftButton
     preventStealing: true
     property bool dragging: false
-    property point startPoint: Qt.point(0, 0)
+    property point pressViewport: Qt.point(0, 0)
+    property point lastHost: Qt.point(0, 0)
+    property point anchorContent: Qt.point(0, 0)
     property var baseIds: []
+    property var listRects: []
 
     function intersects(a, b) {
       return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
     }
-    function applyRect(rect) {
-      if (!view || !host) return
-      host.marqueeRect = rect
-      host.marqueeActive = true
-      const hits = []
-      for (let i = 0; i < view.count; ++i) {
-        const it = view.itemAtIndex(i)
-        if (!it) continue
-        const p = it.mapToItem(host, 0, 0)
-        const r = Qt.rect(p.x, p.y, it.width, it.height)
-        if (!intersects(rect, r)) continue
-        const data = LibraryModel.itemAt(i)
-        if (data && data.id && hits.indexOf(data.id) < 0) hits.push(data.id)
+    function addIndex(hits, index) {
+      const data = LibraryModel.itemAt(index)
+      if (data && data.id && hits.indexOf(data.id) < 0) hits.push(data.id)
+    }
+    function refreshListRects() {
+      const content = view.contentItem
+      if (!content) return
+      const kids = content.children
+      for (let i = 0; i < kids.length; ++i) {
+        const it = kids[i]
+        if (it.index === undefined || it.width <= 0 || it.height <= 0) continue
+        const p = it.mapToItem(content, 0, 0)
+        listRects[it.index] = Qt.rect(p.x, p.y, it.width, it.height)
       }
-      let ids = baseIds.slice()
+    }
+    function applySelection(rect) {
+      if (!view || !host) return
+      const hits = []
+      if (view === grid) {
+        const cols = Math.max(1, view.columns)
+        const cw = view.cellWidth
+        const ch = view.cellHeight
+        if (cw > 0 && ch > 0) {
+          const firstRow = Math.max(0, Math.floor(rect.y / ch))
+          const lastRow = Math.floor((rect.y + rect.height) / ch)
+          const firstCol = Math.max(0, Math.floor(rect.x / cw))
+          const lastCol = Math.min(cols - 1, Math.floor((rect.x + rect.width) / cw))
+          for (let r = firstRow; r <= lastRow; ++r) {
+            for (let c = firstCol; c <= lastCol; ++c) {
+              const idx = r * cols + c
+              if (idx >= view.count) break
+              if (intersects(rect, Qt.rect(c * cw, r * ch, cw, ch))) addIndex(hits, idx)
+            }
+          }
+        }
+      } else if (view === groupView) {
+        const rows = groupView.rowModel || []
+        const cw = groupView.cellWidth
+        const ch = groupView.cellHeight
+        let y = 0
+        const bottom = rect.y + rect.height
+        for (let r = 0; r < rows.length && y < bottom; ++r) {
+          const row = rows[r]
+          const rh = row.type === "cards" ? ch : (row.first ? 42 : 60)
+          if (y + rh > rect.y) {
+            if (row.type === "cards") {
+              for (let j = 0; j < row.rows.length; ++j) {
+                if (intersects(rect, Qt.rect(j * cw, y, cw, ch))) addIndex(hits, row.rows[j])
+              }
+            }
+          }
+          y += rh
+        }
+      } else if (view === list) {
+        refreshListRects()
+        for (let idx = 0; idx < listRects.length; ++idx) {
+          const r = listRects[idx]
+          if (r && intersects(rect, r)) addIndex(hits, idx)
+        }
+      }
+      const ids = baseIds.slice()
       for (const id of hits)
         if (ids.indexOf(id) < 0) ids.push(id)
       LibraryModel.setSelection(ids)
     }
+    function pointerContent() {
+      const vp = host.mapToItem(view, lastHost.x, lastHost.y)
+      return Qt.point(vp.x + view.contentX, vp.y + view.contentY)
+    }
+    function currentRect() {
+      const cur = pointerContent()
+      return Qt.rect(Math.min(anchorContent.x, cur.x), Math.min(anchorContent.y, cur.y),
+                     Math.abs(cur.x - anchorContent.x), Math.abs(cur.y - anchorContent.y))
+    }
+    function updateOverlay(rect) {
+      if (!view || !host) return
+      const origin = view.mapToItem(host, 0, 0)
+      const left = origin.x + rect.x - view.contentX
+      const top = origin.y + rect.y - view.contentY
+      const right = left + rect.width
+      const bottom = top + rect.height
+      const x0 = Math.max(origin.x, left)
+      const y0 = Math.max(origin.y, top)
+      const x1 = Math.min(origin.x + view.width, right)
+      const y1 = Math.min(origin.y + view.height, bottom)
+      if (x1 <= x0 || y1 <= y0) {
+        host.marqueeActive = false
+        return
+      }
+      host.marqueeRect = Qt.rect(x0, y0, x1 - x0, y1 - y0)
+      host.marqueeActive = true
+    }
+    function refreshSelection() {
+      if (!dragging || !view || !host) return
+      const rect = currentRect()
+      applySelection(rect)
+      updateOverlay(rect)
+    }
+    function edgeScrollSpeed() {
+      if (!view || !host) return 0
+      const vp = host.mapToItem(view, lastHost.x, lastHost.y)
+      const zone = Math.max(28, Math.min(60, view.height * 0.12))
+      if (vp.y < zone) {
+        const t = Math.max(0, Math.min(1, (zone - vp.y) / zone))
+        return -Math.round(2 + t * 16)
+      }
+      if (vp.y > view.height - zone) {
+        const t = Math.max(0, Math.min(1, (vp.y - (view.height - zone)) / zone))
+        return Math.round(2 + t * 16)
+      }
+      return 0
+    }
+    function tickAutoScroll() {
+      if (!dragging || !pressed || !view || !host) {
+        marqueeScrollTimer.stop()
+        return
+      }
+      const speed = edgeScrollSpeed()
+      if (speed === 0) return
+      const maxY = Math.max(0, view.contentHeight - view.height)
+      const next = Math.max(0, Math.min(maxY, view.contentY + speed))
+      if (Math.abs(next - view.contentY) < 0.01) return
+      view.contentY = next
+      refreshSelection()
+      Qt.callLater(refreshSelection)
+    }
+
+    Timer {
+      id: marqueeScrollTimer
+      interval: 16
+      repeat: true
+      onTriggered: backdrop.tickAutoScroll()
+    }
+    Connections {
+      target: backdrop.view
+      function onContentYChanged() { if (backdrop.dragging) backdrop.refreshSelection() }
+    }
+
     onPressed: (mouse) => {
       if (!view || !host || reorderDrag.engaged) return
-      startPoint = mapToItem(host, mouse.x, mouse.y)
+      marqueeScrollTimer.stop()
+      lastHost = mapToItem(host, mouse.x, mouse.y)
+      const vp = host.mapToItem(view, lastHost.x, lastHost.y)
+      pressViewport = Qt.point(vp.x, vp.y)
+      anchorContent = Qt.point(vp.x + view.contentX, vp.y + view.contentY)
       dragging = false
+      listRects = []
       const keep = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
       baseIds = keep ? LibraryModel.selectedIds.slice() : []
     }
     onPositionChanged: (mouse) => {
       if (!pressed || !view || !host || reorderDrag.engaged || !host.marqueeEnabled) return
-      const p = mapToItem(host, mouse.x, mouse.y)
-      const dx = p.x - startPoint.x
-      const dy = p.y - startPoint.y
-      if (!dragging && Math.abs(dx) + Math.abs(dy) < 5) return
-      dragging = true
-      applyRect(Qt.rect(Math.min(startPoint.x, p.x), Math.min(startPoint.y, p.y), Math.abs(dx), Math.abs(dy)))
+      lastHost = mapToItem(host, mouse.x, mouse.y)
+      const vp = host.mapToItem(view, lastHost.x, lastHost.y)
+      if (!dragging && Math.abs(vp.x - pressViewport.x) + Math.abs(vp.y - pressViewport.y) < 5) return
+      if (!dragging) {
+        dragging = true
+        marqueeScrollTimer.start()
+      }
+      refreshSelection()
     }
     onReleased: (mouse) => {
-      if (host) host.marqueeActive = false
+      marqueeScrollTimer.stop()
       if (!view || !host) return
       if (dragging) {
-        const p = mapToItem(host, mouse.x, mouse.y)
-        const dx = p.x - startPoint.x
-        const dy = p.y - startPoint.y
-        applyRect(Qt.rect(Math.min(startPoint.x, p.x), Math.min(startPoint.y, p.y), Math.abs(dx), Math.abs(dy)))
+        lastHost = mapToItem(host, mouse.x, mouse.y)
+        const rect = currentRect()
+        applySelection(rect)
         host.marqueeActive = false
       } else if ((mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) === 0 && !reorderDrag.engaged) {
         LibraryModel.clearSelection()
@@ -964,6 +1094,7 @@ ApplicationWindow {
       dragging = false
     }
     onCanceled: {
+      marqueeScrollTimer.stop()
       dragging = false
       if (host) host.marqueeActive = false
     }
@@ -1686,8 +1817,8 @@ ApplicationWindow {
           readonly property real wanted: compactView ? window.cardWidth * 0.62 : window.cardWidth
           readonly property int columns: Math.max(1, Math.floor(width / wanted))
           cellWidth: Math.floor(width / columns)
-          // cover (2:3, or square when compact) + 10 px + the text block (40 px; compact 20) + the gaps around the card
-          cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 20 : 40)
+          // cover (2:3, or square when compact) + 10 px + the text block (40 px; compact 36 for two lines) + the gaps around the card
+          cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 36 : 40)
           ScrollBar.vertical: RScrollBar {}
           SmoothWheel {
             flickable: grid
@@ -1743,7 +1874,7 @@ ApplicationWindow {
           readonly property real wanted: compactView ? window.cardWidth * 0.62 : window.cardWidth
           readonly property int columns: Math.max(1, Math.floor(width / wanted))
           readonly property real cellWidth: Math.floor(width / columns)
-          readonly property real cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 20 : 40)
+          readonly property real cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 36 : 40)
           // Full-width header rows + card rows. Rebuilt automatically when the groups, columns or view mode change.
           property var rowModel: {
             const groups = LibraryModel.viewGroups || []
@@ -2020,9 +2151,8 @@ ApplicationWindow {
         MarqueeBackdrop {
           anchors.fill: parent
           z: -1
-          enabled: !(LibraryModel.groupedView && window.viewMode !== "list")
           host: libraryArea
-          view: window.viewMode === "list" ? list : grid
+          view: window.viewMode === "list" ? list : (LibraryModel.groupedView ? groupView : grid)
         }
 
         Text {

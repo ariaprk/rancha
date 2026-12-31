@@ -8,6 +8,7 @@
 #include <QMetaObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QTimer>
 #include <QUrl>
 #include <QUuid>
 #include <memory>
@@ -124,6 +125,8 @@ int MetadataBridge::search(const QString& term, const QStringList& sourceIds) {
     QVariantList results;
     QString firstError;
     bool anySuccess = false;
+    bool graceStarted = false;
+    bool finished = false;
   };
   const auto state = std::make_shared<State>();
   std::vector<QPair<metadata::Source, metadata::Request>> ready;
@@ -143,14 +146,20 @@ int MetadataBridge::search(const QString& term, const QStringList& sourceIds) {
   }
   state->remaining = static_cast<int>(ready.size());
 
-  const auto finishIfDone = [this, ticket, state] {
-    if (state->remaining > 0) return;
+  const auto finish = [this, ticket, state] {
+    if (state->finished) return;
+    state->finished = true;
     if (state->anySuccess) emit searchDone(ticket, state->results, {});
     else emit searchDone(ticket, {}, state->firstError.isEmpty() ? QStringLiteral("No answer from the metadata databases.") : state->firstError);
   };
+  const auto finishIfDone = [finish, state] {
+    if (state->remaining > 0) return;
+    finish();
+  };
 
   for (const auto& [source, request] : ready) {
-    sendJson(source, request, [this, ticket, source, state, finishIfDone](const nlohmann::json& body, const QString& error) {
+    sendJson(source, request, [this, ticket, source, state, finish, finishIfDone](const nlohmann::json& body, const QString& error) {
+      if (state->finished) return;
       if (!error.isEmpty()) {
         if (state->firstError.isEmpty()) state->firstError = error;
       } else {
@@ -171,6 +180,12 @@ int MetadataBridge::search(const QString& term, const QStringList& sourceIds) {
         }
       }
       --state->remaining;
+      // A blocked or very slow database (TVmaze often times out on restricted networks) must not hold the
+      // answers that already arrived: once something has answered, give the rest only a short grace period.
+      if (state->anySuccess && !state->graceStarted) {
+        state->graceStarted = true;
+        QTimer::singleShot(3500, this, [finish] { finish(); });
+      }
       finishIfDone();
     });
   }

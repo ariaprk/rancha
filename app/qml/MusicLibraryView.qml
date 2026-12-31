@@ -20,6 +20,7 @@ Item {
   readonly property real cardInsetY: viewMode === "compact" ? 11 : 16
   property bool marqueeActive: false
   property rect marqueeRect: Qt.rect(0, 0, 0, 0)
+  property var marqueeRects: []
   // When the song list is refreshed after a new song is added, keep the visible place in both layouts.
   property bool keepGrid: false
   property bool keepList: false
@@ -176,17 +177,28 @@ Item {
     const item = LibraryModel.itemById(itemId)
     LibraryModel.setFavorites([itemId], !(item && item.isFavorite))
   }
+  function marqueeView() {
+    return lib.viewMode === "list" ? libList : libGrid
+  }
+  function marqueeRefreshRects(view) {
+    const content = view.contentItem
+    if (!content) return
+    const kids = content.children
+    for (let i = 0; i < kids.length; ++i) {
+      const it = kids[i]
+      if (it.index === undefined || it.width <= 0 || it.height <= 0) continue
+      const p = it.mapToItem(content, 0, 0)
+      lib.marqueeRects[it.index] = Qt.rect(p.x, p.y, it.width, it.height)
+    }
+  }
   function marqueeApply(rect, baseIds) {
-    const view = lib.viewMode === "list" ? libList : libGrid
+    const view = lib.marqueeView()
     if (!view) return
-    lib.marqueeRect = rect
-    lib.marqueeActive = true
+    lib.marqueeRefreshRects(view)
     const hits = []
-    for (let i = 0; i < view.count; ++i) {
-      const it = view.itemAtIndex(i)
-      if (!it) continue
-      const p = it.mapToItem(lib, 0, 0)
-      const r = Qt.rect(p.x, p.y, it.width, it.height)
+    for (let i = 0; i < lib.marqueeRects.length; ++i) {
+      const r = lib.marqueeRects[i]
+      if (!r) continue
       if (!(rect.x < r.x + r.width && rect.x + rect.width > r.x
             && rect.y < r.y + r.height && rect.y + rect.height > r.y)) continue
       const song = lib.songs[i]
@@ -195,6 +207,20 @@ Item {
     const ids = baseIds.slice()
     for (const id of hits) if (ids.indexOf(id) < 0) ids.push(id)
     lib.selection = ids
+    // The rectangle lives in content coordinates; show the part that is inside the viewport.
+    const origin = view.mapToItem(lib, 0, 0)
+    const left = origin.x + rect.x - view.contentX
+    const top = origin.y + rect.y - view.contentY
+    const x0 = Math.max(origin.x, left)
+    const y0 = Math.max(origin.y, top)
+    const x1 = Math.min(origin.x + view.width, left + rect.width)
+    const y1 = Math.min(origin.y + view.height, top + rect.height)
+    if (x1 <= x0 || y1 <= y0) {
+      lib.marqueeActive = false
+      return
+    }
+    lib.marqueeRect = Qt.rect(x0, y0, x1 - x0, y1 - y0)
+    lib.marqueeActive = true
   }
 
   Connections {
@@ -322,7 +348,7 @@ Item {
     readonly property int columns: Math.max(1, Math.floor(width / wanted))
     cellWidth: Math.floor(width / columns)
     cellHeight: (cellWidth - 2 * lib.cardInsetX) * (compactView ? 1.0 : 1.5)
-                + 2 * lib.cardInsetY + 10 + (compactView ? 20 : 40)
+                + 2 * lib.cardInsetY + 10 + (compactView ? 36 : 40)
     ScrollBar.vertical: RScrollBar {}
     // SmoothWheel clamps with originY, so a view with a header (the playlists) can scroll up to its top.
     SmoothWheel {
@@ -619,7 +645,8 @@ Item {
     opacity: 0.95
   }
 
-  // Drag-selection on empty space and in the gaps between cards/rows.
+  // Drag-selection on empty space and in the gaps between cards/rows. The rectangle is anchored in content
+  // coordinates, so scrolling does not change its hits, and dragging to an edge auto-scrolls the view.
   MouseArea {
     id: marqueeBackdrop
     anchors.fill: parent
@@ -627,29 +654,99 @@ Item {
     acceptedButtons: Qt.LeftButton
     preventStealing: true
     property bool dragging: false
-    property point startPoint: Qt.point(0, 0)
+    property point pressViewport: Qt.point(0, 0)
+    property point lastPoint: Qt.point(0, 0)
+    property point anchorContent: Qt.point(0, 0)
     property var baseIds: []
+
+    function pointerContent() {
+      const view = lib.marqueeView()
+      if (!view) return Qt.point(0, 0)
+      const vp = lib.mapToItem(view, lastPoint.x, lastPoint.y)
+      return Qt.point(vp.x + view.contentX, vp.y + view.contentY)
+    }
+    function currentRect() {
+      const cur = pointerContent()
+      return Qt.rect(Math.min(anchorContent.x, cur.x), Math.min(anchorContent.y, cur.y),
+                     Math.abs(cur.x - anchorContent.x), Math.abs(cur.y - anchorContent.y))
+    }
+    function refreshSelection() {
+      if (!dragging) return
+      lib.marqueeApply(currentRect(), baseIds)
+    }
+    function edgeScrollSpeed() {
+      const view = lib.marqueeView()
+      if (!view) return 0
+      const vp = lib.mapToItem(view, lastPoint.x, lastPoint.y)
+      const zone = Math.max(28, Math.min(60, view.height * 0.12))
+      if (vp.y < zone) {
+        const t = Math.max(0, Math.min(1, (zone - vp.y) / zone))
+        return -Math.round(2 + t * 16)
+      }
+      if (vp.y > view.height - zone) {
+        const t = Math.max(0, Math.min(1, (vp.y - (view.height - zone)) / zone))
+        return Math.round(2 + t * 16)
+      }
+      return 0
+    }
+    function tickAutoScroll() {
+      const view = lib.marqueeView()
+      if (!dragging || !pressed || !view) {
+        songMarqueeScroll.stop()
+        return
+      }
+      const speed = edgeScrollSpeed()
+      if (speed === 0) return
+      const maxY = Math.max(0, view.contentHeight - view.height)
+      const next = Math.max(0, Math.min(maxY, view.contentY + speed))
+      if (Math.abs(next - view.contentY) < 0.01) return
+      view.contentY = next
+      refreshSelection()
+      Qt.callLater(refreshSelection)
+    }
+
+    Timer {
+      id: songMarqueeScroll
+      interval: 16
+      repeat: true
+      onTriggered: marqueeBackdrop.tickAutoScroll()
+    }
+    Connections {
+      target: lib.marqueeView()
+      function onContentYChanged() { if (marqueeBackdrop.dragging) marqueeBackdrop.refreshSelection() }
+    }
+
     onPressed: (mouse) => {
-      startPoint = Qt.point(mouse.x, mouse.y)
+      const view = lib.marqueeView()
+      if (!view) return
+      songMarqueeScroll.stop()
+      lastPoint = Qt.point(mouse.x, mouse.y)
+      const vp = lib.mapToItem(view, lastPoint.x, lastPoint.y)
+      pressViewport = Qt.point(vp.x, vp.y)
+      anchorContent = Qt.point(vp.x + view.contentX, vp.y + view.contentY)
       dragging = false
+      lib.marqueeRects = []
       const keep = (mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) !== 0
       baseIds = keep ? lib.selection.slice() : []
     }
     onPositionChanged: (mouse) => {
       if (!pressed) return
-      const dx = mouse.x - startPoint.x
-      const dy = mouse.y - startPoint.y
-      if (!dragging && Math.abs(dx) + Math.abs(dy) < 5) return
-      dragging = true
-      lib.marqueeApply(Qt.rect(Math.min(startPoint.x, mouse.x), Math.min(startPoint.y, mouse.y),
-                               Math.abs(dx), Math.abs(dy)), baseIds)
+      const view = lib.marqueeView()
+      if (!view) return
+      lastPoint = Qt.point(mouse.x, mouse.y)
+      const vp = lib.mapToItem(view, lastPoint.x, lastPoint.y)
+      if (!dragging && Math.abs(vp.x - pressViewport.x) + Math.abs(vp.y - pressViewport.y) < 5) return
+      if (!dragging) {
+        dragging = true
+        songMarqueeScroll.start()
+      }
+      refreshSelection()
     }
     onReleased: (mouse) => {
+      songMarqueeScroll.stop()
       if (dragging) {
-        const dx = mouse.x - startPoint.x
-        const dy = mouse.y - startPoint.y
-        lib.marqueeApply(Qt.rect(Math.min(startPoint.x, mouse.x), Math.min(startPoint.y, mouse.y),
-                                 Math.abs(dx), Math.abs(dy)), baseIds)
+        lastPoint = Qt.point(mouse.x, mouse.y)
+        lib.marqueeApply(currentRect(), baseIds)
         lib.marqueeActive = false
       } else if ((mouse.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) === 0) {
         lib.clearSelection()
@@ -657,6 +754,7 @@ Item {
       dragging = false
     }
     onCanceled: {
+      songMarqueeScroll.stop()
       dragging = false
       lib.marqueeActive = false
     }

@@ -1,7 +1,7 @@
 #pragma once
 // METADATA FETCH: search a title in a database, then fetch its details (name, description, genres) and its
 // artwork (portrait covers and landscape wallpapers/backdrops) for the item editor. All sources are public
-// HTTP APIs; AniList, Steam and TVmaze need no key, TMDB and SteamGridDB use the user's free key from Settings.
+// HTTP APIs; AniList, Steam, Kitsu and TVmaze need no key, TMDB and SteamGridDB use the user's free key from Settings.
 //
 // The core does not touch the network: it builds requests, reads JSON answers and checks picture addresses,
 // exactly like rancha/online_art.h. The app sends the requests with Qt Network.
@@ -19,12 +19,12 @@ namespace rancha::metadata {
 using online::OnlineError;
 using online::Request;
 
-enum class Source { AniList, Steam, TvMaze, Tmdb, SteamGridDb };
+enum class Source { AniList, Kitsu, Steam, TvMaze, Tmdb, SteamGridDb };
 
-/// "anilist", "steam", "tvmaze", "tmdb", "steamgriddb"
+/// "anilist", "kitsu", "steam", "tvmaze", "tmdb", "steamgriddb"
 std::optional<Source> sourceFromId(std::string_view id);
 const char* sourceId(Source source);
-/// "AniList", "Steam", "TVmaze", "TMDB", "SteamGridDB": used in messages and badges.
+/// "AniList", "Kitsu", "Steam", "TVmaze", "TMDB", "SteamGridDB": used in messages and badges.
 const char* sourceName(Source source);
 /// True for the databases that take the user's own API key.
 bool sourceNeedsKey(Source source);

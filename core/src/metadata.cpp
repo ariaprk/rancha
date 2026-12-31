@@ -14,6 +14,7 @@ namespace {
 using nlohmann::json;
 
 constexpr const char* kAniListUrl = "https://graphql.anilist.co";
+constexpr const char* kKitsuApi = "https://kitsu.io/api/edge";
 constexpr const char* kSteamApi = "https://store.steampowered.com/api";
 constexpr const char* kTvMazeApi = "https://api.tvmaze.com";
 constexpr const char* kTmdbApi = "https://api.themoviedb.org/3";
@@ -315,12 +316,14 @@ Request aniListRequest(const char* query, json variables) {
 
 const std::vector<std::string>& imageHosts(Source source) {
   static const std::vector<std::string> aniList{"anilist.co"};
+  static const std::vector<std::string> kitsu{"kitsu.app"};
   static const std::vector<std::string> steam{"steamstatic.com", "akamaihd.net"};
   static const std::vector<std::string> tvMaze{"tvmaze.com"};
   static const std::vector<std::string> tmdb{"image.tmdb.org"};
   static const std::vector<std::string> steamGridDb{"steamgriddb.com"};
   switch (source) {
     case Source::AniList: return aniList;
+    case Source::Kitsu: return kitsu;
     case Source::Steam: return steam;
     case Source::TvMaze: return tvMaze;
     case Source::Tmdb: return tmdb;
@@ -402,6 +405,32 @@ std::vector<Candidate> searchAniList(const json& body) {
     found.push_back({Source::AniList, idText(*id), *name,
                      isNumber(season) ? std::optional<int>(num(season)) : std::nullopt,
                      manga ? "Manga" : "Anime", thumb});
+    if (found.size() == kMaxCandidates) break;
+  }
+  return found;
+}
+
+std::vector<Candidate> searchKitsu(const json& body) {
+  std::vector<Candidate> found;
+  for (const auto& row : listAt(field(body, "data"))) {
+    const auto id = text(field(row, "id"));
+    if (!id) continue;
+    const json& attrs = objectAt(field(row, "attributes"));
+    auto name = text(field(attrs, "canonicalTitle"));
+    if (!name) {
+      const json& titles = objectAt(field(attrs, "titles"));
+      name = text(field(titles, "en"));
+      if (!name) name = text(field(titles, "en_jp"));
+      if (!name) name = text(field(titles, "ja_jp"));
+    }
+    if (!name) continue;
+    std::string thumb;
+    const json& poster = objectAt(field(attrs, "posterImage"));
+    auto picture = text(field(poster, "medium"));
+    if (!picture) picture = text(field(poster, "small"));
+    if (!picture) picture = text(field(poster, "tiny"));
+    if (picture) thumb = safeHost(*picture, Source::Kitsu);
+    found.push_back({Source::Kitsu, *id, *name, yearOf(field(attrs, "startDate")), "Anime", thumb});
     if (found.size() == kMaxCandidates) break;
   }
   return found;
@@ -510,6 +539,53 @@ Details detailsAniList(const json& body) {
   }
   if (const auto banner = text(field(media, "bannerImage")))
     addArtwork(details.wallpapers, {"banner", *banner, *banner, 0, 0, "banner"}, Source::AniList);
+  return details;
+}
+
+Details detailsKitsu(const std::vector<nlohmann::json>& answers) {
+  Details details;
+  const json& root = answers.empty() ? json() : answers[0];
+  const json& attrs = objectAt(field(objectAt(field(root, "data")), "attributes"));
+  auto name = text(field(attrs, "canonicalTitle"));
+  if (!name) {
+    const json& titles = objectAt(field(attrs, "titles"));
+    name = text(field(titles, "en"));
+    if (!name) name = text(field(titles, "en_jp"));
+    if (!name) name = text(field(titles, "ja_jp"));
+  }
+  if (name) details.title = *name;
+  auto description = text(field(attrs, "synopsis"));
+  if (!description) description = text(field(attrs, "description"));
+  if (description) details.description = cleanDescription(*description);
+
+  std::vector<std::string> tags;
+  if (answers.size() > 1)
+    for (const auto& row : listAt(field(answers[1], "data")))
+      if (const auto tag = text(field(objectAt(field(row, "attributes")), "name"))) tags.push_back(*tag);
+  addTags(details, tags);
+
+  std::vector<std::string> info;
+  if (const auto year = yearOf(field(attrs, "startDate"))) info.push_back(std::to_string(*year));
+  if (const auto subtype = text(field(attrs, "subtype"))) info.push_back(*subtype);
+  const json* episodes = field(attrs, "episodeCount");
+  if (isNumber(episodes) && num(episodes) > 0) info.push_back(std::to_string(num(episodes)) + " episodes");
+  details.info = joinInfo(info);
+
+  const json& poster = objectAt(field(attrs, "posterImage"));
+  auto full = text(field(poster, "large"));
+  if (!full) full = text(field(poster, "medium"));
+  if (!full) full = text(field(poster, "small"));
+  if (full) {
+    auto thumb = text(field(poster, "medium"));
+    if (!thumb) thumb = text(field(poster, "small"));
+    if (!thumb) thumb = text(field(poster, "tiny"));
+    addArtwork(details.covers, {"cover", thumb.value_or(*full), *full, 0, 0, ""}, Source::Kitsu);
+  }
+  const json& cover = objectAt(field(attrs, "coverImage"));
+  if (const auto banner = text(field(cover, "large")); banner) {
+    const std::string thumb = text(field(cover, "small")).value_or(*banner);
+    addArtwork(details.wallpapers, {"banner", thumb, *banner, 0, 0, "banner"}, Source::Kitsu);
+  }
   return details;
 }
 
@@ -701,6 +777,7 @@ Details detailsSteamGridDb(const std::vector<json>& answers) {
 
 std::optional<Source> sourceFromId(std::string_view id) {
   if (id == "anilist") return Source::AniList;
+  if (id == "kitsu") return Source::Kitsu;
   if (id == "steam") return Source::Steam;
   if (id == "tvmaze") return Source::TvMaze;
   if (id == "tmdb") return Source::Tmdb;
@@ -711,6 +788,7 @@ std::optional<Source> sourceFromId(std::string_view id) {
 const char* sourceId(Source source) {
   switch (source) {
     case Source::AniList: return "anilist";
+    case Source::Kitsu: return "kitsu";
     case Source::Steam: return "steam";
     case Source::TvMaze: return "tvmaze";
     case Source::Tmdb: return "tmdb";
@@ -722,6 +800,7 @@ const char* sourceId(Source source) {
 const char* sourceName(Source source) {
   switch (source) {
     case Source::AniList: return "AniList";
+    case Source::Kitsu: return "Kitsu";
     case Source::Steam: return "Steam";
     case Source::TvMaze: return "TVmaze";
     case Source::Tmdb: return "TMDB";
@@ -734,7 +813,7 @@ bool sourceNeedsKey(Source source) { return source == Source::Tmdb || source == 
 
 std::vector<Source> sourcesForKind(std::string_view itemKind) {
   if (itemKind == "launchable") return {Source::Steam, Source::SteamGridDb};
-  if (itemKind == "video") return {Source::AniList, Source::TvMaze, Source::Tmdb};
+  if (itemKind == "video") return {Source::AniList, Source::Kitsu, Source::TvMaze, Source::Tmdb};
   if (itemKind == "readable") return {Source::AniList};
   return {};
 }
@@ -749,6 +828,11 @@ Request searchRequest(Source source, std::string_view term, std::string_view key
           "query ($q: String) { Page(perPage: 20) { media(search: $q, sort: SEARCH_MATCH) { id type format seasonYear "
           "title { romaji english } coverImage { medium } } } }",
           json{{"q", std::string(term)}});
+    case Source::Kitsu: {
+      Request request;
+      request.url = std::string(kKitsuApi) + "/anime?filter%5Btext%5D=" + q + "&page%5Blimit%5D=20";
+      return request;
+    }
     case Source::Steam: {
       Request request;
       request.url = std::string(kSteamApi) + "/storesearch/?term=" + q + "&cc=us&l=en";
@@ -776,6 +860,14 @@ std::vector<Request> detailsRequests(Source source, std::string_view id, std::st
           "query ($id: Int) { Media(id: $id) { id title { romaji english } description(asHtml: false) genres "
           "seasonYear format episodes coverImage { extraLarge large medium } bannerImage } }",
           json{{"id", *number}})};
+    }
+    case Source::Kitsu: {
+      if (!allDigits(id)) throw OnlineError("Invalid title.");
+      Request info;
+      info.url = std::string(kKitsuApi) + "/anime/" + std::string(id);
+      Request genres;
+      genres.url = std::string(kKitsuApi) + "/anime/" + std::string(id) + "/genres";
+      return {info, genres};
     }
     case Source::Steam: {
       if (!allDigits(id)) throw OnlineError("Invalid game.");
@@ -816,6 +908,7 @@ std::vector<Request> detailsRequests(Source source, std::string_view id, std::st
 std::vector<Candidate> parseSearch(Source source, const nlohmann::json& body) {
   switch (source) {
     case Source::AniList: return searchAniList(body);
+    case Source::Kitsu: return searchKitsu(body);
     case Source::Steam: return searchSteam(body);
     case Source::TvMaze: return searchTvMaze(body);
     case Source::Tmdb: return searchTmdb(body);
@@ -827,6 +920,7 @@ std::vector<Candidate> parseSearch(Source source, const nlohmann::json& body) {
 Details parseDetails(Source source, std::string_view id, const std::vector<nlohmann::json>& answers) {
   switch (source) {
     case Source::AniList: return detailsAniList(answers.empty() ? json() : answers[0]);
+    case Source::Kitsu: return detailsKitsu(answers);
     case Source::Steam: return detailsSteam(id, answers.empty() ? json() : answers[0]);
     case Source::TvMaze: return detailsTvMaze(answers);
     case Source::Tmdb: return detailsTmdb(answers.empty() ? json() : answers[0]);

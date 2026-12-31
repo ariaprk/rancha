@@ -30,20 +30,25 @@ std::string errorOf(F&& call) {
 
 void testNames() {
   CHECK(sourceFromId("anilist") == Source::AniList);
+  CHECK(sourceFromId("kitsu") == Source::Kitsu);
   CHECK(sourceFromId("steam") == Source::Steam);
   CHECK(sourceFromId("tvmaze") == Source::TvMaze);
   CHECK(sourceFromId("tmdb") == Source::Tmdb);
   CHECK(sourceFromId("steamgriddb") == Source::SteamGridDb);
   CHECK(!sourceFromId("AniList"));
   CHECK(std::string(sourceId(Source::Steam)) == "steam");
+  CHECK(std::string(sourceId(Source::Kitsu)) == "kitsu");
   CHECK(std::string(sourceName(Source::SteamGridDb)) == "SteamGridDB");
-  CHECK(!sourceNeedsKey(Source::AniList) && !sourceNeedsKey(Source::Steam) && !sourceNeedsKey(Source::TvMaze));
+  CHECK(std::string(sourceName(Source::Kitsu)) == "Kitsu");
+  CHECK(!sourceNeedsKey(Source::AniList) && !sourceNeedsKey(Source::Kitsu) && !sourceNeedsKey(Source::Steam) &&
+        !sourceNeedsKey(Source::TvMaze));
   CHECK(sourceNeedsKey(Source::Tmdb) && sourceNeedsKey(Source::SteamGridDb));
 
   const auto games = sourcesForKind("launchable");
   CHECK(games.size() == 2 && games[0] == Source::Steam && games[1] == Source::SteamGridDb);
   const auto videos = sourcesForKind("video");
-  CHECK(videos.size() == 3 && videos[0] == Source::AniList && videos[1] == Source::TvMaze && videos[2] == Source::Tmdb);
+  CHECK(videos.size() == 4 && videos[0] == Source::AniList && videos[1] == Source::Kitsu &&
+        videos[2] == Source::TvMaze && videos[3] == Source::Tmdb);
   const auto books = sourcesForKind("readable");
   CHECK(books.size() == 1 && books[0] == Source::AniList);
   CHECK(sourcesForKind("audio").empty());
@@ -75,6 +80,10 @@ void testRequests() {
   CHECK(aniBody["variables"]["q"] == "frieren");
   CHECK(aniBody["query"].get<std::string>().find("coverImage") != std::string::npos);
 
+  const Request kitsu = searchRequest(Source::Kitsu, "toradora", "");
+  CHECK(kitsu.method == "GET");
+  CHECK(kitsu.url == "https://kitsu.io/api/edge/anime?filter%5Btext%5D=toradora&page%5Blimit%5D=20");
+
   const Request steam = searchRequest(Source::Steam, "hollow knight", "");
   CHECK(steam.method == "GET");
   CHECK(steam.url == "https://store.steampowered.com/api/storesearch/?term=hollow%20knight&cc=us&l=en");
@@ -99,6 +108,11 @@ void testDetailRequests() {
   CHECK(aniBody["variables"]["id"] == 154587);
   CHECK(aniBody["query"].get<std::string>().find("bannerImage") != std::string::npos);
 
+  const auto kitsu = detailsRequests(Source::Kitsu, "3532", "");
+  CHECK(kitsu.size() == 2);
+  CHECK(kitsu[0].url == "https://kitsu.io/api/edge/anime/3532");
+  CHECK(kitsu[1].url == "https://kitsu.io/api/edge/anime/3532/genres");
+
   const auto steam = detailsRequests(Source::Steam, "367520", "");
   CHECK(steam.size() == 1);
   CHECK(steam[0].url == "https://store.steampowered.com/api/appdetails?appids=367520&l=en&cc=us");
@@ -119,6 +133,7 @@ void testDetailRequests() {
   CHECK(sgdb[1].url == "https://www.steamgriddb.com/api/v2/heroes/game/42?types=static");
 
   CHECK(errorOf([] { detailsRequests(Source::AniList, "x", ""); }) == "Invalid title.");
+  CHECK(errorOf([] { detailsRequests(Source::Kitsu, "../1", ""); }) == "Invalid title.");
   CHECK(errorOf([] { detailsRequests(Source::Steam, "x", ""); }) == "Invalid game.");
   CHECK(errorOf([] { detailsRequests(Source::TvMaze, "../1", ""); }) == "Invalid title.");
   CHECK(errorOf([] { detailsRequests(Source::Tmdb, "person:1", "k"); }) == "Invalid title.");
@@ -136,6 +151,17 @@ void testSearchAnswers() {
   CHECK(ani[0].source == Source::AniList && ani[0].id == "154587" && ani[0].note == "Anime" && ani[0].year == 2023);
   CHECK(ani[0].thumb == "https://s4.anilist.co/file/x.jpg");
   CHECK(ani[1].name == "Sousou no Frieren" && ani[1].note == "Manga" && ani[1].thumb.empty());
+
+  const auto kitsu = parseSearch(Source::Kitsu, json::parse(R"({"data":[
+      {"id":"3532","type":"anime","attributes":{"canonicalTitle":"Toradora!","startDate":"2008-10-02",
+       "posterImage":{"medium":"https://media.kitsu.app/anime/poster_images/3532/medium.jpg"}}},
+      {"id":"2","attributes":{"titles":{"en":"Fallback"},"startDate":null,
+       "posterImage":{"medium":"https://evil.example/x.jpg"}}}]})"));
+  CHECK(kitsu.size() == 2);
+  CHECK(kitsu[0].source == Source::Kitsu && kitsu[0].id == "3532" && kitsu[0].name == "Toradora!" &&
+        kitsu[0].year == 2008 && kitsu[0].note == "Anime");
+  CHECK(kitsu[0].thumb == "https://media.kitsu.app/anime/poster_images/3532/medium.jpg");
+  CHECK(kitsu[1].name == "Fallback" && kitsu[1].thumb.empty() && !kitsu[1].year);
 
   const auto steam = parseSearch(Source::Steam, json::parse(R"({"items":[
       {"type":"app","name":"Hollow Knight","id":367520,
@@ -182,6 +208,25 @@ void testDetailAnswers() {
   CHECK(ani.covers.size() == 1 && ani.covers[0].url == "https://s4.anilist.co/xl.jpg" &&
         ani.covers[0].thumb == "https://s4.anilist.co/l.jpg");
   CHECK(ani.wallpapers.size() == 1 && ani.wallpapers[0].url == "https://s4.anilist.co/banner.jpg");
+
+  const Details kitsu = parseDetails(Source::Kitsu, "3532",
+      {json::parse(R"({"data":{"id":"3532","attributes":{
+          "canonicalTitle":"Toradora!","synopsis":"A gentle student meets a fierce girl.",
+          "startDate":"2008-10-02","subtype":"TV","episodeCount":25,
+          "posterImage":{"large":"https://media.kitsu.app/anime/poster_images/3532/large.jpg",
+                         "medium":"https://media.kitsu.app/anime/poster_images/3532/medium.jpg"},
+          "coverImage":{"large":"https://media.kitsu.app/anime/cover_images/3532/large.jpg",
+                        "small":"https://media.kitsu.app/anime/cover_images/3532/small.jpg"}}}})"),
+       json::parse(R"({"data":[{"attributes":{"name":"Romance"}},{"attributes":{"name":"Comedy"}},
+                               {"attributes":{"name":"Romance"}}]})")});
+  CHECK(kitsu.title == "Toradora!" && kitsu.description == "A gentle student meets a fierce girl.");
+  CHECK(kitsu.tags.size() == 2 && kitsu.tags[0] == "Romance" && kitsu.tags[1] == "Comedy");
+  CHECK(kitsu.info == "2008 · TV · 25 episodes");
+  CHECK(kitsu.covers.size() == 1 &&
+        kitsu.covers[0].url == "https://media.kitsu.app/anime/poster_images/3532/large.jpg" &&
+        kitsu.covers[0].thumb == "https://media.kitsu.app/anime/poster_images/3532/medium.jpg");
+  CHECK(kitsu.wallpapers.size() == 1 &&
+        kitsu.wallpapers[0].url == "https://media.kitsu.app/anime/cover_images/3532/large.jpg");
 
   const Details steam = parseDetails(Source::Steam, "367520", {json::parse(R"({"367520":{"success":true,"data":{
       "name":"Hollow Knight","short_description":"Forge your own path.",
@@ -241,6 +286,8 @@ void testDetailAnswers() {
 
 void testAddresses() {
   CHECK(downloadAllowed(Source::AniList, "https://s4.anilist.co/file/x.jpg"));
+  CHECK(downloadAllowed(Source::Kitsu, "https://media.kitsu.app/anime/poster_images/3532/large.jpg"));
+  CHECK(!downloadAllowed(Source::Kitsu, "https://kitsu.io/api/edge/anime/3532"));
   CHECK(downloadAllowed(Source::Steam, "https://shared.akamai.steamstatic.com/x.jpg"));
   CHECK(downloadAllowed(Source::Steam, "https://store.akamai.steamstatic.com/x.jpg"));
   CHECK(downloadAllowed(Source::Steam, "https://steamcdn-a.akamaihd.net/steam/apps/1/header.jpg"));

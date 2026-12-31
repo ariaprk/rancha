@@ -352,7 +352,16 @@ Item {
     // one title inside the other), never a loose word overlap that could pick the wrong show.
     const autoMode = root.currentEntry && root.currentEntry.mode === "videoCover"
     const good = autoMode ? scored.filter(entry => entry.score >= 300) : scored
-    return good.map(entry => entry.candidate)
+    if (!autoMode) return good.map(entry => entry.candidate)
+    // Kitsu's picture host is often reachable where AniList's or TVmaze's is blocked, so among close matches
+    // try Kitsu's poster first and keep AniList as the fallback.
+    const preferred = good.map(entry => ({
+      candidate: entry.candidate,
+      score: entry.score + (entry.candidate.source === "kitsu" ? 650 : entry.candidate.source === "anilist" ? 20 : 0),
+      index: entry.index
+    }))
+    preferred.sort((a, b) => b.score - a.score || a.index - b.index)
+    return preferred.map(entry => entry.candidate)
   }
 
   function tryNextCandidate() {
