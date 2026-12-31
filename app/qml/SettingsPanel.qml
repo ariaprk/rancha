@@ -462,7 +462,7 @@ Popup {
                   }
                 }
                 Divider {}
-                OptionLabel { text: "Accent color"; note: "Used for highlights, selection and glow."; enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha"); opacity: enabled ? 1 : 0.4 }
+                OptionLabel { text: "Accent color"; note: "Used for highlights, selection and glow. Picking a color turns Icon color back to Accent."; enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha"); opacity: enabled ? 1 : 0.4 }
                 Flow {
                   enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha")
                   opacity: enabled ? 1 : 0.4
@@ -473,7 +473,7 @@ Popup {
                     delegate: Rectangle {
                       id: swatch
                       required property var modelData
-                      readonly property bool chosen: ThemeBridge.accent === modelData.main
+                      readonly property bool chosen: ThemeBridge.iconTone === "accent" && ThemeBridge.accent === modelData.main
                       width: 30
                       height: 30
                       radius: 4
@@ -486,7 +486,7 @@ Popup {
                       scale: swatchArea.containsMouse ? 1.1 : 1
                       Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
                       Icon { anchors.centerIn: parent; visible: swatch.chosen; name: "check"; size: 14; lineWidth: 2.4; color: "white" }
-                      MouseArea { id: swatchArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ThemeBridge.accent = swatch.modelData.main }
+                      MouseArea { id: swatchArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { ThemeBridge.iconTone = "accent"; ThemeBridge.accent = swatch.modelData.main } }
                     }
                   }
                 }
@@ -502,7 +502,7 @@ Popup {
                     delegate: Rectangle {
                       id: customSwatch
                       required property string modelData
-                      readonly property bool chosen: ThemeBridge.accent === modelData
+                      readonly property bool chosen: ThemeBridge.iconTone === "accent" && ThemeBridge.accent === modelData
                       width: 30
                       height: 30
                       radius: 4
@@ -520,7 +520,7 @@ Popup {
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: (mouse) => {
                           if (mouse.button === Qt.RightButton) ThemeBridge.removeCustomAccent(customSwatch.modelData)
-                          else ThemeBridge.accent = customSwatch.modelData
+                          else { ThemeBridge.iconTone = "accent"; ThemeBridge.accent = customSwatch.modelData }
                         }
                       }
                       Rectangle {
@@ -558,7 +558,7 @@ Popup {
                   id: customColorDialog
                   title: "Choose a custom accent color"
                   selectedColor: ThemeBridge.accentColor
-                  onAccepted: ThemeBridge.addCustomAccent(selectedColor.toString())
+                  onAccepted: { ThemeBridge.iconTone = "accent"; ThemeBridge.addCustomAccent(selectedColor.toString()) }
                 }
                 Choices {
                   Layout.topMargin: 6
@@ -575,7 +575,7 @@ Popup {
                   name: "Icon color"
                   enabled: (ThemeBridge.activePack === "" || ThemeBridge.activePack === "rancha")
                   opacity: enabled ? 1 : 0.4
-                  note: "Applies everywhere an accent is used — highlights, selection borders, buttons, links and icons. White or black makes them all white or black; Colorful gives each section its own color."
+                  note: "Applies everywhere an accent is used — highlights, selection borders, buttons, links and icons. White or black makes them all white or black; Colorful gives each section and sidebar entry its own color."
                   options: [{ v: "accent", l: "Accent" }, { v: "white", l: "White" }, { v: "black", l: "Black" }, { v: "colorful", l: "Colorful" }]
                   value: ThemeBridge.iconTone
                   onPicked: (value) => ThemeBridge.iconTone = value

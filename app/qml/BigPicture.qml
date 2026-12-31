@@ -115,6 +115,22 @@ Item {
     return path + " V" + height + " H0 Z"
   }
 
+  // "Colorful": the tone of a Big Picture category (built-in section or fixed category; custom collections get one
+  // derived from their id so they never fall back to the accent color).
+  function categoryTone(category) {
+    const tones = ThemeBridge.sectionTones
+    if (category.kind === "favorites") return tones["favorites"] || null
+    if (category.kind === "recent") return tones["recent"] || null
+    if (category.kind === "desktop") return tones["home"] || null
+    if (category.id && tones[category.id]) return tones[category.id]
+    if (category.id) {
+      const id = String(category.id)
+      let hash = 0
+      for (let i = 0; i < id.length; ++i) hash = (hash * 31 + id.charCodeAt(i)) % 360
+      return { from: Qt.hsla(hash / 360, 0.62, 0.6, 1), to: Qt.hsla(((hash + 28) % 360) / 360, 0.62, 0.45, 1) }
+    }
+    return tones["all"] || null
+  }
   function reload() {
     root.categories = LibraryModel.bigPictureCategories()
     if (root.categories.length === 0) return
@@ -1257,15 +1273,15 @@ Item {
     width: iconSize
     height: iconSize
     readonly property string pngName: category.kind === "section" ? (root.sectionIcons[category.id] || "") : ""
+    // the Icon color setting; "Colorful" gives each section and each fixed category its own gradient
+    readonly property var tone: ThemeBridge.iconTone === "colorful" ? root.categoryTone(category) : null
 
     SectionIcon {
       anchors.fill: parent
       visible: iconRoot.pngName !== ""
       source: iconRoot.pngName !== "" ? "../assets/icons/" + iconRoot.pngName + ".png" : ""
-      // the Icon color setting; "Colorful" gives each section its own gradient
-      readonly property var tone: ThemeBridge.iconTone === "colorful" ? (ThemeBridge.sectionTones[iconRoot.category.id] || null) : null
-      tint: tone ? tone.from : ThemeBridge.iconFrom
-      tint2: tone ? tone.to : ThemeBridge.iconTo
+      tint: iconRoot.tone ? iconRoot.tone.from : ThemeBridge.iconFrom
+      tint2: iconRoot.tone ? iconRoot.tone.to : ThemeBridge.iconTo
       size: iconRoot.iconSize
     }
     Icon {
@@ -1275,7 +1291,7 @@ Item {
           : iconRoot.category.kind === "recent" ? "clock"
           : iconRoot.category.kind === "desktop" ? "home" : "folder"
       size: iconRoot.iconSize * 0.86
-      color: ThemeBridge.iconFrom  // .bp-line-icon: var(--icon-1)
+      color: iconRoot.tone ? iconRoot.tone.from : ThemeBridge.iconFrom  // .bp-line-icon: var(--icon-1)
     }
   }
 

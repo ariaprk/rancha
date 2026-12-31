@@ -64,6 +64,12 @@ Rectangle {
   function isCustomSection(id) {
     return id !== "" && sectionIcons[id] === undefined
   }
+  // Colorful: a custom collection has no fixed tone, so give it one derived from its id (same color every run).
+  function collectionTone(id) {
+    let hash = 0
+    for (let i = 0; i < id.length; ++i) hash = (hash * 31 + id.charCodeAt(i)) % 360
+    return { from: Qt.hsla(hash / 360, 0.62, 0.6, 1), to: Qt.hsla(((hash + 28) % 360) / 360, 0.62, 0.45, 1) }
+  }
   function openSectionMenu(id, name, px, py) {
     sectionMenu.targetId = id
     sectionMenu.targetName = name
@@ -79,8 +85,13 @@ Rectangle {
     property bool active: false
     property string dropId: ""     // takes dragged items ("@home" = Home); "" = not a drop target
     property string section: ""    // a section's id: its own colors when the icon color is "Colorful"
+    property string toneKey: ""    // a non-section entry's key in ThemeBridge.sectionTones ("all", "favorites", ...)
     property string sectionId: ""  // the section shown by this entry (for its right-click menu); "" = built-in page
-    readonly property var tone: ThemeBridge.iconTone === "colorful" && section !== "" ? (ThemeBridge.sectionTones[section] || null) : null
+    readonly property var tone: {
+      if (ThemeBridge.iconTone !== "colorful") return null
+      if (section !== "") return ThemeBridge.sectionTones[section] || root.collectionTone(section)
+      return toneKey !== "" ? (ThemeBridge.sectionTones[toneKey] || null) : null
+    }
     readonly property var aeroTone: root.aeroSectionTones[item.section] || root.aeroIconTones[item.iconName] || root.aeroDefaultTone
     readonly property bool dropHot: dropId !== "" && root.dropHot === dropId
     signal clicked
@@ -120,10 +131,8 @@ Rectangle {
         name: item.iconName
         size: 26
         lineWidth: 2.3   // as the Electron .nav-icon svg (24 px, stroke 2.3): as bold as the designed section icons
-        // dark restyle: every sidebar icon follows the accent color; theme packs / light keep the Icon color setting
-        color: root.darkStyle
-               ? ThemeBridge.accentColor
-               : ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.tint
+        // follows the Icon color setting in both light and dark (white/black, the accent, or Colorful's own tone)
+        color: item.tone ? item.tone.from : ThemeBridge.tint
         opacity: root.darkStyle ? (item.active || area.containsMouse ? 1.0 : 0.9)
                                 : (item.active || area.containsMouse ? 1.0 : 0.8)
       }
@@ -132,8 +141,8 @@ Rectangle {
         visible: !root.aero && item.pngName !== ""
         size: 28
         source: item.pngName === "" ? "" : "../assets/icons/" + item.pngName + ".png"
-        tint: root.darkStyle ? ThemeBridge.accentFrom : item.tone ? item.tone.from : ThemeBridge.iconFrom
-        tint2: root.darkStyle ? ThemeBridge.accentTo : item.tone ? item.tone.to : ThemeBridge.iconTo
+        tint: item.tone ? item.tone.from : ThemeBridge.iconFrom
+        tint2: item.tone ? item.tone.to : ThemeBridge.iconTo
         opacity: root.darkStyle ? (item.active || area.containsMouse ? 1.0 : 0.9)
                                 : (item.active || area.containsMouse ? 1.0 : 0.8)
       }
@@ -242,9 +251,9 @@ Rectangle {
       width: Math.max(0, panel.width - 22)
       spacing: 2
 
-      NavItem { label: "All items"; iconName: "list"; active: LibraryModel.viewType === "all"; onClicked: LibraryModel.showAll(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
-      NavItem { label: "Favorites"; iconName: "star"; active: LibraryModel.viewType === "favorites"; onClicked: LibraryModel.showFavorites(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
-      NavItem { label: "Recent"; iconName: "clock"; active: LibraryModel.viewType === "recent"; onClicked: LibraryModel.showRecent(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
+      NavItem { label: "All items"; iconName: "list"; toneKey: "all"; active: LibraryModel.viewType === "all"; onClicked: LibraryModel.showAll(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
+      NavItem { label: "Favorites"; iconName: "star"; toneKey: "favorites"; active: LibraryModel.viewType === "favorites"; onClicked: LibraryModel.showFavorites(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
+      NavItem { label: "Recent"; iconName: "clock"; toneKey: "recent"; active: LibraryModel.viewType === "recent"; onClicked: LibraryModel.showRecent(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
 
       Rectangle {  // a small divider instead of the heading on the compact rail
         visible: !root.expanded
@@ -305,9 +314,9 @@ Rectangle {
 
       Item { Layout.fillHeight: true }
 
-      NavItem { label: "Video player"; iconName: "film"; tip: "Open the built-in video player"; onClicked: root.videoPlayerClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
-      NavItem { label: "Big Picture"; pngName: "game"; onClicked: root.bigPictureClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
-      NavItem { label: "Settings"; iconName: "sliders"; onClicked: root.settingsClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
+      NavItem { label: "Video player"; iconName: "film"; toneKey: "videoPlayer"; tip: "Open the built-in video player"; onClicked: root.videoPlayerClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
+      NavItem { label: "Big Picture"; pngName: "game"; toneKey: "bigPicture"; onClicked: root.bigPictureClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
+      NavItem { label: "Settings"; iconName: "sliders"; toneKey: "settings"; onClicked: root.settingsClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
     }
   }
 

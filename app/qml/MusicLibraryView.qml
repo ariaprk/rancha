@@ -639,9 +639,9 @@ Item {
     z: 60
     radius: 2
     antialiasing: true
-    color: Qt.rgba(ThemeBridge.accentColor.r, ThemeBridge.accentColor.g, ThemeBridge.accentColor.b, 0.16)
+    color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.16)
     border.width: 1.5
-    border.color: ThemeBridge.accentColor
+    border.color: ThemeBridge.tint
     opacity: 0.95
   }
 
