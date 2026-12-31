@@ -484,6 +484,11 @@ QString ThemeBridge::colorStyle() const { return QString::fromLatin1(rancha::toS
 void ThemeBridge::setAccent(const QString& v) {
   settings_.accent = rancha::sanitizeAccent(v.toStdString());
   save("accent", std::string(settings_.accent));
+  // Picking a color means the accent is the icon color again (White/Black/Colorful would otherwise hide it).
+  if (iconTone_ != QLatin1String("accent")) {
+    iconTone_ = QStringLiteral("accent");
+    save("iconTone", "accent");
+  }
   recompute();
 }
 void ThemeBridge::setColorStyle(const QString& v) {
@@ -550,6 +555,15 @@ QVariantMap ThemeBridge::sectionTones() const {
   all[QStringLiteral("video")] = tone("#fb9a85", "#ef3f6f");
   all[QStringLiteral("apps")] = tone("#7be8a8", "#13a86b");
   all[QStringLiteral("music")] = tone("#d946ef", "#6d7ff0");
+  // Sidebar entries and Big Picture categories that are not sections: each gets its own color in "colorful" too,
+  // so no icon falls back to the accent color (gold star, teal clock, blue list, violet film, pink gamepad, ...).
+  all[QStringLiteral("home")] = tone("#5ca6e0", "#2f7bc4");
+  all[QStringLiteral("all")] = tone("#7cc4ff", "#2b7fd4");
+  all[QStringLiteral("favorites")] = tone("#ffd166", "#d99a1a");
+  all[QStringLiteral("recent")] = tone("#5fe0d0", "#17a3a3");
+  all[QStringLiteral("videoPlayer")] = tone("#b59cff", "#5a4bd0");
+  all[QStringLiteral("bigPicture")] = tone("#ff9aa8", "#c92f4e");
+  all[QStringLiteral("settings")] = tone("#c4d0dd", "#56718f");
   if (paletteSettings().colorStyle == rancha::ColorStyle::Flat) {
     for (auto it = all.begin(); it != all.end(); ++it) {
       QVariantMap pair = it.value().toMap();

@@ -47,7 +47,7 @@ Rectangle {
   readonly property color searchDim: darkLook ? "#999999" : ThemeBridge.textDim
   readonly property color searchHint: darkLook ? "#777777" : ThemeBridge.textDim
   readonly property color addInk: {
-    const c = ThemeBridge.accentColor
+    const c = ThemeBridge.tint
     const luma = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
     return luma > 0.6 ? "#0b0d12" : "#ffffff"
   }
@@ -182,6 +182,7 @@ Rectangle {
     radius: ThemeBridge.radiusSmall
     readonly property bool active: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""
     readonly property bool dropHot: root.dragState !== null && root.dragState.sideHot === "@home"
+    readonly property var homeTone: ThemeBridge.iconTone === "colorful" ? (ThemeBridge.sectionTones["home"] || null) : null
     border.width: dropHot ? 2 : 0
     border.color: ThemeBridge.tint
     color: dropHot ? Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.28)
@@ -201,9 +202,7 @@ Rectangle {
         name: "home"
         size: 26
         lineWidth: 2.3
-        color: root.darkStyle
-               ? ThemeBridge.accentColor
-               : ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.tint
+        color: homeButton.homeTone ? homeButton.homeTone.from : ThemeBridge.tint
         opacity: root.darkStyle ? (homeButton.active || homeArea.containsMouse ? 1.0 : 0.9)
                                 : (homeButton.active || homeArea.containsMouse ? 1.0 : 0.8)
       }
@@ -272,9 +271,7 @@ Rectangle {
       name: root.sidebarExpanded ? "chevL" : "chevR"
       size: 18
       lineWidth: 2.3
-      color: root.darkStyle
-             ? ThemeBridge.accentColor
-             : ThemeBridge.iconTone === "white" || ThemeBridge.iconTone === "black" ? ThemeBridge.iconFrom : ThemeBridge.tint
+      color: ThemeBridge.tint
       opacity: toggleArea.containsMouse ? 1.0 : 0.9
       Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
     }
@@ -433,7 +430,7 @@ Rectangle {
       color: root.searchBg
       Behavior on color { ColorAnimation { duration: ThemeBridge.medMs } }
       border.width: searchField.activeFocus ? 2 : 0
-      border.color: ThemeBridge.accentColor
+      border.color: ThemeBridge.tint
       AeroGloss { }  // the aero look: a gloss on the search box
       Icon { id: searchIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: 20; color: root.searchDim }
       TextField {
@@ -615,8 +612,8 @@ Rectangle {
       implicitHeight: 36
       radius: ThemeBridge.radiusSmall
       gradient: Gradient {
-        GradientStop { position: 0.0; color: ThemeBridge.accentFrom }
-        GradientStop { position: 1.0; color: ThemeBridge.accentTo }
+        GradientStop { position: 0.0; color: ThemeBridge.tintFrom }
+        GradientStop { position: 1.0; color: ThemeBridge.tintTo }
       }
       scale: addArea.containsMouse ? 1.03 : 1.0
       Behavior on scale { NumberAnimation { duration: ThemeBridge.fastMs } }
