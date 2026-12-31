@@ -53,7 +53,7 @@ Item {
   }
 
   readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
-  readonly property color accent: darkStyle ? ThemeBridge.accentColor : ThemeBridge.tint
+  readonly property color accent: ThemeBridge.tint
   readonly property bool dark: ThemeBridge.isDark
   function accentOnWhite(share) {   // color-mix(in srgb, accent share, #fff)
     return Qt.rgba(accent.r * share + (1 - share), accent.g * share + (1 - share), accent.b * share + (1 - share), 1)
