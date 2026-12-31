@@ -1818,7 +1818,7 @@ ApplicationWindow {
           readonly property int columns: Math.max(1, Math.floor(width / wanted))
           cellWidth: Math.floor(width / columns)
           // cover (2:3, or square when compact) + 10 px + the text block (40 px; compact 36 for two lines) + the gaps around the card
-          cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 36 : 40)
+          cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 54 : 60)
           ScrollBar.vertical: RScrollBar {}
           SmoothWheel {
             flickable: grid
@@ -1874,7 +1874,7 @@ ApplicationWindow {
           readonly property real wanted: compactView ? window.cardWidth * 0.62 : window.cardWidth
           readonly property int columns: Math.max(1, Math.floor(width / wanted))
           readonly property real cellWidth: Math.floor(width / columns)
-          readonly property real cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 36 : 40)
+          readonly property real cellHeight: (cellWidth - 2 * window.cardInsetX) * (compactView ? 1.0 : 1.5) + 2 * window.cardInsetY + 10 + (compactView ? 54 : 60)
           // Full-width header rows + card rows. Rebuilt automatically when the groups, columns or view mode change.
           property var rowModel: {
             const groups = LibraryModel.viewGroups || []

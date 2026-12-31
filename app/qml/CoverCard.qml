@@ -42,68 +42,9 @@ Item {
   readonly property string iconName: kind === "collection" ? "folder" : kind === "video" ? "film"
                                     : kind === "readable" ? "book" : kind === "audio" ? "note" : "play"
 
-  // Text under the cover follows the card size: smaller cards get smaller, wrapped text so the full name fits.
-  readonly property real textWidth: Math.max(24, root.width - 2 * root.insetX - 4)
-  readonly property real textScale: Math.max(0.62, Math.min(1.0, textWidth / (root.compact ? 88 : 136)))
-  readonly property real baseNameSize: root.compact ? Math.max(8.5, 12 * textScale)
-                                                   : Math.max(9.5, 15 * textScale)
-  readonly property real subtitleSize: Math.max(7.5, 13 * textScale)
-  readonly property real subtitleLine: subtitleSize * 1.38
-  readonly property real minNameSize: Math.max(7.2, 8.4 * textScale)
-  readonly property real nameLineStep: root.compact ? 1.4 : 1.3333
-  readonly property real textBlockHeight: root.compact ? 36 : 40
-  readonly property real nameLineHeight: nameLayout.size * root.nameLineStep
-  TextMetrics {
-    id: nameMetrics
-    font.family: ThemeBridge.fontBold
-    font.weight: Font.Bold
-    font.pixelSize: 100
-    text: root.name
-  }
-  readonly property var nameLayout: {
-    const base = root.baseNameSize
-    const width = root.textWidth
-    const raw100 = Math.max(1, nameMetrics.advanceWidth)
-    const at = size => raw100 * size / 100
-    const minSize = root.minNameSize
-    const step = root.nameLineStep
-    const fit1 = width * 0.95 * 100 / raw100
-    const fit2 = width * 2 * 0.95 * 100 / raw100
-    const fit3 = width * 3 * 0.95 * 100 / raw100
-    if (root.compact) {
-      if (at(base) <= width * 0.95) return { size: base, lines: 1, subtitle: false }
-      const max2 = root.textBlockHeight / (2 * step)
-      let size = Math.min(base, max2, fit2)
-      if (size >= minSize) return { size: size, lines: 2, subtitle: false }
-      const max3 = root.textBlockHeight / (3 * step)
-      size = Math.max(7.0, Math.min(base, max3, fit3))
-      return { size: size, lines: 3, subtitle: false }
-    }
-    if (root.subtitle === "") {
-      if (at(base) <= width * 0.95) return { size: base, lines: 1, subtitle: false }
-      if (at(base) <= width * 2 * 0.95) return { size: base, lines: 2, subtitle: false }
-      let size = Math.min(base, fit2)
-      if (size >= minSize) return { size: size, lines: 2, subtitle: false }
-      const max3 = root.textBlockHeight / (3 * step)
-      size = Math.max(7.0, Math.min(base, max3, fit3))
-      return { size: size, lines: 3, subtitle: false }
-    }
-    const subH = root.subtitleLine
-    const maxSingleByHeight = (root.textBlockHeight - subH) / step
-    const singleLimit = Math.min(base, maxSingleByHeight)
-    if (at(singleLimit) <= width * 0.95) return { size: singleLimit, lines: 1, subtitle: true }
-    if (fit1 >= minSize) return { size: fit1, lines: 1, subtitle: true }
-    const maxTwoByHeight = (root.textBlockHeight - subH) / (2 * step)
-    const twoWithSub = Math.min(base, maxTwoByHeight, fit2)
-    if (twoWithSub >= minSize) return { size: twoWithSub, lines: 2, subtitle: true }
-    // Very long name at a small card: keep the full name readable and drop the small subtitle.
-    const maxTwoNoSub = root.textBlockHeight / (2 * step)
-    let size = Math.min(base, maxTwoNoSub, fit2)
-    if (size >= minSize) return { size: size, lines: 2, subtitle: false }
-    const maxThreeNoSub = root.textBlockHeight / (3 * step)
-    size = Math.max(7.0, Math.min(base, maxThreeNoSub, fit3))
-    return { size: size, lines: 3, subtitle: false }
-  }
+  // Text under the cover keeps the same font sizes at every card size. Names wrap onto up to three
+  // lines so long titles stay visible; the subtitle is dropped only when the name needs all three lines.
+  readonly property real textBlockHeight: root.compact ? 54 : 60
 
   Item {
     id: card
@@ -361,7 +302,7 @@ Item {
       }
     }
 
-    Column {  // the text block: scales with the card so the full name fits
+    Column {  // the text block: fixed font sizes, up to three lines for the name
       anchors.top: cover.bottom
       anchors.topMargin: 10
       anchors.left: parent.left
@@ -374,35 +315,36 @@ Item {
       spacing: 0
       opacity: root.dragOrigin ? 0.3 : 1
       Text {
+        id: nameText
         width: parent.width
         text: root.name
         color: root.isMissing && root.missingRed ? "#ff6b6b"
                : root.isMissing || root.storeNotInstalled ? ThemeBridge.textDim : ThemeBridge.text
         // as .card-text-wrap in Electron (overflow-wrap: anywhere): break between words, inside a word only when it is too long
-        wrapMode: root.nameLayout.lines > 1 ? Text.WrapAtWordBoundaryOrAnywhere : Text.NoWrap
-        maximumLineCount: root.nameLayout.lines
+        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        maximumLineCount: 3
         elide: Text.ElideRight
         lineHeightMode: Text.FixedHeight
-        lineHeight: root.nameLineHeight
+        lineHeight: root.compact ? 18 : 20
         renderType: Text.NativeRendering  // drawn by Windows itself, like Chromium (crisp, not the softer Qt glyphs)
         font.family: ThemeBridge.fontBold
         font.weight: Font.Bold
-        font.pixelSize: root.nameLayout.size
+        font.pixelSize: root.compact ? 12 : 15
       }
       Text {
         width: parent.width
-        visible: !root.compact && root.subtitle !== "" && root.nameLayout.subtitle
+        visible: !root.compact && root.subtitle !== "" && nameText.lineCount < 3
         text: root.subtitle
         color: ThemeBridge.textDim
         elide: Text.ElideRight
         maximumLineCount: 1
         lineHeightMode: Text.FixedHeight
-        lineHeight: root.subtitleLine
+        lineHeight: 18
         renderType: Text.NativeRendering
         // .card-sub: 13px, weight 500
         font.family: ThemeBridge.fontMedium
         font.weight: Font.Medium
-        font.pixelSize: root.subtitleSize
+        font.pixelSize: 13
       }
     }
 

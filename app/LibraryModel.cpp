@@ -42,6 +42,12 @@ LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
     syncTimer_->start();
   });
   connect(syncTimer_, &QTimer::timeout, this, [this] { runPendingSync(); });
+  // A safety reconciliation pass: file-system watches can miss events (renames, network mounts, a watcher
+  // limit), so every watched folder is checked again once a minute.
+  syncPeriodicTimer_ = new QTimer(this);
+  syncPeriodicTimer_->setInterval(60000);
+  connect(syncPeriodicTimer_, &QTimer::timeout, this, &LibraryModel::rescanAddedFolders);
+  syncPeriodicTimer_->start();
   FolderImport::Hooks hooks;
   hooks.existingKeys = [this] { return repo_ ? repo_->existingTargets() : std::unordered_set<std::string>{}; };
   hooks.importTree = [this](const std::optional<std::string>& parentId, const std::vector<rancha::ImportNode>& nodes,

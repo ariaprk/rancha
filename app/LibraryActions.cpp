@@ -67,6 +67,9 @@
 
 #include <QFile>
 #include <QStandardPaths>
+#ifndef Q_OS_WIN
+#include <sys/stat.h>
+#endif
 
 namespace {
 
@@ -2585,6 +2588,29 @@ QString cleanFolderPath(const QString& path) {
   return out;
 }
 
+// A folder keeps its device/inode when it is renamed or moved on the same filesystem. Recording it lets a
+// watched folder be found again after a rename (and Windows falls back to matching the files inside).
+QString folderIdentity(const QString& path) {
+#if !defined(Q_OS_WIN)
+  struct stat info {};
+  const QByteArray encoded = QFile::encodeName(path);
+  if (encoded.isEmpty() || ::stat(encoded.constData(), &info) != 0) return {};
+  return QStringLiteral("%1:%2").arg(static_cast<qulonglong>(info.st_dev)).arg(static_cast<qulonglong>(info.st_ino));
+#else
+  Q_UNUSED(path);
+  return {};
+#endif
+}
+
+QString relativePathInFolder(const QString& path, const QString& folder) {
+  const QString p = QDir::fromNativeSeparators(QDir::cleanPath(path));
+  const QString f = QDir::fromNativeSeparators(QDir::cleanPath(folder));
+  if (p.size() <= f.size() + 1) return {};
+  const Qt::CaseSensitivity cs = rancha::kWindowsPaths ? Qt::CaseInsensitive : Qt::CaseSensitive;
+  if (p.left(f.size()).compare(f, cs) != 0 || p.at(f.size()) != QLatin1Char('/')) return {};
+  return p.mid(f.size() + 1);
+}
+
 }  // namespace
 
 void LibraryModel::loadFolderTags() {
@@ -3013,9 +3039,11 @@ void LibraryModel::rememberImportedFolder(const FolderImport::ImportSource& inpu
   SyncSource source;
   source.root = cleanFolderPath(QString::fromStdString(input.rootPath));
   if (source.root.isEmpty()) return;
+  source.rootId = folderIdentity(source.root);
   source.content = QString::fromLatin1(rancha::toString(input.content));
   source.parentId = parentId ? QString::fromStdString(*parentId) : QString();
-  source.subfolders = input.subfolders;
+  // A watched folder always keeps its whole tree in step (subfolders are checked too).
+  source.subfolders = true;
   source.allPrograms = input.allPrograms;
   source.gameFolders = input.gameFolders;
   source.layout = input.layout == rancha::scan::Layout::Flat ? QStringLiteral("flat") : QStringLiteral("tree");
@@ -3060,10 +3088,12 @@ void LibraryModel::loadSyncSources() {
             SyncSource source;
             source.root = cleanFolderPath(map.value(QStringLiteral("root")).toString());
             if (source.root.isEmpty()) continue;
+            source.rootId = map.value(QStringLiteral("rootId")).toString();
+            if (source.rootId.isEmpty()) source.rootId = folderIdentity(source.root);
             source.content = map.value(QStringLiteral("content")).toString(QStringLiteral("all"));
             source.parentId = map.value(QStringLiteral("parentId")).toString();
             source.collectionId = map.value(QStringLiteral("collectionId")).toString();
-            source.subfolders = map.value(QStringLiteral("subfolders")).toBool(true);
+            source.subfolders = true;  // watched folders always include their subfolders
             source.allPrograms = map.value(QStringLiteral("allPrograms")).toBool(false);
             source.gameFolders = map.value(QStringLiteral("gameFolders")).toBool(false);
             source.layout = map.value(QStringLiteral("layout")).toString(QStringLiteral("tree"));
@@ -3092,6 +3122,7 @@ bool LibraryModel::saveSyncSources(QString* error) {
     for (const SyncSource& source : syncSources_) {
       QJsonObject map;
       map[QStringLiteral("root")] = source.root;
+      map[QStringLiteral("rootId")] = source.rootId;
       map[QStringLiteral("content")] = source.content;
       map[QStringLiteral("parentId")] = source.parentId;
       map[QStringLiteral("collectionId")] = source.collectionId;
@@ -3135,20 +3166,25 @@ void LibraryModel::refreshFolderWatch() {
   constexpr int kMaxDirs = 4000;
   for (const SyncSource& source : syncSources_) {
     const QString clean = cleanFolderPath(source.root);
-    if (clean.isEmpty() || !QDir(clean).exists()) continue;
+    if (clean.isEmpty()) continue;
     auto addDir = [&](const QString& dir) {
       if (dirs.size() >= kMaxDirs) return;
       const QString key = QDir::cleanPath(dir);
+      if (!QDir(key).exists()) return;
       auto found = syncDirRoots_.find(key);
       if (found == syncDirRoots_.end()) found = syncDirRoots_.insert(key, QStringList{});
       if (!found->contains(source.root)) found->append(source.root);
       if (!dirs.contains(key)) dirs << key;
     };
+    // Watch the parent too: a renamed/deleted root changes its parent, and when the old path is gone this
+    // is the event that makes us look for the folder under its new name.
+    const QString parent = QFileInfo(clean).absolutePath();
+    if (!parent.isEmpty() && parent != clean) addDir(parent);
+    if (!QDir(clean).exists()) continue;
     addDir(clean);
-    if (source.subfolders) {
-      QDirIterator it(clean, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
-      while (it.hasNext() && dirs.size() < kMaxDirs) addDir(it.next());
-    }
+    // Watched folders always recurse, so a new or renamed subfolder is picked up as well.
+    QDirIterator it(clean, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (it.hasNext() && dirs.size() < kMaxDirs) addDir(it.next());
   }
   if (!dirs.isEmpty()) syncWatcher_->addPaths(dirs);
 }
@@ -3168,16 +3204,131 @@ void LibraryModel::rescanAddedFolders() {
   runPendingSync();
 }
 
+QString LibraryModel::findRelocatedRoot(const SyncSource& source) const {
+  const QString oldRoot = cleanFolderPath(source.root);
+  if (oldRoot.isEmpty()) return {};
+  const QFileInfo oldInfo(oldRoot);
+  const QString parentPath = oldInfo.absolutePath();
+  if (parentPath.isEmpty() || !QDir(parentPath).exists()) return {};
+  QStringList candidates;
+  const QFileInfoList siblings =
+      QDir(parentPath).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name);
+  for (const QFileInfo& entry : siblings) {
+    const QString path = cleanFolderPath(entry.absoluteFilePath());
+    if (path == oldRoot) continue;
+    candidates << path;
+  }
+  if (candidates.isEmpty()) return {};
+  // A rename on the same filesystem keeps the inode: this is exact and works even for an empty folder.
+  if (!source.rootId.isEmpty()) {
+    for (const QString& candidate : candidates) {
+      if (folderIdentity(candidate) == source.rootId) return candidate;
+    }
+  }
+  // Fallback (Windows, or a move across filesystems): find the sibling that holds the same library files.
+  if (!repo_) return {};
+  struct Leaf {
+    QString relative;
+  };
+  std::vector<Leaf> leaves;
+  try {
+    for (const rancha::Item& item : repo_->listItems()) {
+      if (!item.target || item.target->empty()) continue;
+      const QString relative = relativePathInFolder(QString::fromStdString(*item.target), oldRoot);
+      if (!relative.isEmpty()) leaves.push_back({relative});
+    }
+  } catch (const std::exception&) {
+    return {};
+  }
+  if (leaves.empty()) return {};
+  QString best;
+  int bestMatched = 0;
+  const int need = std::max(1, (static_cast<int>(leaves.size()) + 1) / 2);
+  for (const QString& candidate : candidates) {
+    int matched = 0;
+    for (const Leaf& leaf : leaves) {
+      if (QFileInfo::exists(candidate + QLatin1Char('/') + leaf.relative)) ++matched;
+    }
+    if (matched > bestMatched) {
+      bestMatched = matched;
+      best = candidate;
+    }
+  }
+  return bestMatched >= need ? best : QString();
+}
+
+bool LibraryModel::relocateSyncSource(int sourceIndex, const QString& newRootRaw) {
+  if (!repo_ || sourceIndex < 0 || sourceIndex >= syncSources_.size()) return false;
+  const QString oldRoot = cleanFolderPath(syncSources_[sourceIndex].root);
+  const QString newRoot = cleanFolderPath(newRootRaw);
+  if (oldRoot.isEmpty() || newRoot.isEmpty() || oldRoot == newRoot) return false;
+  int changed = 0;
+  try {
+    const std::vector<rancha::Item> all = repo_->listItems();
+    for (const rancha::Item& item : all) {
+      if (item.kind == rancha::ItemKind::Collection || !item.target || item.target->empty()) continue;
+      const QString relative = relativePathInFolder(QString::fromStdString(*item.target), oldRoot);
+      if (relative.isEmpty()) continue;
+      rancha::ItemPatch patch;
+      patch.target = rancha::Nullable((newRoot + QLatin1Char('/') + relative).toStdString());
+      repo_->updateItem(item.id, patch);
+      ++changed;
+    }
+    // The wrapper collection created from the folder's name follows a rename of the root folder.
+    SyncSource& source = syncSources_[sourceIndex];
+    if (source.wrap && !source.collectionId.isEmpty()) {
+      const QString oldName = QFileInfo(oldRoot).fileName();
+      const QString newName = QFileInfo(newRoot).fileName();
+      for (const rancha::Item& item : all) {
+        if (item.id != source.collectionId.toStdString() || item.kind != rancha::ItemKind::Collection) continue;
+        if (oldName.isEmpty() || newName.isEmpty()) break;
+        if (QString::fromStdString(item.name).compare(oldName, Qt::CaseInsensitive) != 0) break;
+        if (rancha::isProtectedSection(item.id, item.parentId)) break;
+        rancha::ItemPatch patch;
+        patch.name = newName.toStdString();
+        repo_->updateItem(item.id, patch);
+        ++changed;
+        break;
+      }
+    }
+  } catch (const std::exception& error) {
+    qWarning("Could not follow a renamed watched folder: %s", error.what());
+    return false;
+  }
+  SyncSource& source = syncSources_[sourceIndex];
+  source.root = newRoot;
+  source.rootId = folderIdentity(newRoot);
+  source.subfolders = true;
+  QString error;
+  if (!saveSyncSources(&error)) qWarning("Could not save the watched folders: %s", qPrintable(error));
+  if (changed > 0) refresh();
+  qInfo("Watched folder %s was renamed to %s; updated %d library entries.", qPrintable(oldRoot), qPrintable(newRoot),
+        changed);
+  return true;
+}
+
 void LibraryModel::runPendingSync() {
   if (syncRunning_ || syncPendingRoots_.isEmpty() || !repo_ || syncSources_.isEmpty()) return;
   const QStringList roots = syncPendingRoots_.values();
   syncPendingRoots_.clear();
   std::vector<SyncSource> sources;
+  QStringList relocatedRoots;
   for (const QString& root : roots) {
-    for (const SyncSource& source : syncSources_) {
-      if (source.root == root) sources.push_back(source);
+    for (int i = 0; i < syncSources_.size(); ++i) {
+      if (syncSources_[i].root != root) continue;
+      const QString clean = cleanFolderPath(syncSources_[i].root);
+      if (!clean.isEmpty() && !QDir(clean).exists()) {
+        const QString moved = findRelocatedRoot(syncSources_[i]);
+        if (!moved.isEmpty() && relocateSyncSource(i, moved)) {
+          if (!relocatedRoots.contains(moved)) relocatedRoots << moved;
+        }
+      }
+      SyncSource source = syncSources_[i];
+      source.subfolders = true;
+      sources.push_back(source);
     }
   }
+  if (!relocatedRoots.isEmpty()) emit foldersSynced(relocatedRoots);
   if (sources.empty()) return;
   syncRunning_ = true;
   auto results = std::make_shared<std::vector<SyncScanResult>>();
@@ -3193,7 +3344,7 @@ void LibraryModel::runPendingSync() {
         } else {
           rancha::ScanOptions options;
           options.content = rancha::scanContentFromString(source.content.toStdString());
-          options.subfolders = source.subfolders;
+          options.subfolders = true;  // always check subfolders in a watched folder
           options.allPrograms = source.allPrograms;
           options.gameFolders = source.gameFolders;
           result.scan = rancha::scanFolder(rootPath, options);

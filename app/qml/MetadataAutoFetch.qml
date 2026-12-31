@@ -21,7 +21,8 @@ Item {
   property bool running: false
   property var queue: []
   property var attempted: ({})
-  property var videoTried: ({})   // folder id -> the name that was tried (no cover found; not asked again)
+  property var videoTried: ({})   // folder id -> {name, at}: the last automatic cover attempt (retried after a while)
+  property string currentCandidateThumb: ""
   property var currentEntry: null
   property string currentId: ""
   property string currentKind: ""
@@ -63,6 +64,12 @@ Item {
   property int totalCount: 0
   property int consecutiveFailures: 0
   property bool explicitRun: false
+
+  function videoAttemptFresh(id, name) {
+    const record = root.videoTried[id]
+    if (!record || record.name !== name) return false
+    return Date.now() - Number(record.at || 0) < 90000
+  }
 
   function hasSources(kind) {
     return MetadataBridge.sources(String(kind || "")).length > 0
@@ -131,7 +138,7 @@ Item {
       }
       if (entry.mode === "videoCover") {
         if (String(item.coverUrl || "").trim() !== "") continue
-        if (root.videoTried[item.id] === String(item.name || "").trim()) continue
+        if (root.videoAttemptFresh(item.id, String(item.name || "").trim())) continue
       }
       if (root.isScheduled(entry.id, entry.mode)) continue
       const entryReport = entry.report === true || report === true
@@ -167,7 +174,7 @@ Item {
       if (!item || !item.id || seen[item.id]) continue
       seen[item.id] = true
       if (String(item.coverUrl || "").trim() !== "") continue
-      if (root.videoTried[item.id] === String(item.name || "").trim()) continue
+      if (root.videoAttemptFresh(item.id, String(item.name || "").trim())) continue
       items.push({ id: item.id, mode: "videoCover", report: false })
     }
     return root.enqueue(items, false)
@@ -221,6 +228,7 @@ Item {
     root.gotWallpaperUrl = ""
     root.gotDescription = ""
     root.gotTags = []
+    root.currentCandidateThumb = ""
     root.lastError = ""
     root.directSteamTried = false
     root.fromDirectSteam = false
@@ -374,6 +382,7 @@ Item {
       const key = String(candidate.source) + "|" + String(candidate.id)
       if (root.triedLookupKeys[key]) continue
       root.fromDirectSteam = false
+      root.currentCandidateThumb = String(candidate.thumb || "")
       root.startDetails(candidate.source, candidate.id)
       return true
     }
@@ -462,6 +471,25 @@ Item {
     return portrait.concat(rest)
   }
 
+  // Full pictures first, then their smaller preview, then the thumbnail the search already returned:
+  // when a picture host stalls or rejects one URL the next one can still give the folder its cover.
+  function buildCoverQueue(list) {
+    const seen = {}
+    const out = []
+    const add = url => {
+      const clean = String(url || "").trim()
+      if (clean === "" || seen[clean]) return
+      seen[clean] = true
+      out.push({ url: clean })
+    }
+    for (const art of root.pickCovers(list)) {
+      add(art.url)
+      if (art.thumb) add(art.thumb)
+    }
+    add(root.currentCandidateThumb)
+    return out
+  }
+
   function pickWallpapers(list) {
     const valid = (list || []).filter(art => art && art.url)
     const wide = valid.filter(art => !art.width || !art.height || art.width >= art.height)
@@ -478,7 +506,7 @@ Item {
     }
     if (root.needTags && root.gotTags.length === 0 && map.tags && map.tags.length > 0)
       root.gotTags = map.tags.slice(0)
-    root.coverQueue = root.needCover ? root.pickCovers(map.covers || []) : []
+    root.coverQueue = root.needCover ? root.buildCoverQueue(map.covers || []) : []
     root.wallpaperQueue = root.needWallpaper ? root.pickWallpapers(map.wallpapers || []) : []
     root.coverIndex = 0
     root.wallpaperIndex = 0
@@ -491,7 +519,7 @@ Item {
       root.startWallpaperDownloads()
       return
     }
-    const limit = Math.min(root.coverQueue.length, 2)
+    const limit = Math.min(root.coverQueue.length, 3)
     while (root.coverIndex < limit) {
       const art = root.coverQueue[root.coverIndex]
       root.coverIndex += 1
@@ -547,7 +575,7 @@ Item {
           return
         }
       }
-      if (root.coverIndex < Math.min(root.coverQueue.length, 2)) root.startCoverDownloads()
+      if (root.coverIndex < Math.min(root.coverQueue.length, 3)) root.startCoverDownloads()
       else root.startWallpaperDownloads()
       return
     }
@@ -638,7 +666,7 @@ Item {
       root.consecutiveFailures += 1
       root.lastError = error || ""
       if (failedEntry && failedEntry.mode === "videoCover" && failedEntry.id)
-        root.videoTried[failedEntry.id] = String(failedName || "").trim()
+        root.videoTried[failedEntry.id] = { name: String(failedName || "").trim(), at: Date.now() }
     }
     root.currentEntry = null
     root.currentId = ""
@@ -692,7 +720,7 @@ Item {
       return
     }
     if (root.phase === "cover") {
-      if (root.coverIndex < Math.min(root.coverQueue.length, 2)) root.startCoverDownloads()
+      if (root.coverIndex < Math.min(root.coverQueue.length, 3)) root.startCoverDownloads()
       else root.startWallpaperDownloads()
       return
     }

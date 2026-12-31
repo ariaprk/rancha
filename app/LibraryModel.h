@@ -409,6 +409,7 @@ class LibraryModel : public QAbstractListModel {
   // library in step with what is on disk (new files/folders join, removed ones leave).
   struct SyncSource {
     QString root;  // the folder that was added
+    QString rootId;  // stable filesystem identity (device:inode on Unix), so a renamed folder is found again
     QString content;
     QString parentId;  // where it was added ("" = Home)
     QString collectionId;  // the collection holding it (the wrap folder when there is one)
@@ -433,11 +434,14 @@ class LibraryModel : public QAbstractListModel {
   void refreshFolderWatch();
   void queueSyncRoots(const QStringList& roots);
   void runPendingSync();
+  QString findRelocatedRoot(const SyncSource& source) const;
+  bool relocateSyncSource(int sourceIndex, const QString& newRoot);
   void finishFolderSync(const std::shared_ptr<std::vector<SyncScanResult>>& results);
   bool applyFolderSync(const SyncSource& source, const rancha::FolderScan& scan);
   QList<SyncSource> syncSources_;
   QFileSystemWatcher* syncWatcher_ = nullptr;
   QTimer* syncTimer_ = nullptr;
+  QTimer* syncPeriodicTimer_ = nullptr;
   QHash<QString, QStringList> syncDirRoots_;
   QSet<QString> syncPendingRoots_;
   QThreadPool syncPool_;

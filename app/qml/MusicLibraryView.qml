@@ -348,7 +348,7 @@ Item {
     readonly property int columns: Math.max(1, Math.floor(width / wanted))
     cellWidth: Math.floor(width / columns)
     cellHeight: (cellWidth - 2 * lib.cardInsetX) * (compactView ? 1.0 : 1.5)
-                + 2 * lib.cardInsetY + 10 + (compactView ? 36 : 40)
+                + 2 * lib.cardInsetY + 10 + (compactView ? 54 : 60)
     ScrollBar.vertical: RScrollBar {}
     // SmoothWheel clamps with originY, so a view with a header (the playlists) can scroll up to its top.
     SmoothWheel {

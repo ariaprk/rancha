@@ -1,6 +1,7 @@
 #include "MetadataBridge.h"
 
 #include <QBuffer>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -219,13 +220,17 @@ int MetadataBridge::details(const QString& sourceId, const QString& id) {
     std::vector<nlohmann::json> answers;
     QString firstError;
     bool anySuccess = false;
+    bool primarySuccess = false;
+    bool graceStarted = false;
+    bool finished = false;
   };
   const auto state = std::make_shared<State>();
   state->remaining = static_cast<int>(requests.size());
   state->answers.resize(requests.size());
 
-  const auto finishIfDone = [this, ticket, source, id, state] {
-    if (state->remaining > 0) return;
+  const auto finish = [this, ticket, source, id, state] {
+    if (state->finished) return;
+    state->finished = true;
     if (!state->anySuccess) {
       emit detailsDone(ticket, {},
                        state->firstError.isEmpty() ? QString::fromStdString(metadata::unreachableError(*source))
@@ -257,17 +262,29 @@ int MetadataBridge::details(const QString& sourceId, const QString& id) {
                                  {QStringLiteral("wallpapers"), wallpapers}},
                      {});
   };
+  const auto finishIfDone = [finish, state] {
+    if (state->remaining > 0) return;
+    finish();
+  };
 
   for (std::size_t i = 0; i < requests.size(); ++i) {
     sendJson(*source, requests[i],
-             [this, i, state, finishIfDone](const nlohmann::json& body, const QString& error) {
+             [this, i, state, finish, finishIfDone](const nlohmann::json& body, const QString& error) {
+               if (state->finished) return;
                if (!error.isEmpty()) {
                  if (state->firstError.isEmpty()) state->firstError = error;
                } else {
                  state->answers[i] = body;
                  state->anySuccess = true;
+                 if (i == 0) state->primarySuccess = true;
                }
                --state->remaining;
+               // The main answer is enough to show the details; a slow secondary request (Kitsu genres...)
+               // only gets a short grace period instead of holding the whole lookup (and the cover) back.
+               if (state->primarySuccess && !state->graceStarted) {
+                 state->graceStarted = true;
+                 QTimer::singleShot(3000, this, [finish] { finish(); });
+               }
                finishIfDone();
              });
   }
@@ -317,13 +334,17 @@ int MetadataBridge::download(const QString& sourceId, const QString& url) {
       reply->abort();
     }
   });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, ticket, state] {
+  connect(reply, &QNetworkReply::finished, this, [this, reply, ticket, state, url] {
     reply->deleteLater();
-    const auto done = [this, ticket](const QString& file, const QString& error) { emit downloadDone(ticket, file, error); };
+    const auto done = [this, ticket, url](const QString& file, const QString& error) {
+      if (!error.isEmpty()) qWarning().noquote() << "Metadata picture download failed" << url << error;
+      emit downloadDone(ticket, file, error);
+    };
     if (state->blocked) return done({}, QStringLiteral("That picture address is not allowed."));
     if (state->tooBig) return done({}, QStringLiteral("The picture is empty or too large."));
     const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-    if (!status.isValid()) return done({}, QStringLiteral("Could not download the picture."));
+    if (!status.isValid())
+      return done({}, QStringLiteral("Could not download the picture: %1").arg(reply->errorString()));
     const int code = status.toInt();
     if (code < 200 || code > 299) return done({}, QStringLiteral("Could not download the picture (%1).").arg(code));
     QByteArray bytes = reply->readAll();
