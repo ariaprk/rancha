@@ -31,6 +31,9 @@ const std::vector<EmulatorPreset>& emulatorPresets();
 const EmulatorPreset* findPreset(std::string_view id);
 /// A new profile from a preset, with an id that is not taken yet ("retroarch", "retroarch-2"...). No program yet.
 EmulatorProfile newProfile(const EmulatorPreset& preset, const std::vector<EmulatorProfile>& existing);
+/// "C:/Emulators/eden.exe" -> "Eden": a readable profile name made from the program file name ("Other emulator"
+/// profiles take it when a program is chosen). "" when the path has no usable name.
+std::string emulatorNameFromProgram(std::string_view path);
 
 // ---- ROM files
 /// File types that can belong to several consoles (.iso, .cue, .chd, .m3u, .pbp, .ciso): a core is never guessed.

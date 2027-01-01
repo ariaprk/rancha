@@ -194,6 +194,29 @@ EmulatorProfile newProfile(const EmulatorPreset& preset, const std::vector<Emula
   return EmulatorProfile{id, preset.name, preset.id, "", preset.args, preset.retroarch, preset.entry};
 }
 
+std::string emulatorNameFromProgram(std::string_view path) {
+  const std::string stem = stemOf(baseName(path));
+  std::string out;
+  std::string word;
+  const auto flush = [&] {
+    if (word.empty()) return;
+    // A word written in all lower case gets its first letter capitalized ("eden" -> "Eden"); mixed-case names
+    // such as "mGBA" or "RPCS3" stay exactly as the author wrote them.
+    const bool hasUpper = std::any_of(word.begin(), word.end(), [](unsigned char c) { return c >= 'A' && c <= 'Z'; });
+    if (!out.empty()) out += ' ';
+    if (!hasUpper && word[0] >= 'a' && word[0] <= 'z') out += static_cast<char>(word[0] - 'a' + 'A');
+    else out += word[0];
+    out.append(word, 1, std::string::npos);
+    word.clear();
+  };
+  for (const unsigned char c : stem) {
+    if (c == '-' || c == '_' || c == ' ' || c == '.' || c == '\t') flush();
+    else word += static_cast<char>(c);
+  }
+  flush();
+  return out;
+}
+
 // ---- ROM files
 
 bool isAmbiguousRom(std::string_view path) {

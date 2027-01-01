@@ -107,6 +107,8 @@ qt_add_executable(rancha
   StoreBridge.cpp
   RanchaIconProvider.h
   RanchaIconProvider.cpp
+  ExeIconProvider.h
+  ExeIconProvider.cpp
 )
 
 set_source_files_properties(qml/SmoothScroll.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)

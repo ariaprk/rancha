@@ -35,6 +35,7 @@
 #endif
 #include "PageImageProvider.h"
 #include "RanchaIconProvider.h"
+#include "ExeIconProvider.h"
 #include "SettingsAccess.h"
 #include "SingleInstance.h"
 #include "SoundBridge.h"
@@ -212,6 +213,8 @@ int main(int argc, char* argv[]) {
   engine.addImageProvider(QStringLiteral("rancha-autocover"), new AutoCoverProvider);
   // The detailed Rancha icon in the app's accent gradient: "image://rancha-icon/<from>/<to>".
   engine.addImageProvider(QStringLiteral("rancha-icon"), new RanchaIconProvider);
+  // Emulator program icons (custom "Other emulator" profiles): "image://rancha-exeicon/<url-encoded path>".
+  engine.addImageProvider(QStringLiteral("rancha-exeicon"), new ExeIconProvider);
   // Song covers (R11): "image://rancha-songcover/<url-encoded path>[#version]", the picture embedded in a song file.
   engine.addImageProvider(QStringLiteral("rancha-songcover"), new MusicCoverProvider);
   // The window snapshot for the maximize / restore move.

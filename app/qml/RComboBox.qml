@@ -1,11 +1,22 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import Rancha
 
 // A drop-down list in the app's colors. Works with a list of strings, or a list of objects with textRole / valueRole
-// (the way every list in the app is made).
+// (the way every list in the app is made). With showEmulatorLogos on, each entry that has a "preset" role (the
+// emulator lists) shows its EmulatorLogo (bundled logo, program icon or initials) next to its name.
 ComboBox {
   id: root
+  property bool showEmulatorLogos: false
+  function entryAt(index) {
+    if (!root.model || index < 0) return null
+    if (typeof root.model.get === "function") return root.model.get(index)
+    return root.model[index] !== undefined ? root.model[index] : null
+  }
+  readonly property var currentEntry: root.entryAt(root.currentIndex)
+  readonly property bool currentHasLogo: root.showEmulatorLogos && root.currentEntry !== null
+      && typeof root.currentEntry === "object" && root.currentEntry.preset !== undefined
   implicitHeight: 34
   leftPadding: 10
   rightPadding: 32
@@ -27,18 +38,32 @@ ComboBox {
     implicitHeight: 32
     hoverEnabled: true
     highlighted: root.highlightedIndex === index
-    contentItem: Text {
-      text: {
-        const entry = option.modelData
-        if (root.textRole === "") return String(entry)
-        if (entry !== null && entry !== undefined && typeof entry === "object") return String(entry[root.textRole])
-        return String(option.model[root.textRole])
+    contentItem: RowLayout {
+      spacing: 6
+      EmulatorLogo {
+        visible: root.showEmulatorLogos && option.modelData !== null && option.modelData !== undefined
+                 && typeof option.modelData === "object" && option.modelData.preset !== undefined
+        Layout.preferredWidth: 20
+        Layout.preferredHeight: 20
+        preset: visible ? (option.modelData.preset || "") : ""
+        name: visible ? (option.modelData.name || "") : ""
+        exe: visible ? (option.modelData.exe || "") : ""
+        size: 20
       }
-      color: ThemeBridge.text
-      font.pixelSize: 13
-      font.weight: root.currentIndex === option.index ? Font.DemiBold : Font.Normal
-      verticalAlignment: Text.AlignVCenter
-      elide: Text.ElideRight
+      Text {
+        Layout.fillWidth: true
+        text: {
+          const entry = option.modelData
+          if (root.textRole === "") return String(entry)
+          if (entry !== null && entry !== undefined && typeof entry === "object") return String(entry[root.textRole])
+          return String(option.model[root.textRole])
+        }
+        color: ThemeBridge.text
+        font.pixelSize: 13
+        font.weight: root.currentIndex === option.index ? Font.DemiBold : Font.Normal
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+      }
     }
     background: Rectangle {
       radius: Math.max(0, ThemeBridge.radiusSmall - 2)
@@ -57,12 +82,25 @@ ComboBox {
     Behavior on rotation { NumberAnimation { duration: ThemeBridge.fastMs } }
   }
 
-  contentItem: Text {
-    text: root.displayText
-    color: ThemeBridge.text
-    font: root.font
-    verticalAlignment: Text.AlignVCenter
-    elide: Text.ElideRight
+  contentItem: RowLayout {
+    spacing: 6
+    EmulatorLogo {
+      visible: root.currentHasLogo
+      Layout.preferredWidth: 20
+      Layout.preferredHeight: 20
+      preset: root.currentHasLogo ? (root.currentEntry.preset || "") : ""
+      name: root.currentHasLogo ? (root.currentEntry.name || "") : ""
+      exe: root.currentHasLogo ? (root.currentEntry.exe || "") : ""
+      size: 20
+    }
+    Text {
+      Layout.fillWidth: true
+      text: root.displayText
+      color: ThemeBridge.text
+      font: root.font
+      verticalAlignment: Text.AlignVCenter
+      elide: Text.ElideRight
+    }
   }
 
   background: Rectangle {

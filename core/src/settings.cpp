@@ -14,6 +14,7 @@
 #include <stdexcept>
 
 #include "rancha/database.h"  // nowMs()
+#include "rancha/emulators.h"  // emulatorNameFromProgram()
 #include "rancha/lyric_sources.h"  // cleanLyricSourceOrder()
 #include "rancha/sound_packs.h"
 #include "rancha/theme_packs.h"
@@ -409,7 +410,14 @@ std::vector<EmulatorProfile> sanitizeEmulators(const json& raw, const std::vecto
     const auto mainFile = entryValue ? profileText(entryValue, 200) : std::optional<std::string>(std::string());
     if (!mainFile || hasParentPart(*mainFile) || isAbsoluteLike(*mainFile)) continue;  // relative paths only, never ".."
     const json* retroarch = field(row, "retroarch");
-    result.push_back(EmulatorProfile{*id, jsTrim(*name), preset ? *preset : std::string("custom"), *exe, *args,
+    // A profile made from "Other emulator" takes its name from the program the user chose ("eden.exe" -> "Eden"),
+    // so two different custom emulators no longer both read "Other emulator".
+    std::string displayName = jsTrim(*name);
+    if (preset && *preset == "custom" && displayName == "Other emulator" && !exe->empty()) {
+      const std::string derived = emulatorNameFromProgram(*exe);
+      if (!derived.empty()) displayName = derived;
+    }
+    result.push_back(EmulatorProfile{*id, std::move(displayName), preset ? *preset : std::string("custom"), *exe, *args,
                                      retroarch && retroarch->is_boolean() && retroarch->get<bool>(), jsTrim(*mainFile)});
   }
   return result;

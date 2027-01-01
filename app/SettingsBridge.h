@@ -284,5 +284,8 @@ class SettingsBridge : public QObject {
   void save(const char* key, const nlohmann::json& value);
   void reload();  // re-reads from the shared store (after a save by this or another bridge)
   QString saveEmulators(const std::vector<rancha::EmulatorProfile>& profiles);
+  // Merges custom emulators that point at the same program (kept from older versions), moves the games of the
+  // dropped profile to the kept one and saves the list.
+  void migrateEmulators();
   rancha::Settings settings_;
 };

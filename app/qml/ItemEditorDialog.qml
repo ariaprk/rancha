@@ -513,6 +513,7 @@ Popup {
             Layout.fillWidth: true
             RComboBox {
               Layout.fillWidth: true
+              showEmulatorLogos: true
               textRole: "name"
               valueRole: "id"
               model: [{ id: "", name: root.rom ? "Choose an emulator…" : "Run the file directly (a PC game)" }]

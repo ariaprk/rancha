@@ -66,6 +66,10 @@ void testPresets() {
   CHECK(newProfile(retroarch, {first}).id == "retroarch-2");
   CHECK(newProfile(retroarch, {first, profile("retroarch-2", "", "")}).id == "retroarch-3");
   CHECK(newProfile(*findPreset("rpcs3"), {}).entry == "PS3_GAME\\USRDIR\\EBOOT.BIN");
+  CHECK(emulatorNameFromProgram("C:/Emulators/eden.exe") == "Eden");
+  CHECK(emulatorNameFromProgram("C:/Tools/my_emulator-x64.exe") == "My Emulator X64");
+  CHECK(emulatorNameFromProgram("C:/Program Files/mGBA/mGBA.exe") == "mGBA");
+  CHECK(emulatorNameFromProgram("").empty());
 }
 
 void testRomFiles() {

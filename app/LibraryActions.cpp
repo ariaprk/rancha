@@ -1031,6 +1031,8 @@ QVariantList LibraryModel::emulatorProfiles() const {
     QVariantMap m;
     m[QStringLiteral("id")] = QString::fromStdString(profile.id);
     m[QStringLiteral("name")] = QString::fromStdString(profile.name);
+    m[QStringLiteral("preset")] = QString::fromStdString(profile.preset);
+    m[QStringLiteral("exe")] = QString::fromStdString(profile.exe);
     m[QStringLiteral("retroarch")] = profile.retroarch;
     list.append(m);
   }

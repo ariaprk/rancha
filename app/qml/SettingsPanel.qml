@@ -1399,7 +1399,7 @@ Popup {
                       anchors.leftMargin: 10
                       anchors.rightMargin: 8
                       spacing: 8
-                      EmulatorLogo { preset: detectedRow.modelData.preset || ""; name: detectedRow.modelData.name || ""; size: 28 }
+                      EmulatorLogo { preset: detectedRow.modelData.preset || ""; name: detectedRow.modelData.name || ""; exe: detectedRow.modelData.path || ""; size: 28 }
                       ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 0
@@ -1473,6 +1473,7 @@ Popup {
                     EmulatorLogo {
                       preset: card.modelData.preset || ""
                       name: card.modelData.name || ""
+                      exe: card.modelData.exe || ""
                       size: 36
                     }
                     ColumnLayout {

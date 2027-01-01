@@ -1,6 +1,7 @@
 #include "SettingsBridge.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -9,6 +10,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <unordered_map>
 
 #include "AppInstall.h"
 #include "Autostart.h"
@@ -16,10 +18,23 @@
 #include "SettingsAccess.h"
 #include "SingleInstance.h"
 #include "TrayBridge.h"
+#include "rancha/data_paths.h"
+#include "rancha/database.h"
 #include "rancha/emulators.h"
+#include "rancha/item_repository.h"
 #include "rancha/lyric_sources.h"
 
 namespace {
+
+// One key per program path for duplicate checks ("C:/Games/Eden.exe" and "c:\games\eden.exe" are the same).
+std::string programKey(const std::string& path) {
+  if (path.empty()) return {};
+  std::string key = rancha::pathKey(path);
+  for (char& c : key)
+    if (c == '\\') c = '/';
+  while (key.size() > 1 && key.back() == '/') key.pop_back();
+  return key;
+}
 
 struct EmulatorCandidate {
   const char* preset;
@@ -92,7 +107,48 @@ nlohmann::json profileJson(const rancha::EmulatorProfile& p) {
 
 }  // namespace
 
-SettingsBridge::SettingsBridge(QObject* parent) : QObject(parent) { reload(); }
+SettingsBridge::SettingsBridge(QObject* parent) : QObject(parent) {
+  reload();
+  migrateEmulators();
+}
+
+void SettingsBridge::migrateEmulators() {
+  if (settings_.emulators.size() < 2) return;
+  std::vector<rancha::EmulatorProfile> kept;
+  std::unordered_map<std::string, std::string> byProgram;
+  std::vector<std::pair<std::string, std::string>> removed;  // dropped profile id -> kept profile id
+  for (const auto& p : settings_.emulators) {
+    const std::string key = programKey(p.exe);
+    if (!key.empty()) {
+      const auto found = byProgram.find(key);
+      if (found != byProgram.end()) {
+        removed.emplace_back(p.id, found->second);
+        continue;
+      }
+      byProgram.emplace(key, p.id);
+    }
+    kept.push_back(p);
+  }
+  if (removed.empty()) return;
+  try {
+    const auto paths = rancha::dataPaths();
+    rancha::db::Database db(paths.library());
+    rancha::ItemRepository repo(db);
+    for (const auto& item : repo.listItems()) {
+      if (!item.emulator) continue;
+      for (const auto& [from, to] : removed) {
+        if (*item.emulator != from) continue;
+        rancha::ItemPatch patch;
+        patch.emulator = rancha::Nullable(to);
+        repo.updateItem(item.id, patch);
+        break;
+      }
+    }
+  } catch (const std::exception& error) {
+    qWarning("Could not move the games of a duplicate emulator to the kept one: %s", error.what());
+  }
+  saveEmulators(kept);
+}
 
 void SettingsBridge::reload() {
   if (auto* store = sharedSettingsStoreOrNull()) settings_ = store->get();
@@ -313,6 +369,13 @@ QString SettingsBridge::saveEmulators(const std::vector<rancha::EmulatorProfile>
 QString SettingsBridge::addEmulator(const QString& presetId, const QString& exe) {
   if (settings_.emulators.size() >= rancha::kMaxEmulators)
     return QStringLiteral("There can be at most %1 emulators.").arg(static_cast<int>(rancha::kMaxEmulators));
+  const std::string key = programKey(exe.toStdString());
+  const std::string presetKey = presetId.toStdString();
+  for (const auto& p : settings_.emulators) {
+    if (!key.empty() && programKey(p.exe) == key) return QStringLiteral("This emulator is already in the list.");
+    // One waiting entry per preset, so cancelling the program picker twice does not pile up empty rows.
+    if (key.empty() && p.preset == presetKey && p.exe.empty()) return {};
+  }
   const rancha::EmulatorPreset* preset = rancha::findPreset(presetId.toStdString());
   if (!preset) preset = &rancha::emulatorPresets().front();
   rancha::EmulatorProfile profile = rancha::newProfile(*preset, settings_.emulators);
@@ -329,7 +392,17 @@ QString SettingsBridge::changeEmulator(const QString& id, const QString& field, 
   if (found == profiles.end()) return {};
   const std::string text = value.toStdString();
   if (field == QLatin1String("name")) found->name = text;
-  else if (field == QLatin1String("exe")) found->exe = text;
+  else if (field == QLatin1String("exe")) {
+    const std::string key = programKey(text);
+    if (!key.empty()) {
+      for (const auto& p : profiles) {
+        if (p.id == found->id) continue;
+        if (!p.exe.empty() && programKey(p.exe) == key)
+          return QStringLiteral("This program is already used by another emulator.");
+      }
+    }
+    found->exe = text;
+  }
   else if (field == QLatin1String("args")) found->args = text;
   else if (field == QLatin1String("entry")) found->entry = text;
   else return {};

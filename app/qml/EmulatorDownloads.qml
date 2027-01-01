@@ -757,6 +757,7 @@ ColumnLayout {
                   EmulatorLogo {
                     preset: emuCard.modelData.preset || ""
                     name: emuCard.modelData.name || ""
+                    exe: emuCard.modelData.exe || ""
                     size: 38
                   }
                   ColumnLayout {
@@ -899,6 +900,7 @@ ColumnLayout {
                 EmulatorLogo {
                   preset: wayCard.modelData.preset || ""
                   name: wayCard.modelData.name || ""
+                  exe: wayCard.modelData.exe || ""
                   size: 42
                 }
                 ColumnLayout {
