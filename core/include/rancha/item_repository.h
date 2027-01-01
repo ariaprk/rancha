@@ -41,6 +41,7 @@ struct NewItem {
   bool isFavorite = false;
   bool isDone = false;
   std::string fileState = "available";
+  std::optional<std::string> shortcutOf;
 };
 
 /// What to change in an item (ItemPatch). Only the fields present change.
@@ -160,6 +161,8 @@ class ItemRepository {
   int moveMany(const std::vector<std::string>& ids, const std::optional<std::string>& newParentId);
   DeleteResult deleteMany(const std::vector<std::string>& ids);
   int updateFileRecords(const std::vector<FileRecordUpdate>& updates);
+  int pruneShortcuts();  // removes shortcuts whose original item is gone
+  int deleteShortcutsOf(const std::vector<std::string>& sourceIds);  // removes pins to these items
   int setFileStates(const std::vector<std::string>& ids, const std::string& state,
                     std::optional<std::int64_t> missingSince = std::nullopt);
   void moveWithinFolder(const std::string& id, ReorderDirection direction);

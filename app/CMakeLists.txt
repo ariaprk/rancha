@@ -44,6 +44,7 @@ qt_add_executable(rancha
   LibraryModel.h
   LibraryModel.cpp
   LibraryActions.cpp
+  LibraryFileOps.cpp
   FolderImport.h
   FolderImport.cpp
   SteamImport.h
@@ -135,6 +136,7 @@ qt_add_qml_module(rancha
     qml/CropDialog.qml
     qml/ItemEditorDialog.qml
     qml/MoveDialog.qml
+    qml/ShortcutDialog.qml
     qml/HiddenGamesDialog.qml
     qml/DeleteDialog.qml
     qml/FileRenameDialog.qml

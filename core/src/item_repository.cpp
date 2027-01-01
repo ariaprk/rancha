@@ -19,7 +19,7 @@ namespace {
 
 constexpr const char* kColumns =
     "id, parent_id, kind, name, description, target, cover_path, wallpaper_file, emulator, core, hue, "
-    "sort_order, is_favorite, is_done, created_at, last_opened_at, file_state, missing_since";
+    "sort_order, is_favorite, is_done, created_at, last_opened_at, file_state, missing_since, shortcut_of";
 
 // "Everything inside this item": the item, its children, their children...
 constexpr const char* kSubtree =
@@ -87,6 +87,8 @@ Item readItem(Statement& row) {
   item.fileState = row.text(16);
   if (item.fileState.empty()) item.fileState = "available";
   item.missingSince = row.optionalInteger(17);
+  item.shortcutOf = row.optionalText(18);
+  if (item.shortcutOf && item.shortcutOf->empty()) item.shortcutOf.reset();
   return item;
 }
 
@@ -115,8 +117,10 @@ bool isProtectedSection(std::string_view id, const std::optional<std::string>& p
 std::string pathKey(std::string_view path, bool windows) {
   std::string key(path);
   if (windows)
-    for (char& c : key)
+    for (char& c : key) {
       if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+      else if (c == '\\') c = '/';
+    }
   return key;
 }
 
@@ -272,8 +276,8 @@ std::string ItemRepository::insertItem(const NewItem& input) {
   const std::int64_t now = db::nowMs();
   auto insert = db_.prepare(
       "INSERT INTO items (id, parent_id, kind, name, description, target, cover_path, wallpaper_file, emulator, core, "
-      "hue, sort_order, is_favorite, is_done, created_at, updated_at, file_state) "
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      "hue, sort_order, is_favorite, is_done, created_at, updated_at, file_state, shortcut_of) "
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   insert.bind(1, id)
       .bind(2, input.parentId)
       .bind(3, toString(input.kind))
@@ -291,6 +295,7 @@ std::string ItemRepository::insertItem(const NewItem& input) {
       .bind(15, now)
       .bind(16, now)
       .bind(17, input.fileState.empty() ? std::string("available") : input.fileState)
+      .bind(18, input.shortcutOf)
       .run();
   replaceTags(id, input.tags);
   return id;
@@ -300,6 +305,15 @@ Item ItemRepository::createItem(const NewItem& input) {
   std::string id;
   transaction([&] {
     assertValidParent(input.parentId);
+    if (input.shortcutOf && !input.shortcutOf->empty()) {
+      auto source = db_.prepare("SELECT kind, shortcut_of FROM items WHERE id = ?");
+      source.bind(1, *input.shortcutOf);
+      if (!source.step()) throw Error("The original item no longer exists.");
+      if (source.optionalText(1)) throw Error("A shortcut cannot point at another shortcut.");
+      auto duplicate = db_.prepare("SELECT 1 AS found FROM items WHERE shortcut_of = ? AND parent_id IS ?");
+      duplicate.bind(1, *input.shortcutOf).bind(2, input.parentId);
+      if (duplicate.step()) throw Error("This collection already has a shortcut to that item.");
+    }
     id = insertItem(input);
   });
   return *getItem(id);
@@ -495,8 +509,15 @@ std::vector<std::string> ItemRepository::deleteUnchecked(const std::string& id) 
     if (auto wallpaper = rows.optionalText(1)) covers.push_back(*wallpaper);
   }
   if (!any) throw Error(kGone);
+  // Shortcuts elsewhere that pointed at the deleted subtree go with it.
+  auto shortcuts = db_.prepare(std::string(kSubtree) + " SELECT id FROM subtree");
+  shortcuts.bind(1, id);
+  std::vector<std::string> subtreeIds;
+  while (shortcuts.step()) subtreeIds.push_back(shortcuts.text(0));
   // Children and tags are removed automatically (ON DELETE CASCADE).
   db_.prepare("DELETE FROM items WHERE id = ?").bind(1, id).run();
+  auto dropPins = db_.prepare("DELETE FROM items WHERE shortcut_of = ?");
+  for (const std::string& gone : subtreeIds) dropPins.bind(1, gone).run();
   return covers;
 }
 
@@ -712,6 +733,29 @@ int ItemRepository::updateFileRecords(const std::vector<FileRecordUpdate>& updat
     }
   });
   return changed;
+}
+
+int ItemRepository::pruneShortcuts() {
+  int removed = 0;
+  transaction([&] {
+    db_.prepare("DELETE FROM items WHERE shortcut_of IS NOT NULL AND (shortcut_of = '' OR NOT EXISTS "
+                "(SELECT 1 FROM items s WHERE s.id = items.shortcut_of))")
+        .run();
+    removed = changes();
+  });
+  return removed;
+}
+
+int ItemRepository::deleteShortcutsOf(const std::vector<std::string>& sourceIds) {
+  int removed = 0;
+  transaction([&] {
+    auto drop = db_.prepare("DELETE FROM items WHERE shortcut_of = ?");
+    for (const std::string& id : sourceIds) {
+      drop.bind(1, id).run();
+      removed += changes();
+    }
+  });
+  return removed;
 }
 
 int ItemRepository::setFileStates(const std::vector<std::string>& ids, const std::string& state,

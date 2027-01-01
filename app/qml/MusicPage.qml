@@ -223,6 +223,7 @@ Item {
   }
   function dialogsOpen() {
     return tagEditor.opened || lyricEditor.opened || layoutDialog.opened || lyricShowcase.opened || renameDialog.opened
+      || musicDeleteDialog.opened || musicRenameDialog.opened || musicMoveDialog.opened || musicShortcutDialog.opened
   }
   function focusSongList() {
     if (!page.visible || page.playerHidden) return
@@ -461,15 +462,8 @@ Item {
     }
   }
   FileRenameDialog { id: musicRenameDialog }
-  FolderDialog {
-    id: musicMoveFileDestination
-    property string itemId: ""
-    title: "Move the file to…"
-    onAccepted: {
-      const problem = LibraryModel.moveFileTo(itemId, selectedFolder)
-      if (problem !== "") LibraryModel.showStatus(problem)
-    }
-  }
+  MoveDialog { id: musicMoveDialog }
+  ShortcutDialog { id: musicShortcutDialog }
   function playLibrarySong(index) {
     const song = page.librarySongs[index]
     if (!song || !song.itemId) return
@@ -841,13 +835,23 @@ Item {
       onTriggered: musicRenameDialog.start(page.librarySelectedIds()[0])
     }
     RMenuItem {
-      text: "Move file to…"
+      text: "Move on disk…"
       iconName: "folder"
-      enabled: page.librarySelectedIds().length === 1
-      onTriggered: {
-        musicMoveFileDestination.itemId = page.librarySelectedIds()[0]
-        musicMoveFileDestination.open()
-      }
+      enabled: page.librarySelectedIds().length > 0
+      onTriggered: musicMoveDialog.start(page.librarySelectedIds())
+    }
+    RMenuItem {
+      text: "Copy on disk…"
+      iconName: "folder"
+      enabled: page.librarySelectedIds().length > 0
+      onTriggered: musicMoveDialog.startCopy(page.librarySelectedIds())
+    }
+    RMenuItem {
+      text: "Add shortcut to collection…"
+      iconName: "pin"
+      tone: "shortcut"
+      enabled: page.librarySelectedIds().length > 0
+      onTriggered: musicShortcutDialog.start(page.librarySelectedIds())
     }
     RMenuSeparator {}
     RMenu {
@@ -1673,13 +1677,23 @@ Item {
             onTriggered: musicRenameDialog.start(page.selectedRowIds()[0])
           }
           RMenuItem {
-            text: "Move file to…"
+            text: "Move on disk…"
             iconName: "folder"
-            enabled: page.selectedRowIds().length === 1
-            onTriggered: {
-              musicMoveFileDestination.itemId = page.selectedRowIds()[0]
-              musicMoveFileDestination.open()
-            }
+            enabled: page.selectedRowIds().length > 0
+            onTriggered: musicMoveDialog.start(page.selectedRowIds())
+          }
+          RMenuItem {
+            text: "Copy on disk…"
+            iconName: "folder"
+            enabled: page.selectedRowIds().length > 0
+            onTriggered: musicMoveDialog.startCopy(page.selectedRowIds())
+          }
+          RMenuItem {
+            text: "Add shortcut to collection…"
+            iconName: "pin"
+            tone: "shortcut"
+            enabled: page.selectedRowIds().length > 0
+            onTriggered: musicShortcutDialog.start(page.selectedRowIds())
           }
           RMenuSeparator {}
           RMenu {

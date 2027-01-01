@@ -124,6 +124,8 @@ struct TrashEntry {
 struct TrashPurgeResult {
   int entries = 0;
   std::uint64_t bytes = 0;
+  int failed = 0;
+  std::string error;
 };
 class TrashStore {
  public:

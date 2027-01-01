@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Rancha
 
 // Renames a real file (or folder) on disk and keeps the library, tags and watched folders in step.
+// The disk rename runs on a worker thread so a slow drive never freezes the window.
 Popup {
   id: root
   signal done()
@@ -11,7 +12,7 @@ Popup {
   onAboutToHide: SoundBridge.play("close")
   modal: true
   focus: true
-  closePolicy: Popup.CloseOnEscape
+  closePolicy: busy || activeToken !== "" ? Popup.NoAutoClose : Popup.CloseOnEscape
   anchors.centerIn: Overlay.overlay
   width: 460
   padding: 20
@@ -19,25 +20,61 @@ Popup {
   property string itemId: ""
   property string fileName: ""
   property string error: ""
+  property bool busy: false
+  property string activeToken: ""
+  property string progressText: ""
   readonly property string clean: field.text.trim()
 
   function start(id) {
     const item = LibraryModel.itemById(id)
     if (!item.id) return
+    if (item.isShortcut) {
+      LibraryModel.showStatus("Shortcuts point at their original file; rename the original instead.")
+      return
+    }
     itemId = id
     const parts = String(item.target || "").split(/[\\/]/).filter(p => p.length > 0)
     field.text = parts.length > 0 ? parts[parts.length - 1] : ""
     error = ""
+    busy = false
+    activeToken = ""
+    progressText = ""
     open()
     field.forceActiveFocus()
     field.selectAll()
   }
-  function apply() {
-    if (root.clean === "") { root.error = "Type a new name."; return }
-    root.error = LibraryModel.renameFile(root.itemId, root.clean)
-    if (root.error === "") {
+
+  Connections {
+    target: LibraryModel
+    function onFileOperationProgress(token, text, fraction) {
+      if (token === root.activeToken) root.progressText = text
+    }
+    function onFileOperationFinished(token, operation, ok, error, result) {
+      if (token !== root.activeToken) return
+      root.activeToken = ""
+      root.busy = false
+      root.progressText = ""
+      if (!ok) {
+        root.error = error
+        return
+      }
       root.done()
       root.close()
+    }
+  }
+
+  function apply() {
+    if (root.busy || root.activeToken !== "") return
+    if (root.clean === "") { root.error = "Type a new name."; return }
+    root.error = ""
+    const token = "rename-" + Date.now() + "-" + Math.floor(Math.random() * 1000000)
+    root.busy = true
+    root.activeToken = token
+    const problem = LibraryModel.renameFileAsync(root.itemId, root.clean, token)
+    if (problem !== "") {
+      root.busy = false
+      root.activeToken = ""
+      root.error = problem
     }
   }
 
@@ -69,7 +106,15 @@ Popup {
       id: field
       Layout.fillWidth: true
       placeholderText: "New name"
+      enabled: !root.busy && root.activeToken === ""
       onAccepted: root.apply()
+    }
+    Text {
+      Layout.fillWidth: true
+      visible: root.activeToken !== "" || root.progressText !== ""
+      text: root.progressText !== "" ? root.progressText : (LibraryModel.fileBusyText || "Renaming…")
+      color: ThemeBridge.textDim
+      font.pixelSize: 12
     }
     Text {
       Layout.fillWidth: true
@@ -82,8 +127,13 @@ Popup {
     RowLayout {
       Layout.fillWidth: true
       Item { Layout.fillWidth: true }
-      RButton { text: "Cancel"; onClicked: root.close() }
-      RButton { text: "Rename"; enabled: root.clean !== ""; onClicked: root.apply() }
+      RButton { text: "Cancel"; enabled: !root.busy && root.activeToken === ""; onClicked: root.close() }
+      RButton {
+        text: root.activeToken !== "" ? "Renaming…" : "Rename"
+        enabled: root.clean !== "" && !root.busy && root.activeToken === ""
+        primary: true
+        onClicked: root.apply()
+      }
     }
   }
 }

@@ -31,6 +31,8 @@
 LibraryModel::LibraryModel(QObject* parent) : QAbstractListModel(parent) {
   musicScanPool_.setMaxThreadCount(1);
   syncPool_.setMaxThreadCount(1);
+  fileOpPool_.setMaxThreadCount(1);
+  filePreviewPool_.setMaxThreadCount(2);
   syncWatcher_ = new QFileSystemWatcher(this);
   syncTimer_ = new QTimer(this);
   syncTimer_->setSingleShot(true);
@@ -203,7 +205,7 @@ QHash<int, QByteArray> LibraryModel::roleNames() const {
           {CoverUrlRole, "coverUrl"}, {TargetRole, "target"},  {ParentIdRole, "parentId"},
           {ProtectedRole, "isProtected"}, {SelectedRole, "isSelected"}, {MissingRole, "isMissing"},
           {StoreRole, "store"}, {StoreNotInstalledRole, "storeNotInstalled"}, {RunningRole, "isRunning"},
-          {GroupKeyRole, "groupKey"}};
+          {GroupKeyRole, "groupKey"}, {ShortcutRole, "isShortcut"}};
 }
 
 namespace {
@@ -229,14 +231,16 @@ QString audioSubtitle(const QVariantMap& song) {
 QVariant LibraryModel::data(const QModelIndex& index, int role) const {
   if (!index.isValid() || index.row() < 0 || index.row() >= static_cast<int>(view_.size())) return {};
   const std::size_t at = view_[static_cast<std::size_t>(index.row())];
-  const rancha::Item& item = items_[at];
+  const rancha::Item& raw = items_[at];
+  const rancha::Item item = displayItem(raw);
+  const bool shortcut = raw.shortcutOf.has_value();
   const QVariantMap song = audioSongInfo(item);
   const QString songTitle = song.value(QStringLiteral("title")).toString();
   const QString displayName = (role == NameRole || role == Qt::DisplayRole) && !songTitle.isEmpty()
                                   ? songTitle
                                   : QString::fromStdString(item.name);
   switch (role) {
-    case IdRole: return QString::fromStdString(item.id);
+    case IdRole: return QString::fromStdString(raw.id);
     case NameRole: case Qt::DisplayRole: return displayName;
     case KindRole: return QString::fromLatin1(rancha::toString(item.kind));
     case IsFolderRole: return item.kind == rancha::ItemKind::Collection;
@@ -253,7 +257,7 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
       return tags;
     }
     case CountRole: {
-      const auto it = counts_.find(item.id);
+      const auto it = counts_.find(shortcut ? item.id : raw.id);
       return it == counts_.end() ? 0 : it->second;
     }
     case LocationRole: return QString::fromStdString(rancha::locationOf(items_, byId_, at));
@@ -269,14 +273,15 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
       return AutoCoverProvider::urlFor(item);  // R8: a book/video without a chosen cover shows its first page/frame
     }
     case TargetRole: return item.target ? QString::fromStdString(*item.target) : QString();
-    case ParentIdRole: return item.parentId ? QString::fromStdString(*item.parentId) : QString();
-    case ProtectedRole: return rancha::isProtectedSection(item.id, item.parentId);
-    case SelectedRole: return selection_.ids.count(item.id) > 0;
-    case MissingRole: return missingIds_.count(item.id) > 0;
+    case ParentIdRole: return raw.parentId ? QString::fromStdString(*raw.parentId) : QString();
+    case ProtectedRole: return !shortcut && rancha::isProtectedSection(raw.id, raw.parentId);
+    case SelectedRole: return selection_.ids.count(raw.id) > 0;
+    case MissingRole: return missingIds_.count(raw.id) > 0 || (shortcut && missingIds_.count(item.id) > 0);
     case StoreRole: return storeStateFor(item).store;
     case StoreNotInstalledRole: return storeStateFor(item).notInstalled;
-    case RunningRole: return runningIds_.contains(QString::fromStdString(item.id));
+    case RunningRole: return runningIds_.contains(QString::fromStdString(shortcut ? item.id : raw.id));
     case GroupKeyRole: return index.row() < static_cast<int>(rowGroupKeys_.size()) ? rowGroupKeys_[index.row()] : QString();
+    case ShortcutRole: return shortcut;
     case SubtitleRole: {
       // A song shows its artist / album like in the Music page, in every view (All, Recent, Favorites, folders).
       if (item.kind == rancha::ItemKind::Audio) {
@@ -316,6 +321,7 @@ QVariantMap LibraryModel::cardAt(int row) const {
   put("isMissing", MissingRole);
   put("storeNotInstalled", StoreNotInstalledRole);
   put("isRunning", RunningRole);
+  put("isShortcut", ShortcutRole);
   return map;
 }
 
@@ -649,6 +655,10 @@ void LibraryModel::showRecent() { go(rancha::ViewType::Recent, {}); }
 void LibraryModel::openRow(int row) {
   if (row < 0 || row >= static_cast<int>(view_.size())) return;
   const rancha::Item& item = items_[view_[static_cast<std::size_t>(row)]];
+  if (item.shortcutOf) {
+    showInFolder(QString::fromStdString(item.id));
+    return;
+  }
   if (item.kind == rancha::ItemKind::Collection) open(QString::fromStdString(item.id));
   else if (rancha::opensGameScreen(items_, byId_, item)) emit gameScreenRequested(QString::fromStdString(item.id));
   else launch(QString::fromStdString(item.id));
@@ -696,6 +706,7 @@ void LibraryModel::loadLibrary() {
     // The covers folder (pictures the user chose). It was never opened before, so saving a cover always failed.
     covers_ = std::make_unique<rancha::CoverStore>(paths.covers());
     libraryError_.clear();
+    repo_->pruneShortcuts();
     auto items = repo_->listItems();
     // Repair libraries written by the old per-game import dialogs: it created launchables at the top level,
     // where they showed up as broken sidebar tabs. Put them inside the matching main section.

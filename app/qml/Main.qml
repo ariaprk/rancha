@@ -647,18 +647,10 @@ ApplicationWindow {
     }
   }
   MoveDialog { id: moveDialog }
+  ShortcutDialog { id: shortcutDialog }
   HiddenGamesDialog { id: hiddenDialog }
   DeleteDialog { id: deleteDialog }
   FileRenameDialog { id: renameFileDialog }
-  FolderDialog {
-    id: moveFileDestination
-    property string itemId: ""
-    title: "Move the file to…"
-    onAccepted: {
-      const problem = LibraryModel.moveFileTo(itemId, selectedFolder)
-      if (problem !== "") LibraryModel.showStatus(problem)
-    }
-  }
   BulkTagDialog { id: tagDialog }
   FolderTagsDialog { id: folderTagsDialog }
   GroupTagDialog { id: groupTagDialog }
@@ -667,18 +659,13 @@ ApplicationWindow {
     onEditRequested: (id) => editor.edit(id)
     onMoveRequested: (ids) => moveDialog.start(ids)
     onCopyRequested: (ids) => moveDialog.startCopy(ids)
+    onShortcutRequested: (ids) => shortcutDialog.start(ids)
     onRemoveRequested: (ids) => {
       const problem = LibraryModel.removeItems(ids)
       if (problem !== "") LibraryModel.showStatus(problem)
     }
     onDeleteRequested: (ids) => deleteDialog.start(ids)
     onRenameFileRequested: (id) => renameFileDialog.start(id)
-    onMoveFileRequested: (id) => {
-      const item = LibraryModel.itemById(id)
-      if (!item.id) return
-      moveFileDestination.itemId = id
-      moveFileDestination.open()
-    }
     onTagRequested: (ids, mode) => tagDialog.start(ids, mode)
     onGroupTagRequested: (ids, folderId) => groupTagDialog.start(ids, folderId)
     onLaunchRequested: (id) => LibraryModel.launch(id)
@@ -745,7 +732,7 @@ ApplicationWindow {
 
   // Keys of the library (not while typing in a text field or while a dialog is open).
   readonly property bool libraryKeys: !gameScreen.visible && !LibraryModel.reader.active && !VideoPlayer.active && !bigPicture.opened && !(window.activeFocusItem instanceof TextInput) && !editor.opened && !moveDialog.opened
-                                      && !deleteDialog.opened && !renameFileDialog.opened && !tagDialog.opened && !folderTagsDialog.opened && !groupTagDialog.opened && !contentDialog.opened && !window.homeMode
+                                      && !shortcutDialog.opened && !deleteDialog.opened && !renameFileDialog.opened && !tagDialog.opened && !folderTagsDialog.opened && !groupTagDialog.opened && !contentDialog.opened && !window.homeMode
   readonly property string singleId: LibraryModel.selectedCount === 1 ? LibraryModel.selectedIds[0] : ""
   Shortcut { sequence: "Ctrl+A"; enabled: window.libraryKeys; onActivated: LibraryModel.selectAllShown() }
   Shortcut { sequence: "Esc"; enabled: window.libraryKeys && LibraryModel.selectedCount > 0 && !reorderDrag.active; onActivated: LibraryModel.clearSelection() }
@@ -870,7 +857,7 @@ ApplicationWindow {
   // Files and folders dragged in from the file manager are added to the open folder (Home on the flat pages is
   // refused, as in the Electron app). Dialogs handle their own drops (a picture onto a cover), so a drop is not taken
   // while one is open. Folders go through "What are you adding?" and the preview, files are added at once.
-  readonly property bool dialogOpen: editor.opened || moveDialog.opened || deleteDialog.opened || renameFileDialog.opened || tagDialog.opened || folderTagsDialog.opened || groupTagDialog.opened || videoChoice.opened
+  readonly property bool dialogOpen: editor.opened || moveDialog.opened || shortcutDialog.opened || deleteDialog.opened || renameFileDialog.opened || tagDialog.opened || folderTagsDialog.opened || groupTagDialog.opened || videoChoice.opened
                                      || contentDialog.opened || LibraryModel.folderImport.active || gameScreen.visible
                                      || LibraryModel.reader.active || VideoPlayer.active
   DropArea {
@@ -1597,6 +1584,7 @@ ApplicationWindow {
           isMissing: reorderDrag.ghostData.isMissing === true
           storeNotInstalled: reorderDrag.ghostData.storeNotInstalled === true
           isRunning: reorderDrag.ghostData.isRunning === true
+          isShortcut: reorderDrag.ghostData.isShortcut === true
           compact: grid.compactView
           insetX: window.cardInsetX
           insetY: window.cardInsetY
@@ -1960,6 +1948,7 @@ ApplicationWindow {
                   isMissing: info.isMissing === true
                   storeNotInstalled: info.storeNotInstalled === true
                   isRunning: info.isRunning === true
+                  isShortcut: info.isShortcut === true
                   onActivated: LibraryModel.openRow(rowIndex)
                   onClicked: (ctrl, shift) => LibraryModel.clickRow(rowIndex, ctrl, shift)
                   onMenuRequested: itemMenu.popupFor(rowIndex)
@@ -2014,6 +2003,7 @@ ApplicationWindow {
             required property bool isMissing
             required property bool storeNotInstalled
             required property bool isRunning
+            required property bool isShortcut
             readonly property bool dragOrigin: reorderDrag.engaged && reorderDrag.groupMap[index] === true
             readonly property bool dropHot: reorderDrag.hotReady && reorderDrag.hotRow === index
             width: list.width - 12
@@ -2058,10 +2048,10 @@ ApplicationWindow {
                 if (event.button === Qt.RightButton) { itemMenu.popupFor(index); return }
                 const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
                 const shift = (event.modifiers & Qt.ShiftModifier) !== 0
-                if (isFolder && !ctrl && !shift) LibraryModel.openRow(index)
+                if ((isFolder || isShortcut) && !ctrl && !shift) LibraryModel.openRow(index)
                 else LibraryModel.clickRow(index, ctrl, shift)
               }
-              onDoubleClicked: (event) => { if (event.button === Qt.LeftButton && !isFolder) LibraryModel.openRow(index) }
+              onDoubleClicked: (event) => { if (event.button === Qt.LeftButton && !isFolder && !isShortcut) LibraryModel.openRow(index) }
             }
             Item {
               id: thumb
@@ -2116,28 +2106,40 @@ ApplicationWindow {
               text: name; color: isMissing || storeNotInstalled ? ThemeBridge.textDim : ThemeBridge.text
               font.family: ThemeBridge.fontBold; font.weight: Font.DemiBold; font.pixelSize: 15
             }
-            Rectangle {  // "Missing": the file was not found
-              visible: isMissing
+            Row {  // badges beside the name: shortcut pin, missing, not installed, playing
               anchors.left: rowName.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
-              width: pillText.implicitWidth + 16; height: pillText.implicitHeight + 2; radius: height / 2
-              color: "#ffb454"
-              Text { id: pillText; anchors.centerIn: parent; text: "Missing"; color: "#2b1500"; font.pixelSize: 11; font.weight: Font.Bold }
-            }
-            Rectangle {  // "Not installed": owned in a connected store but not installed
-              visible: storeNotInstalled && !isMissing
-              anchors.left: rowName.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
-              width: notInstalledRowText.implicitWidth + 16; height: notInstalledRowText.implicitHeight + 2; radius: height / 2
-              color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
-              border.width: 1
-              border.color: ThemeBridge.border
-              Text { id: notInstalledRowText; anchors.centerIn: parent; text: "Not installed"; color: ThemeBridge.textDim; font.pixelSize: 11; font.weight: Font.Bold }
-            }
-            Rectangle {  // "Playing": the game is running
-              visible: isRunning
-              anchors.left: rowName.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter
-              width: playingRowText.implicitWidth + 16; height: playingRowText.implicitHeight + 2; radius: height / 2
-              color: "#4ade80"
-              Text { id: playingRowText; anchors.centerIn: parent; text: "Playing"; color: "#052e16"; font.pixelSize: 11; font.weight: Font.Bold }
+              spacing: 6
+              Rectangle {  // "Shortcut": a pin in a collection pointing at its original
+                visible: isShortcut
+                width: shortcutRowText.implicitWidth + 20; height: shortcutRowText.implicitHeight + 2; radius: height / 2
+                color: ThemeBridge.tint
+                Row {
+                  anchors.centerIn: parent
+                  spacing: 4
+                  Icon { anchors.verticalCenter: parent.verticalCenter; name: "pin"; size: 12; color: ThemeBridge.tintInk }
+                  Text { id: shortcutRowText; text: "Shortcut"; color: ThemeBridge.tintInk; font.pixelSize: 11; font.weight: Font.Bold }
+                }
+              }
+              Rectangle {  // "Missing": the file was not found
+                visible: isMissing
+                width: pillText.implicitWidth + 16; height: pillText.implicitHeight + 2; radius: height / 2
+                color: "#ffb454"
+                Text { id: pillText; anchors.centerIn: parent; text: "Missing"; color: "#2b1500"; font.pixelSize: 11; font.weight: Font.Bold }
+              }
+              Rectangle {  // "Not installed": owned in a connected store but not installed
+                visible: storeNotInstalled && !isMissing
+                width: notInstalledRowText.implicitWidth + 16; height: notInstalledRowText.implicitHeight + 2; radius: height / 2
+                color: Qt.rgba(ThemeBridge.text.r, ThemeBridge.text.g, ThemeBridge.text.b, 0.12)
+                border.width: 1
+                border.color: ThemeBridge.border
+                Text { id: notInstalledRowText; anchors.centerIn: parent; text: "Not installed"; color: ThemeBridge.textDim; font.pixelSize: 11; font.weight: Font.Bold }
+              }
+              Rectangle {  // "Playing": the game is running
+                visible: isRunning
+                width: playingRowText.implicitWidth + 16; height: playingRowText.implicitHeight + 2; radius: height / 2
+                color: "#4ade80"
+                Text { id: playingRowText; anchors.centerIn: parent; text: "Playing"; color: "#052e16"; font.pixelSize: 11; font.weight: Font.Bold }
+              }
             }
             Text {
               anchors.right: star.left; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter

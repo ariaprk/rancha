@@ -226,6 +226,9 @@ bool missingMusicGone(const std::string& path, const QStringList& scanned) {
 
 LibraryModel::~LibraryModel() {
   musicScanPool_.waitForDone();
+  syncPool_.waitForDone();
+  fileOpPool_.waitForDone();
+  filePreviewPool_.waitForDone();
   for (const auto& path : std::as_const(tempPictures_)) QFile::remove(path);
   // Pictures chosen in an editor that was then cancelled are not used by any item: they are removed here.
   if (repo_ && covers_) {
@@ -243,6 +246,36 @@ LibraryModel::~LibraryModel() {
 const rancha::Item* LibraryModel::find(const std::string& id) const {
   const auto it = byId_.find(id);
   return it == byId_.end() ? nullptr : &items_[it->second];
+}
+
+const rancha::Item* LibraryModel::shortcutSource(const rancha::Item& item) const {
+  if (!item.shortcutOf) return nullptr;
+  const rancha::Item* current = &item;
+  std::unordered_set<std::string> seen;
+  seen.insert(item.id);
+  for (int guard = 0; guard < 16 && current->shortcutOf; ++guard) {
+    const auto found = byId_.find(*current->shortcutOf);
+    if (found == byId_.end()) return nullptr;
+    current = &items_[found->second];
+    if (!seen.insert(current->id).second) return nullptr;
+  }
+  if (current == &item || current->shortcutOf) return nullptr;
+  return current;
+}
+
+rancha::Item LibraryModel::displayItem(const rancha::Item& item) const {
+  if (!item.shortcutOf) return item;
+  const rancha::Item* source = shortcutSource(item);
+  if (!source) return item;
+  rancha::Item shown = *source;
+  shown.id = item.id;
+  shown.parentId = item.parentId;
+  shown.shortcutOf = item.shortcutOf;
+  shown.sortOrder = item.sortOrder;
+  shown.createdAt = item.createdAt;
+  shown.fileState = item.fileState;
+  shown.missingSince = item.missingSince;
+  return shown;
 }
 
 QString LibraryModel::nameOrHome(const std::optional<std::string>& id) const {
@@ -430,10 +463,12 @@ bool LibraryModel::detachImportedSourceForItem(const rancha::Item& item) {
   return changed;
 }
 
-QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
+QVariantMap LibraryModel::itemMap(const rancha::Item& raw) const {
+  const rancha::Item item = displayItem(raw);
+  const bool shortcut = raw.shortcutOf.has_value();
   QVariantMap m;
-  m[QStringLiteral("id")] = QString::fromStdString(item.id);
-  m[QStringLiteral("parentId")] = optionalText(item.parentId);
+  m[QStringLiteral("id")] = QString::fromStdString(raw.id);
+  m[QStringLiteral("parentId")] = optionalText(raw.parentId);
   m[QStringLiteral("kind")] = QString::fromLatin1(rancha::toString(item.kind));
   m[QStringLiteral("isFolder")] = item.kind == rancha::ItemKind::Collection;
   m[QStringLiteral("name")] = QString::fromStdString(item.name);
@@ -452,21 +487,23 @@ QVariantMap LibraryModel::itemMap(const rancha::Item& item) const {
   m[QStringLiteral("core")] = optionalText(item.core);
   m[QStringLiteral("isFavorite")] = item.isFavorite;
   m[QStringLiteral("isDone")] = item.isDone;
-  const bool protectedSection = rancha::isProtectedSection(item.id, item.parentId);
+  const bool protectedSection = !shortcut && rancha::isProtectedSection(raw.id, raw.parentId);
   bool insideImported = false;
   bool importedRoot = false;
-  importedFolderState(item, &insideImported, &importedRoot);
+  if (!shortcut) importedFolderState(raw, &insideImported, &importedRoot);
   m[QStringLiteral("protected")] = protectedSection;
   m[QStringLiteral("insideImportedFolder")] = insideImported;
   m[QStringLiteral("importedFolderRoot")] = importedRoot;
-  m[QStringLiteral("removable")] = !protectedSection && !insideImported;
-  m[QStringLiteral("fileBacked")] = itemIsFileBacked(item, insideImported, importedRoot);
-  m[QStringLiteral("missing")] = missingIds_.count(item.id) > 0;
+  m[QStringLiteral("removable")] = shortcut || (!protectedSection && !insideImported);
+  m[QStringLiteral("fileBacked")] = !shortcut && itemIsFileBacked(raw, insideImported, importedRoot);
+  m[QStringLiteral("isShortcut")] = shortcut;
+  m[QStringLiteral("shortcutOf")] = shortcut ? QString::fromStdString(raw.shortcutOf.value_or(std::string())) : QString();
+  m[QStringLiteral("missing")] = missingIds_.count(raw.id) > 0 || (shortcut && missingIds_.count(item.id) > 0);
   m[QStringLiteral("store")] = storeState.store;
   m[QStringLiteral("storeId")] = storeState.storeId;
   m[QStringLiteral("storeNotInstalled")] = storeState.notInstalled;
-  m[QStringLiteral("isRunning")] = runningIds_.contains(QString::fromStdString(item.id));
-  const auto at = byId_.find(item.id);
+  m[QStringLiteral("isRunning")] = runningIds_.contains(QString::fromStdString(shortcut ? item.id : raw.id));
+  const auto at = byId_.find(raw.id);
   if (at != byId_.end()) m[QStringLiteral("location")] = QString::fromStdString(rancha::locationOf(items_, byId_, at->second));
   return m;
 }
@@ -642,7 +679,12 @@ QVariantMap LibraryModel::homeFeed() const {
 
 void LibraryModel::activateItem(const QString& id) {
   const rancha::Item* found = find(id.toStdString());
-  if (!found || found->kind == rancha::ItemKind::Collection) return;
+  if (!found) return;
+  if (found->shortcutOf) {
+    showInFolder(id);  // a shortcut opens its original's place in Rancha and selects it
+    return;
+  }
+  if (found->kind == rancha::ItemKind::Collection) return;
   const std::string itemId = found->id;  // a copy: launch() may refresh the library
   if (rancha::opensGameScreen(items_, byId_, *found)) emit gameScreenRequested(QString::fromStdString(itemId));
   else launch(QString::fromStdString(itemId));
@@ -651,6 +693,11 @@ void LibraryModel::activateItem(const QString& id) {
 void LibraryModel::toggleFavoriteById(const QString& id) {
   const rancha::Item* found = find(id.toStdString());
   if (!found) return;
+  const bool wasShortcut = found->shortcutOf.has_value();
+  if (wasShortcut) {
+    found = shortcutSource(*found);
+    if (!found) return;
+  }
   const std::string itemId = found->id;
   const bool value = !found->isFavorite;
   if (repo_) {
@@ -669,6 +716,7 @@ void LibraryModel::toggleFavoriteById(const QString& id) {
     const int row = rowOf(QString::fromStdString(itemId));
     if (row >= 0) emit dataChanged(index(row), index(row), {FavoriteRole});
   }
+  if (wasShortcut) refreshKeepingView();
   emit bigPictureChanged();
 }
 
@@ -1607,6 +1655,8 @@ QVariantMap LibraryModel::selectionInfo() const {
   for (const auto& id : ids) {
     const rancha::Item* item = find(id);
     if (!item) continue;
+    if (item->shortcutOf) item = shortcutSource(*item);
+    if (!item) continue;
     everyFavorite = everyFavorite && item->isFavorite;
     everyDone = everyDone && item->isDone;
     if (item->kind == rancha::ItemKind::Audio) ++songs;
@@ -1618,6 +1668,10 @@ QVariantMap LibraryModel::selectionInfo() const {
     if (!item || rancha::isProtectedSection(item->id, item->parentId)) continue;
     bool inside = false;
     bool root = false;
+    if (item->shortcutOf) {
+      removable << QString::fromStdString(id);
+      continue;
+    }
     importedFolderState(*item, &inside, &root);
     if (!inside) removable << QString::fromStdString(id);
     if (itemIsFileBacked(*item, inside, root)) fileBacked << QString::fromStdString(id);
@@ -1634,6 +1688,14 @@ QVariantMap LibraryModel::selectionInfo() const {
 void LibraryModel::showInFolder(const QString& id) {
   const rancha::Item* item = find(id.toStdString());
   if (!item) return;
+  if (item->shortcutOf) {
+    const rancha::Item* source = shortcutSource(*item);
+    if (!source) {
+      setStatus(QStringLiteral("The original item of this shortcut no longer exists."));
+      return;
+    }
+    item = source;
+  }
   const std::string wanted = item->id;
   open(QString::fromStdString(item->parentId.value_or(std::string())));
   selection_ = rancha::selectOnly(wanted);
@@ -1644,7 +1706,16 @@ void LibraryModel::showInFolder(const QString& id) {
 
 void LibraryModel::revealInFileManager(const QString& id) {
   const rancha::Item* item = find(id.toStdString());
-  if (!item || !item->target) return;
+  if (!item) return;
+  if (item->shortcutOf) {
+    const rancha::Item* source = shortcutSource(*item);
+    if (!source) {
+      setStatus(QStringLiteral("The original item of this shortcut no longer exists."));
+      return;
+    }
+    item = source;
+  }
+  if (!item->target) return;
   const std::string path = rancha::splitChapterTarget(*item->target).path;
   const QString target = QString::fromStdString(path);
   const QString folder = QFileInfo(target).isDir() ? target : QString::fromStdString(rancha::dirName(path));
@@ -1781,7 +1852,13 @@ void LibraryModel::cancelVideoChoice() {
 
 QString LibraryModel::launch(const QString& id) {
   const rancha::Item* found = find(id.toStdString());
-  if (!found || found->kind == rancha::ItemKind::Collection) return {};
+  if (!found) return {};
+  if (found->shortcutOf) {
+    const rancha::Item* source = shortcutSource(*found);
+    if (!source) return QStringLiteral("The original item of this shortcut no longer exists.");
+    return launch(QString::fromStdString(source->id));
+  }
+  if (found->kind == rancha::ItemKind::Collection) return {};
   const rancha::Item item = *found;  // a copy: items_ may change below
   const QString name = QString::fromStdString(item.name);
   if (runningIds_.contains(QString::fromStdString(item.id))) {
@@ -2028,6 +2105,10 @@ bool LibraryModel::updateMissing() {
       if (it != byId_.end() && storeStateFor(items_[it->second]).notInstalled) continue;
       found.insert(std::move(id));
     }
+    for (const rancha::Item& item : items_) {
+      if (!item.shortcutOf) continue;
+      if (found.count(*item.shortcutOf)) found.insert(item.id);
+    }
   }
   if (found == missingIds_) return false;
   missingIds_ = std::move(found);
@@ -2067,29 +2148,33 @@ QString LibraryModel::relocate(const QString& id, const QUrl& url) {
 
 // ---------------------------------------------------------------- organizing
 
-QVariantList LibraryModel::moveTargets(const QStringList& ids) const {
-  std::unordered_set<std::string> moving;
+QVariantList LibraryModel::shortcutTargets(const QStringList& ids) const {
+  std::unordered_set<std::string> forbidden;
   std::optional<std::string> commonParent;
   bool first = true, same = true;
-  for (const auto& qid : ids) {
+  for (const QString& qid : ids) {
     const rancha::Item* item = find(qid.toStdString());
-    if (!item) continue;
-    moving.insert(item->id);
+    if (!item || item->shortcutOf) continue;
     const std::string parent = item->parentId.value_or(std::string());
     if (first) commonParent = parent;
     else if (commonParent != parent) same = false;
     first = false;
+    if (item->kind != rancha::ItemKind::Collection) continue;
+    std::vector<std::string> stack{item->id};
+    while (!stack.empty()) {
+      const std::string current = stack.back();
+      stack.pop_back();
+      if (!forbidden.insert(current).second) continue;
+      for (const rancha::Item& child : items_)
+        if (child.parentId && *child.parentId == current) stack.push_back(child.id);
+    }
   }
-  const std::string current = same && commonParent ? *commonParent : std::string("\x01");  // no match when mixed
+  const std::string current = same && commonParent ? *commonParent : std::string("\x01");
   QVariantList list;
-  list.append(QVariantMap{{QStringLiteral("id"), QString()},
-                          {QStringLiteral("name"), QStringLiteral("Home")},
-                          {QStringLiteral("depth"), 0},
-                          {QStringLiteral("current"), current.empty()}});
   const std::function<void(const std::string&, int)> walk = [&](const std::string& parent, int depth) {
     for (std::size_t i : rancha::childrenOf(items_, parent, rancha::SortMode::Name)) {
       const rancha::Item& folder = items_[i];
-      if (folder.kind != rancha::ItemKind::Collection || moving.count(folder.id)) continue;  // not into itself
+      if (folder.kind != rancha::ItemKind::Collection || folder.shortcutOf || forbidden.count(folder.id)) continue;
       list.append(QVariantMap{{QStringLiteral("id"), QString::fromStdString(folder.id)},
                               {QStringLiteral("name"), QString::fromStdString(folder.name)},
                               {QStringLiteral("depth"), depth},
@@ -2101,99 +2186,74 @@ QVariantList LibraryModel::moveTargets(const QStringList& ids) const {
   return list;
 }
 
-QString LibraryModel::moveItems(const QStringList& ids, const QString& parentId) {
-  if (!repo_) return notOpen();
-  const auto list = toStd(deletable(ids));  // the main sections stay where they are
-  if (list.empty()) return QStringLiteral("The main sections cannot be moved.");
-  const std::optional<std::string> parent = parentId.isEmpty() ? std::nullopt : std::optional(parentId.toStdString());
-  try {
-    const int moved = repo_->moveMany(list, parent);
-    refresh();
-    setStatus(moved == 0 ? QStringLiteral("Nothing was moved (already there).")
-                         : QStringLiteral("Moved %1 to %2.").arg(plural(moved, "item", "items"), nameOrHome(parent)));
-    return {};
-  } catch (const std::exception& error) {
-    return QString::fromUtf8(error.what());
+QVariantMap LibraryModel::addShortcuts(const QStringList& ids, const QString& collectionId) {
+  QVariantMap result{{QStringLiteral("ok"), false}, {QStringLiteral("added"), 0}, {QStringLiteral("skipped"), 0},
+                     {QStringLiteral("error"), QString()}};
+  if (!repo_) {
+    result[QStringLiteral("error")] = notOpen();
+    return result;
   }
-}
-
-QString LibraryModel::copyItems(const QStringList& ids, const QString& parentId) {
-  if (!repo_) return notOpen();
-  const auto list = toStd(deletable(ids));
-  if (list.empty()) return QStringLiteral("The main sections cannot be copied.");
-  const std::optional<std::string> parent = parentId.isEmpty() ? std::nullopt : std::optional(parentId.toStdString());
-  if (parent) {
-    const auto found = byId_.find(*parent);
-    if (found == byId_.end() || items_[found->second].kind != rancha::ItemKind::Collection)
-      return QStringLiteral("Choose a collection to copy into.");
+  const rancha::Item* destination = find(collectionId.toStdString());
+  if (!destination || destination->kind != rancha::ItemKind::Collection || destination->shortcutOf) {
+    result[QStringLiteral("error")] = QStringLiteral("Choose a collection for the shortcut.");
+    return result;
   }
-
-  int copied = 0;
-  std::vector<std::string> favorites;
-  std::vector<std::string> dones;
-  const auto duplicatePicture = [&](const std::optional<std::string>& name) -> std::optional<std::string> {
-    if (!name || !covers_) return std::nullopt;
-    try {
-      const auto path = covers_->pathOf(*name);
-      if (!path) return std::nullopt;
-      QFile file(QString::fromStdString(path->string()));
-      if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
-      const QByteArray bytes = file.readAll();
-      file.close();
-      if (bytes.isEmpty()) return std::nullopt;
-      const std::string added = covers_->add(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())));
-      if (added.empty()) return std::nullopt;
-      return added;
-    } catch (...) {
-      return std::nullopt;
-    }
-  };
-
-  std::function<std::string(const rancha::Item&, const std::optional<std::string>&, int)> copyOne;
-  copyOne = [&](const rancha::Item& source, const std::optional<std::string>& targetParent, int depth) -> std::string {
-    if (depth > 128) return {};
-    rancha::NewItem input;
-    input.parentId = targetParent;
-    input.kind = source.kind;
-    input.name = source.name;
-    if (!source.description.empty()) input.description = source.description;
-    if (source.target) input.target = source.target;
-    input.tags = source.tags;
-    input.hue = source.hue;
-    if (const auto cover = duplicatePicture(source.coverFile)) input.coverFile = *cover;
-    if (const auto wallpaper = duplicatePicture(source.wallpaperFile)) input.wallpaperFile = *wallpaper;
-    if (source.emulator) input.emulator = source.emulator;
-    if (source.core) input.core = source.core;
-    const rancha::Item created = repo_->createItem(input);
-    ++copied;
-    if (source.isFavorite) favorites.push_back(created.id);
-    if (source.isDone) dones.push_back(created.id);
-    if (rancha::GamingStore* store = sharedGamingStoreOrNull()) {
-      const auto& settings = store->get();
-      const auto game = settings.games.find(source.id);
-      if (game != settings.games.end()) store->setGame(created.id, game->second);
-    }
-    for (std::size_t childIndex : rancha::childrenOf(items_, source.id, rancha::SortMode::Custom)) {
-      copyOne(items_[childIndex], created.id, depth + 1);
-    }
-    return created.id;
-  };
-
+  // The destination cannot be inside the source collection itself.
+  const std::string destinationId = destination->id;
+  const QString destinationName = QString::fromStdString(destination->name);
+  std::unordered_set<std::string> existing;
+  for (const rancha::Item& item : items_) {
+    if (item.shortcutOf && item.parentId && *item.parentId == destinationId) existing.insert(*item.shortcutOf);
+  }
+  int added = 0, skipped = 0;
   try {
-    for (const auto& id : list) {
-      const rancha::Item* source = find(id);
-      if (source) copyOne(*source, parent, 0);
+    for (const QString& qid : ids) {
+      const rancha::Item* source = find(qid.toStdString());
+      if (!source || source->shortcutOf || source->id == destinationId ||
+          rancha::isProtectedSection(source->id, source->parentId)) {
+        ++skipped;
+        continue;
+      }
+      bool inside = false;
+      std::optional<std::string> parent = destination->parentId;
+      for (int guard = 0; parent && guard < 128; ++guard) {
+        if (*parent == source->id) {
+          inside = true;
+          break;
+        }
+        const auto up = byId_.find(*parent);
+        if (up == byId_.end()) break;
+        parent = items_[up->second].parentId;
+      }
+      if (inside || !existing.insert(source->id).second) {
+        ++skipped;
+        continue;
+      }
+      rancha::NewItem input;
+      input.parentId = destinationId;
+      input.kind = source->kind;
+      input.name = source->name;
+      input.hue = source->hue;
+      input.shortcutOf = source->id;
+      repo_->createItem(input);
+      ++added;
     }
-    if (!favorites.empty()) repo_->setFavoriteMany(favorites, true);
-    if (!dones.empty()) repo_->setDoneMany(dones, true);
-    refresh();
-    setStatus(copied == 0 ? QStringLiteral("Nothing was copied.")
-                          : QStringLiteral("Copied %1 to %2.").arg(plural(copied, "item", "items"), nameOrHome(parent)));
-    return {};
+    if (added > 0) {
+      refresh();
+      setStatus(added == 1 ? QStringLiteral("Added a shortcut to “%1”.").arg(destinationName)
+                           : QStringLiteral("Added %1 shortcuts to “%2”.").arg(added).arg(destinationName));
+      addActivity(QStringLiteral("shortcut"),
+                  added == 1 ? QStringLiteral("Added a shortcut to “%1”").arg(destinationName)
+                             : QStringLiteral("Added %1 shortcuts to “%2”").arg(added).arg(destinationName));
+    }
+    result[QStringLiteral("ok")] = true;
+    result[QStringLiteral("added")] = added;
+    result[QStringLiteral("skipped")] = skipped;
   } catch (const std::exception& error) {
     refresh();
-    return QString::fromUtf8(error.what());
+    result[QStringLiteral("error")] = QString::fromUtf8(error.what());
   }
+  return result;
 }
 
 QStringList LibraryModel::deletable(const QStringList& ids) const {
@@ -2695,10 +2755,20 @@ void LibraryModel::placeItems(const QStringList& ids, int row, bool after) {
   if (shown >= 0) emit revealRow(shown);
 }
 
+// A shortcut points at an original item; metadata changes made on the shortcut must land on the original.
 void LibraryModel::setDone(const QStringList& ids, bool value) {
   if (!repo_) return setStatus(notOpen());
   try {
-    repo_->setDoneMany(toStd(ids), value);
+    std::vector<std::string> targets;
+    std::unordered_set<std::string> seen;
+    for (const QString& qid : ids) {
+      const rancha::Item* item = find(qid.toStdString());
+      if (!item) continue;
+      if (item->shortcutOf) item = shortcutSource(*item);
+      if (!item) continue;
+      if (seen.insert(item->id).second) targets.push_back(item->id);
+    }
+    repo_->setDoneMany(targets, value);
   } catch (const std::exception& error) {
     return setStatus(QString::fromUtf8(error.what()));
   }
@@ -2708,7 +2778,16 @@ void LibraryModel::setDone(const QStringList& ids, bool value) {
 void LibraryModel::setFavorites(const QStringList& ids, bool value) {
   if (!repo_) return setStatus(notOpen());
   try {
-    repo_->setFavoriteMany(toStd(ids), value);
+    std::vector<std::string> targets;
+    std::unordered_set<std::string> seen;
+    for (const QString& qid : ids) {
+      const rancha::Item* item = find(qid.toStdString());
+      if (!item) continue;
+      if (item->shortcutOf) item = shortcutSource(*item);
+      if (!item) continue;
+      if (seen.insert(item->id).second) targets.push_back(item->id);
+    }
+    repo_->setFavoriteMany(targets, value);
   } catch (const std::exception& error) {
     return setStatus(QString::fromUtf8(error.what()));
   }
@@ -2720,7 +2799,15 @@ QString LibraryModel::changeTag(const QStringList& ids, const QString& tag, bool
   const std::string text = tag.trimmed().toStdString();
   if (text.empty()) return QStringLiteral("Type a tag first.");
   try {
-    const auto list = toStd(ids);
+    std::vector<std::string> list;
+    std::unordered_set<std::string> seen;
+    for (const QString& qid : ids) {
+      const rancha::Item* item = find(qid.toStdString());
+      if (!item) continue;
+      if (item->shortcutOf) item = shortcutSource(*item);
+      if (!item) continue;
+      if (seen.insert(item->id).second) list.push_back(item->id);
+    }
     const int changed = add ? repo_->addTagMany(list, text) : repo_->removeTagMany(list, text);
     refresh();
     setStatus(add ? QStringLiteral("Tag “%1” added to %2.").arg(tag.trimmed(), plural(changed, "item", "items"))
@@ -2740,6 +2827,8 @@ QVariantList LibraryModel::tagsOf(const QStringList& ids) const {
   int total = 0;
   for (const auto& id : ids) {
     const rancha::Item* item = find(id.toStdString());
+    if (!item) continue;
+    if (item->shortcutOf) item = shortcutSource(*item);
     if (!item) continue;
     ++total;
     std::unordered_set<std::string> once;
@@ -3632,7 +3721,8 @@ void LibraryModel::ensureManagedSource(const QString& root, const QString& paren
   const QString clean = cleanFolderPath(root);
   if (clean.isEmpty()) return;
   for (SyncSource& source : syncSources_) {
-    if (source.root == clean && source.content == QLatin1String("all")) {
+    if (QDir::cleanPath(source.root).compare(clean, rancha::kWindowsPaths ? Qt::CaseInsensitive : Qt::CaseSensitive) == 0 &&
+        source.content == QLatin1String("all")) {
       if (source.parentId.isEmpty()) source.parentId = parentId;
       QString error;
       if (!saveSyncSources(&error)) qWarning("Could not save the watched folders: %s", qPrintable(error));
@@ -3659,7 +3749,7 @@ void LibraryModel::ensureManagedSource(const QString& root, const QString& paren
 }
 
 void LibraryModel::runPendingSync() {
-  if (syncRunning_ || syncPendingRoots_.isEmpty() || !repo_ || syncSources_.isEmpty()) return;
+  if (syncRunning_ || fileBusy_ || syncPendingRoots_.isEmpty() || !repo_ || syncSources_.isEmpty()) return;
   const QStringList roots = syncPendingRoots_.values();
   syncPendingRoots_.clear();
   std::vector<SyncSource> sources;
@@ -3684,11 +3774,13 @@ void LibraryModel::runPendingSync() {
   syncRunning_ = true;
   emit syncStatusChanged();
   const QString manifestsDir = QString::fromStdString(rancha::utf8Of(rancha::files::manifestsFolder(rancha::dataPaths().root)));
+  const int epoch = syncEpoch_;
   auto results = std::make_shared<std::vector<SyncScanResult>>();
-  syncPool_.start([this, sources, results, manifestsDir] {
+  syncPool_.start([this, sources, results, manifestsDir, epoch] {
     for (const SyncSource& source : sources) {
       SyncScanResult result;
       result.source = source;
+      result.epoch = epoch;
       try {
         const std::string rootPath = source.root.toStdString();
         const auto manifestPath = rancha::pathFromUtf8(
@@ -3732,14 +3824,16 @@ void LibraryModel::runPendingSync() {
 
 void LibraryModel::finishFolderSync(const std::shared_ptr<std::vector<SyncScanResult>>& results) {
   syncRunning_ = false;
-  if (!repo_) {
+  if (!repo_ || fileBusy_) {
     emit syncStatusChanged();
+    if (!fileBusy_ && !syncPendingRoots_.isEmpty() && syncTimer_) syncTimer_->start(300);
     return;
   }
   QStringList changedRoots;
   const std::int64_t now = rancha::files::nowMs();
   const QString manifestsDir = QString::fromStdString(rancha::utf8Of(rancha::files::manifestsFolder(rancha::dataPaths().root)));
   for (SyncScanResult& result : *results) {
+    if (result.epoch != syncEpoch_) continue;  // stale scan from before a file operation
     if (!result.problem.isEmpty()) {
       qWarning("Could not check the watched folder %s: %s", qPrintable(result.source.root), qPrintable(result.problem));
       addActivity(QStringLiteral("sync-error"), QStringLiteral("Could not check %1: %2").arg(result.source.root, result.problem));
@@ -4241,7 +4335,7 @@ bool LibraryModel::applyFolderSync(const SyncSource& source, const rancha::Folde
   auto duplicateOf = [&](const rancha::files::ScanEntry& se) -> bool {
     if (se.partialHash.empty()) return false;
     for (const auto& entry : otherEntries) {
-      if (entry.absolutePath == se.absolutePath) continue;
+      if (rancha::pathKey(entry.absolutePath) == rancha::pathKey(se.absolutePath)) continue;
       if (entry.info.size == se.info.size && entry.partialHash == se.partialHash) return true;
     }
     return false;
@@ -4275,7 +4369,7 @@ bool LibraryModel::applyFolderSync(const SyncSource& source, const rancha::Folde
       bool need = false;
       rancha::FileRecordUpdate update;
       update.id = item->id;
-      if (!item->target || *item->target != se.absolutePath) {
+      if (!item->target || rancha::pathKey(*item->target) != rancha::pathKey(se.absolutePath)) {
         update.target = se.absolutePath;
         need = true;
         ++movedCount;
@@ -4815,6 +4909,7 @@ QString LibraryModel::removeItems(const QStringList& ids) {
     if (!item) continue;
     bool inside = false;
     bool root = false;
+    if (item->shortcutOf) continue;
     importedFolderState(*item, &inside, &root);
     if (inside)
       return QStringLiteral("Items in an imported folder can only be deleted with DELETE.");
@@ -4826,6 +4921,7 @@ QString LibraryModel::removeItems(const QStringList& ids) {
     if (!item) continue;
     bool inside = false;
     bool root = false;
+    if (item->shortcutOf) continue;
     importedFolderState(*item, &inside, &root);
     if (root) importedRoots.push_back(id);
   }
@@ -5314,10 +5410,19 @@ void LibraryModel::rewriteManifestsForPath(const QString& oldPath, const QString
     const QFileInfoList files = dir.entryInfoList(QStringList{QStringLiteral("*.json")}, QDir::Files);
     const std::string oldStd = oldPath.toStdString();
     const std::string newStd = newPath.toStdString();
+    auto normalized = [](const std::string& p) {
+      QString clean = QDir::cleanPath(QDir::fromNativeSeparators(QString::fromStdString(p)));
+      if (rancha::kWindowsPaths) clean = clean.toLower();
+      return clean;
+    };
+    const QString oldKey = normalized(oldStd);
     const auto rewrite = [&](const std::string& path) -> std::optional<std::string> {
-      if (path == oldStd) return newStd;
-      if (!rancha::isUnderFolder(path, oldStd)) return std::nullopt;
-      return newStd + path.substr(oldStd.size());
+      const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(QString::fromStdString(path)));
+      const QString key = normalized(path);
+      if (key == oldKey) return newStd;
+      if (key.size() > oldKey.size() && key.startsWith(oldKey) && key.at(oldKey.size()) == QLatin1Char('/'))
+        return newStd + clean.mid(oldKey.size()).toStdString();
+      return std::nullopt;
     };
     for (const QFileInfo& info : files) {
       const QString oldFile = info.absoluteFilePath();
@@ -5444,73 +5549,8 @@ QString LibraryModel::renameFile(const QString& id, const QString& newNameRaw) {
 }
 
 QString LibraryModel::moveFileTo(const QString& id, const QString& destinationFolder) {
-  if (!repo_) return notOpen();
-  const rancha::Item* item = find(id.toStdString());
-  if (!item) return QStringLiteral("This item is no longer in the library.");
-  if (!item->target || item->target->empty()) return QStringLiteral("This item has no file to move.");
-  const QString oldPath = QString::fromStdString(*item->target);
-  const QString folder = QDir::cleanPath(destinationFolder);
-  if (!QDir(folder).exists()) return QStringLiteral("The destination folder does not exist.");
-  const QString name = QFileInfo(oldPath).fileName();
-  QString newPath = QDir::cleanPath(folder + QLatin1Char('/') + name);
-  if (newPath == oldPath) return QStringLiteral("The file is already in that folder.");
-  if (QFileInfo::exists(newPath) && rancha::pathKey(newPath.toStdString()) != rancha::pathKey(oldPath.toStdString()))
-    newPath = QString::fromStdString(rancha::utf8Of(rancha::files::uniqueDestination(
-        rancha::pathFromUtf8(folder.toStdString()), name.toStdString(), QFileInfo(oldPath).isDir())));
-  std::string moveError;
-  if (!rancha::files::movePath(rancha::pathFromUtf8(oldPath.toStdString()), rancha::pathFromUtf8(newPath.toStdString()),
-                               &moveError))
-    return QStringLiteral("Could not move the file: %1").arg(QString::fromStdString(moveError));
-  const std::string oldStd = oldPath.toStdString();
-  const std::string newStd = newPath.toStdString();
-  const QString oldScanName = QString::fromStdString(rancha::nameFromPath(oldStd, QFileInfo(oldPath).isDir()));
-  const bool autoName = QString::fromStdString(item->name) == oldScanName;
-  const QString newScanName = QString::fromStdString(rancha::nameFromPath(newStd, QFileInfo(newPath).isDir()));
-  std::vector<rancha::FileRecordUpdate> updates;
-  QJsonArray undoEntries;
-  for (const rancha::Item& candidate : items_) {
-    if (!candidate.target || candidate.target->empty()) continue;
-    const std::string& target = *candidate.target;
-    std::string nextTarget;
-    if (target == oldStd) nextTarget = newStd;
-    else if (rancha::isUnderFolder(target, oldStd)) nextTarget = newStd + target.substr(oldStd.size());
-    else continue;
-    rancha::FileRecordUpdate update;
-    update.id = candidate.id;
-    update.target = nextTarget;
-    if (candidate.id == item->id && autoName && newScanName != oldScanName) update.name = newScanName.toStdString();
-    update.fileState = "available";
-    update.missingSince = 0;
-    updates.push_back(update);
-    QJsonObject undo;
-    undo[QStringLiteral("id")] = QString::fromStdString(candidate.id);
-    undo[QStringLiteral("from")] = QString::fromStdString(target);
-    undo[QStringLiteral("to")] = QString::fromStdString(nextTarget);
-    if (candidate.id == item->id) {
-      undo[QStringLiteral("oldName")] = QString::fromStdString(candidate.name);
-      undo[QStringLiteral("newName")] = (autoName && newScanName != oldScanName) ? newScanName : QString::fromStdString(candidate.name);
-    }
-    undoEntries.append(undo);
-  }
-  try {
-    repo_->updateFileRecords(updates);
-  } catch (const std::exception& error) {
-    std::string rollbackError;
-    rancha::files::movePath(rancha::pathFromUtf8(newStd), rancha::pathFromUtf8(oldStd), &rollbackError);
-    return QString::fromUtf8(error.what());
-  }
-  rewriteManifestsForPath(oldPath, newPath, (autoName && newScanName != oldScanName) ? newScanName : QString());
-  QJsonObject operation;
-  operation[QStringLiteral("type")] = QStringLiteral("move");
-  operation[QStringLiteral("label")] = QStringLiteral("Move “%1”").arg(name);
-  operation[QStringLiteral("entries")] = undoEntries;
-  operation[QStringLiteral("at")] = static_cast<double>(QDateTime::currentMSecsSinceEpoch());
-  pushUndo(operation);
-  refresh();
-  if (SongListModel* songs = SongListModel::instance()) songs->reload();
-  setStatus(QStringLiteral("Moved “%1” to %2.").arg(name, QDir(folder).dirName()));
-  addActivity(QStringLiteral("move"), QStringLiteral("Moved “%1” to %2").arg(name, folder));
-  return {};
+  return moveCopyAsync(QStringList{id}, QString(), destinationFolder, false,
+                       QStringLiteral("move-") + QUuid::createUuid().toString(QUuid::WithoutBraces));
 }
 
 QString LibraryModel::undoFileOperation() {

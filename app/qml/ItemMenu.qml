@@ -8,12 +8,12 @@ import Rancha
 RMenu {
   id: root
   signal editRequested(string id)
-  signal moveRequested(var ids)
-  signal copyRequested(var ids)
+  signal moveRequested(var ids)        // physical move on disk
+  signal copyRequested(var ids)        // physical copy on disk
+  signal shortcutRequested(var ids)    // library-only pin to a collection
   signal removeRequested(var ids)
   signal deleteRequested(var ids)
   signal renameFileRequested(string id)
-  signal moveFileRequested(string id)
   signal tagRequested(var ids, string mode)
   signal groupTagRequested(var ids, string folderId)
   signal launchRequested(string id)
@@ -41,6 +41,20 @@ RMenu {
     const list = []
     const removable = item.removable === true
     const fileBacked = item.fileBacked === true
+    const isShortcut = item.isShortcut === true
+    if (isShortcut) {
+      // A shortcut is only a pin in Rancha: it points at its original item, never moves/copies/deletes files.
+      list.push({ label: "Go to original", icon: "pin", tone: "shortcut", run: () => LibraryModel.showInFolder(item.id) })
+      if (item.target !== "" && !item.missing)
+        list.push({ label: "Show in file manager", run: () => LibraryModel.revealInFileManager(item.id) })
+      list.push({
+        label: item.isFavorite ? "Remove from favorites" : "Add to favorites",
+        run: () => LibraryModel.toggleFavoriteById(item.id)
+      })
+      list.push(separator)
+      list.push({ label: "Remove shortcut", icon: "eyeOff", tone: "remove", run: () => root.removeRequested([item.id]) })
+      return list
+    }
     if (item.isFolder) list.push({ label: "Open", run: () => LibraryModel.open(item.id) })
     else {
       if (item.storeNotInstalled) list.push({
@@ -63,10 +77,8 @@ RMenu {
     }
     if (LibraryModel.flat) list.push({ label: "Show in its folder", run: () => LibraryModel.showInFolder(item.id) })
     list.push({ label: "Edit…", run: () => root.editRequested(item.id) })
-    if (!item.protected && fileBacked && (item.target || "") !== "" && !item.missing) {
+    if (!item.protected && fileBacked && (item.target || "") !== "" && !item.missing)
       list.push({ label: "Rename file…", icon: "edit", run: () => root.renameFileRequested(item.id) })
-      list.push({ label: "Move file to…", icon: "folder", run: () => root.moveFileRequested(item.id) })
-    }
     if (!item.isFolder && MetadataBridge.sources(String(item.kind || "")).length > 0)
       list.push({ label: "Fetch metadata", run: () => root.fetchMetadataRequested([item.id]) })
     if (!item.isFolder) {
@@ -81,8 +93,16 @@ RMenu {
       label: item.isFavorite ? "Remove from favorites" : "Add to favorites",
       run: () => LibraryModel.setFavorites([item.id], !item.isFavorite)
     })
-    if (!item.protected) list.push({ label: "Move to…", run: () => root.moveRequested([item.id]) })
-    if (!item.protected) list.push({ label: "Copy to…", run: () => root.copyRequested([item.id]) })
+    // Physical file operations: the real file/folder is moved or copied on disk.
+    const canDisk = !item.protected && !item.missing && !item.storeNotInstalled
+      && (item.isFolder || (item.target || "") !== "")
+    if (canDisk) {
+      list.push({ label: "Move on disk…", icon: "folder", hint: "file", run: () => root.moveRequested([item.id]) })
+      list.push({ label: "Copy on disk…", icon: "folder", hint: "file", run: () => root.copyRequested([item.id]) })
+    }
+    // Library-only pin: nothing is copied or moved on disk.
+    if (!item.protected)
+      list.push({ label: "Add shortcut to collection…", icon: "pin", tone: "shortcut", hint: "no copy", run: () => root.shortcutRequested([item.id]) })
     if (!item.protected && !item.isFolder && item.kind === "launchable" && (item.target || "") !== "")
       list.push({ label: "Hide", run: () => root.hideRequested([item.id]) })
     list.push({ label: LibraryModel.markLabel(item.kind, item.isDone), run: () => LibraryModel.setDone([item.id], !item.isDone) })
@@ -108,11 +128,20 @@ RMenu {
     const info = LibraryModel.selectionInfo()
     const hideable = ids.filter(id => {
       const item = LibraryModel.itemById(id)
-      return !item.protected && !item.isFolder && item.kind === "launchable" && (item.target || "") !== ""
+      return !item.protected && !item.isShortcut && !item.isFolder && item.kind === "launchable" && (item.target || "") !== ""
     })
     const fetchable = ids.filter(id => {
       const item = LibraryModel.itemById(id)
-      return item.id && !item.isFolder && MetadataBridge.sources(String(item.kind || "")).length > 0
+      return item.id && !item.isShortcut && !item.isFolder && MetadataBridge.sources(String(item.kind || "")).length > 0
+    })
+    const diskIds = ids.filter(id => {
+      const item = LibraryModel.itemById(id)
+      return item.id && !item.protected && !item.isShortcut && !item.missing && !item.storeNotInstalled
+        && (item.isFolder || (item.target || "") !== "")
+    })
+    const shortcutIds = ids.filter(id => {
+      const item = LibraryModel.itemById(id)
+      return item.id && !item.protected && !item.isShortcut
     })
     // Folder tags are per folder: a mixed selection only offers the items that share the first folder.
     let tagFolder = ""
@@ -135,11 +164,15 @@ RMenu {
     )
     if (fetchable.length > 0)
       list.push({ label: "Fetch metadata", run: () => root.fetchMetadataRequested(fetchable) })
-    list.push(
-      { label: "Move to…", run: () => root.moveRequested(ids) },
-      { label: "Copy to…", run: () => root.copyRequested(ids) },
-      separator
-    )
+    if (diskIds.length > 0) {
+      list.push(
+        { label: "Move on disk…", icon: "folder", hint: "file", run: () => root.moveRequested(diskIds) },
+        { label: "Copy on disk…", icon: "folder", hint: "file", run: () => root.copyRequested(diskIds) }
+      )
+    }
+    if (shortcutIds.length > 0)
+      list.push({ label: "Add shortcut to collection…", icon: "pin", tone: "shortcut", hint: "no copy", run: () => root.shortcutRequested(shortcutIds) })
+    list.push(separator)
     if (hideable.length > 0)
       list.push({ label: hideable.length === 1 ? "Hide" : "Hide " + hideable.length + " games", run: () => root.hideRequested(hideable) })
     const removable = info.removable || []

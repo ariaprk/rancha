@@ -17,12 +17,12 @@ MenuItem {
   property bool showCheck: false
   property bool on: false
   property string iconName: ""
-  property string tone: ""   // "" | "remove" (orange) | "danger" (red)
+  property string tone: ""   // "" | "remove" (orange) | "danger" (red) | "shortcut" (accent)
   // Every chosen row clicks like a button; a "danger" row sounds like a delete. "" = silent.
   property string sound: danger ? "delete" : "tap"
   onTriggered: if (control.sound !== "") SoundBridge.play(control.sound)
 
-  readonly property color dangerColor: tone === "remove" || tone === "orange" ? "#ffa64d" : "#ff7b7b"
+  readonly property color dangerColor: tone === "shortcut" ? ThemeBridge.tint : tone === "remove" || tone === "orange" ? "#ffa64d" : "#ff7b7b"
   readonly property bool isDangerTone: tone !== "" || danger
 
   leftPadding: separator ? 6 : 12

@@ -35,6 +35,7 @@ struct Item {
   int sortOrder = 0;           // the user's own order ("custom" sorting)
   std::int64_t createdAt = 0;  // milliseconds since 1970
   std::optional<std::int64_t> lastOpenedAt;
+  std::optional<std::string> shortcutOf;  // for a collection shortcut: the original item id
 };
 
 }  // namespace rancha

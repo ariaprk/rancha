@@ -409,6 +409,7 @@ Item {
         missingRed: true
         storeNotInstalled: false
         isRunning: false
+        isShortcut: false
         onActivated: lib.songActivated(gridItem.index)
         onClicked: (ctrl, shift) => lib.selectIndex(gridItem.index,
                         (ctrl ? Qt.ControlModifier : 0) | (shift ? Qt.ShiftModifier : 0))

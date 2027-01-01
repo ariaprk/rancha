@@ -173,6 +173,34 @@ void testImportTree(ItemRepository& repo) {
   CHECK(repo.countItems() == before);  // nothing was added
 }
 
+void testShortcuts(ItemRepository& repo) {
+  const Item from = repo.createItem(make("Anime", ItemKind::Collection));
+  const Item to = repo.createItem(make("Romance", ItemKind::Collection));
+  const Item source = repo.createItem(make("Show", ItemKind::Video, from.id, std::string("/anime/show.mkv")));
+  NewItem pin = make("Show", ItemKind::Video, to.id);
+  pin.shortcutOf = source.id;
+  const Item shortcut = repo.createItem(pin);
+  CHECK(shortcut.shortcutOf == source.id);
+  CHECK(shortcut.target == std::nullopt);  // a shortcut stores only the link, never a copied file
+  CHECK(shortcut.parentId == to.id);
+  // Duplicate pins in the same collection and chains of shortcuts are refused.
+  CHECK(throws([&] { repo.createItem(pin); }, "already has a shortcut"));
+  NewItem chain = make("Chain", ItemKind::Video, to.id);
+  chain.shortcutOf = shortcut.id;
+  CHECK(throws([&] { repo.createItem(chain); }, "cannot point at another shortcut"));
+  NewItem missing = make("Ghost", ItemKind::Video, to.id);
+  missing.shortcutOf = "does-not-exist";
+  CHECK(throws([&] { repo.createItem(missing); }, "original item no longer exists"));
+  // Another collection may pin the same source.
+  const Item other = repo.createItem(make("Favorites", ItemKind::Collection));
+  pin.parentId = other.id;
+  CHECK(repo.createItem(pin).shortcutOf == source.id);
+  // Deleting the original drops its pins everywhere.
+  CHECK(repo.deleteMany({source.id}).deleted == 1);
+  CHECK(!repo.getItem(shortcut.id));
+  CHECK(repo.getItem(source.id) == std::nullopt);
+}
+
 void testReading(ItemRepository& repo) {
   const Item book = repo.createItem(make("Book", ItemKind::Readable, std::string("reading"), std::string("/b.cbz")));
   CHECK(!repo.getReadingState(book.id));
@@ -265,6 +293,7 @@ void testItemRepository() {
     testUpdate(repo);
     testDeleteAndMove(repo);
     testImportTree(repo);
+    testShortcuts(repo);
     testReading(repo);
     testBulk(repo);
     testBulkDelete(repo);
@@ -272,14 +301,22 @@ void testItemRepository() {
     const auto before = repo.countItems();
     CHECK(throws([&] { repo.deleteMany({"music"}); }, "cannot be deleted"));
     CHECK(repo.countItems() == before);
+    // Stale pins (their original is already gone) are pruned on load.
+    const Item brief = repo.createItem(make("Temp", ItemKind::Collection));
+    // createItem validates the source, so make a dangling row directly to simulate an old library file.
+    db.exec("INSERT INTO items (id, parent_id, kind, name, created_at, updated_at, shortcut_of) "
+            "VALUES ('stale-pin', '" + brief.id + "', 'video', 'Stale', 1, 1, 'missing-source')");
+    CHECK(repo.pruneShortcuts() == 1);
+    CHECK(!repo.getItem("stale-pin"));
     // Backup copy.
+    const auto finalCount = repo.countItems();
     const auto copy = folder / "copy.db";
     repo.snapshotTo(copy.string());
     CHECK(fs::exists(copy));
     {
       Database other(copy);
       ItemRepository second(other);
-      CHECK(second.countItems() == before);
+      CHECK(second.countItems() == finalCount);
     }
   }
   fs::remove_all(folder);

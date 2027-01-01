@@ -23,6 +23,7 @@ Item {
   property bool missingRed: false  // music: a missing song's name is red (it cannot be played)
   required property bool storeNotInstalled  // owned in a connected store but not installed yet
   required property bool isRunning  // started by Rancha and still running
+  required property bool isShortcut  // a pin in a collection pointing at its original item
   property bool compact: false
   // drag-to-reorder (set by Main.qml): a card is being dragged; this is the place it came from; this folder will take it
   property bool reordering: false
@@ -229,6 +230,36 @@ Item {
       }
     }
 
+    Rectangle {  // "Shortcut": a pin in a collection, pointing at its original item in Rancha
+      visible: root.isShortcut
+      anchors.right: cover.right
+      anchors.bottom: cover.bottom
+      anchors.margins: 8
+      width: shortcutRow.implicitWidth + 16
+      height: 22
+      radius: height / 2
+      color: ThemeBridge.tint
+      Row {
+        id: shortcutRow
+        anchors.centerIn: parent
+        spacing: 5
+        Icon {
+          anchors.verticalCenter: parent.verticalCenter
+          name: "pin"
+          size: 12
+          color: ThemeBridge.tintInk
+        }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          text: "SHORTCUT"
+          color: ThemeBridge.tintInk
+          font.pixelSize: 10
+          font.weight: Font.Bold
+          font.letterSpacing: 0.6
+        }
+      }
+    }
+
     Rectangle {  // "Playing": the game is running (green, like the ring around the cover)
       visible: root.isRunning
       anchors.left: cover.left
@@ -377,10 +408,10 @@ Item {
         if (event.button === Qt.RightButton) { root.menuRequested(); return }
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
-        if (root.isFolder && !ctrl && !shift) root.activated()
+        if ((root.isFolder || root.isShortcut) && !ctrl && !shift) root.activated()
         else root.clicked(ctrl, shift)
       }
-      onDoubleClicked: (event) => { if (event.button === Qt.LeftButton && !root.isFolder) root.activated() }
+      onDoubleClicked: (event) => { if (event.button === Qt.LeftButton && !root.isFolder && !root.isShortcut) root.activated() }
     }
   }
 }

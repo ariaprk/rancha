@@ -679,8 +679,22 @@ std::optional<std::filesystem::path> TrashStore::restore(const std::string& entr
       target = uniqueDestination(target.parent_path(), utf8Of(target.filename()), found->isDirectory);
     if (!movePath(stored, target, error)) return std::nullopt;
   }
+  const TrashEntry backup = *found;
+  const std::size_t index = static_cast<std::size_t>(found - entries_.begin());
   entries_.erase(found);
-  save();
+  std::string saveError;
+  if (!save(&saveError)) {
+    // The file is back in place, but the index could not be updated. Put the file back in the Trash
+    // so the on-disk index and the files stay in sync.
+    if (!backup.storedPath.empty()) {
+      const fs::path stored = storedAbsolute(backup);
+      std::string rollbackError;
+      movePath(target, stored, &rollbackError);
+    }
+    entries_.insert(entries_.begin() + static_cast<std::ptrdiff_t>(index), backup);
+    if (error) *error = "Could not update the Trash list: " + saveError;
+    return std::nullopt;
+  }
   return target;
 }
 
@@ -689,21 +703,35 @@ TrashPurgeResult TrashStore::purgeExpired(std::int64_t now) {
   TrashPurgeResult result;
   std::vector<TrashEntry> kept;
   bool changed = false;
-  for (const TrashEntry& entry : entries_) {
+  for (TrashEntry entry : entries_) {
     const std::int64_t expires = entry.expiresAt > 0 ? entry.expiresAt : entry.deletedAt + kTrashRetentionMs;
     if (expires <= now) {
       std::error_code ec;
       if (!entry.storedPath.empty()) fs::remove_all(storedAbsolute(entry), ec);
+      if (ec) {
+        // Keep entries whose files could not be removed (in use, read-only, drive disconnected, ...)
+        // so a later pass can retry instead of losing track of the files.
+        result.failed += 1;
+        if (result.error.empty()) result.error = ec.message();
+        kept.push_back(std::move(entry));
+        continue;
+      }
       result.entries += 1;
       result.bytes += static_cast<std::uint64_t>(std::max<std::int64_t>(0, entry.sizeBytes));
       changed = true;
     } else {
-      kept.push_back(entry);
+      kept.push_back(std::move(entry));
     }
   }
   if (changed) {
     entries_ = std::move(kept);
-    save();
+    std::string saveError;
+    if (!save(&saveError)) {
+      result.error = result.error.empty() ? "Could not update the Trash list: " + saveError
+                                          : result.error + "; could not update the Trash list: " + saveError;
+      // Reload the index so memory matches what is on disk.
+      load();
+    }
   }
   return result;
 }
@@ -711,14 +739,30 @@ TrashPurgeResult TrashStore::purgeExpired(std::int64_t now) {
 TrashPurgeResult TrashStore::emptyAll() {
   if (!loaded_) load();
   TrashPurgeResult result;
-  for (const TrashEntry& entry : entries_) {
+  std::vector<TrashEntry> kept;
+  bool changed = false;
+  for (TrashEntry entry : entries_) {
     std::error_code ec;
     if (!entry.storedPath.empty()) fs::remove_all(storedAbsolute(entry), ec);
+    if (ec) {
+      result.failed += 1;
+      if (result.error.empty()) result.error = ec.message();
+      kept.push_back(std::move(entry));
+      continue;
+    }
     result.entries += 1;
     result.bytes += static_cast<std::uint64_t>(std::max<std::int64_t>(0, entry.sizeBytes));
+    changed = true;
   }
-  entries_.clear();
-  save();
+  if (changed) {
+    entries_ = std::move(kept);
+    std::string saveError;
+    if (!save(&saveError)) {
+      result.error = result.error.empty() ? "Could not update the Trash list: " + saveError
+                                          : result.error + "; could not update the Trash list: " + saveError;
+      load();
+    }
+  }
   return result;
 }
 
@@ -729,9 +773,15 @@ bool TrashStore::removeEntry(const std::string& entryId, bool deleteFiles) {
   if (deleteFiles) {
     std::error_code ec;
     if (!found->storedPath.empty()) fs::remove_all(storedAbsolute(*found), ec);
+    if (ec) return false;
   }
+  const TrashEntry backup = *found;
+  const std::size_t index = static_cast<std::size_t>(found - entries_.begin());
   entries_.erase(found);
-  save();
+  if (!save()) {
+    entries_.insert(entries_.begin() + static_cast<std::ptrdiff_t>(index), backup);
+    return false;
+  }
   return true;
 }
 
@@ -740,10 +790,16 @@ TrashPurgeResult TrashStore::dropEntry(const std::string& entryId) {
   if (!loaded_) load();
   const auto found = std::find_if(entries_.begin(), entries_.end(), [&](const TrashEntry& entry) { return entry.id == entryId; });
   if (found == entries_.end()) return result;
-  result.entries = 1;
-  result.bytes = static_cast<std::uint64_t>(std::max<std::int64_t>(0, found->sizeBytes));
+  const TrashEntry backup = *found;
+  const std::size_t index = static_cast<std::size_t>(found - entries_.begin());
   entries_.erase(found);
-  save();
+  if (!save(&result.error)) {
+    entries_.insert(entries_.begin() + static_cast<std::ptrdiff_t>(index), backup);
+    result.failed = 1;
+    return result;
+  }
+  result.entries = 1;
+  result.bytes = static_cast<std::uint64_t>(std::max<std::int64_t>(0, backup.sizeBytes));
   return result;
 }
 

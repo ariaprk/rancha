@@ -21,7 +21,7 @@ namespace {
 
 constexpr const char* kBackupMark = "backup";
 constexpr const char* kPending = "restore-pending";
-constexpr int kLatestDbVersion = 11;  // rancha::db::kLatestVersion, duplicated to avoid a core<->db coupling cycle
+constexpr int kLatestDbVersion = 13;  // rancha::db::kLatestVersion, duplicated to avoid a core<->db coupling cycle
 
 std::string pad2(int n) {
   char buf[12];  // room for any int, so GCC's -Wformat-truncation stays quiet

@@ -73,7 +73,7 @@ void testNewLibrary() {
   const auto file = folder / "library.db";
   {
     Database db(file);
-    CHECK(db.version() == 12);
+    CHECK(db.version() == 13);
     CHECK(number(db, "SELECT COUNT(*) FROM items") == 5);
     CHECK(word(db, "SELECT group_concat(id, ',') FROM (SELECT id FROM items ORDER BY sort_order)") ==
           "games,reading,video,apps,music");
@@ -81,8 +81,8 @@ void testNewLibrary() {
     CHECK(number(db, "SELECT hue FROM items WHERE id = 'music'") == 120);
     CHECK(word(db, "PRAGMA journal_mode") == "wal");
     CHECK(number(db, "PRAGMA foreign_keys") == 1);
-    // Every column of v12 exists (is_game was dropped again by v7).
-    CHECK(number(db, "SELECT COUNT(*) FROM pragma_table_info('items')") == 21);
+    // Every column of v13 exists (is_game was dropped again by v7).
+    CHECK(number(db, "SELECT COUNT(*) FROM pragma_table_info('items')") == 22);
     CHECK(number(db, "SELECT COUNT(*) FROM pragma_table_info('items') WHERE name = 'is_game'") == 0);
     CHECK(number(db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_items_parent%'") == 2);
     // The new kind is accepted, an unknown kind is not.
@@ -134,20 +134,20 @@ void testRenamedSectionIsKept() {
 void testNewerLibraryIsRefused() {
   const auto folder = freshFolder();
   const auto file = folder / "library.db";
-  rawLibrary(file, "CREATE TABLE t (x); PRAGMA user_version = 13;");
+  rawLibrary(file, "CREATE TABLE t (x); PRAGMA user_version = 14;");
   CHECK(throws(file));
   try {
     Database db(file);
   } catch (const rancha::db::Error& error) {
-    CHECK(std::string(error.what()).find("newer version of the app (database version 13)") != std::string::npos);
+    CHECK(std::string(error.what()).find("newer version of the app (database version 14)") != std::string::npos);
   }
-  // Nothing was changed: the file still says 12 and has no items table.
+  // Nothing was changed: the file still says 14 and has no items table.
   sqlite3* raw = nullptr;
   sqlite3_open(file.string().c_str(), &raw);
   sqlite3_stmt* stmt = nullptr;
   sqlite3_prepare_v2(raw, "PRAGMA user_version", -1, &stmt, nullptr);
   sqlite3_step(stmt);
-  CHECK(sqlite3_column_int(stmt, 0) == 13);
+  CHECK(sqlite3_column_int(stmt, 0) == 14);
   sqlite3_finalize(stmt);
   sqlite3_close(raw);
   CHECK(!fs::exists(folder / "backups"));
@@ -171,7 +171,7 @@ void testUpgradeFromV1() {
   rawLibrary(file, sql.c_str());
   {
     Database db(file);
-    CHECK(db.version() == 12);
+    CHECK(db.version() == 13);
     // v8: folders first, then by the old sort_order.
     CHECK(word(db, "SELECT group_concat(id, ',') FROM (SELECT id FROM items WHERE parent_id = 'games' ORDER BY sort_order)") ==
           "f,a,b,pixel-forge");
@@ -212,7 +212,7 @@ void testUpgradeFromV9() {
   rawLibrary(file, sql.c_str());
   {
     Database db(file);
-    CHECK(db.version() == 12);
+    CHECK(db.version() == 13);
     // v10: only the last "|" of a comic's location becomes U+001F; other kinds are untouched.
     CHECK(word(db, "SELECT target FROM items WHERE id = 'c1'") == std::string("C:\\Comics\\A.cbz\x1f") + "Chapter 2");
     CHECK(word(db, "SELECT target FROM items WHERE id = 'c2'") == std::string("D:\\x|y\x1f") + "ch");

@@ -76,4 +76,40 @@ Item {
     color: root.color
     rotation: -45
   }
+  Canvas {  // "pin": a map pin drawn here because the atlas has no pin cell
+    id: pinCanvas
+    anchors.fill: parent
+    visible: root.name === "pin"
+    antialiasing: true
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
+    onPaint: {
+      const ctx = getContext("2d")
+      ctx.clearRect(0, 0, width, height)
+      const s = Math.min(width, height) / 24
+      ctx.save()
+      ctx.scale(s, s)
+      ctx.lineWidth = 2
+      ctx.lineJoin = "round"
+      ctx.lineCap = "round"
+      ctx.strokeStyle = root.color.toString()
+      ctx.fillStyle = root.color.toString()
+      ctx.beginPath()
+      ctx.moveTo(12, 21.2)
+      ctx.bezierCurveTo(10.2, 18.8, 5, 13.7, 5, 9.4)
+      ctx.bezierCurveTo(5, 5.7, 8.1, 2.8, 12, 2.8)
+      ctx.bezierCurveTo(15.9, 2.8, 19, 5.7, 19, 9.4)
+      ctx.bezierCurveTo(19, 13.7, 13.8, 18.8, 12, 21.2)
+      ctx.closePath()
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(12, 9.4, 2.7, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+    Connections {
+      target: root
+      function onColorChanged() { pinCanvas.requestPaint() }
+    }
+  }
 }

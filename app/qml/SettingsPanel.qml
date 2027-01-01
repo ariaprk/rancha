@@ -37,6 +37,29 @@ Popup {
 
   property string tab: "appearance"
   property bool miniPlayerOn: false  // Main: the mini player stays in the title bar while Settings is open
+  property string undoToken: ""
+  property string trashToken: ""
+  property string trashPendingName: ""
+  function makeFileToken(prefix) { return prefix + "-" + Date.now() + "-" + Math.floor(Math.random() * 1000000) }
+  Connections {
+    target: LibraryModel
+    function onFileOperationFinished(token, operation, ok, error, result) {
+      if (token === root.undoToken) {
+        root.undoToken = ""
+        if (!ok) LibraryModel.showStatus(error)
+      }
+      if (token === root.trashToken) {
+        root.trashToken = ""
+        if (!ok) {
+          trashTab.message = error
+          LibraryModel.showStatus(error)
+        } else if (operation === "restore") {
+          trashTab.message = root.trashPendingName !== "" ? "Restored “" + root.trashPendingName + "”." : "Restored from Trash."
+        }
+        root.trashPendingName = ""
+      }
+    }
+  }
   function pickTab(id: string) {
     if (root.tab !== id) SoundBridge.play("tap")
     root.tab = id
@@ -1934,10 +1957,16 @@ Popup {
                   RButton {
                     visible: LibraryModel.canUndoFileOperation
                     icon: "refresh"
-                    text: "Undo"
+                    text: root.undoToken !== "" ? "Undoing…" : "Undo"
+                    enabled: !LibraryModel.fileBusy && root.undoToken === ""
                     onClicked: {
-                      const problem = LibraryModel.undoFileOperation()
-                      if (problem !== "") LibraryModel.showStatus(problem)
+                      const token = root.makeFileToken("undo")
+                      root.undoToken = token
+                      const problem = LibraryModel.undoFileOperationAsync(token)
+                      if (problem !== "") {
+                        root.undoToken = ""
+                        LibraryModel.showStatus(problem)
+                      }
                     }
                   }
                   RButton {
@@ -1946,6 +1975,14 @@ Popup {
                     enabled: !LibraryModel.syncRunning
                     onClicked: LibraryModel.rescanAddedFolders()
                   }
+                }
+                Text {
+                  visible: LibraryModel.fileBusy && root.undoToken !== ""
+                  Layout.fillWidth: true
+                  text: LibraryModel.fileBusyText
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 12
+                  elide: Text.ElideRight
                 }
                 Text {
                   visible: LibraryModel.canUndoFileOperation && LibraryModel.undoLabel !== ""
@@ -2051,7 +2088,7 @@ Popup {
               spacing: 20
               property bool confirming: false
               property string message: ""
-              onVisibleChanged: if (visible) { message = ""; LibraryModel.purgeTrash() }
+              onVisibleChanged: if (visible) { message = ""; LibraryModel.purgeTrashAsync(root.makeFileToken("purge")) }
               SettingsCard {
                 title: "Trash"
                 note: "Items removed with DELETE are moved to a hidden .trash folder inside Rancha and kept for 30 days. After that they are permanently deleted. You can restore one any time, or empty the Trash earlier."
@@ -2068,9 +2105,9 @@ Popup {
                   }
                   RButton {
                     icon: "trash"
-                    text: "Empty Trash"
+                    text: root.trashToken !== "" && LibraryModel.fileBusy ? "Working…" : "Empty Trash"
                     danger: true
-                    enabled: LibraryModel.trashCount > 0
+                    enabled: LibraryModel.trashCount > 0 && !LibraryModel.fileBusy && root.trashToken === ""
                     onClicked: trashTab.confirming = true
                   }
                 }
@@ -2091,12 +2128,27 @@ Popup {
                   RButton {
                     text: "Delete permanently"
                     danger: true
+                    enabled: !LibraryModel.fileBusy && root.trashToken === ""
                     onClicked: {
                       trashTab.confirming = false
-                      const problem = LibraryModel.emptyTrash()
-                      if (problem !== "") LibraryModel.showStatus(problem)
+                      const token = root.makeFileToken("empty")
+                      root.trashToken = token
+                      const problem = LibraryModel.emptyTrashAsync(token)
+                      if (problem !== "") {
+                        root.trashToken = ""
+                        trashTab.message = problem
+                        LibraryModel.showStatus(problem)
+                      }
                     }
                   }
+                }
+                Text {
+                  visible: LibraryModel.fileBusy
+                  Layout.fillWidth: true
+                  text: LibraryModel.fileBusyText
+                  color: ThemeBridge.textDim
+                  font.pixelSize: 12
+                  elide: Text.ElideRight
                 }
                 Note { visible: trashTab.message !== ""; text: trashTab.message }
               }
@@ -2140,13 +2192,17 @@ Popup {
                       RButton {
                         small: true
                         text: "Restore"
+                        enabled: !LibraryModel.fileBusy && root.trashToken === ""
                         onClicked: {
-                          const problem = LibraryModel.restoreTrash(modelData.id)
+                          const token = root.makeFileToken("restore")
+                          root.trashToken = token
+                          root.trashPendingName = modelData.name
+                          const problem = LibraryModel.restoreTrashAsync(modelData.id, token)
                           if (problem !== "") {
+                            root.trashToken = ""
+                            root.trashPendingName = ""
                             trashTab.message = problem
                             LibraryModel.showStatus(problem)
-                          } else {
-                            trashTab.message = "Restored “" + modelData.name + "”."
                           }
                         }
                       }

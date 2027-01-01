@@ -94,6 +94,8 @@ class LibraryModel : public QAbstractListModel {
   Q_PROPERTY(QVariantList activityLogList READ activityLogList NOTIFY activityLogChanged)
   Q_PROPERTY(bool canUndoFileOperation READ canUndoFileOperation NOTIFY fileUndoChanged)
   Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY fileUndoChanged)
+  Q_PROPERTY(bool fileBusy READ fileBusy NOTIFY fileBusyChanged)
+  Q_PROPERTY(QString fileBusyText READ fileBusyText NOTIFY fileBusyChanged)
 
  public:
   enum Roles {
@@ -121,7 +123,8 @@ class LibraryModel : public QAbstractListModel {
     StoreRole,             // "Steam" / "Epic Games" for games recognized by GameStoresBridge
     StoreNotInstalledRole, // owned in a connected store but not installed (shown faded)
     RunningRole,           // started by Rancha and still running (shown with a green "Playing" mark)
-    GroupKeyRole           // store group key while the Games section is grouped ("" otherwise)
+    GroupKeyRole,          // store group key while the Games section is grouped ("" otherwise)
+    ShortcutRole           // a pin in a collection that points at an original item
   };
   explicit LibraryModel(QObject* parent = nullptr);
   ~LibraryModel() override;
@@ -165,6 +168,8 @@ class LibraryModel : public QAbstractListModel {
   BackupBridge* backup() const { return backup_; }
   ReaderBridge* reader() const { return reader_; }
   QString status() const { return status_; }
+  bool fileBusy() const { return fileBusy_; }
+  QString fileBusyText() const { return fileBusyText_; }
   bool canAdd() const { return viewType_ == rancha::ViewType::Folder; }
   QString folderName() const;
   int selectedCount() const { return static_cast<int>(selectedIds().size()); }
@@ -271,9 +276,21 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE QString relocate(const QString& id, const QUrl& url);
 
   // ---- organizing (one or many ids)
-  Q_INVOKABLE QVariantList moveTargets(const QStringList& ids) const;  // [{id ("" = Home), name, depth, current}]
+  Q_INVOKABLE QVariantList moveTargets(const QStringList& ids) const;  // disk-backed destinations only
+  Q_INVOKABLE QVariantList shortcutTargets(const QStringList& ids) const;  // collections a pin can be added to
+  Q_INVOKABLE QVariantMap addShortcuts(const QStringList& ids, const QString& collectionId);
   Q_INVOKABLE QString moveItems(const QStringList& ids, const QString& parentId);
   Q_INVOKABLE QString copyItems(const QStringList& ids, const QString& parentId);
+  // Background file operations (never block the GUI thread on a slow drive). Return "" when started, or an error.
+  Q_INVOKABLE QString deleteFilesAsync(const QStringList& ids, const QString& token);
+  Q_INVOKABLE QString previewDeleteAsync(const QStringList& ids, const QString& token);
+  Q_INVOKABLE QString restoreTrashAsync(const QString& entryId, const QString& token);
+  Q_INVOKABLE QString emptyTrashAsync(const QString& token);
+  Q_INVOKABLE void purgeTrashAsync(const QString& token);
+  Q_INVOKABLE QString renameFileAsync(const QString& id, const QString& newName, const QString& token);
+  Q_INVOKABLE QString moveCopyAsync(const QStringList& ids, const QString& targetCollection, const QString& folder,
+                                    bool copy, const QString& token);
+  Q_INVOKABLE QString undoFileOperationAsync(const QString& token);
   // Hide games/apps from the library (and keep store rescans from adding them again); the hidden list can show
   // them again. `hideItems` takes item ids and returns "" or the error text; `unhideItems` takes hidden keys.
   Q_INVOKABLE QString hideItems(const QStringList& ids);
@@ -380,6 +397,11 @@ class LibraryModel : public QAbstractListModel {
   void syncStatusChanged();
   void activityLogChanged();
   void fileUndoChanged();
+  void fileBusyChanged();
+  void fileOperationStarted(const QString& token, const QString& operation, const QString& label);
+  void fileOperationProgress(const QString& token, const QString& text, double fraction);
+  void fileOperationFinished(const QString& token, const QString& operation, bool ok, const QString& error,
+                             const QVariantMap& result);
   void runningChanged();  // a game started or closed
   void bigPictureChanged();  // a favorite or another field Big Picture shows changed
   void foldersToScan(const QStringList& paths);  // dropped or picked folders: ask what they hold first
@@ -422,11 +444,17 @@ class LibraryModel : public QAbstractListModel {
   };
   StoreUiState storeStateFor(const rancha::Item& item) const;
   QHash<QString, StoreUiState> storeStates_;
+  QString diskCollectionFolder(const std::string& collectionId) const;  // watched/manifest folder of a collection
   bool updateMissing();                        // recomputes missingIds_ (real library only); true when it changed
   void missingChanged(const std::string& id);  // repaints the row of this item
   std::vector<std::string> shownIds() const;
   const rancha::Item* find(const std::string& id) const;
+  const rancha::Item* shortcutSource(const rancha::Item& item) const;  // follows shortcut_of; null when broken
+  rancha::Item displayItem(const rancha::Item& item) const;  // a shortcut shows the original's fields
   QVariantMap itemMap(const rancha::Item& item) const;
+  void finishFileOperation(const QString& token, const QString& operation, bool ok, const QString& error,
+                           const QVariantMap& result = {});
+  void setFileBusy(bool busy, const QString& text = {});
   QVariantMap bigPictureItemMap(const rancha::Item& item) const;
   void reloadVideoPositions() const;
   double videoProgressFor(const rancha::Item& item) const;
@@ -473,6 +501,7 @@ class LibraryModel : public QAbstractListModel {
     QString problem;
     bool missing = false;
     bool unplugged = false;
+    int epoch = 0;
   };
   void rememberImportedFolder(const FolderImport::ImportSource& source, const std::optional<std::string>& parentId,
                               const std::unordered_set<std::string>& beforeChildren);
@@ -515,6 +544,12 @@ class LibraryModel : public QAbstractListModel {
   QSet<QString> syncPendingRoots_;
   QThreadPool syncPool_;
   bool syncRunning_ = false;
+  int syncEpoch_ = 0;
+  QThreadPool fileOpPool_;
+  QThreadPool filePreviewPool_;
+  bool fileBusy_ = false;
+  QString fileBusyText_;
+  QString fileBusyToken_;
   QVariantList activityLog_;
   QJsonArray undoStack_;
   QString lastSyncText_;

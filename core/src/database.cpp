@@ -197,6 +197,11 @@ const std::vector<Migration>& migrations() {
         db.exec("ALTER TABLE items ADD COLUMN file_state TEXT NOT NULL DEFAULT 'available';");
         db.exec("ALTER TABLE items ADD COLUMN missing_since INTEGER;");
       },
+      // Version 13: collection shortcuts (a pin to an original item, with no file of its own).
+      [](Database& db) {
+        db.exec("ALTER TABLE items ADD COLUMN shortcut_of TEXT;");
+        db.exec("CREATE INDEX IF NOT EXISTS idx_items_shortcut_of ON items(shortcut_of);");
+      },
   };
   return list;
 }
@@ -340,7 +345,7 @@ int Database::version() {
 
 void Database::migrate() {
   const auto& steps = migrations();
-  static_assert(kLatestVersion == 12);
+  static_assert(kLatestVersion == 13);
   const int current = version();
   if (current > static_cast<int>(steps.size())) {
     throw Error("This library was created by a newer version of the app (database version " + std::to_string(current) +
