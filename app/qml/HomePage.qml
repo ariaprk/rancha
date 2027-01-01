@@ -245,6 +245,20 @@ Item {
         }
         Item { Layout.fillWidth: true; visible: root.width < 680 }
         HeaderChip {
+          icon: "list"
+          label: "All items"
+          Layout.alignment: Qt.AlignBottom
+          Layout.bottomMargin: 2
+          onClicked: { SoundBridge.play("tap"); LibraryModel.showAll() }
+        }
+        HeaderChip {
+          icon: "film"
+          label: "Video player"
+          Layout.alignment: Qt.AlignBottom
+          Layout.bottomMargin: 2
+          onClicked: { SoundBridge.play("tap"); VideoPlayer.show() }
+        }
+        HeaderChip {
           icon: "star"
           label: "Favorites"
           Layout.alignment: Qt.AlignBottom

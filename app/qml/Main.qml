@@ -1925,7 +1925,6 @@ ApplicationWindow {
         onSettingsClicked: lookPanel.opened ? lookPanel.close() : lookPanel.open()
         onManageSidebarClicked: { lookPanel.pickTab("sidebar"); if (!lookPanel.opened) lookPanel.open() }
         onBigPictureClicked: bigPicture.open()
-        onVideoPlayerClicked: { if (lookPanel.opened) lookPanel.close(); if (bigPicture.opened) bigPicture.close(); VideoPlayer.show() }
       }
 
       ColumnLayout {

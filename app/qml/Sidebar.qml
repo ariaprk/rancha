@@ -25,7 +25,6 @@ Rectangle {
     return null
   }
   signal bigPictureClicked
-  signal videoPlayerClicked
 
   readonly property int expandedWidth: 250
   readonly property int collapsedWidth: 78
@@ -270,7 +269,6 @@ Rectangle {
       width: Math.max(0, panel.width - 22)
       spacing: 2
 
-      NavItem { label: "All items"; iconName: "list"; toneKey: "all"; active: LibraryModel.viewType === "all"; onClicked: LibraryModel.showAll(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
       NavItem { label: "Favorites"; iconName: "star"; toneKey: "favorites"; active: LibraryModel.viewType === "favorites"; onClicked: LibraryModel.showFavorites(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
       NavItem { label: "Recent"; iconName: "clock"; toneKey: "recent"; active: LibraryModel.viewType === "recent"; onClicked: LibraryModel.showRecent(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
 
@@ -333,7 +331,6 @@ Rectangle {
 
       Item { Layout.fillHeight: true }
 
-      NavItem { label: "Video player"; iconName: "film"; toneKey: "videoPlayer"; tip: "Open the built-in video player"; onClicked: root.videoPlayerClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
       NavItem { label: "Big Picture"; pngName: "game"; toneKey: "bigPicture"; onClicked: root.bigPictureClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
       NavItem { label: "Settings"; iconName: "sliders"; toneKey: "settings"; onClicked: root.settingsClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
     }
