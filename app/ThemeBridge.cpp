@@ -568,6 +568,7 @@ QVariantMap ThemeBridge::sectionTones() const {
   all[QStringLiteral("videoPlayer")] = tone("#b59cff", "#5a4bd0");
   all[QStringLiteral("bigPicture")] = tone("#ff9aa8", "#c92f4e");
   all[QStringLiteral("settings")] = tone("#c4d0dd", "#56718f");
+  all[QStringLiteral("sidebarToggle")] = tone("#7cc8ff", "#2b6fd6");
   if (paletteSettings().colorStyle == rancha::ColorStyle::Flat) {
     for (auto it = all.begin(); it != all.end(); ++it) {
       QVariantMap pair = it.value().toMap();

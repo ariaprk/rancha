@@ -94,11 +94,94 @@ Rectangle {
     sectionMenu.popup(px, py)
   }
 
+  // The sidebar collapse / expand logo: a small window panel with its side column filled in the theme's icon colors
+  // and a chevron (left to collapse, right to expand). It follows every look of the other sidebar icons: accent,
+  // white, black or a Colorful tone, flat or gradient, and white inside the Aero glass tile.
+  component SidebarLogo: Item {
+    id: logo
+    property real size: 26
+    property color from: ThemeBridge.iconFrom
+    property color to: ThemeBridge.iconTo
+    property bool flat: false
+    property bool expanded: true
+    width: size
+    height: size
+    Canvas {
+      id: logoCanvas
+      anchors.fill: parent
+      antialiasing: true
+      onWidthChanged: requestPaint()
+      onHeightChanged: requestPaint()
+      Connections {
+        target: logo
+        function onFromChanged() { logoCanvas.requestPaint() }
+        function onToChanged() { logoCanvas.requestPaint() }
+        function onFlatChanged() { logoCanvas.requestPaint() }
+        function onExpandedChanged() { logoCanvas.requestPaint() }
+      }
+      onPaint: {
+        const ctx = getContext("2d")
+        ctx.clearRect(0, 0, width, height)
+        const s = Math.min(width, height) / 24
+        ctx.save()
+        ctx.scale(s, s)
+        ctx.lineCap = "round"
+        ctx.lineJoin = "round"
+        const x = 3.4, y = 4.8, w = 17.2, h = 14.4, r = 3.1
+        const split = 9.6
+        const grad = ctx.createLinearGradient(0, y, 0, y + h)
+        grad.addColorStop(0, logo.from)
+        grad.addColorStop(1, logo.flat ? logo.from : logo.to)
+        // the filled side pane (rounded on the left)
+        ctx.fillStyle = grad
+        ctx.beginPath()
+        ctx.moveTo(x + r, y)
+        ctx.lineTo(split, y)
+        ctx.lineTo(split, y + h)
+        ctx.lineTo(x + r, y + h)
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r)
+        ctx.lineTo(x, y + r)
+        ctx.quadraticCurveTo(x, y, x + r, y)
+        ctx.closePath()
+        ctx.fill()
+        // the panel outline and the divider
+        ctx.strokeStyle = grad
+        ctx.lineWidth = 1.75
+        ctx.beginPath()
+        ctx.moveTo(x + r, y)
+        ctx.lineTo(x + w - r, y)
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r)
+        ctx.lineTo(x + w, y + h - r)
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+        ctx.lineTo(x + r, y + h)
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r)
+        ctx.lineTo(x, y + r)
+        ctx.quadraticCurveTo(x, y, x + r, y)
+        ctx.closePath()
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.moveTo(split, y)
+        ctx.lineTo(split, y + h)
+        ctx.stroke()
+        // the chevron in the main pane: points left to collapse, right to expand
+        const dir = logo.expanded ? -1 : 1
+        ctx.lineWidth = 2.0
+        ctx.beginPath()
+        ctx.moveTo(15.4 + 1.7 * dir, 9.4)
+        ctx.lineTo(13.7 + 1.7 * dir, 12)
+        ctx.lineTo(15.4 + 1.7 * dir, 14.6)
+        ctx.stroke()
+        ctx.restore()
+      }
+    }
+  }
+
   component NavItem: Rectangle {
     id: item
     property string label
     property string iconName       // a line icon
     property string pngName        // or a designed icon (file name without .png)
+    property bool toggleLogo: false  // the sidebar collapse / expand logo instead of a line icon
     property string tip: ""
     property bool active: false
     property string dropId: ""     // takes dragged items ("@home" = Home); "" = not a drop target
@@ -145,7 +228,7 @@ Rectangle {
       height: 28
       Icon {
         anchors.centerIn: parent
-        visible: !root.aero && item.pngName === ""
+        visible: !root.aero && !item.toggleLogo && item.pngName === ""
         name: item.iconName
         size: 26
         lineWidth: 2.3   // as the Electron .nav-icon svg (24 px, stroke 2.3): as bold as the designed section icons
@@ -154,9 +237,19 @@ Rectangle {
         opacity: root.darkStyle ? (item.active || area.containsMouse ? 1.0 : 0.9)
                                 : (item.active || area.containsMouse ? 1.0 : 0.8)
       }
+      SidebarLogo {
+        anchors.centerIn: parent
+        visible: !root.aero && item.toggleLogo
+        size: 27
+        from: item.tone ? item.tone.from : ThemeBridge.iconFrom
+        to: item.tone ? item.tone.to : ThemeBridge.iconTo
+        expanded: root.expanded
+        opacity: root.darkStyle ? (item.active || area.containsMouse ? 1.0 : 0.9)
+                                : (item.active || area.containsMouse ? 1.0 : 0.8)
+      }
       SectionIcon {
         anchors.centerIn: parent
-        visible: !root.aero && item.pngName !== ""
+        visible: !root.aero && !item.toggleLogo && item.pngName !== ""
         size: 28
         source: item.pngName === "" ? "" : "../assets/icons/" + item.pngName + ".png"
         tint: item.tone ? item.tone.from : ThemeBridge.iconFrom
@@ -172,15 +265,24 @@ Rectangle {
         active: item.active
         Icon {
           anchors.centerIn: parent
-          visible: item.pngName === ""
+          visible: !item.toggleLogo && item.pngName === ""
           name: item.iconName
           size: 17
           color: "#ffffff"
           opacity: item.active || area.containsMouse ? 1.0 : 0.92
         }
+        SidebarLogo {
+          anchors.centerIn: parent
+          visible: item.toggleLogo
+          size: 19
+          from: "#ffffff"
+          to: "#d9edff"
+          expanded: root.expanded
+          opacity: item.active || area.containsMouse ? 1.0 : 0.92
+        }
         SectionIcon {
           anchors.centerIn: parent
-          visible: item.pngName !== ""
+          visible: !item.toggleLogo && item.pngName !== ""
           size: 19
           source: item.pngName === "" ? "" : "../assets/icons/" + item.pngName + ".png"
           tint: "#ffffff"
@@ -331,6 +433,16 @@ Rectangle {
 
       Item { Layout.fillHeight: true }
 
+      NavItem {
+        label: "Collapse sidebar"
+        tip: root.expanded ? "Collapse sidebar" : "Expand sidebar"
+        toneKey: "sidebarToggle"
+        toggleLogo: true
+        Accessible.role: Accessible.Button
+        Accessible.name: root.expanded ? "Collapse sidebar" : "Expand sidebar"
+        onClicked: SettingsBridge.sidebarCollapsed = !SettingsBridge.sidebarCollapsed
+        onContextRequested: (x, y) => root.openSectionMenu("", "", x, y)
+      }
       NavItem { label: "Big Picture"; pngName: "game"; toneKey: "bigPicture"; onClicked: root.bigPictureClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
       NavItem { label: "Settings"; iconName: "sliders"; toneKey: "settings"; onClicked: root.settingsClicked(); onContextRequested: (x, y) => root.openSectionMenu("", "", x, y) }
     }

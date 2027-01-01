@@ -251,45 +251,6 @@ Rectangle {
     }
   }
 
-  // ---- collapse / expand the sidebar: the small chevron beside Home in the left column
-  Rectangle {
-    id: sidebarToggle
-    x: 52 + 161 * root.collapseProgress
-    width: 22 + 4 * root.collapseProgress
-    height: width
-    anchors.verticalCenter: parent.verticalCenter
-    radius: ThemeBridge.radiusSmall
-    z: 2
-    color: toggleArea.containsMouse ? root.buttonBg(true) : "transparent"
-    Behavior on color { ColorAnimation { duration: ThemeBridge.fastMs } }
-    Accessible.role: Accessible.Button
-    Accessible.name: root.sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"
-    Icon {
-      anchors.centerIn: parent
-      name: root.sidebarExpanded ? "chevL" : "chevR"
-      size: 18
-      lineWidth: 2.3
-      color: ThemeBridge.tint
-      opacity: toggleArea.containsMouse ? 1.0 : 0.9
-      Behavior on opacity { NumberAnimation { duration: ThemeBridge.fastMs } }
-    }
-    MouseArea {
-      id: toggleArea
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: {
-        SoundBridge.play("tap")
-        SettingsBridge.sidebarCollapsed = !SettingsBridge.sidebarCollapsed
-      }
-    }
-    RToolTip {
-      shown: toggleArea.containsMouse
-      text: root.sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"
-      delay: 600
-    }
-  }
-
   // ---- the rest of the bar, starting after the sidebar column
   RowLayout {
     id: mainRow
