@@ -166,6 +166,7 @@ struct State {
   int unreadable = 0;
   bool truncated = false;
   std::string rootPath;
+  Platform platform = kPlatform;
   const ScanOptions* options = nullptr;
   DirCache* cache = nullptr;
 };
@@ -190,7 +191,10 @@ std::string join(const std::string& dir, const std::string& name, Platform platf
 std::optional<std::vector<Entry>> readDir(const std::string& dir, State& state) {
   const std::string rel = normalizeRel(state.rootPath.empty() ? std::string() : relativeToUtf8(dir, state.rootPath));
   const PathInfo info = pathInfoUtf8(dir, true);
-  if (state.cache) {
+  // Windows can keep an old directory timestamp for a while after entries change, so a cached listing
+  // could miss newly added or removed files there; always read the directory again on Windows.
+  const bool cacheCanHit = state.platform != Platform::Windows;
+  if (state.cache && cacheCanHit) {
     const auto found = state.cache->find(rel);
     if (found != state.cache->end() && found->second.valid && found->second.mtimeNs == info.mtimeNs &&
         found->second.device == info.device && found->second.inode == info.inode) {
@@ -623,6 +627,7 @@ double scoreProgram(const ScanProgram& program, const std::string& folderName, d
 FolderScan scanFolder(const std::string& rootPath, const ScanOptions& options, Platform platform) {
   State state;
   state.rootPath = rootPath;
+  state.platform = platform;
   state.options = &options;
   state.cache = options.dirCache;
   FolderScan scan;

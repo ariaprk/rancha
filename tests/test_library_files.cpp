@@ -7,6 +7,7 @@
 #include "check.h"
 #include "rancha/database.h"
 #include "rancha/file_identity.h"
+#include "rancha/file_kinds.h"
 #include "rancha/folder_scan.h"
 #include "rancha/item_repository.h"
 #include "rancha/library_files.h"
@@ -98,7 +99,7 @@ void testTrashLifecycle() {
     rancha::files::TrashStore reloaded(managed.root);
     CHECK(reloaded.load());
     CHECK(reloaded.entries().size() == 1);
-    CHECK(reloaded.entries()[0].originalPath == file.string());
+    CHECK(reloaded.entries()[0].originalPath == rancha::utf8Of(file.lexically_normal()));
     CHECK(reloaded.contains(entry->id));
   }
   std::string error;

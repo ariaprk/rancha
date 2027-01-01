@@ -73,8 +73,11 @@ void testDataPaths() {
   const fs::path oldCache = base / "oldcache";
   const fs::path newRoot = base / "Rancha" / ".data";
   writeFile(oldConfig / "library.db", "db");
-  writeFile(oldConfig / "settings.json",
-            "{\"uiScale\":125,\"tools\":\"" + rancha::utf8Of(oldData / "tools" / "retroarch") + "\"}");
+  const nlohmann::json legacySettings{
+      {"uiScale", 125},
+      {"tools", rancha::utf8Of(oldData / "tools" / "retroarch")},
+  };
+  writeFile(oldConfig / "settings.json", legacySettings.dump());
   writeFile(oldConfig / "themes" / "inside.json", "{}");
   writeFile(oldData / "tools" / "retroarch" / "core.dll", "core");
   writeFile(oldData / "themes" / "t1.json", "{}");
