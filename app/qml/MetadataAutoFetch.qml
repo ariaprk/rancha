@@ -367,14 +367,17 @@ Item {
     const autoMode = root.currentEntry && root.currentEntry.mode === "videoCover"
     const good = autoMode ? scored.filter(entry => entry.score >= 300) : scored
     if (!autoMode) return good.map(entry => entry.candidate)
-    // Kitsu's picture host is often reachable where AniList's or TVmaze's is blocked, but the title match
-    // matters more: source preference only breaks ties between equally relevant names, never beats an exact
-    // match with a prefix/partial one.
-    const preferred = good.map(entry => ({
-      candidate: entry.candidate,
-      score: entry.score * 1000 + (entry.candidate.source === "kitsu" ? 20 : entry.candidate.source === "anilist" ? 10 : 0),
-      index: entry.index
-    }))
+    // The title match comes first; source only breaks ties between equally relevant names, never beats an
+    // exact match with a prefix/partial one. A video folder is not always an anime: it may be a movie or a
+    // TV series, so on a tie the general video databases (TVmaze / TMDB) beat the anime ones (Kitsu / AniList);
+    // the anime sources remain the fallback when those have no match or their picture host is unreachable.
+    const preferred = good.map(entry => {
+      const source = entry.candidate.source
+      const chosen = source === "tvmaze" || source === "tmdb" ? 30
+                   : source === "kitsu" ? 20
+                   : source === "anilist" ? 10 : 0
+      return { candidate: entry.candidate, score: entry.score * 1000 + chosen, index: entry.index }
+    })
     preferred.sort((a, b) => b.score - a.score || a.index - b.index)
     return preferred.map(entry => entry.candidate)
   }
