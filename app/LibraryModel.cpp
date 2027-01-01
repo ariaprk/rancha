@@ -501,12 +501,6 @@ LibraryModel::StoreUiState LibraryModel::storeStateFor(const rancha::Item& item)
   return found == storeStates_.constEnd() ? StoreUiState{} : *found;
 }
 
-QStringList LibraryModel::selectedTags() const {
-  QStringList list;
-  for (const auto& tag : tags_) list << QString::fromStdString(tag);
-  return list;
-}
-
 std::optional<std::string> LibraryModel::tabRootId() const {
   if (viewType_ != rancha::ViewType::Folder || currentId_.empty()) return std::nullopt;
   const auto found = byId_.find(currentId_);
@@ -536,27 +530,6 @@ QString LibraryModel::searchPlaceholder() const {
   const QString name = QString::fromStdString(items_[found->second].name).trimmed();
   if (name.isEmpty()) return QStringLiteral("Search");
   return QStringLiteral("Search in ") + name.toLower();
-}
-
-QStringList LibraryModel::availableStores() const {
-  QStringList stores;
-  for (auto it = storeStates_.constBegin(); it != storeStates_.constEnd(); ++it) {
-    const QString name = it.value().store.trimmed();
-    if (!name.isEmpty() && !stores.contains(name, Qt::CaseInsensitive)) stores << name;
-  }
-  std::sort(stores.begin(), stores.end(), [](const QString& a, const QString& b) {
-    return a.compare(b, Qt::CaseInsensitive) < 0;
-  });
-  return stores;
-}
-
-void LibraryModel::setGameFilter(const QString& value) {
-  QString next = value.trimmed().toLower();
-  if (next != QLatin1String("installed") && next != QLatin1String("emulated")) next = QStringLiteral("all");
-  if (next == gameFilter_) return;
-  gameFilter_ = next;
-  rebuild();
-  emit gameFilterChanged();
 }
 
 QString LibraryModel::groupLabel(const QString& key) const {
@@ -612,24 +585,6 @@ void LibraryModel::setSearchHere(bool value) {
   emit queryChanged();
 }
 
-void LibraryModel::toggleTag(const QString& tag) {
-  const std::string wanted = tag.toStdString();
-  const std::string lower = rancha::lowerAscii(wanted);
-  const auto found = std::find_if(tags_.begin(), tags_.end(),
-                                  [&](const std::string& t) { return rancha::lowerAscii(t) == lower; });
-  if (found != tags_.end()) tags_.erase(found);
-  else tags_.push_back(wanted);
-  rebuild();
-  emit queryChanged();
-}
-
-void LibraryModel::clearTags() {
-  if (tags_.empty()) return;
-  tags_.clear();
-  rebuild();
-  emit queryChanged();
-}
-
 bool LibraryModel::exists(const Place& place) const {
   return place.type != rancha::ViewType::Folder || place.folderId.empty() || byId_.count(place.folderId) > 0;
 }
@@ -638,9 +593,8 @@ void LibraryModel::go(rancha::ViewType type, std::string folderId, bool record) 
   if (record) history_ = rancha::visit(history_, here(), Place{type, folderId}, std::equal_to<Place>{});
   viewType_ = type;
   currentId_ = std::move(folderId);
-  // Like the Electron app's navigate(): a new place starts with an empty search and no tag filter.
+  // Like the Electron app's navigate(): a new place starts with an empty search.
   query_.clear();
-  tags_.clear();
   searchHere_ = false;
   rebuild();
   emit locationChanged();
@@ -858,14 +812,10 @@ void LibraryModel::rebuild() {
   request.type = viewType_;
   if (!currentId_.empty()) request.folderId = currentId_;
   request.query = query_.toStdString();
-  // The genre tags of Games (the Filters button) apply only inside the Games section. Folder tags are
-  // a separate thing (headers and order, below) and never hide items.
-  const auto tabRoot = tabRootId();
-  const bool gamesTab = tabRoot && *tabRoot == "games";
-  if (gamesTab) request.filters.tags = tags_;
   // played / store are refined below on top of the name order (the core does not know game stats or stores).
   request.sort = (sort_ == rancha::SortMode::Played || sort_ == rancha::SortMode::Store) ? rancha::SortMode::Name : sort_;
   request.searchHere = searchHere_;
+  const auto tabRoot = tabRootId();
   if (tabRoot) request.searchScopeFolderId = tabRoot;
   // Audio rows are named after their file; let the search also see the song's own tags (title, artist, album)
   // wherever the library is searched (Home, Favorites, searches outside the Music page).
@@ -888,20 +838,8 @@ void LibraryModel::rebuild() {
   auto result = rancha::buildView(items_, byId_, request);
 
   const bool globalSearch = !query_.trimmed().isEmpty() && !searchHere_ && !tabRoot;
-  bool inGames = false;
-  if (viewType_ == rancha::ViewType::Folder && !currentId_.empty() && !globalSearch) {
-    std::string id = currentId_;
-    for (int guard = 0; guard < 128 && !inGames; ++guard) {
-      const auto found = byId_.find(id);
-      if (found == byId_.end()) break;
-      const rancha::Item& folder = items_[found->second];
-      if (folder.id == "games") { inGames = true; break; }
-      if (!folder.parentId) break;
-      id = *folder.parentId;
-    }
-  }
-  const bool grouping = inGames && viewType_ == rancha::ViewType::Folder && !globalSearch;
   // Video / Reading: the tags of the open folder put the tagged items under headers, untagged items last.
+  // The chosen sort mode orders the items inside every tag.
   bool inTagFolderSection = false;
   if (viewType_ == rancha::ViewType::Folder && !currentId_.empty() && !globalSearch && !result.flat) {
     const auto section = rancha::topSectionOf(items_, byId_, currentId_);
@@ -911,102 +849,40 @@ void LibraryModel::rebuild() {
     }
   }
 
-  // Game filter (All games / Installed / Emulated): independent from tags.
-  // Only the Games section is filtered (its bar is hidden elsewhere), including searches inside Games.
-  if (gameFilter_ != QLatin1String("all") && inGames) {
-    result.items.erase(
-        std::remove_if(result.items.begin(), result.items.end(),
-                       [&](std::size_t index) {
-                         const rancha::Item& item = items_[index];
-                         if (item.kind != rancha::ItemKind::Launchable) return false;
-                         if (gameFilter_ == QLatin1String("emulated")) {
-                           const bool hasEmulator = item.emulator.has_value() && !item.emulator->empty();
-                           const bool hasCore = item.core.has_value() && !item.core->empty();
-                           return !(hasEmulator || hasCore);
-                         }
-                         // Installed: not a store-only entry and not a missing local file.
-                         if (storeStateFor(item).notInstalled) return true;
-                         if (missingIds_.count(item.id)) return true;
-                         return false;
-                       }),
-        result.items.end());
-  }
-
-  // Store grouping helpers. Collections stay first, then the game tags in their chosen order (the built-in
-  // Steam / Epic Games / Added manually are always there, custom tags can be added, reordered and removed),
-  // and the games without a tag by their store (games added by hand under "Added manually").
-  const QStringList stores = availableStores();
-  const QStringList gameOrder = orderedGameTags();
   auto findCI = [](const QStringList& list, const QString& value) -> int {
     for (int i = 0; i < list.size(); ++i)
       if (list.at(i).compare(value, Qt::CaseInsensitive) == 0) return i;
     return -1;
   };
-  auto canonicalGameLabel = [&](const QString& raw) -> QString {
-    const QString wanted = raw.trimmed();
-    const int at = findCI(gameOrder, wanted);
-    return at >= 0 ? gameOrder.at(at) : wanted;
-  };
-  auto gameLabelFor = [&](const rancha::Item& item) -> QString {
-    if (item.kind != rancha::ItemKind::Launchable) return {};
-    const QString assigned = groupTagAssignments_.value(QString::fromStdString(item.id)).trimmed();
-    if (!assigned.isEmpty()) return canonicalGameLabel(assigned);
-    const QString store = storeStateFor(item).store.trimmed();
-    if (store.isEmpty()) return QStringLiteral("Added manually");
-    if (store.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0) return QStringLiteral("Steam");
-    if (store.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0) return QStringLiteral("Epic Games");
-    return store;
-  };
+
+  // Store sort (flat views too): stores alphabetically and games added by hand last. Games are never grouped or
+  // filtered any more; this is just another way to order them like any other sort mode.
   auto storeGroupFor = [&](const rancha::Item& item) -> QPair<QString, QString> {
     if (item.kind == rancha::ItemKind::Collection) return {QStringLiteral("__collections__"), QStringLiteral("Collections")};
     if (item.kind != rancha::ItemKind::Launchable) return {QStringLiteral("__other__"), QStringLiteral("Other")};
-    const QString assigned = groupTagAssignments_.value(QString::fromStdString(item.id)).trimmed();
-    const QString label = gameLabelFor(item);
-    if (label.compare(QLatin1String("Added manually"), Qt::CaseInsensitive) == 0)
-      return {QStringLiteral("__manual__"), QStringLiteral("Added manually")};
-    if (label.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0)
-      return {QStringLiteral("__steam__"), QStringLiteral("Steam")};
-    if (label.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0)
-      return {QStringLiteral("__epic__"), QStringLiteral("Epic Games")};
     const QString store = storeStateFor(item).store.trimmed();
-    if (assigned.isEmpty() || (!store.isEmpty() && store.compare(label, Qt::CaseInsensitive) == 0) ||
-        findCI(stores, label) >= 0) {
-      QString storeLabel = label;
-      const int at = findCI(stores, label);
-      if (at >= 0) storeLabel = stores.at(at);
-      return {QStringLiteral("store:") + storeLabel.toLower(), storeLabel};
-    }
-    return {QStringLiteral("__tag__:") + label.toLower(), label};
+    if (store.isEmpty()) return {QStringLiteral("__manual__"), QStringLiteral("Added manually")};
+    if (store.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0)
+      return {QStringLiteral("__steam__"), QStringLiteral("Steam")};
+    if (store.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0)
+      return {QStringLiteral("__epic__"), QStringLiteral("Epic Games")};
+    return {QStringLiteral("store:") + store.toLower(), store};
   };
-  auto groupKindFor = [](const QString& key) -> QString {
-    if (key == QLatin1String("__collections__")) return QStringLiteral("collections");
-    if (key == QLatin1String("__manual__")) return QStringLiteral("manual");
-    if (key == QLatin1String("__other__")) return QStringLiteral("other");
-    if (key.startsWith(QLatin1String("__tag__:"))) return QStringLiteral("tag");
-    return QStringLiteral("store");
-  };
-  auto gameOrderRank = [&](const QString& label) -> int {
-    const int at = findCI(gameOrder, label);
-    return at >= 0 ? at : gameOrder.size();
+  auto storeGroupRank = [&](const QPair<QString, QString>& group) -> int {
+    if (group.first == QLatin1String("__collections__")) return 0;
+    if (group.first == QLatin1String("__other__")) return 999;
+    if (group.first == QLatin1String("__manual__")) return 1000;
+    return 1;
   };
   auto storeGroupCompare = [&](std::size_t a, std::size_t b) -> bool {
     const auto ga = storeGroupFor(items_[a]);
     const auto gb = storeGroupFor(items_[b]);
-    auto category = [](const QString& key) -> int {
-      if (key == QLatin1String("__collections__")) return 0;
-      if (key == QLatin1String("__other__")) return 999;
-      return 1;
-    };
-    const int ca = category(ga.first), cb = category(gb.first);
-    if (ca != cb) return ca < cb;
-    if (ca != 1) return false;
-    const int ra = gameOrderRank(ga.second), rb = gameOrderRank(gb.second);
+    const int ra = storeGroupRank(ga), rb = storeGroupRank(gb);
     if (ra != rb) return ra < rb;
-    return QString::compare(ga.second, gb.second, Qt::CaseInsensitive) < 0;
+    if (ra == 1) return QString::compare(ga.second, gb.second, Qt::CaseInsensitive) < 0;
+    return false;
   };
-
-  // Store / tag sort (flat views too): groups in their order and games added by hand last.
-  if (sort_ == rancha::SortMode::Store && !grouping) {
+  if (sort_ == rancha::SortMode::Store) {
     std::stable_sort(result.items.begin(), result.items.end(), storeGroupCompare);
   }
 
@@ -1028,38 +904,7 @@ void LibraryModel::rebuild() {
   std::vector<QString> nextRowGroups;
   QVariantList nextGroups;
   bool nextGrouped = false;
-  if (grouping) {
-    std::stable_sort(result.items.begin(), result.items.end(), storeGroupCompare);
-    // Installed-first inside each store group so a group stays together (unlike the old global partition).
-    for (std::size_t i = 0; i < result.items.size();) {
-      const QString key = storeGroupFor(items_[result.items[i]]).first;
-      std::size_t j = i + 1;
-      while (j < result.items.size() && storeGroupFor(items_[result.items[j]]).first == key) ++j;
-      if (key != QLatin1String("__collections__") && key != QLatin1String("__manual__") &&
-          key != QLatin1String("__other__")) {
-        std::stable_partition(result.items.begin() + static_cast<std::ptrdiff_t>(i),
-                              result.items.begin() + static_cast<std::ptrdiff_t>(j),
-                              [&](std::size_t index) { return !storeStateFor(items_[index]).notInstalled; });
-      }
-      i = j;
-    }
-    nextGrouped = true;
-    nextRowGroups.assign(result.items.size(), QString());
-    for (std::size_t i = 0; i < result.items.size();) {
-      const auto group = storeGroupFor(items_[result.items[i]]);
-      std::size_t j = i + 1;
-      while (j < result.items.size() && storeGroupFor(items_[result.items[j]]).first == group.first) ++j;
-      QVariantMap entry;
-      entry[QStringLiteral("key")] = group.first;
-      entry[QStringLiteral("label")] = group.second;
-      entry[QStringLiteral("kind")] = groupKindFor(group.first);
-      entry[QStringLiteral("start")] = static_cast<int>(i);
-      entry[QStringLiteral("count")] = static_cast<int>(j - i);
-      nextGroups.append(entry);
-      for (std::size_t k = i; k < j; ++k) nextRowGroups[k] = group.first;
-      i = j;
-    }
-  } else if (inTagFolderSection) {
+  if (inTagFolderSection) {
     // Video / Reading folder: the tags made for this folder group its items, in their chosen order; items
     // without a tag always come after the tagged ones (and no header appears while nothing is tagged yet).
     const QString folderId = QString::fromStdString(currentId_);
@@ -1086,6 +931,7 @@ void LibraryModel::rebuild() {
         const int at = findCI(order, tag);
         return at >= 0 ? at : order.size();
       };
+      // Stable on purpose: the items inside each tag keep the order of the chosen sort mode above.
       std::stable_sort(result.items.begin(), result.items.end(), [&](std::size_t a, std::size_t b) {
         return rankOf(a) < rankOf(b);
       });
@@ -1107,11 +953,6 @@ void LibraryModel::rebuild() {
         i = j;
       }
     }
-  } else if (inGames && viewType_ == rancha::ViewType::Folder && !globalSearch) {
-    // Not grouped only when global search is active; installed first still applies to search results.
-    std::stable_partition(result.items.begin(), result.items.end(), [&](std::size_t index) {
-      return !storeStateFor(items_[index]).notInstalled;
-    });
   }
 
   const bool groupsChangedNow = (nextGrouped != grouped_) || (nextGroups != groups_);
@@ -1128,7 +969,6 @@ void LibraryModel::rebuild() {
   if (changed) emit viewChanged();
   if (groupsChangedNow) emit groupsChanged();
 }
-
 void LibraryModel::reindex() {
   byId_ = rancha::indexById(items_);
   counts_.clear();

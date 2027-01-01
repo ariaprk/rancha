@@ -2708,11 +2708,22 @@ QString LibraryModel::deleteItems(const QStringList& ids) {
 }
 
 bool LibraryModel::canReorder() const {
-  return repo_ && viewType_ == rancha::ViewType::Folder && sort_ == rancha::SortMode::Custom && !flat_ && !grouped_;
+  // Tag-grouped folders are reorderable too: the drag also changes the target item's tag.
+  return repo_ && viewType_ == rancha::ViewType::Folder && sort_ == rancha::SortMode::Custom && !flat_;
 }
 
 void LibraryModel::reorder(const QString& id, bool later) {
   if (!canReorder()) return;
+  if (grouped_ && !rowGroupKeys_.empty()) {
+    const int row = rowOf(id);
+    if (row < 0) return;
+    const int target = row + (later ? 1 : -1);
+    const int count = rowCount(QModelIndex());
+    if (target < 0 || target >= count || target >= static_cast<int>(rowGroupKeys_.size())) return;
+    if (rowGroupKeys_[static_cast<std::size_t>(target)] != rowGroupKeys_[static_cast<std::size_t>(row)]) return;
+    placeItems({id}, target, later);
+    return;
+  }
   try {
     repo_->moveWithinFolder(id.toStdString(), later ? rancha::ReorderDirection::Later : rancha::ReorderDirection::Earlier);
   } catch (const std::exception& error) {
@@ -2734,10 +2745,29 @@ void LibraryModel::placeItems(const QStringList& ids, int row, bool after) {
   if (!canReorder() || ids.isEmpty() || !repo_) return;
   std::unordered_set<std::string> group;
   for (const auto& id : ids) group.insert(id.toStdString());
-  // The first shown item from the drop spot on that is not travelling: the block goes right before it (none = last).
-  std::optional<std::string> before;
   const int count = rowCount(QModelIndex());
-  for (int r = std::max(0, after ? row + 1 : row); r < count; ++r) {
+  if (count <= 0) return;
+  // Tag-grouped view: dropping at a group also assigns that group's tag (Untagged clears it).
+  const bool tagGrouped = grouped_ && !groups_.isEmpty() && !rowGroupKeys_.empty();
+  const int targetRow = tagGrouped ? std::max(0, std::min(row, count - 1)) : row;
+  QString targetKey;
+  QString targetTag;
+  bool retag = false;
+  if (tagGrouped && targetRow >= 0 && targetRow < static_cast<int>(rowGroupKeys_.size())) {
+    targetKey = rowGroupKeys_[static_cast<std::size_t>(targetRow)];
+    if (targetKey == QLatin1String("__untagged__")) {
+      retag = true;
+    } else if (targetKey.startsWith(QLatin1String("tag:"))) {
+      retag = true;
+      targetTag = groupLabel(targetKey).trimmed();
+    }
+  }
+  // The first shown item from the drop spot on that is not travelling: the block goes right before it (none = last).
+  // Inside a tag group only items of that same group count, so the block lands in that tag in the chosen order.
+  std::optional<std::string> before;
+  for (int r = std::max(0, after ? targetRow + 1 : targetRow); r < count; ++r) {
+    if (tagGrouped && (r >= static_cast<int>(rowGroupKeys_.size()) || rowGroupKeys_[static_cast<std::size_t>(r)] != targetKey))
+      continue;
     const std::string id = itemAt(r).value(QStringLiteral("id")).toString().toStdString();
     if (!group.count(id)) {
       before = id;
@@ -2745,11 +2775,36 @@ void LibraryModel::placeItems(const QStringList& ids, int row, bool after) {
     }
   }
   try {
-    if (repo_->placeMany(toStd(ids), before) == 0) return;  // the order did not change
+    repo_->placeMany(toStd(ids), before);
   } catch (const std::exception& error) {
     setStatus(QString::fromUtf8(error.what()));
     return;
   }
+  bool tagsChanged = false;
+  if (retag) {
+    for (const QString& id : ids) {
+      const rancha::Item* item = find(id.toStdString());
+      if (!item) continue;
+      const QString folder = folderTagFolderFor(*item);
+      if (folder.isEmpty()) continue;
+      if (targetTag.isEmpty()) {
+        if (groupTagAssignments_.remove(id)) tagsChanged = true;
+      } else {
+        QString canonical = canonicalFolderTag(folder, targetTag);
+        if (canonical.isEmpty()) canonical = targetTag;
+        if (groupTagAssignments_.value(id) != canonical) {
+          groupTagAssignments_.insert(id, canonical);
+          tagsChanged = true;
+        }
+      }
+    }
+  }
+  if (tagsChanged) {
+    QString error;
+    if (!saveFolderTags(&error)) setStatus(QStringLiteral("Could not save the tags: %1").arg(error));
+    emit folderTagsChanged();
+  }
+  // The order may be unchanged while only the tag changed (or the drop was a no-op): rebuild to show the result.
   refresh();
   const int shown = rowOf(ids.first());
   if (shown >= 0) emit revealRow(shown);
@@ -2945,7 +3000,7 @@ QVariantMap LibraryModel::saveCrop(const QUrl& source, const QString& shape, con
   }
 }
 
-// ---------------------------------------------------------------- folder tags and game group tags
+// ---------------------------------------------------------------- folder tags (Video and Reading folders)
 
 namespace {
 
@@ -2963,14 +3018,6 @@ int indexIgnoreCase(const QStringList& list, const QString& needle) {
   for (int i = 0; i < list.size(); ++i)
     if (list.at(i).compare(needle, Qt::CaseInsensitive) == 0) return i;
   return -1;
-}
-
-bool isBuiltinGameLabel(const QString& label, const QStringList& stores) {
-  if (label.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0 ||
-      label.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0 ||
-      label.compare(QLatin1String("Added manually"), Qt::CaseInsensitive) == 0)
-    return true;
-  return containsIgnoreCase(stores, label);
 }
 
 QString cleanFolderPath(const QString& path) {
@@ -3007,7 +3054,6 @@ QString relativePathInFolder(const QString& path, const QString& folder) {
 void LibraryModel::loadFolderTags() {
   folderTagDefs_.clear();
   groupTagAssignments_.clear();
-  gameTagOrder_.clear();
   try {
     QFile file(QString::fromStdString(rancha::utf8Of(rancha::dataPaths().folderTags())));
     if (!file.exists()) return;
@@ -3020,6 +3066,8 @@ void LibraryModel::loadFolderTags() {
     const QJsonObject root = doc.object();
     const QJsonObject tags = root.value(QStringLiteral("tags")).toObject();
     for (auto it = tags.constBegin(); it != tags.constEnd(); ++it) {
+      // Games no longer has tags; old files may still carry a "games" list, which is simply ignored.
+      if (it.key() == QLatin1String("games")) continue;
       QStringList list;
       for (const QJsonValue& value : it.value().toArray()) {
         const QString tag = trimmedTagText(value.toString());
@@ -3027,14 +3075,12 @@ void LibraryModel::loadFolderTags() {
       }
       if (!it.key().isEmpty() && !list.isEmpty()) folderTagDefs_.insert(it.key(), list);
     }
+    // This runs before the library items are loaded, so keep every assignment here; assignments that do not
+    // belong to a Video/Reading folder (old game tags) are ignored everywhere else and dropped on the next save.
     const QJsonObject assignments = root.value(QStringLiteral("assignments")).toObject();
     for (auto it = assignments.constBegin(); it != assignments.constEnd(); ++it) {
       const QString tag = trimmedTagText(it.value().toString());
       if (!it.key().isEmpty() && !tag.isEmpty()) groupTagAssignments_.insert(it.key(), tag);
-    }
-    for (const QJsonValue& value : root.value(QStringLiteral("gameOrder")).toArray()) {
-      const QString tag = trimmedTagText(value.toString());
-      if (!tag.isEmpty() && !containsIgnoreCase(gameTagOrder_, tag)) gameTagOrder_ << tag;
     }
   } catch (const std::exception& error) {
     qWarning("Could not read the folder tags: %s", error.what());
@@ -3045,20 +3091,21 @@ bool LibraryModel::saveFolderTags(QString* error) {
   try {
     QJsonObject tags;
     for (auto it = folderTagDefs_.constBegin(); it != folderTagDefs_.constEnd(); ++it) {
+      if (it.key() == QLatin1String("games")) continue;
       QJsonArray list;
       for (const QString& tag : it.value()) list.append(tag);
       tags.insert(it.key(), list);
     }
     QJsonObject assignments;
-    for (auto it = groupTagAssignments_.constBegin(); it != groupTagAssignments_.constEnd(); ++it)
+    for (auto it = groupTagAssignments_.constBegin(); it != groupTagAssignments_.constEnd(); ++it) {
+      const auto item = byId_.find(it.key().toStdString());
+      if (item != byId_.end() && folderTagFolderFor(items_[item->second]).isEmpty()) continue;
       assignments.insert(it.key(), it.value());
-    QJsonArray order;
-    for (const QString& tag : gameTagOrder_) order.append(tag);
+    }
     QJsonObject root;
     root[QStringLiteral("version")] = 1;
     root[QStringLiteral("tags")] = tags;
     root[QStringLiteral("assignments")] = assignments;
-    root[QStringLiteral("gameOrder")] = order;
     const QString path = QString::fromStdString(rancha::utf8Of(rancha::dataPaths().folderTags()));
     QDir().mkpath(QFileInfo(path).absolutePath());
     QSaveFile file(path);
@@ -3078,68 +3125,9 @@ bool LibraryModel::saveFolderTags(QString* error) {
   }
 }
 
-QStringList LibraryModel::orderedGameTags() const {
-  static const QString kManual = QStringLiteral("Added manually");
-  const QStringList custom = folderTagDefs_.value(QStringLiteral("games"));
-  const QStringList stores = availableStores();
-  QStringList valid;
-  auto addToValid = [&](const QString& label) {
-    if (!label.isEmpty() && !containsIgnoreCase(valid, label)) valid << label;
-  };
-  addToValid(QStringLiteral("Epic Games"));
-  addToValid(QStringLiteral("Steam"));
-  for (const QString& store : stores) addToValid(store);
-  for (const QString& tag : custom) addToValid(tag);
-  addToValid(kManual);
-
-  QStringList result;
-  auto addResult = [&](const QString& label) {
-    const int at = indexIgnoreCase(valid, label);
-    if (at < 0) return;
-    const QString canonical = valid.at(at);
-    if (!containsIgnoreCase(result, canonical)) result << canonical;
-  };
-
-  if (!gameTagOrder_.isEmpty()) {
-    for (const QString& label : gameTagOrder_) addResult(label);
-  } else {
-    // The old look: stores alphabetically (Epic Games, Steam, ...), games added by hand last.
-    QStringList defaultOrder;
-    for (const QString& label : valid) {
-      if (label.compare(kManual, Qt::CaseInsensitive) == 0) continue;
-      defaultOrder << label;
-    }
-    std::sort(defaultOrder.begin(), defaultOrder.end(), [](const QString& a, const QString& b) {
-      return a.compare(b, Qt::CaseInsensitive) < 0;
-    });
-    for (const QString& label : defaultOrder) addResult(label);
-    addResult(kManual);
-  }
-
-  // The built-in labels always exist, even when no game uses them yet; custom tags and connected stores
-  // also appear (before "Added manually" when they were not in the saved order).
-  auto insertBeforeManual = [&](const QString& label) {
-    if (containsIgnoreCase(result, label)) return;
-    const int manualAt = indexIgnoreCase(result, kManual);
-    if (manualAt >= 0) result.insert(manualAt, label);
-    else result << label;
-  };
-  insertBeforeManual(QStringLiteral("Epic Games"));
-  insertBeforeManual(QStringLiteral("Steam"));
-  for (const QString& store : stores) insertBeforeManual(store);
-  for (const QString& tag : custom) insertBeforeManual(tag);
-  if (!containsIgnoreCase(result, kManual)) result << kManual;
-  return result;
-}
-
 QString LibraryModel::canonicalFolderTag(const QString& folderId, const QString& tag) const {
   const QString wanted = trimmedTagText(tag);
-  if (wanted.isEmpty()) return {};
-  if (folderId == QLatin1String("games")) {
-    const QStringList order = orderedGameTags();
-    const int at = indexIgnoreCase(order, wanted);
-    return at >= 0 ? order.at(at) : wanted;
-  }
+  if (wanted.isEmpty() || folderId.isEmpty() || folderId == QLatin1String("games")) return {};
   const QStringList defs = folderTagDefs_.value(folderId);
   const int at = indexIgnoreCase(defs, wanted);
   return at >= 0 ? defs.at(at) : wanted;
@@ -3150,7 +3138,6 @@ QString LibraryModel::folderTagFolderFor(const rancha::Item& item) const {
   const auto section = rancha::topSectionOf(items_, byId_, item.parentId);
   if (!section) return {};
   const std::string& sectionId = items_[*section].id;
-  if (item.kind == rancha::ItemKind::Launchable && sectionId == "games") return QStringLiteral("games");
   if ((item.kind == rancha::ItemKind::Video || item.kind == rancha::ItemKind::Readable) &&
       (sectionId == "video" || sectionId == "reading")) {
     if (!item.parentId) return {};
@@ -3159,21 +3146,12 @@ QString LibraryModel::folderTagFolderFor(const rancha::Item& item) const {
   return {};
 }
 
-QString LibraryModel::gameGroupTagFor(const rancha::Item& item) const {
-  const QString assigned = groupTagAssignments_.value(QString::fromStdString(item.id));
-  if (assigned.isEmpty()) return {};
-  return canonicalFolderTag(QStringLiteral("games"), assigned);
-}
-
-QString LibraryModel::gameGroupLabelFor(const rancha::Item& item) const {
-  if (item.kind != rancha::ItemKind::Launchable) return {};
-  const QString assigned = groupTagAssignments_.value(QString::fromStdString(item.id));
-  if (!assigned.isEmpty()) return canonicalFolderTag(QStringLiteral("games"), assigned);
-  const QString store = storeStateFor(item).store.trimmed();
-  if (store.isEmpty()) return QStringLiteral("Added manually");
-  if (store.compare(QLatin1String("Steam"), Qt::CaseInsensitive) == 0) return QStringLiteral("Steam");
-  if (store.compare(QLatin1String("Epic Games"), Qt::CaseInsensitive) == 0) return QStringLiteral("Epic Games");
-  return store;
+bool LibraryModel::inGamesSection(const QString& id) const {
+  if (id == QLatin1String("games")) return true;
+  const rancha::Item* item = find(id.toStdString());
+  if (!item) return false;
+  const auto section = rancha::topSectionOf(items_, byId_, item->parentId);
+  return section && items_[*section].id == "games";
 }
 
 QString LibraryModel::assignedGroupTag(const QString& itemId) const {
@@ -3188,28 +3166,7 @@ QString LibraryModel::groupTagFolderFor(const QString& itemId) const {
 
 QVariantList LibraryModel::folderTagList(const QString& folderId) const {
   QVariantList list;
-  if (folderId.isEmpty()) return list;
-  if (folderId == QLatin1String("games")) {
-    QHash<QString, int> counts;
-    for (const rancha::Item& item : items_) {
-      if (item.kind != rancha::ItemKind::Launchable) continue;
-      const auto section = rancha::topSectionOf(items_, byId_, item.parentId);
-      if (!section || items_[*section].id != "games") continue;
-      const QString label = gameGroupLabelFor(item);
-      if (label.isEmpty()) continue;
-      counts[label.toLower()]++;
-    }
-    const QStringList order = orderedGameTags();
-    const QStringList stores = availableStores();
-    for (const QString& tag : order) {
-      const bool builtin = isBuiltinGameLabel(tag, stores);
-      list.append(QVariantMap{{QStringLiteral("tag"), tag},
-                              {QStringLiteral("count"), counts.value(tag.toLower())},
-                              {QStringLiteral("builtin"), builtin},
-                              {QStringLiteral("canDelete"), !builtin}});
-    }
-    return list;
-  }
+  if (folderId.isEmpty() || folderId == QLatin1String("games")) return list;
   QStringList defs = folderTagDefs_.value(folderId);
   // Tags that only live in old assignments (hand-edited files) still show up, after the defined ones.
   for (auto it = groupTagAssignments_.constBegin(); it != groupTagAssignments_.constEnd(); ++it) {
@@ -3237,25 +3194,13 @@ QVariantList LibraryModel::folderTagList(const QString& folderId) const {
 QString LibraryModel::addFolderTag(const QString& folderId, const QString& tag) {
   const QString clean = trimmedTagText(tag);
   if (folderId.isEmpty()) return QStringLiteral("Open a folder first.");
+  if (folderId == QLatin1String("games")) return QStringLiteral("Tags are not used for games.");
   if (clean.isEmpty()) return QStringLiteral("Type a tag first.");
   if (clean.size() > 60) return QStringLiteral("That tag is too long.");
-  if (folderId == QLatin1String("games")) {
-    const QStringList order = orderedGameTags();
-    if (containsIgnoreCase(order, clean)) return QStringLiteral("That tag already exists.");
-    QStringList custom = folderTagDefs_.value(QStringLiteral("games"));
-    custom << clean;
-    folderTagDefs_.insert(QStringLiteral("games"), custom);
-    QStringList next = order;
-    const int manualAt = indexIgnoreCase(next, QStringLiteral("Added manually"));
-    if (manualAt >= 0) next.insert(manualAt, clean);
-    else next << clean;
-    gameTagOrder_ = next;
-  } else {
-    QStringList defs = folderTagDefs_.value(folderId);
-    if (containsIgnoreCase(defs, clean)) return QStringLiteral("That tag already exists.");
-    defs << clean;
-    folderTagDefs_.insert(folderId, defs);
-  }
+  QStringList defs = folderTagDefs_.value(folderId);
+  if (containsIgnoreCase(defs, clean)) return QStringLiteral("That tag already exists.");
+  defs << clean;
+  folderTagDefs_.insert(folderId, defs);
   QString error;
   if (!saveFolderTags(&error)) return QStringLiteral("Could not save the tags: %1").arg(error);
   emit folderTagsChanged();
@@ -3265,43 +3210,21 @@ QString LibraryModel::addFolderTag(const QString& folderId, const QString& tag) 
 
 QString LibraryModel::removeFolderTag(const QString& folderId, const QString& tag) {
   const QString clean = trimmedTagText(tag);
-  if (clean.isEmpty()) return {};
-  if (folderId == QLatin1String("games")) {
-    const QStringList stores = availableStores();
-    const bool builtin = isBuiltinGameLabel(clean, stores);
-    if (builtin) return QStringLiteral("This tag always exists and cannot be deleted.");
-    QStringList custom = folderTagDefs_.value(QStringLiteral("games"));
-    const int at = indexIgnoreCase(custom, clean);
-    if (at < 0) return QStringLiteral("That tag no longer exists.");
-    const QString label = custom.takeAt(at);
-    folderTagDefs_.insert(QStringLiteral("games"), custom);
-    const int orderAt = indexIgnoreCase(gameTagOrder_, label);
-    if (orderAt >= 0) gameTagOrder_.removeAt(orderAt);
-    for (auto it = groupTagAssignments_.begin(); it != groupTagAssignments_.end();) {
-      bool matches = it.value().compare(label, Qt::CaseInsensitive) == 0;
-      if (matches) {
-        const auto item = byId_.find(it.key().toStdString());
-        matches = item != byId_.end() && folderTagFolderFor(items_[item->second]) == QLatin1String("games");
-      }
-      if (matches) it = groupTagAssignments_.erase(it);
-      else ++it;
+  if (clean.isEmpty() || folderId == QLatin1String("games")) return {};
+  QStringList defs = folderTagDefs_.value(folderId);
+  const int at = indexIgnoreCase(defs, clean);
+  if (at < 0) return QStringLiteral("That tag no longer exists.");
+  const QString label = defs.takeAt(at);
+  if (defs.isEmpty()) folderTagDefs_.remove(folderId);
+  else folderTagDefs_.insert(folderId, defs);
+  for (auto it = groupTagAssignments_.begin(); it != groupTagAssignments_.end();) {
+    bool matches = it.value().compare(label, Qt::CaseInsensitive) == 0;
+    if (matches) {
+      const auto item = byId_.find(it.key().toStdString());
+      matches = item != byId_.end() && folderTagFolderFor(items_[item->second]) == folderId;
     }
-  } else {
-    QStringList defs = folderTagDefs_.value(folderId);
-    const int at = indexIgnoreCase(defs, clean);
-    if (at < 0) return QStringLiteral("That tag no longer exists.");
-    const QString label = defs.takeAt(at);
-    if (defs.isEmpty()) folderTagDefs_.remove(folderId);
-    else folderTagDefs_.insert(folderId, defs);
-    for (auto it = groupTagAssignments_.begin(); it != groupTagAssignments_.end();) {
-      bool matches = it.value().compare(label, Qt::CaseInsensitive) == 0;
-      if (matches) {
-        const auto item = byId_.find(it.key().toStdString());
-        matches = item != byId_.end() && folderTagFolderFor(items_[item->second]) == folderId;
-      }
-      if (matches) it = groupTagAssignments_.erase(it);
-      else ++it;
-    }
+    if (matches) it = groupTagAssignments_.erase(it);
+    else ++it;
   }
   QString error;
   if (!saveFolderTags(&error)) return QStringLiteral("Could not save the tags: %1").arg(error);
@@ -3311,28 +3234,15 @@ QString LibraryModel::removeFolderTag(const QString& folderId, const QString& ta
 }
 
 QString LibraryModel::moveFolderTag(const QString& folderId, const QString& tag, int delta) {
-  if (delta == 0) return {};
+  if (delta == 0 || folderId.isEmpty() || folderId == QLatin1String("games")) return {};
   const QString clean = trimmedTagText(tag);
-  auto swapIn = [&](QStringList& list) -> bool {
-    const int at = indexIgnoreCase(list, clean);
-    if (at < 0) return false;
-    const int to = at + (delta > 0 ? 1 : -1);
-    if (to < 0 || to >= list.size()) return false;
-    list.swapItemsAt(at, to);
-    return true;
-  };
-  bool moved = false;
-  if (folderId == QLatin1String("games")) {
-    QStringList order = orderedGameTags();
-    moved = swapIn(order);
-    if (!moved) return {};
-    gameTagOrder_ = order;
-  } else {
-    QStringList defs = folderTagDefs_.value(folderId);
-    moved = swapIn(defs);
-    if (!moved) return {};
-    folderTagDefs_.insert(folderId, defs);
-  }
+  QStringList defs = folderTagDefs_.value(folderId);
+  const int at = indexIgnoreCase(defs, clean);
+  if (at < 0) return {};
+  const int to = at + (delta > 0 ? 1 : -1);
+  if (to < 0 || to >= defs.size()) return {};
+  defs.swapItemsAt(at, to);
+  folderTagDefs_.insert(folderId, defs);
   QString error;
   if (!saveFolderTags(&error)) return QStringLiteral("Could not save the tags: %1").arg(error);
   emit folderTagsChanged();
@@ -3354,37 +3264,21 @@ QString LibraryModel::assignGroupTag(const QStringList& ids, const QString& tag)
       if (groupTagAssignments_.remove(id)) changed = true;
       continue;
     }
+    QStringList defs = folderTagDefs_.value(folder);
+    const int at = indexIgnoreCase(defs, clean);
     QString canonical;
-    if (folder == QLatin1String("games")) {
-      QStringList order = orderedGameTags();
-      const int at = indexIgnoreCase(order, clean);
-      if (at >= 0) canonical = order.at(at);
-      else {
-        canonical = clean;
-        QStringList custom = folderTagDefs_.value(QStringLiteral("games"));
-        custom << canonical;
-        folderTagDefs_.insert(QStringLiteral("games"), custom);
-        const int manualAt = indexIgnoreCase(order, QStringLiteral("Added manually"));
-        if (manualAt >= 0) order.insert(manualAt, canonical);
-        else order << canonical;
-        gameTagOrder_ = order;
-      }
-    } else {
-      QStringList defs = folderTagDefs_.value(folder);
-      const int at = indexIgnoreCase(defs, clean);
-      if (at >= 0) canonical = defs.at(at);
-      else {
-        canonical = clean;
-        defs << canonical;
-        folderTagDefs_.insert(folder, defs);
-      }
+    if (at >= 0) canonical = defs.at(at);
+    else {
+      canonical = clean;
+      defs << canonical;
+      folderTagDefs_.insert(folder, defs);
     }
     if (groupTagAssignments_.value(id) != canonical) {
       groupTagAssignments_.insert(id, canonical);
       changed = true;
     }
   }
-  if (touched == 0) return QStringLiteral("Tags can be set on videos, reading items and games in their folders.");
+  if (touched == 0) return QStringLiteral("Tags can be set on videos and reading items in their folders.");
   if (!changed) return {};
   QString error;
   if (!saveFolderTags(&error)) return QStringLiteral("Could not save the tags: %1").arg(error);

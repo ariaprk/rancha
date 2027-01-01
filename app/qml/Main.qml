@@ -30,8 +30,7 @@ ApplicationWindow {
   }
   function libraryContextKey() {
     return LibraryModel.viewType + "\n" + LibraryModel.currentId + "\n" + LibraryModel.query + "\n"
-         + LibraryModel.sortMode + "\n" + (LibraryModel.searchHere ? "1" : "0") + "\n"
-         + LibraryModel.selectedTags.join(",") + "\n" + LibraryModel.gameFilter
+         + LibraryModel.sortMode + "\n" + (LibraryModel.searchHere ? "1" : "0")
   }
   function cancelLibraryScroll() {
     window.libraryScrollKeep = false
@@ -341,10 +340,10 @@ ApplicationWindow {
     const chosen = modes[layoutKey]
     return chosen === undefined || chosen === "" ? SettingsBridge.viewMode : chosen
   }
-  // Home shows the Spotlight page while we are at the top of the library, not searching and not filtering by tag.
+  // Home shows the Spotlight page while we are at the top of the library, not searching.
   // Typing a search or opening Favorites/Recent/All items switches back to the regular grid/list.
   readonly property bool homeMode: LibraryModel.viewType === "folder" && LibraryModel.currentId === ""
-                                   && LibraryModel.query.trim() === "" && LibraryModel.selectedTags.length === 0
+                                   && LibraryModel.query.trim() === ""
   // Dark restyle (built-in Rancha dark variant only).
   readonly property bool darkStyle: ThemeBridge.isDark && ThemeBridge.activePack === "rancha"
   // Sidebar collapse/expand: 78 px compact icon rail or the full 250 px sidebar; the width is animated and
@@ -720,7 +719,12 @@ ApplicationWindow {
     }
     function onDataChanged() { window.cardRefresh++ }
     function onModelAboutToBeReset() { window.captureLibraryScroll() }
-    function onModelReset() { window.restoreLibraryScroll() }
+    function onModelReset() {
+      // A sort change rebuilds the model without necessarily changing the groups; the grouped cards read their
+      // text through cardInfo (which follows cardRefresh), so refresh them on every reset too.
+      window.cardRefresh++
+      window.restoreLibraryScroll()
+    }
     function onRevealRow(row) {
       window.cancelLibraryScroll()
       grid.positionViewAtIndex(row, GridView.Contain)
@@ -1108,15 +1112,28 @@ ApplicationWindow {
     }
   }
 
-  // A section header in the Games page ("Epic Games 24", "Steam 116", "Added manually 12").
+  // A section header of a tag-grouped Video / Reading folder (e.g. "Season 1 3", "Untagged 12").
   component GroupHeader: Item {
     id: groupHeader
     property string groupKey: ""
     property real topGap: 0
+    property bool highlighted: false
     readonly property string label: { void window.cardRefresh; return LibraryModel.groupLabel(groupKey) }
     readonly property int count: { void window.cardRefresh; return LibraryModel.groupCount(groupKey) }
     readonly property string kind: { void window.cardRefresh; return LibraryModel.groupKind(groupKey) }
     readonly property string iconName: kind === "collections" ? "folder" : kind === "untagged" ? "folder" : kind === "manual" ? "gamepad" : kind === "tag" ? "tag" : "store"
+    Rectangle {  // a drag over this group is about to put the items under this tag
+      visible: groupHeader.highlighted
+      anchors.fill: parent
+      anchors.leftMargin: -8
+      anchors.rightMargin: -8
+      anchors.topMargin: groupHeader.topGap > 0 ? groupHeader.topGap - 4 : 0
+      anchors.bottomMargin: 4
+      radius: ThemeBridge.radiusSmall
+      color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.18)
+      border.width: 2
+      border.color: ThemeBridge.tint
+    }
     Row {
       anchors.left: parent.left
       anchors.leftMargin: 0
@@ -1201,17 +1218,98 @@ ApplicationWindow {
     property Item sideItem: null
     property var ghostData: ({})
     property var folderCache: ({})
+    // Tag-grouped folders (Video / Reading): cards and rows are under group headers, so their positions are not
+    // a flat grid. A drag still works: the pointer picks a target item in some group (or a group header), an
+    // insertion marker shows where it will land, and on drop placeItems both moves it there and adopts that tag.
+    property bool groupedMode: false
+    property int groupTargetRow: -1
+    property bool groupTargetAfter: false
+    property string groupTargetKey: ""
+    property var groupTargetRect: null
+    property var originRect: null
 
-    readonly property var view: window.viewMode === "list" ? list : grid
+    readonly property var view: groupedMode ? (window.viewMode === "list" ? list : groupView)
+                                           : (window.viewMode === "list" ? list : grid)
     readonly property real rowPitch: 52 + list.spacing
 
     // How far the item of `row` is slid away from its own place (the delegates bind to this).
     function shiftOf(row, vertical) {
+      if (groupedMode) return 0
       const to = newIndex ? newIndex[row] : undefined
       if (to === undefined || to === row) return 0
       if (view === list) return vertical ? (to - row) * rowPitch : 0
       const c = grid.columns
       return vertical ? (Math.floor(to / c) - Math.floor(row / c)) * grid.cellHeight : (to % c - row % c) * grid.cellWidth
+    }
+    function contentRectToWindow(r) {
+      const p = view.contentItem.mapToItem(reorderDrag, r.x, r.y)
+      return { x: p.x, y: p.y, w: r.w, h: r.h }
+    }
+    // The target place of a grouped card view, in content coordinates converted to the window.
+    function groupedCardTargetAt(cx, cy) {
+      const groups = LibraryModel.viewGroups || []
+      if (groups.length === 0) return null
+      const cols = Math.max(1, groupView.columns)
+      const cw = groupView.cellWidth
+      const ch = groupView.cellHeight
+      let y = 0
+      let hit = null
+      for (let gi = 0; gi < groups.length; ++gi) {
+        const group = groups[gi]
+        const hh = gi === 0 ? 42 : 60
+        const cardsY = y + hh
+        const rows = Math.max(1, Math.ceil(group.count / cols))
+        const endY = cardsY + rows * ch
+        hit = { group: group, cardsY: cardsY, endY: endY }
+        if (cy < endY || gi === groups.length - 1) break
+        y = endY
+      }
+      if (!hit) return null
+      const g = hit.group
+      if (cy < hit.cardsY) {
+        // Over the header: before the first item of the group.
+        return { row: g.start, after: false, key: g.key,
+                 rect: contentRectToWindow({ x: 0, y: hit.cardsY, w: cw, h: ch }) }
+      }
+      let local = Math.floor((cy - hit.cardsY) / ch) * cols + Math.floor(cx / cw)
+      local = Math.max(0, Math.min(g.count - 1, local))
+      const col = local % cols
+      const rowInGroup = Math.floor(local / cols)
+      const row = g.start + local
+      const cardX = col * cw
+      const cardY = hit.cardsY + rowInGroup * ch
+      return { row: row, after: cx > cardX + cw / 2, key: g.key,
+               rect: contentRectToWindow({ x: cardX, y: cardY, w: cw, h: ch }) }
+    }
+    // The target place of a tag-grouped list view (52 px rows + 10 px spacing + a 52 px section header).
+    function groupedListTargetAt(cx, cy) {
+      const groups = LibraryModel.viewGroups || []
+      if (groups.length === 0) return null
+      const pitch = 52 + list.spacing
+      let y = 0
+      let hit = null
+      for (let gi = 0; gi < groups.length; ++gi) {
+        const group = groups[gi]
+        // ListView's spacing is not added between a section header and its first row; it is added between
+        // the rows and before the next section header.
+        const cardsY = y + 52
+        const endY = cardsY + group.count * pitch
+        hit = { group: group, cardsY: cardsY, endY: endY }
+        if (cy < endY || gi === groups.length - 1) break
+        y = endY
+      }
+      if (!hit) return null
+      const g = hit.group
+      if (cy < hit.cardsY) {
+        return { row: g.start, after: false, key: g.key,
+                 rect: contentRectToWindow({ x: 0, y: hit.cardsY, w: list.width - 12, h: 52 }) }
+      }
+      let local = Math.floor((cy - hit.cardsY) / pitch)
+      local = Math.max(0, Math.min(g.count - 1, local))
+      const row = g.start + local
+      const cardY = hit.cardsY + local * pitch
+      return { row: row, after: cy > cardY + 26, key: g.key,
+               rect: contentRectToWindow({ x: 0, y: cardY, w: list.width - 12, h: 52 }) }
     }
     function slotRect(i) {  // a place, in the view's content coordinates
       if (view === list) return { x: 0, y: i * rowPitch, w: list.width - 12, h: 52 }
@@ -1272,10 +1370,21 @@ ApplicationWindow {
       groupSize = Math.max(ids.length, Object.keys(map).length)
       groupMap = map
       pressedRow = row
-      count = view.count
-      const o = []
-      for (let r = 0; r < count; ++r) o.push(r)
-      order = o
+      groupedMode = LibraryModel.groupedView
+      groupTargetRow = -1
+      groupTargetAfter = false
+      groupTargetKey = ""
+      groupTargetRect = null
+      if (groupedMode) {
+        const groups = LibraryModel.viewGroups || []
+        count = groups.length > 0 ? groups[groups.length - 1].start + groups[groups.length - 1].count : 0
+        order = []
+      } else {
+        count = view.count
+        const o = []
+        for (let r = 0; r < count; ++r) o.push(r)
+        order = o
+      }
       newIndex = null
       arrangedAt = 0
       lastTarget = -1
@@ -1293,6 +1402,7 @@ ApplicationWindow {
       const tl = d.mapToItem(reorderDrag, 0, 0)
       offX = q.x - tl.x
       offY = q.y - tl.y
+      originRect = { x: tl.x, y: tl.y, w: d.width, h: d.height }
       landAnim.stop()
       ghost.width = d.width
       ghost.height = d.height
@@ -1328,6 +1438,10 @@ ApplicationWindow {
       }
       sideHot = ""
       sideItem = null
+      if (groupedMode) {
+        updateGrouped()
+        return
+      }
       const v = view
       const vp = v.mapFromItem(null, px, py)
       if (vp.x < 0 || vp.x > v.width) { setHot(-1); return }  // beside the grid: everything stays where it is
@@ -1354,6 +1468,28 @@ ApplicationWindow {
         pendingTarget = -1
         layout(target)
       }
+    }
+    function updateGrouped() {
+      const v = view
+      const vp = v.mapFromItem(null, px, py)
+      if (vp.x < 0 || vp.x > v.width) {
+        groupTargetRow = -1
+        groupTargetKey = ""
+        groupTargetRect = null
+        return
+      }
+      const c = v.contentItem.mapFromItem(null, px, py)
+      const target = window.viewMode === "list" ? groupedListTargetAt(c.x, c.y) : groupedCardTargetAt(c.x, c.y)
+      if (!target) {
+        groupTargetRow = -1
+        groupTargetKey = ""
+        groupTargetRect = null
+        return
+      }
+      groupTargetRow = target.row
+      groupTargetAfter = target.after
+      groupTargetKey = target.key
+      groupTargetRect = target.rect
     }
     function setHot(row) {
       if (hotRow === row) return
@@ -1395,6 +1531,19 @@ ApplicationWindow {
         land(s.x + s.w / 2 - ghost.width / 2, s.y + s.h / 2 - ghost.height / 2, 0.2, true, () => moveInto(moving, target))
         return
       }
+      if (groupedMode) {
+        setHot(-1)
+        if (groupTargetRow < 0 || !groupTargetRect) { goHome(); return }
+        const targetRow = groupTargetRow
+        const after = groupTargetAfter
+        const s = groupTargetRect
+        land(s.x, s.y, 1, false, () => settle(() => {
+          // placeItems moves the block inside the target tag and adopts that tag (Untagged clears it).
+          LibraryModel.placeItems(moving, targetRow, after)
+          SoundBridge.play("drop")
+        }))
+        return
+      }
       setHot(-1)
       if (order.every((r, i) => r === i)) { goHome(); return }
       // glide into the gap, then save the order
@@ -1425,7 +1574,7 @@ ApplicationWindow {
       sideItem = null
       newIndex = null
       lastTarget = -1
-      const s = slotInWindow(pressedRow)
+      const s = groupedMode && originRect ? originRect : slotInWindow(pressedRow)
       land(s.x, s.y, 1, false, cleanup)
     }
     function cancel() { if (active) goHome() }
@@ -1465,6 +1614,12 @@ ApplicationWindow {
       folderCache = ({})
       lastTarget = -1
       pendingTarget = -1
+      groupedMode = false
+      groupTargetRow = -1
+      groupTargetAfter = false
+      groupTargetKey = ""
+      groupTargetRect = null
+      originRect = null
     }
 
     property real ringProgress: 0
@@ -1512,6 +1667,31 @@ ApplicationWindow {
       }
     }
 
+    Item {  // where a grouped drag will land: an outline around the target item + a bar on the before/after side
+      id: groupDropMarker
+      visible: reorderDrag.active && reorderDrag.groupedMode && reorderDrag.groupTargetRect !== null
+      x: reorderDrag.groupTargetRect ? reorderDrag.groupTargetRect.x : 0
+      y: reorderDrag.groupTargetRect ? reorderDrag.groupTargetRect.y : 0
+      width: reorderDrag.groupTargetRect ? reorderDrag.groupTargetRect.w : 0
+      height: reorderDrag.groupTargetRect ? reorderDrag.groupTargetRect.h : 0
+      Rectangle {
+        anchors.fill: parent
+        anchors.margins: 2
+        radius: ThemeBridge.radiusSmall
+        color: Qt.rgba(ThemeBridge.tint.r, ThemeBridge.tint.g, ThemeBridge.tint.b, 0.14)
+        border.width: 2
+        border.color: ThemeBridge.tint
+      }
+      Rectangle {  // the insertion bar: the left edge means before, the right edge after
+        width: 3
+        height: Math.max(0, parent.height - 4)
+        y: 2
+        x: reorderDrag.groupTargetAfter ? parent.width - 5 : 2
+        radius: 1.5
+        color: ThemeBridge.tint
+      }
+    }
+
     Item {  // the ghost: a copy of the pressed card under the pointer
       id: ghost
       visible: reorderDrag.engaged
@@ -1521,7 +1701,7 @@ ApplicationWindow {
         // 64 px larger than the card on every side (same centre, so it still turns and grows around the card's middle)
         anchors.fill: parent
         anchors.margins: -64
-        readonly property bool card: reorderDrag.view === grid
+        readonly property bool card: reorderDrag.view !== list
         // The whole lifted card is drawn flat into one texture first, with 64 px of empty room on every side, and
         // only that texture is turned and scaled. Rotating the cover itself left its picture's edges on the edge of
         // its own texture, where nothing is smoothed: the tilted right edge came out as a jagged, cut-off staircase.
@@ -1720,12 +1900,8 @@ ApplicationWindow {
         if (!lookPanel.opened) lookPanel.open()
       }
       onTagsManageRequested: (folderId) => {
-        let name = ""
-        if (folderId !== "games") {
-          const item = LibraryModel.itemById(folderId)
-          name = item && item.name ? item.name : ""
-        }
-        folderTagsDialog.start(folderId, name)
+        const item = LibraryModel.itemById(folderId)
+        folderTagsDialog.start(folderId, item && item.name ? item.name : "")
       }
       // Both bulk adds fit the open section: the folder question only offers its kinds, the file picker its files.
       onAddFolderClicked: contentDialog.ask(topBar.addSection)
@@ -1786,14 +1962,6 @@ ApplicationWindow {
           filesPicker.nameFilters = window.sectionFileFilters("")
           filesPicker.open()
         }
-      }
-
-      // Single-select All games / Installed / Emulated filter, above the Games page and below the top bar.
-      GamesFilterBar {
-        visible: !musicPage.visible && !window.homeMode && topBar.gamesSection
-        Layout.fillWidth: true
-        Layout.preferredHeight: visible ? implicitHeight : 0
-        Layout.maximumHeight: visible ? implicitHeight : 0
       }
 
       // the items of the open folder
@@ -1916,6 +2084,8 @@ ApplicationWindow {
               anchors.rightMargin: window.cardInsetX
               groupKey: groupedRow.modelData.type === "header" ? groupedRow.modelData.key : ""
               topGap: groupedRow.modelData.first ? 0 : 20
+              highlighted: reorderDrag.active && reorderDrag.groupedMode && reorderDrag.groupTargetKey !== ""
+                           && reorderDrag.groupTargetKey === groupedRow.modelData.key
             }
             Row {
               visible: groupedRow.modelData.type === "cards"
@@ -1949,10 +2119,15 @@ ApplicationWindow {
                   storeNotInstalled: info.storeNotInstalled === true
                   isRunning: info.isRunning === true
                   isShortcut: info.isShortcut === true
+                  reordering: reorderDrag.engaged
+                  dragOrigin: reorderDrag.engaged && reorderDrag.groupMap[rowIndex] === true
                   onActivated: LibraryModel.openRow(rowIndex)
                   onClicked: (ctrl, shift) => LibraryModel.clickRow(rowIndex, ctrl, shift)
                   onMenuRequested: itemMenu.popupFor(rowIndex)
                   onFavoriteToggled: LibraryModel.toggleFavorite(rowIndex)
+                  onDragStarted: (x, y) => reorderDrag.start(rowIndex, x, y, groupedCard)
+                  onDragMoved: (x, y) => reorderDrag.move(x, y)
+                  onDragEnded: reorderDrag.finish()
                 }
               }
             }
@@ -1980,6 +2155,8 @@ ApplicationWindow {
               anchors.fill: parent
               groupKey: section
               topGap: 20
+              highlighted: reorderDrag.active && reorderDrag.groupedMode && reorderDrag.groupTargetKey !== ""
+                           && reorderDrag.groupTargetKey === section
             }
           }
           ScrollBar.vertical: RScrollBar {}
@@ -2183,8 +2360,6 @@ ApplicationWindow {
           anchors.centerIn: parent
           visible: grid.count === 0
           text: LibraryModel.query.trim() !== "" ? "Nothing found"
-                : LibraryModel.gameFilter !== "all" ? "No games match this filter"
-                : LibraryModel.selectedTags.length > 0 ? "No items have all of these tags"
                 : LibraryModel.viewType === "favorites" ? "No favorites yet"
                 : LibraryModel.viewType === "recent" ? "Nothing opened yet"
                 : "This folder is empty"

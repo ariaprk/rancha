@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// Assign the one group tag of the selected items (Video / Reading folder tags, or game tags).
+// Assign the one group tag of the selected items (Video / Reading folder tags).
 // An existing tag can be picked from the chips or a new one typed; assigning a new tag creates it.
 Popup {
   onAboutToShow: SoundBridge.play("open")
@@ -22,7 +22,6 @@ Popup {
   property string currentTag: ""
   property bool hasAnyTag: false
   property string error: ""
-  readonly property bool gamesMode: folderId === "games"
   readonly property string clean: field.text.trim().replace(/\s+/g, " ")
 
   function start(itemIds, folder) {
@@ -82,13 +81,13 @@ Popup {
       id: field
       Layout.fillWidth: true
       maximumLength: 60
-      placeholderText: root.gamesMode ? "Pick or type a game tag" : "Pick or type a tag"
+      placeholderText: "Pick or type a tag"
       onAccepted: root.apply()
     }
     Text {
       Layout.fillWidth: true
       visible: root.tags.length === 0
-      text: root.gamesMode ? "No game tags yet. Type a new one above." : "No tags in this folder yet. Type a new one above, or create them with the Tags button."
+      text: "No tags in this folder yet. Type a new one above, or create them with the Tags button."
       color: ThemeBridge.textDim
       font.pixelSize: 12
       wrapMode: Text.WordWrap

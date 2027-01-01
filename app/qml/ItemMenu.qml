@@ -158,10 +158,12 @@ RMenu {
     ]
     if (tagIds.length > 0)
       list.push({ label: "Add tag…", run: () => root.groupTagRequested(tagIds, tagFolder) })
-    list.push(
-      { label: "Add metadata tags…", run: () => root.tagRequested(ids, "add") },
-      { label: "Remove metadata tags…", run: () => root.tagRequested(ids, "remove") }
-    )
+    // Games have no tag system (the Games section is shown raw).
+    if (!ids.some(id => LibraryModel.inGamesSection(id)))
+      list.push(
+        { label: "Add metadata tags…", run: () => root.tagRequested(ids, "add") },
+        { label: "Remove metadata tags…", run: () => root.tagRequested(ids, "remove") }
+      )
     if (fetchable.length > 0)
       list.push({ label: "Fetch metadata", run: () => root.fetchMetadataRequested(fetchable) })
     if (diskIds.length > 0) {

@@ -4,9 +4,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Rancha
 
-// Manage the group tags of one folder (Video / Reading) or the game tags (Games: Epic Games, Steam,
-// Added manually + custom). Tags are listed in display order and can be moved up/down; custom tags can be
-// deleted (which clears them from the items that had them), built-in game tags always exist.
+// Manage the group tags of one folder (Video / Reading). Tags are listed in display order and can be moved
+// up/down; deleting a tag clears it from the items that had it.
 Popup {
   onAboutToShow: SoundBridge.play("open")
   onAboutToHide: SoundBridge.play("close")
@@ -22,7 +21,6 @@ Popup {
   property var tags: []
   property string pendingDelete: ""
   property string error: ""
-  readonly property bool gamesMode: folderId === "games"
   readonly property string clean: field.text.trim().replace(/\s+/g, " ")
 
   function start(id, name) {
@@ -69,7 +67,7 @@ Popup {
     spacing: 10
     Text {
       Layout.fillWidth: true
-      text: root.gamesMode ? "Game tags" : (root.folderName !== "" ? "Tags of " + root.folderName : "Tags of this folder")
+      text: root.folderName !== "" ? "Tags of " + root.folderName : "Tags of this folder"
       color: ThemeBridge.text
       font.family: ThemeBridge.fontBold
       font.weight: Font.Bold
@@ -81,9 +79,7 @@ Popup {
       color: ThemeBridge.textDim
       font.pixelSize: 12
       wrapMode: Text.WordWrap
-      text: root.gamesMode
-            ? "Games are grouped by these headers. Epic Games, Steam and Added manually always exist and can be moved but not deleted; add your own tags too. Each game has one tag."
-            : "Create tags such as Season 1, Season 2…, then right-click an item (or select several) and choose Add tag. Items without a tag always come after the tagged ones."
+      text: "Create tags such as Season 1, Season 2…, then right-click an item (or select several) and choose Add tag. Items without a tag always come after the tagged ones."
     }
     RowLayout {
       Layout.fillWidth: true
@@ -92,7 +88,7 @@ Popup {
         id: field
         Layout.fillWidth: true
         maximumLength: 60
-        placeholderText: root.gamesMode ? "New game tag, e.g. Playing" : "New tag, e.g. Season 1"
+        placeholderText: "New tag, e.g. Season 1"
         onAccepted: root.submitAdd()
       }
       RButton {
@@ -114,7 +110,7 @@ Popup {
     Text {
       Layout.fillWidth: true
       visible: root.tags.length === 0
-      text: root.gamesMode ? "No game tags yet." : "No tags in this folder yet. Add one above."
+      text: "No tags in this folder yet. Add one above."
       color: ThemeBridge.textDim
       font.pixelSize: 13
     }

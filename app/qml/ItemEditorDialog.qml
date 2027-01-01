@@ -24,6 +24,7 @@ Popup {
 
   // ---- the item being edited (a copy of LibraryModel.itemById / newItemDefaults)
   property var original: null       // null = a new item
+  readonly property bool tagsShown: !LibraryModel.inGamesSection(root.original && root.original.id ? String(root.original.id) : root.parentId)
   property string kind: "collection"
   property bool rom: false          // adding a console game
   property string parentId: ""
@@ -817,9 +818,9 @@ Popup {
             text: "Shown full-screen when you double-click the game. Drop a picture on the box above, or use a 16:9 picture for the best fit."
           }
 
-          FieldLabel { text: "Tags"; Layout.topMargin: 6 }
-          Field { text: root.tagsText; onTextEdited: root.tagsText = text; placeholderText: "rpg, co-op, favorite series"; onAccepted: root.save(); onPicturePasted: (picture) => root.takePicture(picture, "cover") }
-          Hint { text: "Separate tags with commas." }
+          FieldLabel { visible: root.tagsShown; text: "Tags"; Layout.topMargin: 6 }
+          Field { visible: root.tagsShown; text: root.tagsText; onTextEdited: root.tagsText = text; placeholderText: "rpg, co-op, favorite series"; onAccepted: root.save(); onPicturePasted: (picture) => root.takePicture(picture, "cover") }
+          Hint { visible: root.tagsShown; text: "Separate tags with commas." }
         }
       }
     }

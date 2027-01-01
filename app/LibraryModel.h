@@ -40,7 +40,7 @@ class QTimer;
 // The items on screen, as a list for QML (grid or list views draw only what is visible).
 // Q3: the data is the real library (library.db in the data folder, shared with the Electron app).
 // When it cannot be opened, the invented sample library is shown and `libraryError` says why.
-// Q5: what is shown is decided by rancha::buildView: one folder, or a flat list for a search, a tag filter,
+// Q5: what is shown is decided by rancha::buildView: one folder, or a flat list for a search,
 // "All items", "Favorites" and "Recent".
 // Q4 / R2: adding, editing, covers, move, delete, multi-select and the bulk changes (LibraryActions.cpp).
 class LibraryModel : public QAbstractListModel {
@@ -52,9 +52,7 @@ class LibraryModel : public QAbstractListModel {
   Q_PROPERTY(QVariantList breadcrumb READ breadcrumb NOTIFY locationChanged)  // [{id, name}] from the top down
   Q_PROPERTY(QVariantList sections READ sections NOTIFY dataReset)            // the top-level folders [{id, name, hue}]
   Q_PROPERTY(QString sortMode READ sortMode WRITE setSortMode NOTIFY sortModeChanged)
-  // Single-select filter of the Games page: all | installed | emulated (independent from tags / stores).
-  Q_PROPERTY(QString gameFilter READ gameFilter WRITE setGameFilter NOTIFY gameFilterChanged)
-  // When the Games section is grouped by store, viewGroups is [{key, label, kind, start, count}] and
+  // When a Video / Reading folder has group tags, viewGroups is [{key, label, kind, start, count}] and
   // groupedView is true; both notify through groupsChanged().
   Q_PROPERTY(QVariantList viewGroups READ viewGroups NOTIFY groupsChanged)
   Q_PROPERTY(bool groupedView READ groupedView NOTIFY groupsChanged)
@@ -67,7 +65,6 @@ class LibraryModel : public QAbstractListModel {
   Q_PROPERTY(bool searchHere READ searchHere WRITE setSearchHere NOTIFY queryChanged)  // only inside the open folder
   Q_PROPERTY(bool tabSearch READ tabSearch NOTIFY locationChanged)                    // inside a top-level tab/section
   Q_PROPERTY(QString searchPlaceholder READ searchPlaceholder NOTIFY locationChanged) // "Search" or "Search in games"
-  Q_PROPERTY(QStringList selectedTags READ selectedTags NOTIFY queryChanged)
   Q_PROPERTY(QVariantList allTags READ allTags NOTIFY dataReset)  // [{tag, count}], most used first
   Q_PROPERTY(QString title READ title NOTIFY viewChanged)         // "Favorites", "Search results for “x”"...
   Q_PROPERTY(bool flat READ flat NOTIFY viewChanged)              // a list of matches from many folders
@@ -123,7 +120,7 @@ class LibraryModel : public QAbstractListModel {
     StoreRole,             // "Steam" / "Epic Games" for games recognized by GameStoresBridge
     StoreNotInstalledRole, // owned in a connected store but not installed (shown faded)
     RunningRole,           // started by Rancha and still running (shown with a green "Playing" mark)
-    GroupKeyRole,          // store group key while the Games section is grouped ("" otherwise)
+    GroupKeyRole,          // group key while a tagged folder is grouped ("" otherwise)
     ShortcutRole           // a pin in a collection that points at an original item
   };
   explicit LibraryModel(QObject* parent = nullptr);
@@ -140,9 +137,6 @@ class LibraryModel : public QAbstractListModel {
   QString sortMode() const { return QString::fromLatin1(rancha::toString(sort_)); }
   void setSortMode(const QString& value);
 
-  QStringList availableStores() const;
-  QString gameFilter() const { return gameFilter_; }
-  void setGameFilter(const QString& value);
   QVariantList viewGroups() const { return groups_; }
   bool groupedView() const { return grouped_; }
   Q_INVOKABLE QString groupLabel(const QString& key) const;
@@ -159,7 +153,6 @@ class LibraryModel : public QAbstractListModel {
   void setSearchHere(bool value);
   bool tabSearch() const;
   QString searchPlaceholder() const;
-  QStringList selectedTags() const;
   QVariantList allTags() const { return allTags_; }
   QString title() const { return title_; }
   bool flat() const { return flat_; }
@@ -185,8 +178,6 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE void showAll();                     // "All items"
   Q_INVOKABLE void showFavorites();
   Q_INVOKABLE void showRecent();
-  Q_INVOKABLE void toggleTag(const QString& tag);  // add or remove a tag from the filter (any case)
-  Q_INVOKABLE void clearTags();
   Q_INVOKABLE void toggleFavorite(int row);       // saved in the library (only in memory for sample data)
   Q_INVOKABLE void loadLibrary();                 // the real library; falls back to the sample on error
   Q_INVOKABLE void loadSample();
@@ -337,13 +328,14 @@ class LibraryModel : public QAbstractListModel {
   Q_INVOKABLE void setFavorites(const QStringList& ids, bool value);
   Q_INVOKABLE QString changeTag(const QStringList& ids, const QString& tag, bool add);
   Q_INVOKABLE QVariantList tagsOf(const QStringList& ids) const;
-  // ---- folder tags (Video / Reading) and game group tags (single tag per item, ordered per folder)
+  // ---- folder tags (Video / Reading folders: single tag per item, ordered per folder)
   Q_INVOKABLE QVariantList folderTagList(const QString& folderId) const;  // [{tag, count, builtin, canDelete}]
   Q_INVOKABLE QString addFolderTag(const QString& folderId, const QString& tag);
   Q_INVOKABLE QString removeFolderTag(const QString& folderId, const QString& tag);
   Q_INVOKABLE QString moveFolderTag(const QString& folderId, const QString& tag, int delta);
   Q_INVOKABLE QString assignGroupTag(const QStringList& ids, const QString& tag);  // "" clears the tag
   Q_INVOKABLE QString groupTagFolderFor(const QString& itemId) const;  // "" = this item has no folder tags
+  Q_INVOKABLE bool inGamesSection(const QString& id) const;             // item or folder inside Games (tags are off there)
   Q_INVOKABLE QString assignedGroupTag(const QString& itemId) const;  // the tag it has now, "" when none
   // Video collections (directly holding video files) that still have no cover: automatic cover lookup queue.
   Q_INVOKABLE QVariantList videoFolderItems() const;
@@ -376,7 +368,6 @@ class LibraryModel : public QAbstractListModel {
  signals:
   void locationChanged();
   void sortModeChanged();
-  void gameFilterChanged();
   void groupsChanged();
   void dataReset();
   // A folder import finished (after dataReset) / files were added: the music page puts these songs
@@ -555,17 +546,13 @@ class LibraryModel : public QAbstractListModel {
   QJsonArray undoStack_;
   QString lastSyncText_;
 
-  // ---- folder tags and game group tags (folder-tags.json)
+  // ---- folder tags (Video / Reading, folder-tags.json)
   void loadFolderTags();
   bool saveFolderTags(QString* error = nullptr);
-  QStringList orderedGameTags() const;
   QString canonicalFolderTag(const QString& folderId, const QString& tag) const;
   QString folderTagFolderFor(const rancha::Item& item) const;
-  QString gameGroupTagFor(const rancha::Item& item) const;
-  QString gameGroupLabelFor(const rancha::Item& item) const;
-  QHash<QString, QStringList> folderTagDefs_;    // folder item id -> tags in display order ("games" = game tags)
+  QHash<QString, QStringList> folderTagDefs_;    // folder item id -> tags in display order
   QHash<QString, QString> groupTagAssignments_;  // item id -> one tag
-  QStringList gameTagOrder_;                     // display order of game group labels
 
   std::vector<rancha::Item> items_;
   rancha::ItemIndex byId_;
@@ -577,11 +564,9 @@ class LibraryModel : public QAbstractListModel {
   std::string currentId_;
   QString query_;
   bool searchHere_ = false;  // like the Electron app: a new place searches everywhere
-  std::vector<std::string> tags_;
   QString title_;
   bool flat_ = false;
   rancha::SortMode sort_ = rancha::SortMode::Custom;
-  QString gameFilter_ = QStringLiteral("all");
   QVariantList groups_;
   bool grouped_ = false;
   std::vector<QString> rowGroupKeys_;  // aligned with view_ while grouped
