@@ -31,8 +31,9 @@ class MetadataBridge : public QObject {
   Q_INVOKABLE QVariantList sources(const QString& itemKind) const;
 
   /// Searches the given sources at once. Answers with searchDone(ticket, [{source, sourceName, id, name, year, note,
-  /// thumb}], error). `error` is empty when at least one source answered; otherwise it is the first readable error.
-  Q_INVOKABLE int search(const QString& term, const QStringList& sourceIds);
+  /// thumb}], error). `itemKind` ("video", "readable"...) tells AniList to search anime or manga only.
+  /// `error` is empty when at least one source answered; otherwise it is the first readable error.
+  Q_INVOKABLE int search(const QString& term, const QStringList& sourceIds, const QString& itemKind);
   /// Fetches the details and artwork of one title. Answers with detailsDone(ticket, {title, description, tags,
   /// info, covers: [...], wallpapers: [...]}, error).
   Q_INVOKABLE int details(const QString& sourceId, const QString& id);

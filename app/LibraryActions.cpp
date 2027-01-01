@@ -681,7 +681,7 @@ void LibraryModel::activateItem(const QString& id) {
   const rancha::Item* found = find(id.toStdString());
   if (!found) return;
   if (found->shortcutOf) {
-    showInFolder(id);  // a shortcut opens its original's place in Rancha and selects it
+    openShortcut(*found);  // goes to the original's folder and opens the original itself
     return;
   }
   if (found->kind == rancha::ItemKind::Collection) return;

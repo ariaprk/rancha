@@ -656,12 +656,32 @@ void LibraryModel::openRow(int row) {
   if (row < 0 || row >= static_cast<int>(view_.size())) return;
   const rancha::Item& item = items_[view_[static_cast<std::size_t>(row)]];
   if (item.shortcutOf) {
-    showInFolder(QString::fromStdString(item.id));
+    openShortcut(item);
     return;
   }
   if (item.kind == rancha::ItemKind::Collection) open(QString::fromStdString(item.id));
   else if (rancha::opensGameScreen(items_, byId_, item)) emit gameScreenRequested(QString::fromStdString(item.id));
   else launch(QString::fromStdString(item.id));
+}
+
+// A shortcut first shows the original's place (its parent folder, with the original selected) and then opens
+// the original itself: enters a folder or launches the file / game screen, so the shortcut is not just a
+// pointer to a folder. Everything needed is copied before navigating or launching (the library may refresh).
+void LibraryModel::openShortcut(const rancha::Item& shortcut) {
+  const rancha::Item* source = shortcutSource(shortcut);
+  if (!source) {
+    setStatus(QStringLiteral("The original item of this shortcut no longer exists."));
+    return;
+  }
+  const std::string sourceId = source->id;
+  const rancha::ItemKind kind = source->kind;
+  const bool gameScreen = rancha::opensGameScreen(items_, byId_, *source);
+  const QString pinId = QString::fromStdString(shortcut.id);
+  const QString originalId = QString::fromStdString(sourceId);
+  showInFolder(pinId);
+  if (kind == rancha::ItemKind::Collection) open(originalId);
+  else if (gameScreen) emit gameScreenRequested(originalId);
+  else launch(originalId);
 }
 
 void LibraryModel::back() {

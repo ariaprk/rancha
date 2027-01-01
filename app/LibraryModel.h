@@ -450,6 +450,7 @@ class LibraryModel : public QAbstractListModel {
   std::vector<std::string> shownIds() const;
   const rancha::Item* find(const std::string& id) const;
   const rancha::Item* shortcutSource(const rancha::Item& item) const;  // follows shortcut_of; null when broken
+  void openShortcut(const rancha::Item& shortcut);  // go to the original's folder, select it, then open it
   rancha::Item displayItem(const rancha::Item& item) const;  // a shortcut shows the original's fields
   QVariantMap itemMap(const rancha::Item& item) const;
   void finishFileOperation(const QString& token, const QString& operation, bool ok, const QString& error,

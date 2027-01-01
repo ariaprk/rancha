@@ -125,7 +125,7 @@ Popup {
     chosen = null
     details = null
     sourceFilter = ""
-    searchTicket = MetadataBridge.search(term, activeIds)
+    searchTicket = MetadataBridge.search(term, activeIds, itemKind)
   }
   function loadDetails(candidate) {
     if (!candidate) return

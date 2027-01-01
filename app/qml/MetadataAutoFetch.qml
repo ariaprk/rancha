@@ -308,7 +308,7 @@ Item {
     root.searched = true
     root.fromDirectSteam = false
     root.phase = "search"
-    root.ticket = MetadataBridge.search(root.currentName, sourceIds)
+    root.ticket = MetadataBridge.search(root.currentName, sourceIds, root.currentKind)
     root.armWatchdog()
   }
 
@@ -336,6 +336,8 @@ Item {
     const wantsArt = root.needCover || root.needWallpaper
     const wantedTokens = wanted.split(" ").filter(Boolean)
     const scored = []
+    const wantsVideo = root.currentKind === "video" || root.currentKind === "collection"
+    const wantsReading = root.currentKind === "readable"
     for (let i = 0; i < found.length; ++i) {
       const candidate = found[i]
       const name = root.normalizeName(candidate.name)
@@ -349,6 +351,10 @@ Item {
         for (const token of wantedTokens) if (nameTokens.indexOf(token) >= 0) ++shared
         score += Math.round(180 * shared / wantedTokens.length)
       }
+      // A video folder must take an anime / series / movie, never the manga with the same name (AniList used
+      // to send both, which put a manga cover on e.g. Toradora and Golden Time). Books prefer manga.
+      if (wantsVideo && candidate.note === "Manga") score -= 800
+      if (wantsReading && candidate.note === "Manga") score += 80
       if (wantsText && candidate.source === "steam") score += 60
       if (wantsText && candidate.source === "steamgriddb") score -= 5
       if (wantsArt && candidate.source === "steamgriddb") score += 30
@@ -361,11 +367,12 @@ Item {
     const autoMode = root.currentEntry && root.currentEntry.mode === "videoCover"
     const good = autoMode ? scored.filter(entry => entry.score >= 300) : scored
     if (!autoMode) return good.map(entry => entry.candidate)
-    // Kitsu's picture host is often reachable where AniList's or TVmaze's is blocked, so among close matches
-    // try Kitsu's poster first and keep AniList as the fallback.
+    // Kitsu's picture host is often reachable where AniList's or TVmaze's is blocked, but the title match
+    // matters more: source preference only breaks ties between equally relevant names, never beats an exact
+    // match with a prefix/partial one.
     const preferred = good.map(entry => ({
       candidate: entry.candidate,
-      score: entry.score + (entry.candidate.source === "kitsu" ? 650 : entry.candidate.source === "anilist" ? 20 : 0),
+      score: entry.score * 1000 + (entry.candidate.source === "kitsu" ? 20 : entry.candidate.source === "anilist" ? 10 : 0),
       index: entry.index
     }))
     preferred.sort((a, b) => b.score - a.score || a.index - b.index)

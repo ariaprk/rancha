@@ -110,7 +110,7 @@ void MetadataBridge::sendJson(metadata::Source source, const metadata::Request& 
   });
 }
 
-int MetadataBridge::search(const QString& term, const QStringList& sourceIds) {
+int MetadataBridge::search(const QString& term, const QStringList& sourceIds, const QString& itemKind) {
   const int ticket = ++nextTicket_;
   const auto fail = [this, ticket](const QString& error) {
     later([this, ticket, error] { emit searchDone(ticket, {}, error); });
@@ -120,6 +120,8 @@ int MetadataBridge::search(const QString& term, const QStringList& sourceIds) {
     fail({});
     return ticket;
   }
+  // A video / anime folder uses the video sources for its automatic cover lookup (same as sources()).
+  const std::string kind = itemKind == QLatin1String("collection") ? std::string("video") : itemKind.toStdString();
 
   struct State {
     int remaining = 0;
@@ -135,7 +137,7 @@ int MetadataBridge::search(const QString& term, const QStringList& sourceIds) {
     const auto source = metadata::sourceFromId(id.toStdString());
     if (!source) continue;
     try {
-      ready.emplace_back(*source, metadata::searchRequest(*source, clean, keyFor(*source)));
+      ready.emplace_back(*source, metadata::searchRequest(*source, clean, keyFor(*source), kind));
     } catch (const std::exception& error) {
       if (state->firstError.isEmpty()) state->firstError = QString::fromUtf8(error.what());
     }

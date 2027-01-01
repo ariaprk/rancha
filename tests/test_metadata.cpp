@@ -79,6 +79,11 @@ void testRequests() {
   const json aniBody = json::parse(ani.body);
   CHECK(aniBody["variables"]["q"] == "frieren");
   CHECK(aniBody["query"].get<std::string>().find("coverImage") != std::string::npos);
+  // A video folder searches anime only; books search manga only, so a manga cover never lands on an anime.
+  const Request aniVideo = searchRequest(Source::AniList, "golden time", "", "video");
+  CHECK(json::parse(aniVideo.body)["query"].get<std::string>().find("type: ANIME") != std::string::npos);
+  const Request aniBook = searchRequest(Source::AniList, "golden time", "", "readable");
+  CHECK(json::parse(aniBook.body)["query"].get<std::string>().find("type: MANGA") != std::string::npos);
 
   const Request kitsu = searchRequest(Source::Kitsu, "toradora", "");
   CHECK(kitsu.method == "GET");

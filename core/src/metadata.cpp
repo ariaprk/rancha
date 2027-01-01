@@ -820,14 +820,21 @@ std::vector<Source> sourcesForKind(std::string_view itemKind) {
 
 // ---------------------------------------------------------------- requests
 
-Request searchRequest(Source source, std::string_view term, std::string_view key) {
+Request searchRequest(Source source, std::string_view term, std::string_view key, std::string_view itemKind) {
   const std::string q = encodeQuery(term);
   switch (source) {
-    case Source::AniList:
+    case Source::AniList: {
+      // A video folder must never get a manga cover: AniList returns both anime and manga unless the type is
+      // given, and a manga entry with the same name can rank first. Books/comics ask for manga instead.
+      std::string typeFilter;
+      if (itemKind == "video") typeFilter = ", type: ANIME";
+      else if (itemKind == "readable") typeFilter = ", type: MANGA";
       return aniListRequest(
-          "query ($q: String) { Page(perPage: 20) { media(search: $q, sort: SEARCH_MATCH) { id type format seasonYear "
-          "title { romaji english } coverImage { medium } } } }",
+          ("query ($q: String) { Page(perPage: 20) { media(search: $q, sort: SEARCH_MATCH" + typeFilter +
+           ") { id type format seasonYear title { romaji english } coverImage { medium } } } }")
+              .c_str(),
           json{{"q", std::string(term)}});
+    }
     case Source::Kitsu: {
       Request request;
       request.url = std::string(kKitsuApi) + "/anime?filter%5Btext%5D=" + q + "&page%5Blimit%5D=20";

@@ -59,9 +59,10 @@ struct Details {
   std::string info;  // short fact line, e.g. "2023 · TV · 28 episodes"
 };
 
-/// The request that searches a title. `term` must be cleaned (online::cleanTerm) and not empty. Throws
+/// The request that searches a title. `term` must be cleaned (online::cleanTerm) and not empty. `itemKind`
+/// ("video", "readable"...) lets AniList ask for anime or manga only; empty keeps every media type. Throws
 /// OnlineError when a needed key is missing.
-Request searchRequest(Source source, std::string_view term, std::string_view key);
+Request searchRequest(Source source, std::string_view term, std::string_view key, std::string_view itemKind = "");
 /// The titles found in a search answer (at most 20).
 std::vector<Candidate> parseSearch(Source source, const nlohmann::json& body);
 
